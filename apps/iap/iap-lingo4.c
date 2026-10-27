@@ -67,14 +67,33 @@ static void cmd_ack(const unsigned int cmd, const unsigned char status)
 
 #define cmd_ok(cmd) cmd_ack((cmd), IAP_ACK_OK)
 
-/* A track's tag after the telegram's three bytes of data[70]: cut to the 63
-   bytes that fit with its NUL, and an untagged file's as an empty string.
-   strlcpy() returns the tag's whole length, which sent as the length read
-   past data and wrote past the TX buffer. */
+/* Copy at most max bytes of src plus a NUL, cutting before a UTF-8
+ * sequence that would not fit whole, and return the length copied.
+ * dest may be src, to truncate a string in place.
+ */
+static size_t copy_utf8(unsigned char *dest, const char *src, size_t max)
+{
+    size_t len = strlen(src);
+
+    if (len > max)
+    {
+        len = max;
+        while (len > 0 && ((unsigned char)src[len] & 0xC0) == 0x80)
+            len--;
+    }
+    memmove(dest, src, len);
+    dest[len] = '\0';
+    return len;
+}
+
+/* A track's tag after the telegram's three bytes of data[70]: at most the 63
+   bytes that fit with its NUL, cut before a character that wouldn't fit
+   whole, and an untagged file's as an empty string. The length sent is what
+   was copied: the whole tag can be longer than the TX buffer. */
 static void send_track_tag(unsigned char *data, const char *tag)
 {
-    size_t len = strlcpy((char *)&data[3], tag ? tag : "", 64);
-    iap_send_pkt(data, 4 + MIN(len, 63));
+    size_t len = copy_utf8(&data[3], tag ? tag : "", 63);
+    iap_send_pkt(data, 4 + len);
 }
 
 static void get_playlist_name(unsigned char *dest,
