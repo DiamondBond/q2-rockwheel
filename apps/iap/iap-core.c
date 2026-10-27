@@ -283,9 +283,12 @@ void iap_tx_strlcpy(const unsigned char *str)
     ptrdiff_t txfree;
     int r;
 
+    /* Metadata fields are NULL when a file lacks the tag */
+    if (str == NULL)
+        str = "";
+
     txfree = TX_BUFLEN - (iap_txnext - iap_txstart);
-    /* an untagged file's tag (lingo 3's track info): an empty string */
-    r = strlcpy(iap_txnext, str ? str : (const unsigned char *)"", txfree);
+    r = strlcpy(iap_txnext, str, txfree);
 
     if (r < txfree)
     {
