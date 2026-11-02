@@ -256,7 +256,7 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
         } break;
         case IAPGeneralCommandID_IdentifyDeviceLingoes: {
             read_request(IAPIdentifyDeviceLingoesPayload);
-            switch(swap_32(request->options)) {
+            switch(swap_32(request->options) & IAPIdentifyDeviceLingoesOptions_AuthMask) {
             case IAPIdentifyDeviceLingoesOptions_NoAuth:
             case IAPIdentifyDeviceLingoesOptions_DeferAuth:
                 ctx->phase = IAPPhase_Authed;
@@ -1382,7 +1382,7 @@ static int32_t handle_in_connected(struct IAPContext* ctx, uint8_t lingo, uint16
         } break;
         case IAPGeneralCommandID_IdentifyDeviceLingoes: {
             read_request(IAPIdentifyDeviceLingoesPayload);
-            switch(swap_32(request->options)) {
+            switch(swap_32(request->options) & IAPIdentifyDeviceLingoesOptions_AuthMask) {
             case IAPIdentifyDeviceLingoesOptions_NoAuth:
             case IAPIdentifyDeviceLingoesOptions_DeferAuth:
                 ctx->phase = IAPPhase_Authed;

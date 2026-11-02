@@ -40,9 +40,10 @@ int _iap_hanlde_set_fid_token_values(struct IAPContext* ctx, struct IAPSpan* req
             const uint32_t opt = swap_32(token_tail->device_option);
             const uint32_t id  = swap_32(token_tail->device_id);
             pack_accepted(IAPFIDTokenValuesIdentifyAck);
-            if(opt != IAPIdentifyDeviceLingoesOptions_ImmediateAuth &&
-               opt != IAPIdentifyDeviceLingoesOptions_DeferAuth &&
-               opt != IAPIdentifyDeviceLingoesOptions_NoAuth) {
+            const uint32_t auth = opt & IAPIdentifyDeviceLingoesOptions_AuthMask;
+            if(auth != IAPIdentifyDeviceLingoesOptions_ImmediateAuth &&
+               auth != IAPIdentifyDeviceLingoesOptions_DeferAuth &&
+               auth != IAPIdentifyDeviceLingoesOptions_NoAuth) {
                 ack->status = IAPFIDTokenValuesIdentifyAckStatus_RequiredFailed;
             }
             (void)id;
