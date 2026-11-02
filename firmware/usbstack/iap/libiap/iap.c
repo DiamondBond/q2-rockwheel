@@ -1485,7 +1485,7 @@ static int32_t handle_in_idps(struct IAPContext* ctx, uint8_t lingo, uint16_t co
         }
         break;
     }
-    return -IAPAckStatus_EUnknownID;
+    return -IAPAckStatus_EBadParameter;
 }
 
 static IAPBool send_auth_challenge_sig_cb(struct IAPContext* ctx) {
@@ -1691,6 +1691,22 @@ static IAPBool handle_packet(struct IAPContext* ctx, const uint8_t* const data, 
     /* now span contains only payload */
 
     /* request handling */
+    /* An accessory may identify again at any time, e.g. after resetting
+     * its own iAP stack without re-enumerating (a BMW CIC re-sends
+     * StartIDPS), and the way it identifies decides whether it uses
+     * transaction IDs. Decide that again, and drop the previous session's
+     * notification registrations, its pending TrackNewAudioAttributes
+     * acknowledgement and any step queued for when its last reply is sent. */
+    const IAPBool identify = lingo == IAPLingoID_General &&
+                             (command == IAPGeneralCommandID_StartIDPS ||
+                              command == IAPGeneralCommandID_IdentifyDeviceLingoes);
+    if(identify && ctx->trans_id_support != TransIDUnknown) {
+        ctx->trans_id_support            = TransIDUnknown;
+        ctx->enabled_notifications_3     = 0;
+        ctx->enabled_notifications_4     = 0;
+        ctx->waiting_for_audio_attrs_ack = iap_false;
+        ctx->on_send_complete            = NULL;
+    }
     if(ctx->trans_id_support == TransIDUnknown) {
         check_ret(lingo == IAPLingoID_General, iap_false);
         if(command == IAPGeneralCommandID_StartIDPS) {
