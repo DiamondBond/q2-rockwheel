@@ -1431,7 +1431,7 @@ static int32_t handle_in_connected(struct IAPContext* ctx, uint8_t lingo, uint16
         }
         break;
     }
-    return -IAPAckStatus_EUnknownID;
+    return -IAPAckStatus_EBadParameter;
 }
 
 static int32_t handle_in_idps(struct IAPContext* ctx, uint8_t lingo, uint16_t command, struct IAPSpan* request_span, struct IAPSpan* response_span) {
