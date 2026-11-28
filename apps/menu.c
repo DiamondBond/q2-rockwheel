@@ -204,6 +204,9 @@ static const struct {
 #endif
     { &global_settings.sleep_poweroff, LANG_HINT_SLEEP_POWEROFF },
 #endif
+#ifdef HAVE_IAP2_SETTING
+    { &global_settings.iap2, LANG_HINT_IAP2 },
+#endif
 };
 
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)

@@ -34,6 +34,7 @@
 #include "gui/list.h"
 #include "gui/ui_theme.h" /* UI_MAIN_MENU_PANE */
 #include "eq_files.h" /* EQ_PATH_MAX */
+#include "usb_iap2.h" /* HAVE_IAP2_SETTING */
 
 struct opt_items {
     unsigned const char* string;
@@ -1200,6 +1201,12 @@ struct user_settings
        with an order to choose is entered (tree.c): how many times so far, up
        to SORT_BY_HINTS, which the first menu with Sort By sets too */
     int sort_by_hints;
+#ifdef HAVE_IAP2_SETTING
+    /* Settings > General > Newer Cars: iAP2, for the cars that take an
+       iPhone but no longer an iPod (usb_iap2.h), experimental; off at first.
+       Its memory is taken as it is switched on (iap2_apply()) */
+    bool iap2;
+#endif
 };
 
 /* the times the hint of where Sort By is shows at most (sort_by_hints) */

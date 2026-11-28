@@ -3251,6 +3251,12 @@ const struct settings_list settings[] = {
     OFFON_SETTING(0, scrobbler, LANG_LASTFM, true, "last.fm",
                   scrobbler_setting),
 #endif
+#ifdef HAVE_IAP2_SETTING
+    /* Settings > General > Newer Cars: iAP2 for the cars that take only an
+       iPhone, its memory taken as it is switched on and given back as it is
+       switched off (usb_iap2.h) */
+    OFFON_SETTING(0, iap2, LANG_IAP2, false, "iap2", iap2_setting),
+#endif
 };
 
 const int nb_settings = sizeof(settings)/sizeof(*settings);

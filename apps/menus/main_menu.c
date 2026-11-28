@@ -885,11 +885,14 @@ MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
 #endif
           );
 
-/* General: the wheel and the buttons, the dark screen's and the sleep's, and
-   Search's. Keep Picture right under Wake Screen; Battery Capacity right
-   above Turn Off After Sleep, whose Auto goes by it */
+/* General: the wheel and the buttons, the dark screen's and the sleep's,
+   Search's, and Newer Cars at the end. Keep Picture right under Wake Screen;
+   Battery Capacity right above Turn Off After Sleep, whose Auto goes by it */
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
 MENUITEM_SETTING(wheel_sensitivity_item, &global_settings.wheel_sensitivity, NULL);
+#endif
+#ifdef HAVE_IAP2_SETTING
+MENUITEM_SETTING(iap2_item, &global_settings.iap2, NULL);
 #endif
 MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #ifdef HAVE_BACKLIGHT
@@ -911,7 +914,11 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
           &wheel_sensitivity_item,
 #endif
-          &ipod_keyclick_menu);
+          &ipod_keyclick_menu
+#ifdef HAVE_IAP2_SETTING
+          , &iap2_item
+#endif
+          );
 
 /* About, then sections: the music's settings with the sleep timer, which
    stops it; the screen's; the menus' rows; and the system's at the end:

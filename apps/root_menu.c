@@ -96,6 +96,7 @@
 #include "album_years.h"
 #include "list_covers.h"
 #include "artist_rows.h"
+#include "usb_iap2.h"
 #endif
 #include "hang.h"
 
@@ -2431,7 +2432,7 @@ static void photos_making(void)
    at the end of the screen, of those that ran, if they took a second or
    more */
 enum { STEP_ALBUMS, STEP_YEARS, STEP_ROW_COVERS, STEP_SONGS, STEP_LETTERS,
-       STEP_PLAYLISTS, STEPS };
+       STEP_PLAYLISTS, STEP_CARS, STEPS };
 static long step_ticks[STEPS];
 static bool step_ran[STEPS];
 static long step_start;
@@ -2439,7 +2440,8 @@ static long step_start;
 static unsigned long step_fat[STEPS], step_fat_us[STEPS];
 static unsigned long step_fat_at, step_fat_us_at;
 static const char * const step_names[STEPS] = {
-    "albums", "years", "row covers", "songs", "letters", "playlists"
+    "albums", "years", "row covers", "songs", "letters", "playlists",
+    "newer cars"
 };
 
 static void step_begin(void)
@@ -2723,6 +2725,15 @@ static void library_update_screen(const char *words)
         /* noted only where it took long: it runs after every screen */
         if (current_tick - step_start >= HZ)
             step_end(STEP_PLAYLISTS);
+        /* With Newer Cars on, the songs and playlists an iAP2 car is sent,
+           by the database and the playlists' indexes as they are now: made
+           here, and never as a car connects */
+        if (usb_iap2_enabled() && !held_event)
+        {
+            step_begin();
+            iap2_library_update(library_playlists_go_on);
+            step_end(STEP_CARS);
+        }
     }
     /* the free space counted again, if it wasn't before an import the boot
        began (root_menu()): once its writes are over, USB or a switch off come

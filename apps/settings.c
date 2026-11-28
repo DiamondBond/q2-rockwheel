@@ -1081,6 +1081,10 @@ void settings_apply(bool read_disk)
     /* and Last.fm's log's, the same way */
     scrobbler_apply(global_settings.scrobbler);
 #endif
+#ifdef HAVE_IAP2_SETTING
+    /* and Newer Cars', the same way, before a car may connect */
+    iap2_apply(global_settings.iap2);
+#endif
     menu_cover_changed(global_settings.moving_cover);
 #ifdef HAVE_TAGCACHE
     /* and the covers of lists' rows, as theirs; and Albums' rows, which a

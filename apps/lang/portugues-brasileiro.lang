@@ -24567,3 +24567,31 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_IAP2
+  desc: in the settings, the last row under General, with On or Off: whether the iPod answers a car that takes only an iPhone (Apple's iAP2), passing for one so that the car plays it; off, it is an iPod to every car and dock, as before. Newer: cars of recent years, whose systems no longer take an iPod. Short, as the value goes beside it on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Newer Cars"
+  </source>
+  <dest>
+    *: "Carros mais novos"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_IAP2
+  desc: the hint in the band under Settings > General while Newer Cars (LANG_IAP2) is selected, in three lines at most: when the user wants it on. Experimental: it may not work with every car yet. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "For a car that plays an iPhone but not an iPod. Experimental."
+  </source>
+  <dest>
+    *: "Para um carro que toca um iPhone, mas não um iPod. Experimental."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
