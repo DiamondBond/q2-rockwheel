@@ -307,15 +307,21 @@ typedef fb_data pix_t;
 #define EV_WAKEUP 1337
 
 /* named anew when its picture changes, as it's made again only if missing */
+#if (LCD_WIDTH == 375) && (LCD_HEIGHT == 320)
+/* the Shanling Q2's whole screen's, not the smaller ones made letterboxed */
+#define SLIDE_SCREEN "-375"
+#else
+#define SLIDE_SCREEN ""
+#endif
 /* 2: of the size of the larger covers */
-#define EMPTY_SLIDE_NOTE CACHE_PREFIX "/emptynote2.pfraw"
+#define EMPTY_SLIDE_NOTE CACHE_PREFIX "/emptynote2" SLIDE_SCREEN ".pfraw"
 /* Dieter's: the grille in the pane's floor, by look */
 #define EMPTY_SLIDE_GRILLE CACHE_PREFIX "/emptygrille1.pfraw"
 #define EMPTY_SLIDE_GRILLE_DARK CACHE_PREFIX "/emptygrille1d.pfraw"
 #define EMPTY_SLIDE ((char *)empty_slide_files()[0]) /* the pfraw calls take a char * */
 /* an album whose picture isn't shown: the note's slide with a "?" in its
    place (Missing Covers Caution) */
-#define UNSHOWN_SLIDE CACHE_PREFIX "/unshown1.pfraw"
+#define UNSHOWN_SLIDE CACHE_PREFIX "/unshown1" SLIDE_SCREEN ".pfraw"
 #define UNSHOWN_SLIDE_BMP PLUGIN_DEMOS_DIR "/pictureflow_unshownslide.bmp"
 #define EMPTY_SLIDE_BMP (empty_slide_files()[1])
 #define SPLASH_BMP PLUGIN_DEMOS_DIR "/pictureflow_splash.bmp"

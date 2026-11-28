@@ -5322,7 +5322,14 @@ struct art_image {
 #define COVERS_FRAMES    ROCKBOX_DIR "/covers_frames.dat"
 #define COVERS_SLIDES    ROCKBOX_DIR "/covers_slides.dat"
 #define COVERS_MAGIC     0x56434252 /* "RBCV" */
+#if (LCD_WIDTH == 375) && (LCD_HEIGHT == 320)
+/* the Shanling Q2's whole screen its own: the covers made letterboxed at
+   320x240, the pane's pictures 240 a side and the slides 136 in slots of
+   that size, are made again for this screen's */
+#define COVERS_VERSION   0x103
+#else
 #define COVERS_VERSION   3
+#endif
 /* a frame's place: whole sectors, so that it's one read */
 #define COVER_SLOT       ((off_t)ALIGN_UP(FRAME_MAX * sizeof(fb_data), 2048))
 /* the numbers of their slides, past Finder's, which have 16 bits */
