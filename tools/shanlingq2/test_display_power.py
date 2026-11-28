@@ -20,11 +20,14 @@ with tempfile.TemporaryDirectory() as directory:
 #define LCD_WIDTH 375
 #define LCD_HEIGHT 320
 #define LCD_EVENT_ACTIVATION 1
-typedef uint32_t fb_data;
+typedef uint16_t fb_data; /* RGB565, widened onto the panel */
 static fb_data frame[LCD_HEIGHT][LCD_WIDTH];
 static unsigned rows, pans, waits, blanks, sleeps;
 static pthread_t main_thread;
-static bool active = true, fail_pan;
+static bool active = true, fail_pan, held;
+static unsigned filtered;
+static void lcd_update_filter_rect(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; filtered++; }
+static bool lcd_update_held(int *x, int *y, int *w, int *h) { (void)x; (void)y; (void)w; (void)h; return held; }
 static const fb_data *address(int x, int y) { rows++; return &frame[y][x]; }
 #define FBADDR(x,y) address(x,y)
 static bool lcd_active(void) { return active; }
@@ -45,14 +48,21 @@ int mock_ioctl(int dev, unsigned long request, ...) {
     }
     return 0;
 }
+/* RGB565 to opaque XRGB8888, each channel's top bits repeated below it */
+static uint32_t wide(unsigned px) {
+    unsigned r = px >> 11, g = (px >> 5) & 63, b = px & 31;
+    return 0xff000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 | (b << 3 | b >> 2);
+}
 static void verify(void) {
     for (int y = 0; y < LCD_HEIGHT; y++)
         for (int x = 0; x < LCD_WIDTH; x++)
             assert(panel[page * LCD_WIDTH * stride + x * stride + LCD_HEIGHT - 1 - y]
-                   == (frame[y][x] | 0xff000000));
+                   == wide(frame[y][x]));
 }
 int main(void) {
     main_thread = pthread_self();
+    assert(wide(0) == 0xff000000 && wide(0xffff) == 0xffffffff && wide(0xf800) == 0xffff0000 &&
+           wide(0x07e0) == 0xff00ff00 && wide(0x001f) == 0xff0000ff && wide(0x8410) == 0xff848284);
     fd = 42; pages = 2; stride = LCD_HEIGHT + 4; var.yres = LCD_WIDTH;
     panel = calloc(2 * LCD_WIDTH * stride, sizeof(*panel)); assert(panel);
     for (int y = 0; y < LCD_HEIGHT; y++)
@@ -79,6 +89,10 @@ int main(void) {
     assert(page == old && var.yoffset == (unsigned)page * var.yres && waits == waited);
     fail_pan = false; lcd_update_rect(9,9,1,1); verify();
     lcd_update_rect(0,0,1,1); verify();
+    /* Held, as while a slide's next screen is drawn: filtered, nothing shown. */
+    held = true; before = pans; unsigned seen = filtered;
+    frame[4][4]++; lcd_update_rect(4,4,1,1); assert(pans == before && filtered == seen + 1);
+    held = false; lcd_update(); verify();
     active = false; before = pans; lcd_update(); assert(pans == before);
     lcd_enable(true); verify(); assert(active && blanks == 1 && sleeps > 0);
     pages = 1; page = 0; synced = false; lcd_update(); verify();

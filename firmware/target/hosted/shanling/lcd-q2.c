@@ -24,7 +24,9 @@
  * as the stock boot logo is stored.
  * fb0 has two pages: an update is drawn on the hidden one, which is then
  * panned to (as stock demo does, so nothing is drawn while it is shown), and
- * its changed rectangle refreshed when that page is used again. */
+ * its changed rectangle refreshed when that page is used again. As the iPod's
+ * drivers, an update goes through lcd_update_filter_rect first and none shows
+ * while lcd_update_held holds the display, as a slide does (transition.c). */
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -93,6 +95,9 @@ static void draw(int p, int x, int y, int width, int height)
 
 void lcd_update_rect(int x, int y, int width, int height)
 {
+    lcd_update_filter_rect(x, y, width, height);
+    if (lcd_update_held(&x, &y, &width, &height))
+        return;
     if (fd < 0 || !lcd_active())
         return;
     if (!synced) /* the hidden page holds no frame yet */
