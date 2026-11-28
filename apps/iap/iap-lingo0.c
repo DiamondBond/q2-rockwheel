@@ -21,6 +21,7 @@
 #include "kernel.h"
 #include "system.h"
 #include "tuner.h"
+#include "acclog.h"
 #if CONFIG_TUNER
 #include "ipod_remote_tuner.h"
 #endif
@@ -133,6 +134,7 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
              * needs it.
              */
             device.auth.state = AUST_AUTH;
+            acclog_note("Identify: lingo 0x%02x", lingo);
 
             switch (lingo) {
                 case 0x04:
@@ -573,6 +575,11 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
                 seen_unsupported = true;
 
             device.lingoes = 0;
+            acclog_note("IdentifyDeviceLingoes: lingoes 0x%08lx, options"
+                        " 0x%08lx, device ID 0x%08lx%s",
+                        (unsigned long)lingoes, (unsigned long)options,
+                        (unsigned long)deviceid,
+                        seen_unsupported ? ": refused" : "");
             if (seen_unsupported) {
                 cmd_ack(cmd, IAP_ACK_CMD_FAILED);
                 break;
@@ -833,6 +840,7 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
 
             iap_send_tx();
             device.auth.state = AUST_AUTH;
+            acclog_note("authenticated");
 #if CONFIG_TUNER
             if (radio_present == 1)
             {

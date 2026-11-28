@@ -43,6 +43,7 @@
 #include "action.h"
 #include "powermgmt.h"
 #include "usb.h"
+#include "acclog.h"
 #include "misc.h"
 
 #include "tuner.h"
@@ -171,6 +172,10 @@ static unsigned char* iap_txstart;
 /* Counts RX buffer discards by iap_reset_state(), so that
  * iap_handlepkt() can tell the packet it is handling has gone */
 static volatile unsigned int iap_rx_discards;
+/* Frames taken and thrown away by the de-framing in the UART interrupt,
+ * said in the accessory log by iap_periodic() as they change */
+static volatile unsigned int iap_rx_frames, iap_rx_bad_sum, iap_rx_too_long,
+                             iap_rx_cut_off;
 unsigned char* iap_txpayload;
 unsigned char* iap_txnext;
 
@@ -718,6 +723,7 @@ static void iap_write_frame(const unsigned char *payload, ptrdiff_t len)
 #if defined(LOGF_ENABLE) && defined(ROCKBOX_HAS_LOGF)
     logf("T: %s", hexstring(payload, len));
 #endif
+    acclog_packet(ACCLOG_OUT, ACCLOG_SERIAL, payload, len);
 
     for (i = 0; i < n; i++)
     {
@@ -791,6 +797,8 @@ bool iap_getc(IF_IAP_MP(int port,) const unsigned char x)
     if ((s->state != ST_SYNC) && TIME_AFTER(current_tick, pkt_timeout)) {
         /* Packet timeouts only make sense while not waiting for the
          * sync byte */
+         if (s->state != ST_SOF)
+             iap_rx_cut_off++;
          s->state = ST_SYNC;
          return iap_getc(IF_IAP_MP(port,) x);
     }
@@ -835,6 +843,7 @@ bool iap_getc(IF_IAP_MP(int port,) const unsigned char x)
             if ((uint32_t)x + 2 > iap_rxlen)
             {
                 /* Packet too long for buffer */
+                iap_rx_too_long++;
                 s->state = ST_SYNC;
                 break;
             }
@@ -854,6 +863,7 @@ bool iap_getc(IF_IAP_MP(int port,) const unsigned char x)
         s->len += x;
         if ((s->len == 0) || ((uint32_t)s->len + 2 > iap_rxlen)) {
             /* invalid length */
+            iap_rx_too_long++;
             s->state = ST_SYNC;
             break;
         } else {
@@ -876,9 +886,11 @@ bool iap_getc(IF_IAP_MP(int port,) const unsigned char x)
             /* done, received a valid frame */
             iap_rxlen -= (s->len + 2);
             iap_rxpayload = iap_rxnext;
+            iap_rx_frames++;
             queue_post(&iap_queue, IAP_EV_MSG_RCVD, 0);
         } else {
             /* Invalid frame */
+            iap_rx_bad_sum++;
         }
         s->state = ST_SYNC;
         break;
@@ -1285,9 +1297,21 @@ void iap_periodic(void)
 {
     static int count;
     static int pb_count;
+    static unsigned int noted_bad_sum, noted_too_long, noted_cut_off;
 
     if(!iap_setupflag) return;
 
+
+    if (iap_rx_bad_sum != noted_bad_sum || iap_rx_too_long != noted_too_long
+        || iap_rx_cut_off != noted_cut_off)
+    {
+        noted_bad_sum = iap_rx_bad_sum;
+        noted_too_long = iap_rx_too_long;
+        noted_cut_off = iap_rx_cut_off;
+        acclog_note("serial since start: %u frames taken; thrown away: %u"
+                    " bad checksum, %u too long, %u cut off", iap_rx_frames,
+                    noted_bad_sum, noted_too_long, noted_cut_off);
+    }
 
     if (iap_unmute_pending)
     {
@@ -1967,6 +1991,8 @@ void iap_handlepkt(void)
 
         if (length != 0) {
             unsigned char mode = *(iap_rxstart+2);
+
+            acclog_packet(ACCLOG_IN, ACCLOG_SERIAL, iap_rxstart+2, length);
             switch (mode) {
             case 0: iap_handlepkt_mode0(length, iap_rxstart+2); break;
 #ifdef HAVE_LINE_REC
