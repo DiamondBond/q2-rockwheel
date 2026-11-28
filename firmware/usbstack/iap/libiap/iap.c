@@ -121,7 +121,9 @@ static uint32_t play_stage_change_notification_set_mask_to_type_mask(uint32_t ma
     return ret;
 }
 
-static IAPBool send_artwork_chunk_cb(struct IAPContext* ctx) {
+static IAPBool send_artwork_chunk_cb(struct IAPContext* ctx);
+
+static IAPBool send_artwork_chunk(struct IAPContext* ctx) {
     struct IAPSpan request = _iap_get_buffer_for_send_payload(ctx);
     if(ctx->artwork_chunk_index == 0) {
         struct IAPRetTrackArtworkDataFirstPayload* payload = iap_span_alloc(&request, sizeof(*payload));
@@ -142,14 +144,16 @@ static IAPBool send_artwork_chunk_cb(struct IAPContext* ctx) {
     }
     struct IAPSpan artwork;
     size_t         copy_size = 0;
+    IAPBool        more      = iap_true; /* a single-report first chunk holds none of the image */
     if(!ctx->opts.artwork_single_report || ctx->artwork_chunk_index != 0) {
         check_ret(iap_platform_get_artwork_ptr(ctx, &ctx->artwork, &artwork), iap_false);
         check_ret(iap_span_read(&artwork, ctx->artwork_cursor) != NULL, iap_false); /* skip already read chunk */
         copy_size = min((ctx->opts.artwork_single_report ? 48 : request.size), artwork.size);
         memcpy(iap_span_alloc(&request, copy_size), iap_span_read(&artwork, copy_size), copy_size);
+        more = artwork.size > 0;
     }
     check_ret(_iap_send_packet(ctx, ctx->artwork_data_lingo, ctx->artwork_data_command, ctx->artwork_trans_id, request.ptr), iap_false);
-    if(artwork.size > 0) {
+    if(more) {
         /* more to send, ask to call again */
         ctx->artwork_cursor += copy_size;
         ctx->artwork_chunk_index += 1;
@@ -164,10 +168,40 @@ static IAPBool send_artwork_chunk_cb(struct IAPContext* ctx) {
     return iap_true;
 }
 
+static IAPBool send_db_record_cb(struct IAPContext* ctx);
+
+/* A cover that is let go of whatever way its transfer ends: one left open
+ * made every later cover request refused. A cover and a stream of records
+ * go out through the one on_send_complete, so a request for either, a
+ * CancelCommand or a new identification ends both. (After PodBox's
+ * df287ce13f and 7299768e57.) */
+static void end_transfers(struct IAPContext* ctx) {
+    if(ctx->on_send_complete == send_artwork_chunk_cb || ctx->on_send_complete == send_db_record_cb) {
+        ctx->on_send_complete = NULL;
+    }
+    ctx->db_retrieve_remaining = 0;
+    ctx->artwork_trans_id      = -1;
+    if(ctx->artwork.valid) {
+        iap_platform_close_artwork(ctx, &ctx->artwork);
+        ctx->artwork.valid = iap_false;
+    }
+}
+
+/* a chunk that can't be sent, as when the track changed under the
+ * transfer, ends it */
+static IAPBool send_artwork_chunk_cb(struct IAPContext* ctx) {
+    if(send_artwork_chunk(ctx)) {
+        return iap_true;
+    }
+    end_transfers(ctx);
+    return iap_false;
+}
+
 static int32_t start_artwork_data(struct IAPContext* ctx, struct IAPSpan* request_span, IAPBool ext) {
     read_request(IAPGetTrackArtworkDataPayload);
     check_ret(request->format_id == 0, -IAPAckStatus_EBadParameter);
-    check_ret(!ctx->artwork.valid, -IAPAckStatus_EBadParameter);
+    /* the transfer under way ended by this one */
+    end_transfers(ctx);
 
     check_ret(iap_platform_open_artwork(ctx, swap_32(request->track_index), &ctx->artwork), -IAPAckStatus_EBadParameter);
     ctx->artwork.valid       = iap_true;
@@ -270,8 +304,7 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
             return ipod_ack(command, IAPAckStatus_Success, response_span, IAPGeneralCommandID_IPodAck);
         } break;
         case IAPGeneralCommandID_StartIDPS: {
-            ctx->db_retrieve_remaining = 0;
-            ctx->artwork_trans_id      = -1;
+            end_transfers(ctx);
             ctx->idps_samprs_count     = 0;
             ctx->on_send_complete      = NULL;
             ctx->phase                 = IAPPhase_IDPS;
@@ -284,8 +317,7 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
         } break;
         case IAPGeneralCommandID_CancelCommand: {
             read_request(IAPCancelCommandPayload);
-            ctx->db_retrieve_remaining = 0;
-            ctx->artwork_trans_id      = -1;
+            end_transfers(ctx);
             ctx->on_send_complete      = NULL;
             (void)request;
             return ipod_ack(command, IAPAckStatus_Success, response_span, IAPGeneralCommandID_IPodAck);
@@ -1010,6 +1042,7 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
             uint32_t       total_count = 0;
             check_ret(iap_platform_db_get_count(ctx, request->type, &total_count), -IAPAckStatus_EBadParameter);
             check_ret(req_count != 0 && start < total_count, -IAPAckStatus_EBadParameter);
+            end_transfers(ctx);
 
             const uint32_t avail      = total_count - start;
             const uint32_t send_count = (req_count == 0xFFFFFFFFu || req_count > avail) ? avail : req_count;
@@ -1295,6 +1328,10 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
             response_span->ptr = NULL;
             if(request->id == IAPDigitalAudioCommandID_TrackNewAudioAttributes) {
                 check_ret(ctx->waiting_for_audio_attrs_ack, 0, "unexpected ack");
+                /* of the attributes sent last, not of others before them */
+                check_ret(ctx->audio_attrs_trans_id < 0 || ctx->handling_trans_id < 0 ||
+                              ctx->handling_trans_id == ctx->audio_attrs_trans_id,
+                          0, "ack of other attributes");
                 ctx->waiting_for_audio_attrs_ack = iap_false;
             }
             check_ret(request->status == IAPAckStatus_Success, 0);
@@ -1398,8 +1435,7 @@ static int32_t handle_in_connected(struct IAPContext* ctx, uint8_t lingo, uint16
             return ipod_ack(command, IAPAckStatus_Success, response_span, IAPGeneralCommandID_IPodAck);
         } break;
         case IAPGeneralCommandID_StartIDPS: {
-            ctx->db_retrieve_remaining = 0;
-            ctx->artwork_trans_id      = -1;
+            end_transfers(ctx);
             ctx->idps_samprs_count     = 0;
             ctx->on_send_complete      = NULL;
             ctx->phase                 = IAPPhase_IDPS;
@@ -1440,8 +1476,7 @@ static int32_t handle_in_idps(struct IAPContext* ctx, uint8_t lingo, uint16_t co
     case IAPLingoID_General:
         switch(command) {
         case IAPGeneralCommandID_StartIDPS: {
-            ctx->db_retrieve_remaining = 0;
-            ctx->artwork_trans_id      = -1;
+            end_transfers(ctx);
             ctx->idps_samprs_count     = 0;
             ctx->on_send_complete      = NULL;
             return ipod_ack(command, IAPAckStatus_Success, response_span, IAPGeneralCommandID_IPodAck);
@@ -1703,6 +1738,7 @@ static IAPBool handle_packet(struct IAPContext* ctx, const uint8_t* const data, 
                              (command == IAPGeneralCommandID_StartIDPS ||
                               command == IAPGeneralCommandID_IdentifyDeviceLingoes);
     if(identify && ctx->trans_id_support != TransIDUnknown) {
+        end_transfers(ctx);
         ctx->trans_id_support            = TransIDUnknown;
         ctx->enabled_notifications_3     = 0;
         ctx->enabled_notifications_4     = 0;
@@ -1928,14 +1964,19 @@ static IAPBool process_select_sampr(struct IAPContext* ctx, struct IAPActiveEven
     if(ctx->waiting_for_audio_attrs_ack) {
         IAP_ERRORF("another sampr request pending");
     }
-    ctx->waiting_for_audio_attrs_ack = iap_true;
 
     struct IAPSpan                            request_span = _iap_get_buffer_for_send_payload(ctx);
     struct IAPTrackNewAudioAttributesPayload* request      = iap_span_alloc(&request_span, sizeof(*request));
     request->sample_rate                                   = swap_32(event->sampr);
     request->sound_check                                   = 0;
     request->volume_adjustment                             = 0;
-    check_ret(_iap_send_packet(ctx, IAPLingoID_DigitalAudio, IAPDigitalAudioCommandID_TrackNewAudioAttributes, _iap_next_trans_id(ctx), request_span.ptr), iap_false);
+    const int32_t trans_id                                 = _iap_next_trans_id(ctx);
+    check_ret(_iap_send_packet(ctx, IAPLingoID_DigitalAudio, IAPDigitalAudioCommandID_TrackNewAudioAttributes, trans_id, request_span.ptr), iap_false);
+    /* waited for only once it is sent, and only a second
+     * (iap_periodic_tick()), as no notification goes out meanwhile */
+    ctx->waiting_for_audio_attrs_ack = iap_true;
+    ctx->audio_attrs_trans_id        = trans_id;
+    ctx->audio_attrs_wait_ticks      = 0;
     return iap_true;
 }
 

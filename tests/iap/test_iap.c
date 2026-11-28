@@ -43,7 +43,7 @@ struct mock_packet {
     uint8_t  lingo;
     uint16_t command;
     uint16_t trans_id;
-    uint8_t  payload[512];
+    uint8_t  payload[1024]; /* a cover's chunk at high speed */
     size_t   payload_len;
 };
 
@@ -316,12 +316,26 @@ IAPBool iap_platform_set_playing_track(struct IAPContext* iap_ctx,
     return index < ARRAYLEN(mock_tracks_all) ? iap_true : iap_false;
 }
 
+/* a cover for track 0 when mock_art_on, 32x32 RGB565, sent in chunks; its
+ * reads fail from mock_art_fail_from on, as when the track changed */
+static bool    mock_art_on;
+static int     mock_art_reads, mock_art_fail_from = -1;
+static int     mock_art_open;
+static uint8_t mock_art[32 * 32 * 2];
+
 IAPBool iap_platform_open_artwork(struct IAPContext* iap_ctx, uint32_t index,
                                   struct IAPPlatformArtwork* artwork) {
     (void)iap_ctx;
-    (void)index;
-    (void)artwork;
-    return iap_false;
+    if(!mock_art_on || index != 0) {
+        return iap_false;
+    }
+    artwork->color  = iap_true;
+    artwork->width  = 32;
+    artwork->height = 32;
+    artwork->opaque = 1;
+    mock_art_open++;
+    mock_art_reads = 0;
+    return iap_true;
 }
 
 IAPBool iap_platform_get_artwork_ptr(struct IAPContext*         iap_ctx,
@@ -329,14 +343,20 @@ IAPBool iap_platform_get_artwork_ptr(struct IAPContext*         iap_ctx,
                                      struct IAPSpan*            span) {
     (void)iap_ctx;
     (void)artwork;
-    (void)span;
-    return iap_false;
+    if(mock_art_fail_from >= 0 && mock_art_reads >= mock_art_fail_from) {
+        return iap_false;
+    }
+    mock_art_reads++;
+    span->ptr  = mock_art;
+    span->size = sizeof(mock_art);
+    return iap_true;
 }
 
 IAPBool iap_platform_close_artwork(struct IAPContext*         iap_ctx,
                                    struct IAPPlatformArtwork* artwork) {
     (void)iap_ctx;
     (void)artwork;
+    mock_art_open--;
     return iap_true;
 }
 
@@ -1582,6 +1602,158 @@ static void test_reidentify_auth_bits_and_log(void) {
     iap_deinit_ctx(&ctx);
 }
 
+/* PodBox U1: a cover transfer ended any way but whole is let go of, so the
+ * next cover request is answered */
+static void get_artwork(struct IAPContext* ctx, struct mock_platform* mp,
+                        uint16_t trans_id) {
+    struct IAPGetTrackArtworkDataPayload req = {
+        .track_index = swap_32(0),
+        .format_id   = 0,
+        .offset_ms   = 0,
+    };
+    send_pkt(ctx, mp, IAPLingoID_ExtendedInterface,
+             IAPExtendedInterfaceCommandID_GetTrackArtworkData, true, trans_id,
+             &req, sizeof(req));
+}
+
+/* the rest of a packet's reports sent, the step after it not taken */
+static void finish_packet(struct IAPContext* ctx, struct mock_platform* mp) {
+    for(int i = 0; i < 8 && mp->tx_in_progress; i++) {
+        CHECK(iap_notify_send_complete(ctx));
+    }
+    CHECK(!mp->tx_in_progress);
+}
+
+static void test_artwork_transfer_ends(void) {
+    check_case = "artwork_transfer_ends";
+    struct IAPContext    ctx;
+    struct mock_platform mp;
+    init_test_ctx(&ctx, &mp);
+    send_pkt(&ctx, &mp, IAPLingoID_General, IAPGeneralCommandID_StartIDPS, true,
+             1, NULL, 0);
+    complete_pending_tx(&ctx);
+    mock_art_on        = true;
+    mock_art_open      = 0;
+    mock_art_fail_from = 1; /* the second chunk's read fails */
+
+    get_artwork(&ctx, &mp, 2);
+    finish_packet(&ctx, &mp);
+    CHECK_EQ(mp.tx_count, 1);
+    CHECK_EQ(mp.tx_packets[0].command, IAPExtendedInterfaceCommandID_RetTrackArtworkData);
+    CHECK(ctx.artwork.valid);
+    CHECK(!iap_notify_send_complete(&ctx)); /* the next chunk can't be read */
+    CHECK(!ctx.artwork.valid);
+    CHECK_EQ(mock_art_open, 0);
+
+    /* answered again, not refused */
+    mock_art_fail_from = -1;
+    get_artwork(&ctx, &mp, 3);
+    finish_packet(&ctx, &mp);
+    CHECK_EQ(mp.tx_packets[0].command, IAPExtendedInterfaceCommandID_RetTrackArtworkData);
+    CHECK(ctx.artwork.valid);
+
+    /* a records request ends the transfer under way */
+    struct IAPRetrieveCategorizedDatabaseRecordsPayload ret_req = {
+        .type  = IAPDatabaseType_Playlist,
+        .index = swap_32(0),
+        .count = swap_32(1),
+    };
+    send_pkt(&ctx, &mp, IAPLingoID_ExtendedInterface,
+             IAPExtendedInterfaceCommandID_RetrieveCategorizedDatabaseRecords,
+             true, 4, &ret_req, sizeof(ret_req));
+    CHECK(!ctx.artwork.valid);
+    CHECK_EQ(mock_art_open, 0);
+    for(int i = 0; i < 8 && mp.tx_count < 2; i++) {
+        complete_pending_tx(&ctx);
+    }
+
+    /* and so does CancelCommand */
+    get_artwork(&ctx, &mp, 5);
+    finish_packet(&ctx, &mp);
+    CHECK(ctx.artwork.valid);
+    /* lingo, command and transaction of the request cancelled */
+    uint8_t cancel[5] = {IAPLingoID_ExtendedInterface, 0x00, 0x10, 0x00, 5};
+    send_pkt(&ctx, &mp, IAPLingoID_General, IAPGeneralCommandID_CancelCommand,
+             true, 6, cancel, sizeof(cancel));
+    CHECK(!ctx.artwork.valid);
+    CHECK_EQ(mock_art_open, 0);
+    for(int i = 0; i < 4 && ctx.send_busy; i++) {
+        complete_pending_tx(&ctx); /* the chunk in flight, then the ack */
+    }
+
+    /* and a new identification */
+    get_artwork(&ctx, &mp, 7);
+    finish_packet(&ctx, &mp);
+    CHECK(ctx.artwork.valid);
+    send_pkt(&ctx, &mp, IAPLingoID_General, IAPGeneralCommandID_StartIDPS, true,
+             8, NULL, 0);
+    CHECK(!ctx.artwork.valid);
+    CHECK_EQ(mock_art_open, 0);
+    complete_pending_tx(&ctx);
+    mock_art_on = false;
+    iap_deinit_ctx(&ctx);
+}
+
+/* PodBox U3: TrackNewAudioAttributes waited for once sent, its ack told by
+ * its transaction ID, and written off after a second */
+static void send_attrs_ack(struct IAPContext* ctx, struct mock_platform* mp,
+                           uint16_t trans_id) {
+    struct IAPAccAckPayload ack = {
+        .status = IAPAckStatus_Success,
+        .id     = IAPDigitalAudioCommandID_TrackNewAudioAttributes,
+    };
+    send_pkt(ctx, mp, IAPLingoID_DigitalAudio,
+             IAPDigitalAudioCommandID_AccessoryAck, true, trans_id, &ack,
+             sizeof(ack));
+}
+
+static void test_audio_attributes_ack(void) {
+    check_case = "audio_attributes_ack";
+    struct IAPContext    ctx;
+    struct mock_platform mp;
+    init_test_ctx(&ctx, &mp);
+    send_pkt(&ctx, &mp, IAPLingoID_General, IAPGeneralCommandID_StartIDPS, true,
+             1, NULL, 0);
+    complete_pending_tx(&ctx);
+    ctx.phase                   = IAPPhase_Authed;
+    ctx.enabled_notifications_3 = 1u << IAPIPodStateType_Volume;
+
+    mp.tx_count = 0;
+    CHECK(iap_select_sampr(&ctx, 44100));
+    CHECK_EQ(mp.tx_count, 1);
+    CHECK_EQ(mp.tx_packets[0].command,
+             IAPDigitalAudioCommandID_TrackNewAudioAttributes);
+    CHECK(ctx.waiting_for_audio_attrs_ack);
+    const uint16_t sent = mp.tx_packets[0].trans_id;
+    complete_pending_tx(&ctx);
+
+    /* an ack of other attributes leaves it waiting */
+    send_attrs_ack(&ctx, &mp, (uint16_t)(sent + 7));
+    CHECK(ctx.waiting_for_audio_attrs_ack);
+    send_attrs_ack(&ctx, &mp, sent);
+    CHECK(!ctx.waiting_for_audio_attrs_ack);
+
+    /* one never acked is written off after ten ticks, and the
+     * notifications go out again */
+    CHECK(iap_select_sampr(&ctx, 48000));
+    complete_pending_tx(&ctx);
+    CHECK(ctx.waiting_for_audio_attrs_ack);
+    iap_notify_volume(&ctx, 100, iap_false);
+    for(int i = 0; i < 9; i++) {
+        mp.tx_count = 0;
+        CHECK(iap_periodic_tick(&ctx));
+        CHECK_EQ(mp.tx_count, 0);
+    }
+    mp.tx_count = 0;
+    CHECK(iap_periodic_tick(&ctx));
+    CHECK(!ctx.waiting_for_audio_attrs_ack);
+    CHECK_EQ(mp.tx_count, 1);
+    CHECK_EQ(mp.tx_packets[0].command,
+             IAPDisplayRemoteCommandID_RemoteEventNotification);
+    complete_pending_tx(&ctx);
+    iap_deinit_ctx(&ctx);
+}
+
 int main(void) {
     check_time_limit(30);
     test_identify_lingoes_auth_modes();
@@ -1592,5 +1764,7 @@ int main(void) {
     test_vehicle_protocol_completeness();
     test_request_during_multi_report_response();
     test_reidentify_auth_bits_and_log();
+    test_artwork_transfer_ends();
+    test_audio_attributes_ack();
     return check_done("iap");
 }

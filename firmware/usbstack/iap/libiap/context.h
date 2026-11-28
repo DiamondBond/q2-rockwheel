@@ -109,6 +109,10 @@ struct IAPContext {
     /* notification data */
     struct _IAPNotifyState notification_data;
     uint8_t                notification_tick;
+    /* the TrackNewAudioAttributes awaiting its ack: its transaction ID, -1
+     * without them, and the 100 ms ticks it has waited */
+    int32_t audio_attrs_trans_id;
+    uint8_t audio_attrs_wait_ticks;
     /* _iap_send_hid_reports */
     uint8_t* hid_send_staging_buf;
     IAPBool  send_busy : 1;

@@ -31,6 +31,10 @@ yet:
   send
 - iap_platform_log_packet(): each packet as it is received whole and as it
   is sent, for Rockbox's accessory log
+- after PodBox (df287ce13f, 7299768e57): a cover transfer let go of however
+  it ends (a failed chunk, a records or cover request, CancelCommand, a new
+  identification); TrackNewAudioAttributes waited for only once sent, its
+  ack told by its transaction ID, and written off after a second
 
 libiap-sync.sh refuses to overwrite this directory while it differs from
 upstream at HEAD. To update libiap, port these changes onto the new
