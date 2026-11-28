@@ -43,7 +43,7 @@ def band(percent):
 
 
 # the screens: their size, the pane's first column
-SCREENS = {"": (320, 240, 160), "220x176": (220, 176, 110)}
+SCREENS = {"": (320, 240, 160), "220x176": (220, 176, 110), "375x320": (375, 320, 187)}
 
 
 def read_bmp(path):

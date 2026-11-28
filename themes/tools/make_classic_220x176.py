@@ -69,23 +69,28 @@ DISK_FILL = (round(128 * ABOUT_SCALE), round(11 * ABOUT_SCALE))
 GLYPHS = ("Ratings", "Stars", "Scrub Knob", "Scrub Hints", "Volume Left", "Volume Right")
 
 
-class Note(icons.Note):
-    """make_menu_icons.py's note, its numbers as much smaller as the cover is,
-    whole pixels where they are whole there"""
-    K = (ART[2] - ART[0]) / (icons.ART[2] - icons.ART[0])
-    W, H = round(72 * K), round(86 * K)
-    STEM = round(7 * K)
-    LEFT_STEM = round(22 * K)
-    RIGHT_STEM = W - STEM
-    BEAM_LEFT_TOP, BEAM_RIGHT_TOP = round(12 * K), 0.0
-    BEAM = 17.0 * K
-    HEAD_RX, HEAD_RY = 15.0 * K, 11.0 * K
-    HEAD_HALF_W = icons.math.hypot(HEAD_RX * icons.math.cos(icons.Note.HEAD_TILT),
-                                   HEAD_RY * icons.math.sin(icons.Note.HEAD_TILT))
-    HEAD_MEETS_STEM = (HEAD_RX ** 2 - HEAD_RY ** 2) * icons.math.sin(icons.Note.HEAD_TILT) \
-        * icons.math.cos(icons.Note.HEAD_TILT) / HEAD_HALF_W
-    HEADS = ((LEFT_STEM + STEM - HEAD_HALF_W, 74.0 * K), (W - HEAD_HALF_W, 71.0 * K))
-    SHEEN = (-12.0 * K, -62.0 * K, 108.0 * K)
+def scaled_note(side):
+    """make_menu_icons.py's note for a cover of that side, its numbers as much
+    smaller or larger as the cover is, whole pixels where they are whole there"""
+    class Note(icons.Note):
+        K = side / (icons.ART[2] - icons.ART[0])
+        W, H = round(72 * K), round(86 * K)
+        STEM = round(7 * K)
+        LEFT_STEM = round(22 * K)
+        RIGHT_STEM = W - STEM
+        BEAM_LEFT_TOP, BEAM_RIGHT_TOP = round(12 * K), 0.0
+        BEAM = 17.0 * K
+        HEAD_RX, HEAD_RY = 15.0 * K, 11.0 * K
+        HEAD_HALF_W = icons.math.hypot(HEAD_RX * icons.math.cos(icons.Note.HEAD_TILT),
+                                       HEAD_RY * icons.math.sin(icons.Note.HEAD_TILT))
+        HEAD_MEETS_STEM = (HEAD_RX ** 2 - HEAD_RY ** 2) * icons.math.sin(icons.Note.HEAD_TILT) \
+            * icons.math.cos(icons.Note.HEAD_TILT) / HEAD_HALF_W
+        HEADS = ((LEFT_STEM + STEM - HEAD_HALF_W, 74.0 * K), (W - HEAD_HALF_W, 71.0 * K))
+        SHEEN = (-12.0 * K, -62.0 * K, 108.0 * K)
+    return Note
+
+
+Note = scaled_note(ART[2] - ART[0])
 
 
 class Picture(icons.Picture):

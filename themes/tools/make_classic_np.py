@@ -19,7 +19,8 @@
 # (block()). A skin places nothing by what is shown, so each of these has
 # viewports of its own, named by what it holds: s<stars><format>, e,
 # b<speed><format>. The same in the iPod photo's skin,
-# themes/iClassic-Square/220x176, by its layout (PHOTO).
+# themes/iClassic-Square/220x176, by its layout (PHOTO), and the Shanling
+# Q2's, themes/iClassic-Square/375x320 (Q2).
 
 import os
 import struct
@@ -112,6 +113,16 @@ PHOTO = dict(
     MODE_W=16, MODE_H=17, MODE_GAP=3,
     MODES_FOOT=21,
 )
+# The Shanling Q2's 375x320: the Video's fonts and pitch beside a cover of
+# 168 px, 52 rows down, 20 in from the left as the column ends 20 from the
+# right, clear of the glass over the screen's corners; the battery's viewport
+# at 296
+Q2 = dict(VIDEO,
+          WPS=os.path.join(HERE, "..", "iClassic-Square", "375x320", ".rockbox", "wps",
+                           "iClassic-Square.wps"),
+          COVER_Y=52, COVER=168,
+          COL=200, COL_W=155,
+          BATTERY_RIGHT=320)
 STARS_ROWS = 13  # the small stars' row; their width is the Ratings picture's
 
 
@@ -274,7 +285,7 @@ def write():
 
 
 def main():
-    for layout in (VIDEO, PHOTO):
+    for layout in (VIDEO, PHOTO, Q2):
         use(layout)
         write()
 

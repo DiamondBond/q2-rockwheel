@@ -8,7 +8,8 @@
 # their alpha kept. Scrub Knob.bmp reads well on both, so it's copied. The same for the
 # iPod photo's 220x176 theme (themes/iClassic-Square/220x176, PHOTO below), whose light
 # one make_classic_220x176.py makes; its Now Playing modes are drawn in the dark one's
-# colours by make_classic_modes.py.
+# colours by make_classic_modes.py. And for the Shanling Q2's 375x320 (Q2), whose light
+# one make_classic_375x320.py makes.
 
 import os
 import re
@@ -70,6 +71,21 @@ PHOTO = screen(os.path.join(HERE, "..", "iClassic-Square", "220x176", ".rockbox"
                # Now Playing's modes drawn in the dark colours: glyph_pixel()'s mix
                # by luma would thin their smoothed edges
                DRAWN_MODES=True)
+# The Shanling Q2's 375x320, the Video's pictures on a larger screen
+# (make_classic_375x320.py); its status line's glyphs, light and dark, are the
+# Video's, which that script copies
+Q2 = screen(os.path.join(HERE, "..", "iClassic-Square", "375x320", ".rockbox"),
+            HEADER_HEIGHT=23,
+            BAR_X=58, BAR_Y=249, BAR_W=259, ART=(20, 52, 188, 220),
+            ART_REFLECTION_ROWS=22, LIGHT_REFLECTION="%Cr",
+            SKINS=("wps", "sbs"),
+            PANELS=VIDEO["PANELS"],
+            PANEL_X=187,
+            HEADER_GLYPHS=(),
+            GROUND_GLYPHS=("Stars", "Ratings", "Volume Left", "Volume Right", "Art Mask",
+                           "Scrub Hints", "Repeat Icon", "Shuffle Icon", "Status Shuffle Albums"),
+            COPIED=("Scrub Knob", "Disk Fill"),
+            DRAWN_MODES=False)
 
 
 def use(layout):
@@ -249,7 +265,7 @@ def dark_name(folder, name):
 
 
 def main():
-    for layout in (VIDEO, PHOTO):
+    for layout in (VIDEO, PHOTO, Q2):
         use(layout)
         os.makedirs(DARK, exist_ok=True)
         for name in SKINS:

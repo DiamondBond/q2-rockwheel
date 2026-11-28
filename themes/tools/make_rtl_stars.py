@@ -24,6 +24,8 @@ THEMES = (("Neo", ("Neo", "Neo-Dark")),
           ("Modern", ("Modern", "Modern-Dark")),
           ("iClassic-Square", ("iClassic-Square", "iClassic-Square-Dark")))
 SIZES = (".rockbox", os.path.join("220x176", ".rockbox"))
+# Classic's alone has the Shanling Q2's 375x320
+CLASSIC_SIZES = SIZES + (os.path.join("375x320", ".rockbox"),)
 PICTURES = ("Ratings", "Stars")
 
 
@@ -50,7 +52,7 @@ def main():
     check = sys.argv[1:] == ["--check"]
     stale = 0
     for theme, folders in THEMES:
-        for size in SIZES:
+        for size in CLASSIC_SIZES if theme == "iClassic-Square" else SIZES:
             for folder in folders:
                 where = os.path.join(ROOT, theme, size, "wps", folder)
                 for name in PICTURES:

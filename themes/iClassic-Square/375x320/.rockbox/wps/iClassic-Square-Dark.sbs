@@ -1,0 +1,145 @@
+# Made from the light theme by themes/tools/make_dark_theme.py
+# Theme: iClassic Square
+# By: Humberto Santana (humbertosantana@hotmail.com)
+# License: Creative Commons Attribution-Share Alike 3.0 (http://creativecommons.org/licenses/by-sa/3.0/)
+# A few elements derived from iLike Theme for 320x240 by Alan Brito, which was ported from the 176x132 version by H. Pearce
+# If used for other works, as per this license, please include the following Attribution Text: "Modified/Derived from iClassic Square theme for iPod Video (CC-BY-SA 3.0) by Humberto Santana"
+#
+# The Shanling Q2's 375x320 screen: RockWheel's 320x240 skin of the same name
+# (themes/iClassic-Square/.rockbox/wps) laid out for it, in the same fonts and
+# pictures (themes/tools/make_classic_375x320.py), with more rows and a wider
+# pane. The Q2's glass hides the screen's corners, a radius of about 80 px:
+# the status line's texts and glyphs stand 56 px in from either side, the
+# lists end at the row 288, and their text is further in (apps/gui/ui_theme.h).
+#
+# SBS File
+#
+%wd
+%Fl(2,14-Inter-SemiBold.fnt,512)
+%Fl(3,14-Inter-Bold.fnt,512)
+%?LW<%VI(wide)%?St(battery percentage)<%?nN<%Vd(ptitlewiden)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnightwide1i)|%Vd(pnightwide1)>|%?if(%bl, <, 20)<%Vd(pnightwide2i)|%?if(%bl, <, 100)<%Vd(pnightwide2)|%Vd(pnightwide)>>>|%Vd(ptitlewide)>%Vd(batwide)%Vd(ppctwide)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplaywide1i)|%Vd(pplaywide1)>|%?if(%bl, <, 20)<%Vd(pplaywide2i)|%?if(%bl, <, 100)<%Vd(pplaywide2)|%Vd(pplaywide)>>>|%?nN<%Vd(titlewiden)%Vd(nightwide)|%Vd(titlewide)>%Vd(batwide)%Vd(playwide)>|%VI(half)%?St(battery percentage)<%?nN<%Vd(ptn)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnight1i)|%Vd(pnight1)>|%?if(%bl, <, 20)<%Vd(pnight2i)|%?if(%bl, <, 100)<%Vd(pnight2)|%Vd(pnight)>>>|%Vd(pt)>%Vd(bat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)|%Vd(pplay1)>|%?if(%bl, <, 20)<%Vd(pplay2i)|%?if(%bl, <, 100)<%Vd(pplay2)|%Vd(pplay)>>>|%?nN<%Vd(tn)%Vd(night)|%Vd(t)>%Vd(bat)%Vd(play)>>
+# beside the main menu, its pane by the row selected: Settings or Extras, the
+# iPod and its disk; the rest, the song's cover, or the note in the backdrop
+# and under it the library's count or the track (no Photos on this screen)
+%?LW<|%?LS<%Vd(about)%?if(%nl, >, 15)<%Vd(longname)|%Vd(name)>|%Vd(about)%?if(%nl, >, 15)<%Vd(longname)|%Vd(name)>||%?C<%Vd(a)|%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>>>
+# the cover fills the pane, as on the Video: the screen's height, its middle
+# 188 columns. It is drawn from 66 columns before the pane, which are the
+# menu's, drawn after it
+%Cl(0,0,320,320,c,c)
+%Vl(a,121,0,254,320,-)
+%Cd
+%Vl(a,121,0,66,320,-)
+# the lists, under the status bar: half the width beside the pane, or a screen
+# that takes it all; eleven rows of one line, seven of two, the last clear of
+# the glass
+%Vi(wide,0,24,375,264,1)%Vf(F2F2F6)%Vb(121214)
+%Vi(half,0,24,187,264,1)%Vf(F2F2F6)%Vb(121214)
+
+# the status line 24 px high, as a stock 5G's (tools/make_classic_header.py):
+# its texts and glyphs in the middle of its gradient's 23 rows, over its line
+%Vl(t,56,4,87,14,3)%Vf(F2F2F6)
+# the title of the list; in the main menu the time
+%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%Vl(titlewide,56,4,205,14,3)%Vf(F2F2F6)
+%s%al%Lt
+# the same, shorter, beside the moon of Night Mode
+%Vl(tn,56,4,71,14,3)%Vf(F2F2F6)
+%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%Vl(titlewiden,56,4,199,14,3)%Vf(F2F2F6)
+%s%al%Lt
+# with Battery Percentage: the titles shorter by the level's box and its gap
+%Vl(pt,56,4,48,14,3)%Vf(F2F2F6)
+%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%Vl(ptitlewide,56,4,170,14,3)%Vf(F2F2F6)
+%s%al%Lt
+%Vl(ptn,56,4,32,14,3)%Vf(F2F2F6)
+%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%Vl(ptitlewiden,56,4,164,14,3)%Vf(F2F2F6)
+%s%al%Lt
+%xl(N,Status Night.bmp,0,0)
+%Vl(night,129,4,16,16,-)
+%xd(N)
+%Vl(nightwide,259,4,16,16,-)
+%xd(N)
+%Vl(pnight,93,4,16,16,-)
+%xd(N)
+%Vl(pnight2,99,4,16,16,-)
+%xd(N)
+%Vl(pnight2i,100,4,16,16,-)
+%xd(N)
+%Vl(pnight1,106,4,16,16,-)
+%xd(N)
+%Vl(pnight1i,107,4,16,16,-)
+%xd(N)
+%Vl(pnightwide,227,4,16,16,-)
+%xd(N)
+%Vl(pnightwide2,233,4,16,16,-)
+%xd(N)
+%Vl(pnightwide2i,234,4,16,16,-)
+%xd(N)
+%Vl(pnightwide1,240,4,16,16,-)
+%xd(N)
+%Vl(pnightwide1i,241,4,16,16,-)
+%xd(N)
+%xl(B,Status Battery.bmp,0,0,24)
+%Vl(bat,161,6,25,11,-)
+%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
+%Vl(ppct,125,4,32,14,3)%Vf(F2F2F6)
+%aR%?bl<|%bl%%>
+%Vl(ppctwide,260,4,32,14,3)%Vf(F2F2F6)
+%aR%?bl<|%bl%%>
+%Vl(batwide,296,6,25,11,-)
+%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
+%xl(h,Status Hold.bmp,0,1)
+%xl(P,Status Playing.bmp,0,0,4)
+# in Classic's colour, if it has one other than its blue
+%xA(P)
+%Vl(play,145,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(playwide,276,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+# with Battery Percentage the play glyph's ink ends 6 px before the level's first digit's
+# (half-covered columns), in every layout: a viewport for 100 %, 20-99 (2), 10-19 (2i), 2-9 and 0
+# (1), and 1 % (1i), a 1's ink starting a pixel further into its cell; the moon with it
+%Vl(pplay,109,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplay2,115,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplay2i,116,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplay1,122,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplay1i,123,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplaywide,244,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplaywide2,250,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplaywide2i,251,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplaywide1,257,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+%Vl(pplaywide1i,258,5,16,13,-)
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>>
+# Settings or Extras selected in the main menu: the iPod and its disk, as on a stock iPod
+%XS(About Backdrop.bmp)
+# A screen that takes the whole width
+%XW(Wide Backdrop.bmp)
+%Vl(about,187,0,188,320,-)
+%nu(34,214,128,11,Disk Fill.bmp)
+# the name given in Finder, in a smaller font if it wouldn't fit
+%Vl(name,195,57,172,24,1)%Vf(dde1e6)
+%s%ac%nn
+%Vl(longname,195,61,172,14,3)%Vf(dde1e6)
+%s%ac%nn
+%Vl(about,195,234,172,24,1)%Vf(eceef0)
+%s%ac%nf
+# nothing playing: the library under the note, as on a stock iPod
+%Vl(stopped,195,198,172,24,1)%Vf(ebeced)
+%ac%ns
+%Vl(normal,195,198,172,24,1)%Vf(ebeced)
+%t(6)%s%ac%?it<%it|%?fn<%fn|>>;%t(12)%ac%?it<%it|%?fn<%fn|>>
+%Vl(normal,195,227,172,14,2)%Vf(ebeced)
+%t(6)%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>;%t(6)%s%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>;%t(6)%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>
+%Vl(normal,195,243,172,14,2)%Vf(ebeced)
+%t(12)%ac%?fn<%?id<%id|%Sx(Unknown Album)>|>;%t(6)%s%ac%?fn<%?id<%id|%Sx(Unknown Album)>|>
