@@ -282,6 +282,11 @@
 
 #define IPOD_ACCESSORY_PROTOCOL
 #define HAVE_SERIAL
+#if !defined(SIMULATOR) && !defined(BOOTLOADER)
+/* The dock's accessory detect, read through the PCF's I2C, is polled from
+   the iAP thread to end a session when the accessory goes (iap-core.c) */
+#define HAVE_IAP_ACCESSORY_POLL
+#endif
 
 /* DMA is used only for reading on PP502x because although reads are ~8x faster
  * writes appear to be ~25% slower.

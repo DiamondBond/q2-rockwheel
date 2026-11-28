@@ -482,3 +482,7 @@ int ipod_rmt_tuner_get(int setting)
     }
     return val;
 }
+#ifndef HAVE_IAP_ACCESSORY_POLL
+            /* else the iAP thread's poll of the same reading ends the
+             * session, radio_present with it, once it has lasted */
+#endif

@@ -44,6 +44,9 @@
 #include "powermgmt.h"
 #include "usb.h"
 #include "acclog.h"
+#ifdef HAVE_IAP_ACCESSORY_POLL
+#include "adc.h"
+#endif
 #include "misc.h"
 
 #include "tuner.h"
@@ -586,6 +589,75 @@ static void iap_track_changed(unsigned short id, void *ignored)
     device.pb_track_changed = true;
 }
 
+#ifdef HAVE_IAP_ACCESSORY_POLL
+static void iap_start(void);
+
+/* Undock, after PodBox's 4866061c03 (from RockPod 951d17c057 by Nux Li):
+ * the accessory detect reads below 10 with an accessory in the dock, as
+ * ipod_remote_tuner.c reads it too, and a second above that ends the
+ * session, so the next accessory doesn't inherit its identification,
+ * lingoes, notifications or held button. The detect is behind the PCF's
+ * I2C, which takes a mutex, so it is read on the iAP thread, ten times a
+ * second (adc_read() reads the chip at most every 0.4 s). */
+static bool acc_plugged;
+static int acc_absent;
+
+static void iap_accessory_poll(void)
+{
+    if (adc_read(ADC_ACCESSORY) < 10)
+    {
+        if (!acc_plugged)
+            acclog_note("accessory in the dock");
+        acc_plugged = true;
+        acc_absent = 0;
+    }
+    else if (acc_plugged && ++acc_absent >= 10)
+    {
+        acc_plugged = false;
+        acclog_note("accessory gone from the dock: session reset");
+        iap_reset_state(IF_IAP_MP(0));
+    }
+}
+
+/* An accessory in the dock at boot that hasn't spoken two seconds later is
+ * sent RequestIdentify once. With the bit rate on auto, that goes at 19200
+ * baud, the remotes' rate, which stays set a second for the answer. */
+static long probe_at;       /* when to ask, 0 for not */
+static long probe_rate_end; /* when 19200 baud ends, 0 for not set */
+
+static void iap_probe(void)
+{
+    if (probe_rate_end
+        && (iap_rx_frames || TIME_AFTER(current_tick, probe_rate_end)))
+    {
+        /* an answer keeps the rate, as autobaud would have */
+        if (!iap_rx_frames)
+        {
+            acclog_note("no answer to RequestIdentify");
+            iap_bitrate_set(global_settings.serial_bitrate);
+        }
+        probe_rate_end = 0;
+    }
+
+    if (!probe_at || TIME_BEFORE(current_tick, probe_at))
+        return;
+    probe_at = 0;
+    if (iap_rx_frames || !acc_plugged)
+        return;
+
+    /* RequestIdentify */
+    static const unsigned char data[] = {0x00, 0x00};
+    acclog_note("an accessory in the dock since start has not spoken:"
+                " RequestIdentify");
+    if (global_settings.serial_bitrate == 0)
+    {
+        serial_bitrate(19200);
+        probe_rate_end = current_tick + HZ;
+    }
+    iap_send_pkt(data, sizeof(data));
+}
+#endif /* HAVE_IAP_ACCESSORY_POLL */
+
 /* Set up the needed infrastructure: the message queue and message
  * handler thread. This runs at boot, in thread context. The buffers and
  * the notification timer are set up later by iap_malloc(), on the iAP
@@ -611,6 +683,16 @@ void iap_setup(const int ratenum)
             panicf("Could not create iap thread");
         add_event(PLAYBACK_EVENT_TRACK_CHANGE, iap_track_changed);
         iap_started = true;
+#ifdef HAVE_IAP_ACCESSORY_POLL
+        /* An accessory in the dock at power on may have identified
+         * before the UART listened, and some only do so when powered:
+         * ask it again, see iap_probe() */
+        if (adc_read(ADC_ACCESSORY) < 10)
+        {
+            probe_at = current_tick + 2*HZ;
+            iap_start();
+        }
+#endif
     }
 
     /* Only now let the UART interrupt post to the queue */
@@ -1301,6 +1383,10 @@ void iap_periodic(void)
 
     if(!iap_setupflag) return;
 
+#ifdef HAVE_IAP_ACCESSORY_POLL
+    iap_accessory_poll();
+    iap_probe();
+#endif
 
     if (iap_rx_bad_sum != noted_bad_sum || iap_rx_too_long != noted_too_long
         || iap_rx_cut_off != noted_cut_off)
