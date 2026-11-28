@@ -12623,6 +12623,11 @@ void tagcache_reverse_scan(void)
 }
 #endif
 
+bool tagcache_search_would_wait(void)
+{
+    return read_lock > 0 || tc_stat.commit_step > 0;
+}
+
 bool tagcache_is_initialized(void)
 {
     return tc_stat.initialized;

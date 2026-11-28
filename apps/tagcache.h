@@ -216,6 +216,11 @@ void tagcache_search_finish(struct tagcache_search *tcs);
    waits for the holds (tagcache_prepare_shutdown()). */
 bool tagcache_hold(void);
 void tagcache_release(void);
+/* A search or a hold would wait now, a commit reading or writing the
+   database: for a thread that must answer at once, as an accessory's
+   requests over USB are, to answer that it is busy instead. Nothing is
+   waited for; a commit may still begin right after. */
+bool tagcache_search_would_wait(void);
 long tagcache_get_numeric(const struct tagcache_search *tcs, int tag);
 /* for a file of iTunesDB's whose own tags are empty */
 bool tagcache_fill_text(struct mp3entry *id3, const char *filename);
