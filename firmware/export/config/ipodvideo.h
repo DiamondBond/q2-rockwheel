@@ -255,11 +255,12 @@
 #define HAVE_HARDWARE_CLICK
 
 #ifndef BOOTLOADER
-/* Three thread slots more than the 17: those in use reach 17 in normal use,
-   the iAP thread made at boot among them, and 18 with a voice file as well;
-   a thread that can't be made costs MP3 playback, Cover Flow or USB's
+/* Four thread slots more than the 17: those in use reach 17 in normal use,
+   the serial iAP thread made at boot among them, 18 once a car or dock over
+   USB was used (its iAP worker, usbstack/usb_iap.c) and 19 with a voice file
+   as well; a thread that can't be made costs MP3 playback, Cover Flow or USB's
    write-behind */
-#define TARGET_EXTRA_THREADS 3
+#define TARGET_EXTRA_THREADS 4
 #endif
 
 /* define this if the device has larger sectors when accessed via USB */

@@ -894,6 +894,13 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             iap_load_playlist_ui();
             return SYS_IAP_LOAD_PLAYLIST;
 #endif
+#ifdef USB_ENABLE_IAP
+        /* a car or dock over USB asked for the music: resumed here, as the
+           list to resume is the UI's to load */
+        case SYS_IAP_USB_RESUME:
+            iap_usb_resume_ui();
+            return SYS_IAP_USB_RESUME;
+#endif
 #ifdef HAVE_HOTSWAP_STORAGE_AS_MAIN
         case SYS_FS_CHANGED:
         {

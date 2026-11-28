@@ -21,10 +21,13 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-struct IAPAllocResult {
-    void* ptr;
-    int   handle;
-};
-
-bool iap_alloc_buffer(size_t size, struct IAPAllocResult* result);
-bool iap_alloc_usb_send_buffer(size_t size, struct IAPAllocResult* result);
+/* The USB iAP's memory for a session, all of it static (buffer.c): nothing
+ * is allocated as a car or dock connects, which it may do while music
+ * plays. libiap's buffers come from here through iap_platform_malloc(),
+ * taken back whole as the next session begins. */
+void  iap_arena_reset(void);
+/* size bytes, or NULL past the arena; uncached for the USB controller to
+ * read by DMA, 32-byte aligned */
+void* iap_arena_alloc(size_t size, bool uncached);
+/* a packet of silence for the audio stream, AS_PACKET_SIZE bytes, uncached */
+void* iap_silent_packet(void);

@@ -21,6 +21,21 @@ void iap_on_play_status(int status /* AUDIO_STATUS_* */);
 void iap_on_volume(int volume);
 void iap_on_shuffle_state(int state); /* SHUFFLE_OFF, _SONGS, _ALBUMS */
 void iap_on_repeat_state(int state);
+
+/* What drives the iPod over USB iAP, for the UI to read: nothing, a host
+ * that chose the iAP configuration (a car, a dock), or one that has
+ * identified itself over iAP as an accessory, as a car's head unit does
+ * before it browses and plays. */
+enum iap_usb_state {
+    IAP_USB_NONE = 0,
+    IAP_USB_CONFIGURED,
+    IAP_USB_IDENTIFIED,
+};
+enum iap_usb_state iap_usb_state(void);
+
+/* SYS_IAP_USB_RESUME, on the UI thread: the music the accessory asked to
+ * play resumed where it was, nothing shown (usb_iap.c) */
+void iap_usb_resume_ui(void);
 #else
 static inline void iap_on_track_time_position(uint32_t pos_ms) {
     (void)pos_ms;

@@ -17,7 +17,6 @@
  * KIND, either express or implied.
  *
  ****************************************************************************/
-#include "core_alloc.h"
 #include "pcm-internal.h"
 #include "pcm_sampr.h"
 #include "pcm_sink.h"
@@ -38,13 +37,13 @@ static unsigned long samprs[] = {
 };
 
 struct StagingBuffer {
-    struct IAPAllocResult buf;
-    uint16_t              cursor;
+    uint8_t* ptr;
+    uint16_t cursor;
 };
-static struct StagingBuffer staging_buffers[USB_BATCH_SLOTS + 1]; /* +1 for silent buffer */
+static struct StagingBuffer staging_buffers[USB_BATCH_SLOTS];
 static int                  staging_buffer_index;
-
-#define zero_buffer (staging_buffers[USB_BATCH_SLOTS])
+/* sent while there is nothing to play or the rate is changing (buffer.c) */
+static const uint8_t*       silent_packet;
 
 /* Audio packets served from SDRAM were lost on the isochronous endpoint far
  * more often under codec and disk load, the controller fetching each one by
@@ -137,7 +136,7 @@ static void batch_get_more(const void** ptr, size_t* len) {
 
 start:
     if(exhausted || cur_freq != set_freq) {
-        *ptr = zero_buffer.buf.ptr;
+        *ptr = silent_packet;
         *len = packet_size;
         packet_count = (packet_count + 1) % 10;
         return;
@@ -160,7 +159,7 @@ start:
     /* fill this single packet */
     struct StagingBuffer* stage = &staging_buffers[staging_buffer_index];
     const size_t          copy  = MIN(packet_size - stage->cursor, pulled_buf_size - pulled_buf_cursor);
-    memcpy(stage->buf.ptr + stage->cursor, pulled_buf + pulled_buf_cursor, copy);
+    memcpy(stage->ptr + stage->cursor, pulled_buf + pulled_buf_cursor, copy);
     pulled_buf_cursor += copy;
     stage->cursor += copy;
 #define AUDIO_STAT 0
@@ -169,7 +168,7 @@ start:
     static int sample;
 #endif
     if(stage->cursor == packet_size) {
-        *ptr                 = stage->buf.ptr;
+        *ptr                 = stage->ptr;
         *len                 = stage->cursor;
         stage->cursor        = 0;
         staging_buffer_index = (staging_buffer_index + 1) % USB_BATCH_SLOTS;
@@ -243,17 +242,11 @@ bool iap_audio_init(void) {
     check_act(usb_drv_batch_init(AS_EP_IN, batch_get_more) == 0, return false);
 
     for(size_t i = 0; i < USB_BATCH_SLOTS; i += 1) {
-        staging_buffers[i].buf.ptr = staging_iram[i];
-        staging_buffers[i].cursor  = 0;
+        staging_buffers[i].ptr    = staging_iram[i];
+        staging_buffers[i].cursor = 0;
     }
-    check_act(iap_alloc_usb_send_buffer(AS_PACKET_SIZE, &zero_buffer.buf), {
-        usb_drv_batch_deinit();
-        return false;
-    });
-    zero_buffer.cursor   = 0;
     staging_buffer_index = 0;
-
-    memset(zero_buffer.buf.ptr, 0, AS_PACKET_SIZE);
+    silent_packet        = iap_silent_packet();
 
     set_freq         = -1;
     cur_freq         = -2; /* something <0 && !=set_freq */
@@ -267,8 +260,6 @@ bool iap_audio_init(void) {
 
 bool iap_audio_deinit(void) {
     check_act(usb_drv_batch_deinit() == 0, );
-    core_free(zero_buffer.buf.handle);
-    zero_buffer.buf.ptr = NULL;
     return true;
 }
 
