@@ -347,7 +347,7 @@ void iap_handlepkt_mode7(const unsigned int len, const unsigned char *inbuffer)
             /* Returns Frequency set and RSSI Power Levels
              * These are sent as is to rmt_tuner_freq() in
              * ../firmware/drivers/tuner/ipod_remote_tuner.c,
-             * which reads bytes 2-6 */
+             * which reads bytes 1-6 */
             CHECKLEN(7);
             rmt_tuner_freq(len, inbuffer);
             break;

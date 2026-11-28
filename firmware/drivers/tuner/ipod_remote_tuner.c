@@ -39,8 +39,9 @@ static int mono_mode = -1, old_band = -1;
 int radio_present = 0;
 
 static int tuner_frequency = 0; /* the remote's last answer */
-/* what the remote was last sent or answered: a set is sent unless it is
- * that, as an answer may come up to 0.4 s after its set */
+/* what the remote was last sent, or found by a seek: a set is sent unless
+ * it is that, as an answer may come up to 0.4 s after its set, and a late
+ * answer to an earlier set doesn't change it */
 static int sent_freq = 0;
 static int tuner_signal_power = 0;
 static bool radio_tuned = false;
@@ -92,7 +93,9 @@ void rmt_tuner_freq(unsigned int len, const unsigned char *buf)
     }
 
     tuner_frequency = khz *1000 ;
-    sent_freq = tuner_frequency;
+    /* TunerSeekDone: the seek moved it, with no set */
+    if (buf[1] == 0x13)
+        sent_freq = tuner_frequency;
     radio_tuned = true;
     rmt_tuner_signal_power(buf[6]);
 }
