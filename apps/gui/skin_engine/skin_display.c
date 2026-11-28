@@ -1752,6 +1752,9 @@ void wps_draw_image(struct gui_wps *gwps, struct gui_img *img,
 #ifdef UI_220X176
 /* the iPod photo's Now Playing shows 96 and Finder's 140 at the most */
 #define ART_KEPT_SIZE   140
+#elif defined(UI_375X320)
+/* the Shanling Q2's album art view shows Finder's 200 scaled to 264 */
+#define ART_KEPT_SIZE   264
 #else
 #define ART_KEPT_SIZE   200
 #endif
