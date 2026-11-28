@@ -135,17 +135,19 @@ const unsigned char * const byte_units[] =
 const unsigned char * const * const kibyte_units = &byte_units[1];
 
 /* units used with format_time_auto, option_select.c->option_get_valuestring(),
-   read with unit_string(): the time units, ms to hr, are the menu language's
-   phrases */
+   read with unit_string(): those a language may write in its own letters are
+   the menu language's phrases. No setting shows per sec, MB or kb/s (only
+   spoken, talk.c); % is the same in every language, and the peak meter's
+   units/10ms is in none of RockWheel's menus */
 static const unsigned char * const unit_strings_core[] =
 {
     [UNIT_INT] = "",    [UNIT_MS]  = ID2P(LANG_UNIT_MS),
     [UNIT_SEC] = ID2P(LANG_UNIT_SEC), [UNIT_MIN] = ID2P(LANG_UNIT_MIN),
-    [UNIT_HOUR]= ID2P(LANG_UNIT_HOUR), [UNIT_KHZ] = "kHz",
-    [UNIT_DB]  = "dB",  [UNIT_PERCENT] = "%",
-    [UNIT_MAH] = "mAh", [UNIT_PIXEL] = "px",
+    [UNIT_HOUR]= ID2P(LANG_UNIT_HOUR), [UNIT_KHZ] = ID2P(LANG_UNIT_KHZ),
+    [UNIT_DB]  = ID2P(LANG_UNIT_DB),  [UNIT_PERCENT] = "%",
+    [UNIT_MAH] = ID2P(LANG_UNIT_MAH), [UNIT_PIXEL] = ID2P(LANG_UNIT_PX),
     [UNIT_PER_SEC] = "per sec",
-    [UNIT_HERTZ] = "Hz",
+    [UNIT_HERTZ] = ID2P(LANG_UNIT_HZ),
     [UNIT_MB]  = "MB",  [UNIT_KBIT]  = "kb/s",
     [UNIT_PM_TICK] = "units/10ms",
 };

@@ -24459,3 +24459,73 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_UNIT_MAH
+  desc: the unit after a battery's capacity in a setting's value, as Settings > General > Battery Capacity shows it (1000 mAh): milliampere-hours as the language writes their symbol; short, as the value goes beside its setting's name on the iPod photo's rows of one line. Right-to-left languages keep mAh: the value is drawn number first, and a unit in their own letters would be read before it
+  user: core
+  <source>
+    *: "mAh"
+  </source>
+  <dest>
+    *: "мА·год"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_KHZ
+  desc: the unit after a frequency of kilohertz in a setting's value (44.1 kHz): the language's own symbol for kilohertz; right-to-left languages keep kHz, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "kHz"
+  </source>
+  <dest>
+    *: "кГц"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_HZ
+  desc: the unit after a frequency of hertz in a setting's value (700 Hz): the language's own symbol for hertz, as in LANG_UNIT_KHZ; right-to-left languages keep Hz, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "Hz"
+  </source>
+  <dest>
+    *: "Гц"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_DB
+  desc: the unit after a level of decibels in a setting's value (-3 dB): the language's own symbol for decibels; right-to-left languages keep dB, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "dB"
+  </source>
+  <dest>
+    *: "дБ"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_PX
+  desc: the unit after a length of pixels in a setting's value (6 px): the language's own short abbreviation for pixels; right-to-left languages keep px, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "px"
+  </source>
+  <dest>
+    *: "пкс"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
