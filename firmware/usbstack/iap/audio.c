@@ -18,6 +18,8 @@
  *
  ****************************************************************************/
 #include "pcm-internal.h"
+#include "pcm.h"
+#include "pcm_mixer.h"
 #include "pcm_sampr.h"
 #include "pcm_sink.h"
 #include "system.h"
@@ -80,27 +82,64 @@ static void sink_set_freq(uint16_t freq) {
     _iap_release_ctx();
 }
 
+/* The rates the accessory takes, from its list (iap_platform_on_acc_samprs_received()).
+ * A second list, after the accessory identified again, may come with this
+ * sink already playing: then the rate played is kept, at its index in the
+ * new list, and announced again, as the packets are sized by the index;
+ * left at the old index, they were sized for another rate, set back to the
+ * list's first. A rate the new list lacks gives way to the built-in sink
+ * until the caller switches back, so that the mixer takes one of the new
+ * list (after PodBox df287ce13f A-2.7). */
 void iap_audio_configure_samprs(uint8_t sampr_mask) {
-    size_t count = 0;
+    unsigned long list[ARRAYLEN(samprs)];
+    size_t        count = 0;
     if(sampr_mask & IAP_SAMPR_BIT_48) {
-        samprs[count++] = SAMPR_48;
+        list[count++] = SAMPR_48;
     }
     if(sampr_mask & IAP_SAMPR_BIT_44) {
-        samprs[count++] = SAMPR_44;
+        list[count++] = SAMPR_44;
     }
     if(sampr_mask & IAP_SAMPR_BIT_32) {
-        samprs[count++] = SAMPR_32;
+        list[count++] = SAMPR_32;
     }
     if(count == 0) {
-        samprs[0] = SAMPR_48;
-        samprs[1] = SAMPR_44;
-        samprs[2] = SAMPR_32;
-        count     = 3;
+        list[0] = SAMPR_48;
+        list[1] = SAMPR_44;
+        list[2] = SAMPR_32;
+        count   = 3;
     }
+
+    const bool   in_use = pcm_current_sink() == PCM_SINK_IAP;
+    const size_t playing = iap_pcm_sink.configured_freq;
+    int          keep    = -1; /* the rate played, at its index in list */
+    if(in_use && playing < iap_pcm_sink.caps.num_samprs) {
+        for(size_t i = 0; i < count; i += 1) {
+            if(list[i] == samprs[playing]) {
+                keep = i;
+            }
+        }
+    }
+    if(in_use && keep < 0) {
+        mixer_switch_sink(PCM_SINK_BUILTIN);
+    }
+
+    /* the packets are sized from these in the USB interrupt */
+    const int oldlevel = disable_irq_save();
+    memcpy(samprs, list, count * sizeof(list[0]));
     iap_pcm_sink.caps.num_samprs   = count;
     iap_pcm_sink.caps.default_freq = 0;
-    set_freq                       = 0;
-    cur_freq                       = 0;
+    set_freq                       = keep >= 0 ? keep : 0;
+    cur_freq                       = set_freq;
+    if(keep >= 0) {
+        iap_pcm_sink.pending_freq    = keep;
+        iap_pcm_sink.configured_freq = keep;
+    }
+    restore_irq(oldlevel);
+
+    track_attrs_sent = false;
+    if(keep >= 0) {
+        sink_set_freq(keep); /* told to the accessory again */
+    }
 }
 
 static size_t calc_packet_size(uint8_t cur_sampr, uint8_t packet_count) {

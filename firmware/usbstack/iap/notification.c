@@ -17,8 +17,6 @@
  * KIND, either express or implied.
  *
  ****************************************************************************/
-#include "playback.h"
-
 #include "iap-usb.h"
 #include "libiap/iap.h"
 #include "platform.h"
@@ -35,33 +33,18 @@ void iap_on_track_time_position(uint32_t pos_ms) {
     iap_notify_track_time_position(ctx, pos_ms);
 }
 
+/* Called at the track change (audio_playlist_track_change()), and for a
+ * track that wasn't buffered ahead again once it is (audio_finish_load_track(),
+ * track_ready), its cover with it. The index is told at the change itself:
+ * waiting for a cover the new track hasn't, as a gapless change to it never
+ * calls again, left the car showing the track before (RodBox 639bf122ed's
+ * idea). Told again once loaded, so a car asks for the cover then. */
 void iap_on_track_playback_index(uint32_t index, bool track_ready) {
+    (void)track_ready;
     if(!iap_initialized) {
         return;
     }
-
     struct IAPContext* ctx = _iap_acquire_ctx(false);
-
-    if(track_ready) {
-        /* called from from audio_finish_load_track() */
-        goto notify;
-    }
-
-    /* called from audio_playlist_track_change() */
-    struct Platform* plt = ctx->platform;
-    if(plt->aa_slot < 0) {
-        goto notify;
-    }
-    if(playback_current_aa_hid(plt->aa_slot) >= 0) {
-        /* artwork ready, maybe preloaded track */
-        goto notify;
-    } else {
-        /* artwork not ready, maybe after a playlist jump.
-         * in this case, we will be called again from audio_finish_load_track(),
-         * with track_ready == true. */
-        return;
-    }
-notify:
     iap_notify_track_playback_index(ctx, index);
 }
 
