@@ -509,6 +509,15 @@ void list_draw_hint(struct screen *display, struct viewport *band,
     }
     if (!text || !*text || font < 0)
         return;
+#ifdef UI_375X320
+    /* its top a rule a shade darker than the band: a group's bar, the same
+       grey, may end right above it */
+    const unsigned band_colour = ui_colour(UI_COLOUR_HINT_BAND);
+    display->set_foreground(LCD_RGBPACK(MAX(RGB_UNPACK_RED(band_colour) - 0x12, 0),
+                                        MAX(RGB_UNPACK_GREEN(band_colour) - 0x12, 0),
+                                        MAX(RGB_UNPACK_BLUE(band_colour) - 0x12, 0)));
+    display->hline(0, band->width - 1, 0);
+#endif
     if (ui_metric(UI_METRIC_HINT_RULE))
     {
         display->set_foreground(ui_colour(UI_COLOUR_SEARCH_RULE));
@@ -682,29 +691,30 @@ void list_draw(struct screen *display, struct gui_synclist *list)
             hint = NULL;
             draw_lines = list_text_vp->height / list->line_height[screen];
         }
-#ifdef UI_375X320
-        /* Classic's lists end short of the screen's foot, their text clear of
-           the glass: the band goes on to the foot under it, under the
-           scrollbar's foot too, and goes from there with the hint */
-        struct viewport foot = *parent;
-        foot.y = parent->y + parent->height;
-        foot.height = LCD_HEIGHT - foot.y;
-        if (foot.height > 0)
-        {
-            if (hint)
-            {
-                band.height += foot.height;
-                list_draw_hint(display, &foot, NULL, 0);
-            }
-            else
-            {
-                display->set_viewport(&foot);
-                display->clear_viewport();
-            }
-            display->set_viewport(parent);
-        }
-#endif
     }
+#ifdef UI_375X320
+    /* Classic's lists end short of the screen's foot, their text clear of
+       the glass: a hint's band goes on to the foot under it, under the
+       scrollbar's foot too, and goes from there with the hint; any other
+       list has its ground there, over what a list before left */
+    struct viewport foot = *parent;
+    foot.y = parent->y + parent->height;
+    foot.height = LCD_HEIGHT - foot.y;
+    if (foot.height > 0)
+    {
+        if (hint)
+        {
+            band.height += foot.height;
+            list_draw_hint(display, &foot, NULL, 0);
+        }
+        else
+        {
+            display->set_viewport(&foot);
+            display->clear_viewport();
+        }
+        display->set_viewport(parent);
+    }
+#endif
 
     linedes.height = list->line_height[screen];
     const int row_text_dy = screen == SCREEN_MAIN ? ui_metric(UI_METRIC_ROW_TEXT_DY) : 0;
