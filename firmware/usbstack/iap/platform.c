@@ -922,11 +922,26 @@ static bool start_at(int start) {
 }
 
 /* The queue made of what add() gives, a song's path each time, NULL at the
- * list's end, nothing changed before its first song; finish() lets go of
- * what add() read, before the music starts */
-static bool queue_new(const char* (*add)(void* data), void (*finish)(void), void* data, int start) {
+ * list's end; rewind() takes it back to its start, finish() lets go of what
+ * add() read, before the music starts. The list is gone through once first,
+ * with the user's queue left as it is: a list that can't be read, or a car
+ * that has gone meanwhile, as that pass yields, changes nothing. The queue
+ * is then replaced, its inserts stopped if the car goes during them; there
+ * is no copy of the old queue to put back then. */
+static bool queue_new(const char* (*add)(void* data), bool (*rewind)(void* data), void (*finish)(void), void* data, int start) {
+    int songs = 0;
+    while(add(data) != NULL) {
+        songs += 1;
+        if((songs & 63) == 0 && !job_live()) {
+            break;
+        }
+    }
+    if(songs == 0 || !job_live() || !rewind(data)) {
+        finish();
+        return false;
+    }
     const char* path = add(data);
-    if(path == NULL || !job_live() || playlist_create(NULL, NULL) == -1) {
+    if(path == NULL || playlist_create(NULL, NULL) == -1) {
         finish();
         return false;
     }
@@ -937,7 +952,7 @@ static bool queue_new(const char* (*add)(void* data), void (*finish)(void), void
         return false;
     }
     int inserted = 0;
-    for(; path != NULL; path = add(data)) {
+    for(; path != NULL && job_live(); path = add(data)) {
         if(playlist_insert_context_add(&pl_ctx, path) < 0) {
             break;
         }
@@ -954,11 +969,21 @@ static bool queue_new(const char* (*add)(void* data), void (*finish)(void), void
 
 #ifdef HAVE_TAGCACHE
 struct db_add {
-    int      n;     /* an album's songs in the region, or -1 for a walk */
-    int      i;
-    uint32_t skip;  /* a walk's songs passed over first */
-    int      max;
+    int                          n;    /* an album's songs in the region, or -1 for a walk */
+    int                          i;
+    uint32_t                     skip; /* a walk's songs passed over first */
+    int                          max;
+    const struct IAPDBSelection* sel;  /* a walk's */
 };
+
+static bool db_add_rewind(void* data) {
+    struct db_add* d = data;
+    d->i             = 0;
+    if(d->n >= 0) {
+        return true; /* the album's songs stay in the region */
+    }
+    return !tagcache_search_would_wait() && walk_open(d->sel, tag_title, d->sel->kind);
+}
 
 static const char* db_add_next(void* data) {
     struct db_add* d = data;
@@ -991,7 +1016,7 @@ static const char* db_add_next(void* data) {
  * order, the selection's as it lists them from the start, all of the songs
  * from the one chosen, as many as DB_LIST_MAX_ALL */
 static bool play_db_list(const struct IAPDBSelection* sel, uint32_t start_idx) {
-    struct db_add d = {.n = -1, .i = 0, .skip = 0, .max = DB_LIST_MAX};
+    struct db_add d = {.n = -1, .i = 0, .skip = 0, .max = DB_LIST_MAX, .sel = sel};
     int           start;
     bool          ok = false;
     if(sel->album_seek >= 0 && album_songs(sel, &d.n) == DB_OK) {
@@ -1007,7 +1032,7 @@ static bool play_db_list(const struct IAPDBSelection* sel, uint32_t start_idx) {
         d.max  = filtered ? DB_LIST_MAX : DB_LIST_MAX_ALL;
         start  = filtered ? (int)start_idx : 0;
     }
-    ok = queue_new(db_add_next, cursor_close, &d, start);
+    ok = queue_new(db_add_next, db_add_rewind, cursor_close, &d, start);
     return ok;
 }
 #endif /* HAVE_TAGCACHE */
@@ -1015,6 +1040,12 @@ static bool play_db_list(const struct IAPDBSelection* sel, uint32_t start_idx) {
 struct pl_add {
     char dir[MAX_PATH];
 };
+
+static bool pl_add_rewind(void* data) {
+    (void)data;
+    plcur.next_song = 0;
+    return lseek(plcur.fd, 0, SEEK_SET) == 0;
+}
 
 static const char* pl_add_next(void* data) {
     struct pl_add* d = data;
@@ -1042,7 +1073,7 @@ static bool play_playlist_file(struct Platform* plt, uint32_t pl_idx, int start)
     }
     plcur.pl_idx    = pl_idx;
     plcur.next_song = 0;
-    const bool ok   = queue_new(pl_add_next, plcur_close, &d, start);
+    const bool ok   = queue_new(pl_add_next, pl_add_rewind, plcur_close, &d, start);
     if(ok) {
         plt->last_playlist_idx = pl_idx;
     }
@@ -2129,13 +2160,14 @@ static void resume_request(struct Platform* plt, const struct IAPPlatformPending
 /* Resume Playback's steps, as root_menu.c takes them, without its screen:
  * the list it would load, its songs gone since checked
  * (playlist_check_resume()), and the song to resume found again by its name's
- * CRC (playlist_resume_track()). Loaded quietly, as the boot and Updating
- * Library preload it; one too long for that 5 s, loaded as Resume Playback
- * loads it, with its progress shown, rather than never resumed from the
- * car. The car gone meanwhile, nothing starts. */
+ * CRC (playlist_resume_track()). Loaded quietly only, as the boot and
+ * Updating Library preload it: a list too long for that load's 5 s isn't
+ * resumed from the car (noted in the accessory log), as the shown load reads
+ * the keys and passes system events on, a car's next Play among them, into
+ * a load of the list it is loading. The car gone meanwhile, nothing starts. */
 void iap_usb_resume_ui(void) {
-    if(!resume_wanted) {
-        return; /* given up, or done */
+    if(!resume_wanted || resume_running) {
+        return; /* given up, done, or this one's own, nested */
     }
     resume_wanted      = false;
     resume_running     = true;
@@ -2143,16 +2175,13 @@ void iap_usb_resume_ui(void) {
     bool           ok  = true;
     const int      st  = audio_status();
     if(!(st & AUDIO_STATUS_PLAY)) {
-        int loaded = -1;
-        if(playlist_resumed() || playlist_preload()) {
-            loaded = 0;
-        } else if(iap_session_live(gen) && file_exists(PLAYLIST_CONTROL_FILE)) {
-            loaded = playlist_resume();
-        }
-        if(loaded >= 0) {
+        const bool loaded = playlist_resumed() || playlist_preload();
+        if(loaded) {
             playlist_check_resume();
+        } else if(file_exists(PLAYLIST_CONTROL_FILE)) {
+            acclog_note("iap: the list to resume not loaded quietly (over 5 s, or unreadable): not resumed");
         }
-        ok = loaded != -1 && playlist_amount() > 0 && iap_session_live(gen);
+        ok = loaded && playlist_amount() > 0 && iap_session_live(gen);
         if(ok) {
             if(global_status.resume_index != -1) {
                 playlist_resume_track(global_status.resume_index, global_status.resume_crc32, global_status.resume_elapsed,
@@ -2165,6 +2194,7 @@ void iap_usb_resume_ui(void) {
         audio_resume();
     }
     resume_running = false;
+    resume_wanted  = false; /* a request made meanwhile is answered by this one */
     resume_result  = ok ? 1 : -1;
     iap_worker_wake();
 }
@@ -2257,7 +2287,8 @@ void iap_platform_after_event(struct IAPContext* iap_ctx) {
         }
         /* else answered as the music starts, by sink_play() */
     }
-    /* not while the UI thread loads the list, which may take longer */
+    /* not while the UI thread loads the list: its 5 s, and the dircache's
+     * wait at boot */
     if(plt->control_pending && !resume_running && TIME_AFTER(current_tick, plt->control_pending_tick + PENDING_TIMEOUT)) {
         resume_wanted = false;
         pending_answer(iap_ctx, (audio_status() & AUDIO_STATUS_PLAY) != 0);

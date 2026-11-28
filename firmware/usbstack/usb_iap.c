@@ -528,7 +528,14 @@ static void NORETURN_ATTR iap_worker(void) {
              * another configuration was chosen first: told only between the
              * worker's steps, so none of its writes, the playlist's control
              * file's, goes on under the handover, and none is made until the
-             * disk is back. The wakes meanwhile are of no session. */
+             * disk is back. The wakes meanwhile are of no session.
+             * The handover waits for this, with no time limit
+             * (usb_request_exclusive_storage()): a step waiting on the
+             * playlist's lock, held by a shown Resume Playback that is
+             * itself in the USB screen, holds the mount until unplugged. That
+             * needs Resume Playback pressed on the iPod while a car polls,
+             * then a computer within its load; a write under the handover
+             * would be worse. */
             usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
             usb_wait_for_disconnect(&worker_queue);
         }
