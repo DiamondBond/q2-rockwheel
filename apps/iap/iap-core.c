@@ -1459,6 +1459,9 @@ void iap_periodic(void)
         noted_bad_sum = iap_rx_bad_sum;
         noted_too_long = iap_rx_too_long;
         noted_cut_off = iap_rx_cut_off;
+        /* frames, if none came whole: an accessory spoke, and the log, with
+         * the boot probe's notes, is written */
+        acclog_mark();
         acclog_note("serial since start: %u frames taken; thrown away: %u"
                     " bad checksum, %u too long, %u cut off", iap_rx_frames,
                     noted_bad_sum, noted_too_long, noted_cut_off);
