@@ -3253,10 +3253,12 @@ const struct settings_list settings[] = {
 #endif
 #ifdef HAVE_CAR_SETTING
     /* Settings > Car, under General: Standard (iAP), iPhone Mode (iAP 2) for
-       cars that take only an iPhone, its memory taken as it is chosen and
-       given back as it is left, or USB Drive, the iPod a USB drive to a
-       car (usb_iap2.h) */
-    CHOICE_SETTING(0, car_mode, LANG_CAR, CAR_MODE_IAP, "car",
+       cars that take only an iPhone, its memory taken when it is chosen and
+       given back when another value is, or USB Drive, the iPod a USB drive
+       to a car (usb_iap2.h). Applied only when a value is chosen, not as the
+       cursor passes over it: iPhone Mode takes memory and builds a table. */
+    CHOICE_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED,
+                   car_mode, LANG_CAR, CAR_MODE_IAP, "car",
                    "iap,iap2,usb drive", car_mode_setting, CAR_MODES,
                    ID2P(LANG_CAR_STANDARD), ID2P(LANG_CAR_IPHONE),
                    ID2P(LANG_CAR_USB_DRIVE)),

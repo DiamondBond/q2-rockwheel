@@ -765,7 +765,7 @@ static void play_job(unsigned int gen)
     struct playlist_insert_context c;
 
     /* not to wait for a commit, as after a sync at Updating Library: the car's
- * reports wait meanwhile */
+       reports wait meanwhile */
     if (tagcache_search_would_wait() || !tagcache_search(tcs, tag_filename))
     {
         iap2_log("iap2 play refused: the database is busy");
