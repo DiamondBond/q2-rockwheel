@@ -702,12 +702,15 @@ static void iap_probe(void)
 }
 #endif /* HAVE_IAP_ACCESSORY_POLL */
 
-/* Between a long reply's records: true once it must stop. The accessory
- * left the dock, which is polled here every 100 ms, as iap_periodic()
- * can't while the reply holds the thread; or USB waited for this thread,
- * whose connect is then answered, after which the disk is the computer's
- * and records would be made of failed reads. After PodBox's
- * iap_reply_must_stop() (df287ce13f). */
+/* Between a long reply's records, or in a long wait: true once it must
+ * stop. The accessory left the dock, which is polled here every 100 ms, as
+ * iap_periodic() can't while the handler holds the thread; or USB waited
+ * for this thread, whose connect is then answered, after which the disk is
+ * the computer's and records would be made of failed reads. True from then
+ * until the next packet is handled, for the handler's outer loops too.
+ * After PodBox's iap_reply_must_stop() (df287ce13f). */
+static bool reply_stopped;
+
 bool iap_reply_must_stop(void)
 {
     bool gone = false;
@@ -720,7 +723,9 @@ bool iap_reply_must_stop(void)
         gone = iap_accessory_poll();
     }
 #endif
-    return iap_answer_usb() || gone;
+    if (iap_answer_usb() || gone)
+        reply_stopped = true;
+    return reply_stopped;
 }
 
 /* Set up the needed infrastructure: the message queue and message
@@ -1217,7 +1222,9 @@ bool iap_wait_resume_playlist(long timeout)
             break;
         }
         sleep(HZ/20);
-        iap_answer_usb();
+        /* the accessory gone, or the computer given the disk */
+        if (iap_reply_must_stop())
+            break;
     }
     return resume_load_state == RESUME_DONE;
 }
@@ -2178,6 +2185,7 @@ void iap_handlepkt(void)
             unsigned char mode = *(iap_rxstart+2);
 
             acclog_packet(ACCLOG_IN, ACCLOG_SERIAL, iap_rxstart+2, length);
+            reply_stopped = false;
             switch (mode) {
             case 0: iap_handlepkt_mode0(length, iap_rxstart+2); break;
 #ifdef HAVE_LINE_REC

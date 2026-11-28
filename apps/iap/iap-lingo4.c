@@ -120,6 +120,10 @@ static bool load_resume_playlist(const unsigned int cmd)
 
     for (i = 0; i < 3; i++)
     {
+        /* not for an accessory gone meanwhile, or once the computer has
+         * the disk (iap_wait_resume_playlist()) */
+        if (iap_reply_must_stop())
+            return false;
         /* asks again if the UI thread didn't take the request */
         iap_load_resume_playlist();
         /* answer each pending ACK in time */
