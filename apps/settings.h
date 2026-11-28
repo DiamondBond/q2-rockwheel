@@ -436,6 +436,12 @@ struct system_status
     char browse_last_folder[MAX_PATH];/* only saved if keep_directory = true */
     char resume_file[MAX_PATH]; /* the file at resume_index, of resume_crc32:
                                    see playlist_resume_file() */
+#ifdef SHANLING_Q2
+    int parked_volume; /* volume is the output in use's, this the other's: a
+                          Bluetooth headset's while the DAC plays, the DAC's
+                          while the headset does (misc.c) */
+    int volume_on_bt;  /* volume is the headset's */
+#endif
 };
 
 #ifdef HAVE_PITCHCONTROL
@@ -1039,6 +1045,10 @@ struct user_settings
     int play_frequency; /* core audio output frequency selection */
 #endif
     int volume_limit; /* maximum volume limit */
+#ifdef SHANLING_Q2
+    bool device_volume; /* Control Device Volume: a Bluetooth headset's own
+                           volume is Rockbox's (shanlingq2_codec.c) */
+#endif
 
 #ifdef HAVE_PERCEPTUAL_VOLUME
     int volume_adjust_mode;

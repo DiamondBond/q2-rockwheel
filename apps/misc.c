@@ -751,6 +751,21 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
 #if CONFIG_PLATFORM & (PLATFORM_ANDROID)
     static bool resume = false;
 #endif
+#ifdef SHANLING_Q2
+    /* The Q2 wheel's dark-screen gesture arrives as multimedia volume keys.
+     * Advanced Key Lock with "Exempt Volume" off keeps the pocket gesture
+     * from changing the volume, the same way it filters wheel actions.
+     * Exactly those two: their BUTTON_MULTIMEDIA bit is in every multimedia
+     * key (the side keys' skips, a headset's buttons) and in the class bits
+     * of some system events. */
+    long volume_event = event & ~BUTTON_REPEAT;
+    if ((volume_event == BUTTON_MULTIMEDIA_VOLUME_UP ||
+         volume_event == BUTTON_MULTIMEDIA_VOLUME_DOWN) &&
+        global_settings.bt_selective_softlock_actions &&
+        !(global_settings.bt_selective_softlock_actions_mask &
+          SEL_ACTION_VOL))
+        return event;
+#endif
 
     switch(event)
     {
@@ -925,6 +940,47 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             }
             resume = false;
             return SYS_CALL_HUNG_UP;
+#endif
+#if defined(SHANLING_Q2) && !defined(SIMULATOR)
+        /* shanlingq2_codec chose the output. Each keeps its own volume: the
+         * live one is global_status.volume, the other's is parked. For the
+         * output in use, not the event's: a stale one is a quiet set. */
+        case SYS_OUTPUT_CHANGED:
+        {
+            bool bt = shanlingq2_bt_output();
+            if (bt != (global_status.volume_on_bt != 0))
+            {
+                int keep = global_status.volume;
+                global_status.volume = global_status.parked_volume;
+                global_status.parked_volume = keep;
+                global_status.volume_on_bt = bt;
+                setvol();
+            }
+            else /* quietly: no volume popup, no status write */
+                sound_set_volume(global_status.volume);
+            shanlingq2_volume_ack(bt); /* its level is set: ends the codec's silence */
+            return 0;
+        }
+        /* Control Device Volume: the headset's own volume moved (its keys, a
+         * car's knob), or the codec took it or left it: set again either way,
+         * so the mixer follows (shanlingq2_codec.c). Only while the headset
+         * is the output: a late one is for a headset no longer playing. */
+        case SYS_VOLUME_CHANGED:
+        {
+            int volume = button_get_data();
+            if (global_status.volume_on_bt && shanlingq2_bt_output())
+            {
+                if (volume != global_status.volume)
+                {
+                    global_status.volume = volume;
+                    setvol();
+                }
+                else /* quietly: no volume popup, no status write */
+                    sound_set_volume(volume);
+            }
+            shanlingq2_volume_set(volume); /* set, or not this output's: the codec may write again */
+            return 0;
+        }
 #endif
 #if (CONFIG_PLATFORM & PLATFORM_HOSTED) && defined(PLATFORM_HAS_VOLUME_CHANGE)
         case SYS_VOLUME_CHANGED:
@@ -1165,6 +1221,11 @@ int get_normalized_volume(void)
 void adjust_volume(int steps)
 {
 #ifdef HAVE_PERCEPTUAL_VOLUME
+#if defined(SHANLING_Q2) && !defined(SIMULATOR)
+    if (shanlingq2_device_volume()) /* a position: one step a click */
+        adjust_volume_ex(steps, VOLUME_ADJUST_DIRECT);
+    else
+#endif
     adjust_volume_ex(steps, global_settings.volume_adjust_mode);
 #else
     adjust_volume_ex(steps, VOLUME_ADJUST_DIRECT);
@@ -1297,6 +1358,8 @@ void keyclick_click(bool rawbutton, int action)
     if (
 #ifdef HAVE_HARDWARE_CLICK
         (global_settings.keyclick || global_settings.keyclick_hardware)
+#elif defined(SHANLING_Q2) && !defined(SIMULATOR)
+        (global_settings.keyclick || q2_key_tone_on)
 #else
         global_settings.keyclick
 #endif
@@ -1345,6 +1408,9 @@ void keyclick_click(bool rawbutton, int action)
 #endif
         }
 #else
+#if defined(SHANLING_Q2) && !defined(SIMULATOR)
+        q2_key_tone();
+#endif
         system_sound_play(SOUND_KEYCLICK);
 #endif
     }

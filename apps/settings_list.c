@@ -328,6 +328,16 @@
 #define VIEWPORT_SETTING(var,name)      \
         TEXT_SETTING(F_THEMESETTING|F_NEEDAPPLY,var,name,"-", NULL, NULL)
 
+/* a target whose wake-up key would otherwise also act can filter it */
+#ifndef DEFAULT_BL_FILTER_FIRST_KEYPRESS
+#define DEFAULT_BL_FILTER_FIRST_KEYPRESS false
+#endif
+
+/* a target whose screen corners are hidden can inset its lists */
+#ifndef DEFAULT_UI_VIEWPORT
+#define DEFAULT_UI_VIEWPORT "-"
+#endif
+
 /* some sets of values which are used more than once, to save memory */
 static const char off[] = "off";
 static const char off_on[] = "off,on";
@@ -362,7 +372,12 @@ static const char graphic_numeric[] = "graphic,numeric";
 #define DEFAULT_FONTNAME UI_CLASSIC_FONT
 #else
 #define DEFAULT_WPSNAME  "cabbiev2"
+#ifdef SHANLING_Q2
+/* the built-in status bar runs into the glass's rounded corners */
+#define DEFAULT_SBSNAME  "cabbiev2"
+#else
 #define DEFAULT_SBSNAME  "-"
+#endif
 #define DEFAULT_FMS_NAME "cabbiev2"
 #endif
 #define DEFAULT_WRS_NAME "cabbiev2"
@@ -517,6 +532,12 @@ static const char graphic_numeric[] = "graphic,numeric";
 #ifdef AUDIOHW_HAVE_POWER_MODE
 # ifndef TARGET_DEFAULT_DAC_POWER_MODE
 #   define TARGET_DEFAULT_DAC_POWER_MODE SOUND_HIGH_POWER
+# endif
+#endif
+
+#ifdef AUDIOHW_HAVE_FILTER_ROLL_OFF
+# ifndef TARGET_DEFAULT_FILTER_ROLL_OFF
+#   define TARGET_DEFAULT_FILTER_ROLL_OFF 0
 # endif
 #endif
 
@@ -1300,9 +1321,35 @@ static void wheel_sensitivity_changed(int sensitivity)
 }
 #endif
 
+#ifdef SHANLING_Q2
+static void device_volume_apply(bool on)
+{
+#ifdef SIMULATOR
+    (void)on;
+#else
+    shanlingq2_set_device_volume(on);
+#endif
+}
+
+/* volume is the output in use's after a reset, or a first boot without the key */
+static int volume_on_bt_default(void)
+{
+#ifdef SIMULATOR
+    return 0;
+#else
+    return shanlingq2_bt_output();
+#endif
+}
+#endif
+
 const struct settings_list settings[] = {
 /* system_status settings .resume.cfg */
     SYSTEM_STATUS_SOUND(F_NO_WRAP, volume, LANG_VOLUME, "volume", SOUND_VOLUME),
+#ifdef SHANLING_Q2
+    SYSTEM_STATUS(0, parked_volume, -60, "parked volume"),
+    {F_T_INT|F_DEF_ISFUNC|F_RESUMESETTING, &global_status.volume_on_bt, -1,
+        FUNCTYPE(volume_on_bt_default), "volume on bluetooth", UNUSED},
+#endif
 #ifdef HAVE_PITCHCONTROL
     SYSTEM_STATUS(F_SOUNDSETTING, resume_pitch, PITCH_SPEED_100, "pitch"),
     SYSTEM_STATUS(F_SOUNDSETTING, resume_speed, PITCH_SPEED_100, "speed"),
@@ -1322,6 +1369,11 @@ const struct settings_list settings[] = {
                   NULL, "volume limit",
                   volume_limit_load_from_cfg, volume_limit_write_to_cfg,
                   volume_limit_is_changed, volume_limit_set_default),
+#ifdef SHANLING_Q2
+    OFFON_SETTING(F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED, device_volume,
+                  LANG_CONTROL_DEVICE_VOLUME, false,
+                  "control device volume", device_volume_apply),
+#endif
     SOUND_SETTING(0, balance, LANG_BALANCE, "balance", SOUND_BALANCE),
 /* Tone controls */
 #ifdef AUDIOHW_HAVE_BASS
@@ -1430,7 +1482,8 @@ const struct settings_list settings[] = {
 #endif
 
 #ifdef AUDIOHW_HAVE_FILTER_ROLL_OFF
-    CHOICE_SETTING(F_SOUNDSETTING, roll_off, LANG_FILTER_ROLL_OFF, 0,
+    CHOICE_SETTING(F_SOUNDSETTING, roll_off, LANG_FILTER_ROLL_OFF,
+                   TARGET_DEFAULT_FILTER_ROLL_OFF,
 #if defined(AUDIOHW_HAVE_ES9218_ROLL_OFF)
                    "roll_off", "linear fast,linear slow,minimum fast,minimum slow,apodizing 1,apodizing 2,hybrid fast,brick wall", sound_set_filter_roll_off,
                    8, ID2P(LANG_FILTER_LINEAR_FAST), ID2P(LANG_FILTER_LINEAR_SLOW), ID2P(LANG_FILTER_MINIMUM_FAST), ID2P(LANG_FILTER_MINIMUM_SLOW),
@@ -2908,7 +2961,8 @@ const struct settings_list settings[] = {
 #endif
 
     /* Customizable list */
-    VIEWPORT_SETTING(ui_vp_config, "ui viewport"),
+    TEXT_SETTING(F_THEMESETTING|F_NEEDAPPLY, ui_vp_config, "ui viewport",
+                 DEFAULT_UI_VIEWPORT, NULL, NULL),
 #ifdef HAVE_REMOTE_LCD
     VIEWPORT_SETTING(remote_ui_vp_config, "remote ui viewport"),
 #endif

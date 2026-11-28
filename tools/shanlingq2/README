@@ -1,0 +1,290 @@
+Shanling Q2 (hosted) tools
+==========================
+
+The Q2 runs Linux 5.15 on an Ingenic X2000 (MIPS32r2, nan2008, FP64) with
+glibc 2.28. Rockbox runs hosted from the card, /mnt/mmc/.rockbox/rockbox, in
+place of the stock player (/release/bin/demo). The stock rootfs has no adb,
+telnet or ssh (only a getty on ttyS3), so the dev loader below is the way to
+run anything on the device.
+
+  mksysroot.sh  sysroot for clang: Debian buster mipsel headers (glibc 2.28,
+                Linux, alsa-lib; sha256-pinned) and the stock rootfs's libraries
+  ../../firmware/target/hosted/shanling/crt-q2.c
+                __start and the libc_nonshared wrappers; Debian's crt1.o and
+                libc_nonshared.a are legacy NaN, which ld.lld will not mix
+  hello.c       the M0 probe (Makefile builds it as "rockbox")
+  mkupdate.py   the dev loader update.tar
+
+All need the stock firmware ZIP, "Q2 Firmware V1.32.zip" (sha256 154c1782...).
+
+    ./mksysroot.sh 'Q2 Firmware V1.32.zip' ~/q2-sysroot
+    make SYSROOT=~/q2-sysroot
+    ./mkupdate.py 'Q2 Firmware V1.32.zip' /tmp/q2-loader
+
+Flash /tmp/q2-loader/update.tar from the card's root (System settings >
+System Update > TF card update), then copy the probe to .rockbox/rockbox on the
+card. Without that file the device boots as stock. The update's version is
+V1.3R, so stock V1.32 flashes back over it.
+
+Installing a release
+--------------------
+1. Flash Q2 Pod V8.3 or later (https://github.com/DiamondBond/q2-pod/releases):
+   copy its update.tar to the card's root and flash it from System settings >
+   System Update > TF card update. This is done once. Without Q2 Pod, the dev
+   loader above (mkupdate.py) does the same for the stock OS.
+2. Unzip rockbox.zip from the releases page
+   (https://github.com/DiamondBond/q2-rockbox/releases) to the card's root,
+   giving /.rockbox. The card must be exFAT or FAT (stock mounts it so that
+   binaries on it run).
+3. On Q2 Pod 1.9.4 and later, Rockbox is a row on Library > Apps: pick it to
+   start Rockbox. System settings > Power > Boot to: Rockbox makes the Q2 start
+   in Rockbox at power-on; without that choice it starts in Q2 Pod. Q2 Pod V9.4
+   to 1.9.3 start Rockbox at power-on unless Boot to says Q2 Pod, and V8.5–V9.3
+   always start it when /.rockbox/rockbox is on the card.
+
+To get back to Q2 Pod: Settings > System > Boot stock OS, or hold Return or
+Play/Pause at power-on. Q2 Pod runs for that session; the next power-on
+follows the saved Boot to choice. Starting without the
+card also gives Q2 Pod. Shutting down (hold Play) exits to Q2 Pod for that
+session and does not change that saved choice. For USB storage or a device
+poweroff, go to Q2 Pod first. Stock firmware V1.32 flashes back over the loader
+(V1.3R) to remove it.
+
+Launcher contract (kept for the q2-pod boot hook)
+-------------------------------------------------
+S90play waits up to 3 s for /tmp/mmc_add (the card mounts asynchronously),
+runs /mnt/mmc/.rockbox/rockbox from that directory with stdout and stderr in
+rockbox.log there, appends "exit N", then execs /release/bin/demo: any exit
+starts the stock player (q2-pod's docs/boot.md, Rockbox), the dev loader's too.
+N says why: 0 a shutdown, 0x51 (81) "Boot stock OS" or Return held at
+power-on, 1 a reboot (after a crash's panic screen, a failed card mount or a
+Reboot shortcut; system-hosted.c). Rockbox runs without demo's watchdog (checkappprocess.sh, started by demo) and without
+hciplayer (started by demo), so ALSA is free. A Rockbox that hangs keeps the
+stock UI away until the binary is removed with a card reader.
+
+Q2 Pod 1.9.4's Library > Apps row (and Home's Shortcut, set to Rockbox) also
+starts Rockbox after demo. The zip's .rockbox/q2app says takeover=1, so demo
+writes "rockbox" to /tmp/q2pod-takeover, stops its watchdog and hciplayer and
+kills itself; S90play runs .rockbox/q2-rockbox, which runs ./rockbox from that
+directory with its output in rockbox.log, then demo again. Q2 Pod V8.8 to 1.9.3
+do the same from Home's Shortcut with /tmp/q2pod-rockbox and ./rockbox.
+
+Bluetooth
+---------
+demo starts rtk_hciattach, bluetoothd and bluealsa (bluez-alsa 4.0.0) with
+system("... &"), so they outlive it: a headset connected in Q2 Pod before the
+Home shortcut is still connected when Rockbox starts. audiohw_preinit
+(shanlingq2_codec.c) opens bluez-alsa's "bluealsa" PCM (20-bluealsa.conf: the
+most recently connected device, A2DP, through plug, which converts Rockbox's
+rate and S32 samples to the link's) and plays there when it opens, with the
+DAC left off; otherwise it is the DAC, as before. A cold boot has no bluealsa
+daemon, so the probe fails at once. The bluealsa PCM is an ioplug, which has no
+async callback, so pcm-alsa feeds it from a writer thread. If the headset goes
+away, the writer reopens on whatever audiohw_preinit then picks, the DAC.
+Pause on Headphone Unplug also applies when the headset leaves while playing
+and comes back (unplugged, then plugged in), when Rockbox started on Bluetooth.
+Rockbox reports playing, paused or stopped to the headset, so that headsets
+which send next and previous only to a playing source (AirPods) do so.
+Rockbox's volume is its software volume in either case, each output keeping
+its own level (one with none saved yet starts at -60 dB), unless Control
+Device Volume is on. A plugin that does not pass system events on (Doom) stays
+silent after the output changes until it is left. bluealsa is Q2 Pod's patched
+one, which offers AAC at 48 kHz only (AirPods; see q2-pod's docs/internals.md,
+Bluetooth AAC).
+
+Sound Settings > Control Device Volume (off by default, named as Q2 Pod's
+switch): on, while a headset with absolute volume is the output, Rockbox's
+volume is the headset's own, as on a phone. The wheel sets the headset's
+level, the headset's keys or a car's knob move Rockbox's number, and the
+volume shows as the headset's position, 0 to 100 (-100..0 dB read as 0..100
+%), its bar filling evenly; the mixer keeps only the balance. Off, nothing of
+it runs and the headset is never read or written. It goes through BlueZ's
+MediaTransport1 Volume (dbus-send), the property Q2 Pod's own switch sets, not
+bluealsa's volume control, which on the Q2 is bluealsa's software gain and
+never reaches the headset. Taking a headset (at connect, after wired, at boot,
+or back from its case) never raises it: Rockbox's level is written, or the
+headset's own if that is lower, which Rockbox's number then shows. A headset
+that answers with its own nearest level (a car's steps, up to 4 positions off)
+is taken at that level. Switching the setting on while Rockbox runs writes 0
+and Rockbox's number follows to 0, since its Bluetooth level was a dB, not a
+position: turn up from there. Rockbox's software volume stays on until the
+headset has read back (about 1.5 s; a wheel move meanwhile starts the take
+again, at the new level if lower, except at a switch-on's 0), and comes back
+whenever it doesn't, or the headset or BlueZ goes away (a read that fails
+twice in a row, or a write that fails), or the PCM reopens on another headset.
+In the first 10 s after a take, a raise the headset reports is written over,
+twice at most; a third ends control for that connection: Q2 Pod's hand-over
+leaves it at its maximum, and that report can arrive late. A choice in the
+setting applies at OK, and only if it changed. Switching the setting off puts
+the software volume back at once and leaves the headset where it is. Limits: a
+device with no absolute volume, two connected at once, or one that keeps
+contradicting the Q2's writes stays on the software volume (after ten tries,
+or the guard's third raise, until it is chosen again or the setting is
+switched; one dropped on a failed read or write is taken again when the PCM
+reopens on Bluetooth, as earbuds back from their case do). After Bluetooth
+stops answering and the volume goes back to Rockbox's own, the next hand-back
+(a track at another sample rate, or a headset back) returns the headset's
+level from before, which can be louder than the number set in between, never
+above that earlier level. The headset's keys reach Rockbox's number within a
+second or two while playing, and at play when paused. Switched on, then a
+reboot before a headset with absolute volume is taken: the first take reads
+the saved dB as a position (-30 dB becomes 70 %, or the headset's own level if
+that is lower). With two headsets linked, a reopen on the other one plays it
+at its own level for about a second before the software volume comes back.
+Maximum Volume Limit holds on the headset's keys too, after a moment. With
+Bass or Treble above 0 the music plays that much quieter in control than off:
+the headset carries Rockbox's number, and their cut stays. A number a plugin
+swallows (one that doesn't pass system events on) is never written to the
+headset; it is sent again once a second and lands when the plugin is left.
+Rockbox leaves the headset at its last level when it exits; Q2 Pod with its
+own switch on sets it again. How loud each position plays is the headset's:
+one that answers with the level asked and plays louder is believed. In control
+it costs one dbus-send a second while playing.
+
+Platform (reverse engineered from stock V1.32 demo)
+---------------------------------------------------
+demo passes product type 0x17 to initToolsModule and initMclModule; the notes
+below are that type's branches.
+
+platform_init (0x5120e4): checkappprocess.sh &; waits up to 2 s each for
+/dev/shanling_dac and /dev/mcu (40 x 50 ms: the drivers load in
+S11module_driver_default); initToolsModule (backlight PWM); initMclModule
+(opens /dev/shanling_dac O_RDWR, starts "nice -n -5 hciplayer -ao alsa &");
+buzzer_init: "cmd_mcu write_firmware /usr/data/libmcu-bare.bin", "cmd_mcu
+bootup", "cmd_mcu reset". The MCU (/dev/mcu) only drives the key-tone buzzer
+("cmd_mcu write_str buzzer"); Rockbox runs this only while Q2 Pod's Key Tone
+is on (keytone-q2.c: SYSSET KEYTONE, IPOD KEYTONEHP in /mnt/data/config.ini,
+read at startup), and with it off holds the MCU in reset ("cmd_mcu shutdown"),
+as demo's buzzer_init leaves it running whatever Key Tone says; soc_mcu.ko's
+mcu_shutdown only sets DMCS bit 0, which mcu_bootup clears. Jack detect: GPIO PA07
+(3.5 mm), PA08 (4.4 mm), active low: check_headset_status stores
+gpio_get_value() == 0 as plugged. libhardware2's gpio_get_value returns
+ioctl(/dev/gpio, 0x2000477a, "PA07") unchanged. Before any read, demo's
+platform_init calls toolsGpioInput("PA07", 0) and ("PA08", 0), which is
+gpio_set_func: ioctl(/dev/gpio, 0x20004778, &{ "PA07", 2, { "input",
+"pull_hiz" } }) (struct: name, argument count, the arguments); soc_gpio.ko
+matches the strings against func0-3, input and pull_hiz, pull_up, pull_down.
+Rockbox does the same in power-q2.c gpio(). It only drops the internal
+pull-up: the X2000 PM (table 30-8) resets port A to GPIO input (PAMSK, PAPAT1
+0x0003_FFFF) with pull-up on (PAPU 0x0003_0FFF covers bits 7 and 8), and the
+DS lists PA07/PA08 as PU pads. Verified on a Q2 (2026-11-08, v3.15, started
+from Home, 3.5 mm): PA07 0 at plug, 1 at unplug, and the unplug event reached
+hp_unplug_change with audio playing and the setting on. The kernel's sysfs
+GPIO (echo 7 > /sys/class/gpio/export; gpio7, gpio8) reads the same pins
+from Q2 Pod without Rockbox. The original report's log came from a build
+before v3.14, so without these lines.
+
+Display: /dev/fb0 320x375, 32 bpp BGRA (red at 16), two pages panned with
+FBIOPAN_DISPLAY, then FBIO_WAITFORVSYNC (AWTK's lcd_fb, 0x6265bc). The 375x320 landscape view is stored turned clockwise:
+landscape (x, y) is panel (319 - y, x), confirmed on the device. Screen off:
+FBIOBLANK 4; on: FBIOBLANK 0 then FBIOPAN_DISPLAY (enable_fb/disable_fb).
+
+Backlight: libhardware2 PWM, not sysfs. h = pwm_request("PC00");
+pwm_config(h, &{1, 0, 0, 10000, 111}) (five ints); pwm_set_level(h, level ?
+level + 10 : 0) (toolSetBackLight 0x5be20c), stock's brightness 1..100 (50 by
+default). These are ioctls on /dev/jz_pwm, which backlight-q2.c makes itself:
+0x8001500b with the pin's name returns the channel; 0x80185021 takes six ints,
+the five above and the channel; 0xc004502c takes { channel, level }; 0x80045016
+with the channel releases it. The backlight is already on at boot. Screen off
+(screen_action): PWM 0, 50 ms, FBIOBLANK 4; on (awake_screen): FBIOBLANK 0,
+FBIOPAN_DISPLAY, 50 ms, the PWM level. FBIOBLANK alone left the screen black.
+
+DAC: /dev/shanling_dac (codec_cs43131.ko, I2C bus 5), ALSA hw:1,0. ioctls take
+an int pointer:
+  0xc0044d1a  power, 1 on / 0 off (mclSetDacPwr; type 0x17 loads no FPGA)
+  0xc0044d1c  headset mode, 1 for the DAC output (config_outputchannel, before
+              power on)
+  0xc0044d00  volume, left << 8 | right, each stock's 0..100; the driver maps
+              it through high_volume_table/low_volume_table (by gain) to
+              the CS43131 register, -0.5 dB a step: 100 is 0 dB, 1 about
+              -84 dB, 0.5 dB steps from about -38 dB up, 0 mute
+  0xc0044d0d  gain, 1 high / 0 low (mclSetGainMode, stock's Gain)
+  0xc0044d19  filter, 0 fast / 1 slow / 2 low-delay fast / 3 low-delay slow
+              (mclSetFilter at 0x5adf2c; codec_cs43131_ioctl rejects >= 4).
+              Sound Settings > DAC filter roll-off exposes these as Sharp,
+              Slow, Short Sharp, Short Slow; the default is Short Slow
+              (stock's low-delay slow). Saved by Rockbox and reapplied
+              when opening the DAC, including fallback from Bluetooth.
+  0xc0044d1b  PCM mode, 0 (hciplayer, per PCM track)
+  0xc0044d1f  mute, 1 mute / 0 unmute (hciplayer: set on pause and close)
+  0xc0044d04  mclSetPcmMode; unused so far
+Powered off 30 s after pcm-alsa stops or starts up (stock's check_dacoff_state)
+and on again before the next audio, a stall of about 0.6 s (shanlingq2_codec.c).
+
+Keys: /dev/input/event1 (keyboard_gpio_add.ko, module_driver/*.sh):
+  evdev code               GPIO  button
+  116 KEY_POWER            PE31  wheel centre, also power (wakeup)
+  103 KEY_UP               PB18  Return
+  108 KEY_DOWN             PB17  Play/Pause
+  165 KEY_PREVIOUSSONG     PB16  side button, previous
+  163 KEY_NEXTSONG         PE26  side button, next
+(demo's map_key table at 0x77d1cc gives the stock meaning.)
+
+Wheel: a capacitive ring, /dev/input/event3 "hyn_sliderbar" (hyn_slider.ko,
+I2C bus 2). Plain evdev: ABS_X 1..200, the finger's position around the ring
+(wrapping 1 <-> 200; clockwise lowers it), and ABS_PRESSURE 1 on touch, 0 on lift; reports every
+12 ms. demo reads it through tslib (ts.conf: input, pthres, dejitter, linear);
+encoderknob_thread_run (0x6256a0) wraps each delta into -100..100
+(get_direction 0x62587c) and ticks past 20 for a gesture's first step and 10
+after. event2 "hyn_ts" is the touchscreen (ABS_X 0..319, ABS_Y 0..374,
+ABS_PRESSURE; hyn_touch.ko), event0 "axp2101-pek" the PMIC's KEY_POWER (sent
+nothing in the probe run). Rockbox's step follows Q2 Pod's Wheel Sensitivity
+(WHEELSENSITIVITY in /mnt/data/config.ini, read at startup; 28 units a tick at
+its default 50%, wheel-q2.h), so both systems take the same ticks a turn.
+
+Power off: into_poweroff stops playback, DAC power 0, GPIO PC20 = 0 and PE22 =
+0, stops Wi-Fi and Bluetooth; device_poweroff blanks the screen and runs
+"poweroff". Suspend: "echo mem > /sys/power/state".
+
+Battery: /sys/class/power_supply/battery is the AXP2101 PMIC (I2C bus 6);
+status reads "Charging". The cw2015 gauge is on I2C bus 0:
+/sys/devices/i2c-0/0-0062/cw2015_capacity (percent) and cw2015_voltage (mV)
+read 100 and 4346 on the charger; there is no cw2015_status. demo's other
+power paths (bq25890_1_*) are for the Shanling players that share it (q2-pod's
+docs/internals.md, Charge Limit). If cw2015_capacity can't be read at all,
+power-q2.c takes the battery supply's capacity, which q2-pod's
+docs/hardware.md lists for the AXP2101. USB: dwc2 gadget,
+/sys/module/dwc2/parameters/pc_link reads 1 with a PC attached
+(check_usb_status, toolsGetpclinkStatus 0x5bf310), but only once stock has
+set up the gadget: under Rockbox it stays 0. /sys/class/backlight is empty, as
+expected. The card is exFAT, mounted fmask=0000, so binaries on it run.
+
+Clockwise lowers the wheel's ABS_X (confirmed with Rockbox on the device).
+
+Host regression checks
+----------------------
+Run from the repository root:
+
+    python3 tools/shanlingq2/test_display_power.py
+    python3 tools/shanlingq2/test_runtime.py
+    python3 tools/shanlingq2/test_gain.py
+    python3 tools/shanlingq2/test_filter.py
+    python3 tools/shanlingq2/test_doom.py
+    python3 tools/shanlingq2/test_keytone.py
+    python3 tools/shanlingq2/test_keymap.py
+    python3 tools/shanlingq2/test_launcher.py
+    python3 tools/shanlingq2/test_volume_swap.py
+    python3 tools/shanlingq2/test_device_volume.py
+    cc tools/shanlingq2/test_wheel.c -o /tmp/q2-wheel && /tmp/q2-wheel
+
+These exercise actual C functions with mocked hardware/ALSA boundaries. The
+writer polls every 5 ms during playback and every 100 ms while stopped; the
+latter trades up to 100 ms of writer response for fewer idle wakeups. Playback
+startup still primes the PCM synchronously. Battery runtime and reconnect
+behaviour need checks on the Q2 itself.
+
+Doom controls
+-------------
+Press both side buttons (Previous + Next) together to open or close the
+in-game menu. The Q2 has no iPod Hold switch. Press Return to cycle up to
+Quit Game, press the wheel centre to select it, then press it again to
+confirm and return to Rockbox.
+
+2.1 device integration refinements
+----------------------------------
+LCD: only the hidden page's previous changed rectangle is refreshed before
+reuse; a failed pan retries a full frame. Battery: the last valid 0-100
+reading is kept, -1 until the first one. Charger status is read at most once
+a second; Full counts as plugged in, not charging. test_display_power.py
+covers these on the host; device checks: unplug at full charge, gauge error
+recovery.

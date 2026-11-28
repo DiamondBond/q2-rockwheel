@@ -332,7 +332,7 @@
   <source>
     *: "PLAY = Yes"
     cowond2*: "MENU, or top-right = Yes"
-    creativezen*,gigabeat*,iaudiom5,iaudiox5,ipod*,iriverh10,iriverh10_5gb,mrobe100,sansac200*,sansaclip*,sansaconnect,sansae200*,sansafuze*: "SELECT = Yes"
+    creativezen*,gigabeat*,iaudiom5,iaudiox5,ipod*,iriverh10,iriverh10_5gb,mrobe100,sansac200*,sansaclip*,sansaconnect,sansae200*,sansafuze*,shanlingq2: "SELECT = Yes"
     iriverh100,iriverh120,iriverh300: "NAVI = Yes"
     mrobe500: "PLAY, POWER, or top-right = Yes"
     vibe500: "OK = Yes"
@@ -340,7 +340,7 @@
   <dest>
     *: "PLAY = Yes"
     cowond2*: "MENU, or top-right = Yes"
-    creativezen*,gigabeat*,iaudiom5,iaudiox5,ipod*,iriverh10,iriverh10_5gb,mrobe100,sansac200*,sansaclip*,sansaconnect,sansae200*,sansafuze*: "SELECT = Yes"
+    creativezen*,gigabeat*,iaudiom5,iaudiox5,ipod*,iriverh10,iriverh10_5gb,mrobe100,sansac200*,sansaclip*,sansaconnect,sansae200*,sansafuze*,shanlingq2: "SELECT = Yes"
     iriverh100,iriverh120,iriverh300: "NAVI = Yes"
     mrobe500: "PLAY, POWER, or top-right = Yes"
     vibe500: "OK = Yes"
@@ -2083,6 +2083,7 @@
     gogearsa9200: "Building database... %d found (REW to return)"
     ipod*,iriverh10,iriverh10_5gb,sansac200*,sansae200*,sansafuze*,vibe500: "Building database... %d found (PREV to return)"
     iriverh100,iriverh120,iriverh300: "Building database... %d found (STOP to return)"
+    shanlingq2: "Building database... %d found (RETURN to go back)"
   </source>
   <dest>
     *: "Building database... %d found (OFF to return)"
@@ -2090,6 +2091,7 @@
     gogearsa9200: "Building database... %d found (REW to return)"
     ipod*,iriverh10,iriverh10_5gb,sansac200*,sansae200*,sansafuze*,vibe500: "Building database... %d found (PREV to return)"
     iriverh100,iriverh120,iriverh300: "Building database... %d found (STOP to return)"
+    shanlingq2: "Building database... %d found (RETURN to go back)"
   </dest>
   <voice>
     *: "entries found for database"
@@ -7290,6 +7292,7 @@
     ipod*: "PLAY/PAUSE to abort"
     iriverh10,iriverh10_5gb,sansac200*,sansae200*,vibe500: "PREV to abort"
     iriverh100,iriverh120,iriverh300: "STOP to abort"
+    shanlingq2: "RETURN to abort"
   </source>
   <dest>
     *: "OFF to abort"
@@ -7299,6 +7302,7 @@
     ipod*: "PLAY/PAUSE to abort"
     iriverh10,iriverh10_5gb,sansac200*,sansae200*,vibe500: "PREV to abort"
     iriverh100,iriverh120,iriverh300: "STOP to abort"
+    shanlingq2: "RETURN to abort"
   </dest>
   <voice>
     *: ""
@@ -12105,16 +12109,19 @@
     *: none
     dac_power_mode: "DAC power mode"
     es9218: "DAC output level"
+    shanlingq2: "Gain"
   </source>
   <dest>
     *: none
     dac_power_mode: "DAC power mode"
     es9218: "DAC output level"
+    shanlingq2: "Gain"
   </dest>
   <voice>
     *: none
     dac_power_mode: "DAC power mode"
     es9218: "DAC output level"
+    shanlingq2: "Gain"
   </voice>
 </phrase>
 <phrase>
@@ -12125,16 +12132,19 @@
     *: none
     dac_power_mode: "High performance"
     es9218: "High Gain (2 Vrms)"
+    shanlingq2: "High"
   </source>
   <dest>
     *: none
     dac_power_mode: "High performance"
     es9218: "High Gain (2 Vrms)"
+    shanlingq2: "High"
   </dest>
   <voice>
     *: none
     dac_power_mode: "High performance"
     es9218: "High Gain (2 Vrms)"
+    shanlingq2: "High"
   </voice>
 </phrase>
 <phrase>
@@ -12145,16 +12155,19 @@
     *: none
     dac_power_mode: "Save battery"
     es9218: "Low Gain (1 Vrms)"
+    shanlingq2: "Low"
   </source>
   <dest>
     *: none
     dac_power_mode: "Save battery"
     es9218: "Low Gain (1 Vrms)"
+    shanlingq2: "Low"
   </dest>
   <voice>
     *: none
     dac_power_mode: "Save battery"
     es9218: "Low Gain (1 Vrms)"
+    shanlingq2: "Low"
   </voice>
 </phrase>
 <phrase>
@@ -17239,6 +17252,23 @@
   <voice>
     *: none
     touchscreen: "Touchscreen Flick Shortcuts"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BOOT_STOCK_OS
+  desc: in the system menu: quit Rockbox for the player's own firmware
+  user: core
+  <source>
+    *: none
+    shanlingq2: "Boot stock OS"
+  </source>
+  <dest>
+    *: none
+    shanlingq2: "Boot stock OS"
+  </dest>
+  <voice>
+    *: none
+    shanlingq2: "Boot stock OS"
   </voice>
 </phrase>
 <phrase>
@@ -24798,5 +24828,22 @@
   </dest>
   <voice>
     *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_DEVICE_VOLUME
+  desc: in the sound settings: Rockbox's volume sets a Bluetooth headset's own volume
+  user: core
+  <source>
+    *: none
+    shanlingq2: "Control Device Volume"
+  </source>
+  <dest>
+    *: none
+    shanlingq2: "Control Device Volume"
+  </dest>
+  <voice>
+    *: none
+    shanlingq2: "Control Device Volume"
   </voice>
 </phrase>

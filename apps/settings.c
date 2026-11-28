@@ -1088,6 +1088,9 @@ void settings_apply(bool read_disk)
     list_covers_apply();
     tagtree_album_rows_check();
 #endif
+#if defined(SHANLING_Q2) && !defined(SIMULATOR)
+    shanlingq2_set_device_volume(global_settings.device_volume);
+#endif
 
 #ifdef HAVE_DISK_STORAGE
     audio_set_buffer_margin(global_settings.buffer_margin);

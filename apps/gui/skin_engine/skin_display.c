@@ -1051,6 +1051,12 @@ static int volume_share(void)
     int maxvol = sound_max(SOUND_VOLUME);
     const int length = 1000;
     int end;
+#if defined(SHANLING_Q2) && !defined(SIMULATOR)
+    if (shanlingq2_device_volume())
+        /* the headset's own volume: a position on its scale, not a loudness */
+        end = (global_status.volume - minvol) * length / MAX(maxvol - minvol, 1);
+    else
+#endif
 #ifdef HAVE_PERCEPTUAL_VOLUME
     if (global_settings.volume_adjust_mode == VOLUME_ADJUST_PERCEPTUAL)
     {

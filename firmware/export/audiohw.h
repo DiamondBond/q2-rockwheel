@@ -246,6 +246,8 @@ struct sound_settings_info
 #include "echoplayer_codec.h"
 #elif defined(HAVE_HIBY_LINUX_CODEC)
 #include "hibylinux_codec.h"
+#elif defined(HAVE_SHANLINGQ2_CODEC)
+#include "shanlingq2_codec.h"
 #elif defined(HAVE_TEAKLITE_CODEC)
 #include "teaklite_codec.h"
 #endif

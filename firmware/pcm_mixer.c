@@ -25,6 +25,7 @@
 #include "pcm-internal.h"
 #include "pcm_mixer.h"
 #include "pcm_sampr.h"
+#include "dsp-util.h"
 #include "dac_standby.h"
 
 /* Channels use standard-style PCM callback interface but a latency of one
@@ -47,7 +48,7 @@ struct mixer_channel
     const struct mixer_play_cbs* play_cbs;  /* Registered callbacks */
     enum channel_status status;             /* Playback status */
     uint32_t amplitude;                     /* Amp. factor: 0x0000 = mute, 0x10000 = unity */
-    uint32_t written_amp;                   /* What the last samples were written with */
+    uint32_t current_amplitude;             /* Gain of the last emitted sample */
     const struct mixer_buffer_cbs* buf_cbs; /* Callback for new buffer */
 };
 
@@ -91,35 +92,31 @@ static inline unsigned int max_idle_frames(void)
 /** Mixing routines, CPU optmized **/
 #include "asm/pcm-mixer.c"
 
-/* A change of amplitude from one sample to the next is a step in the signal,
-   heard as a click unless it's silent, and a fade would be a row of those. So
-   the change is spread over the samples being written. */
-#define AMP_RAMP_BYTES (16*4)
-
-static void MIXER_CALLBACK_ICODE
-write_samples_ramp(void *out, const void *src, int32_t from, int32_t to,
-                   size_t size)
-{
-    int steps = size / AMP_RAMP_BYTES;
-
-    if (steps > 1)
-    {
-        const int32_t delta = (to - from) / steps;
-
-        while (--steps > 0)
-        {
-            from += delta;
-            write_samples(out, src, from, AMP_RAMP_BYTES);
-            out += AMP_RAMP_BYTES;
-            src += AMP_RAMP_BYTES;
-            size -= AMP_RAMP_BYTES;
-        }
-    }
-
-    write_samples(out, src, to, size);
-}
-
 /** Private generic routines **/
+
+/* Use a sample ramp when a channel gain changes; steady gains use the
+   optimized routines below. Stereo pairs always share the same gain. */
+static void mixer_write_ramp(int16_t *out, struct mixer_channel *chan,
+                             size_t size, bool add)
+{
+    const int16_t *src = chan->start;
+    int32_t amp = chan->current_amplitude;
+    const int32_t target = chan->amplitude;
+    for (size_t left = size / 4; left > 0; left--)
+    {
+        amp += (target - amp) / (int32_t)left;
+        int32_t l = *src++ * amp >> 16;
+        int32_t r = *src++ * amp >> 16;
+        if (add)
+        {
+            l += out[0];
+            r += out[1];
+        }
+        *out++ = clip_sample_16(l);
+        *out++ = clip_sample_16(r);
+    }
+    chan->current_amplitude = amp;
+}
 
 /* Mark channel active to mix its data */
 static void mixer_activate_channel(struct mixer_channel *chan)
@@ -180,6 +177,7 @@ mixer_buffer_callback(enum pcm_dma_status status)
     /* "Loop" back here if one round wasn't enough to fill a frame */
 fill_frame:
     chan_p = active_channels;
+    bool ramp = false;
 
     while (*chan_p)
     {
@@ -215,6 +213,7 @@ fill_frame:
         if (chan->size < mixsize)
             mixsize = chan->size;
 
+        ramp |= chan->current_amplitude != chan->amplitude;
         chan_p++;
     }
 
@@ -225,17 +224,22 @@ fill_frame:
     {
         struct mixer_channel *chan = *chan_p++;
 
-        if (LIKELY(!*chan_p))
+        if (ramp)
         {
-            if (LIKELY(chan->amplitude == chan->written_amp))
+            bool add = false;
+            while (1)
             {
-                write_samples(mixptr, chan->start, chan->amplitude, mixsize);
+                mixer_write_ramp(mixptr, chan, mixsize, add);
+                chan->last_size = mixsize;
+                if (!*chan_p)
+                    break;
+                chan = *chan_p++;
+                add = true;
             }
-            else
-            {
-                write_samples_ramp(mixptr, chan->start, chan->written_amp,
-                                   chan->amplitude, mixsize);
-            }
+        }
+        else if (LIKELY(!*chan_p))
+        {
+            write_samples(mixptr, chan->start, chan->amplitude, mixsize);
         }
         else
         {
@@ -245,7 +249,6 @@ fill_frame:
             /* Mix first two channels with each other as the downmix */
             src0 = chan->start;
             amp0 = chan->amplitude;
-            chan->written_amp = amp0;
             chan->last_size = mixsize;
 
             chan = *chan_p++;
@@ -260,7 +263,6 @@ fill_frame:
                     break;
 
                 /* More channels to mix - mix each with existing downmix */
-                chan->written_amp = amp1;
                 chan->last_size = mixsize;
                 chan = *chan_p++;
                 src0 = mixptr;
@@ -270,7 +272,6 @@ fill_frame:
             }
         }
 
-        chan->written_amp = chan->amplitude;
         chan->last_size = mixsize;
         next_size += mixsize;
 
@@ -422,7 +423,6 @@ void mixer_channel_play_data(enum pcm_mixer_channel channel,
         chan->size = size;
         chan->last_size = 0;
         chan->play_cbs = cbs;
-        chan->written_amp = chan->amplitude; /* Nothing to go on from */
 
         mixer_activate_channel(chan);
         chan_call_buffer_hook(chan);
@@ -493,7 +493,11 @@ bool mixer_switch_sink(enum pcm_sink_ids sink)
 void mixer_channel_set_amplitude(enum pcm_mixer_channel channel,
                                  unsigned int amplitude)
 {
+    pcm_play_lock();
     channels[channel].amplitude = MIN(amplitude, MIX_AMP_UNITY);
+    if (channels[channel].status != CHANNEL_PLAYING)
+        channels[channel].current_amplitude = channels[channel].amplitude;
+    pcm_play_unlock();
 }
 
 /* Return channel's playback status */
