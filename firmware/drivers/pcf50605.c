@@ -105,7 +105,12 @@ void pcf50605_init(void)
      * sufficient. Defaults:
      * iPod Video = 0xf5 = 3.0V ON
      * iPod nano  = 0xef = 2.4V ON */
+#if defined (IPOD_VIDEO)
+    /* Apple's default on the Video: a little more headroom than 2.5V */
+    pcf50605_write(PCF5060X_D1REGC1, 0xf5); /* 3.0V ON */
+#else
     pcf50605_write(PCF5060X_D1REGC1, 0xf0); /* 2.5V ON */
+#endif
     
     /* PCF5060X_D2REGC1 is set in accordance to the accessory power setting */
     
