@@ -2492,6 +2492,9 @@ static void steps_note(void)
  * which stopped, and the caches made here weren't. */
 static void library_update_screen(const char *words)
 {
+    /* Raised here and lowered at the very end: no return before that, or
+       accessories' loads of the saved playlist are held for good
+       (root_menu_playlist_ready()) */
     library_busy++;
     /* for this screen, not one shown within it, as after USB */
     const char *outer = update_words;

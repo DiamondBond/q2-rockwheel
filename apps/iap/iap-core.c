@@ -1108,6 +1108,18 @@ static bool resume_playlist_wanted(void)
            !(audio_status() & AUDIO_STATUS_PLAY);
 }
 
+/* As resume_playlist_wanted(), but while RockWheel's boot or Updating
+ * Library runs (root_menu_playlist_ready()), whose own preload may be
+ * filling the list now, a resume point with nothing playing is enough: the
+ * count so far may be a part of it, and the accessory isn't told that */
+static bool resume_playlist_maybe_wanted(void)
+{
+    if (!root_menu_playlist_ready())
+        return global_status.resume_index != -1 &&
+               !(audio_status() & AUDIO_STATUS_PLAY);
+    return resume_playlist_wanted();
+}
+
 /* An accessory that powers the iPod up starts browsing before the user
  * resumed playback, while the current playlist is still empty. It then
  * finds no tracks and gives up until it is reconnected. Returns true
@@ -1119,7 +1131,7 @@ bool iap_resume_playlist_pending(void)
     if (resume_load_state == RESUME_POSTED ||
         resume_load_state == RESUME_LOADING)
         return true;
-    return resume_load_state == RESUME_IDLE && resume_playlist_wanted();
+    return resume_load_state == RESUME_IDLE && resume_playlist_maybe_wanted();
 }
 
 /* Load the saved playlist without starting playback, quietly, as
@@ -1149,10 +1161,10 @@ bool iap_wait_resume_playlist(long timeout)
     while (resume_load_state != RESUME_DONE && TIME_BEFORE(current_tick, end))
     {
         /* not asked yet: unless the boot's preload has loaded it meanwhile,
-         * asked once RockWheel lets it be */
+         * which is known once RockWheel lets it be asked, asked then */
         if (resume_load_state == RESUME_IDLE)
         {
-            if (!resume_playlist_wanted())
+            if (!resume_playlist_maybe_wanted())
             {
                 resume_load_state = RESUME_DONE;
                 break;
