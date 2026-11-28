@@ -81,6 +81,9 @@ void root_menu(void) NORETURN_ATTR;
 bool now_playing_available(void);
 /* the boot screen to save at the power-off, before the status is saved */
 void root_menu_power_off(void);
+/* The boot is over and no step of Updating Library runs: an accessory may
+   have the saved playlist loaded (iap-core.c) */
+bool root_menu_playlist_ready(void);
 #ifdef HAVE_TAGCACHE
 /* the boot logo and the import's progress, while there is an import */
 void show_library_update(void);

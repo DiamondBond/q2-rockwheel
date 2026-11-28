@@ -1954,6 +1954,16 @@ static int root_menu_setup_screens(void)
     return new_screen;
 }
 
+/* The boot until the menu's loop, Updating Library's steps and the free
+   space's count: their loops pass system events on, so an accessory's
+   request for the saved playlist (SYS_IAP_LOAD_PLAYLIST) waits for them to
+   end, and the boot's own preload, at the end of those steps, to load it */
+static int library_busy = 1; /* the boot's */
+
+bool root_menu_playlist_ready(void)
+{
+    return library_busy == 0;
+}
 
 #ifdef HAVE_TAGCACHE
 /* the step of the import after a sync, each with a bar of its own */
@@ -2250,7 +2260,9 @@ static bool library_playlists_go_on(void)
    it pending. */
 bool library_free_recount(void)
 {
+    library_busy++;
     free_space_recount(library_playlists_go_on);
+    library_busy--;
     if (!held_event)
         return false;
     const long event = held_event;
@@ -2480,6 +2492,7 @@ static void steps_note(void)
  * which stopped, and the caches made here weren't. */
 static void library_update_screen(const char *words)
 {
+    library_busy++;
     /* for this screen, not one shown within it, as after USB */
     const char *outer = update_words;
     update_words = words;
@@ -2787,6 +2800,7 @@ static void library_update_screen(const char *words)
         default_event_handler(event);
     }
     update_words = outer;
+    library_busy--;
 }
 
 void show_library_update(void)
@@ -2944,6 +2958,7 @@ void root_menu(void)
         language_screen();
     next_screen = root_menu_setup_screens();
     hang_run();
+    library_busy--; /* the boot's steps are over */
 
     while (true)
     {

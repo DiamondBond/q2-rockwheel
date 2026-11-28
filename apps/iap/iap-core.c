@@ -44,6 +44,7 @@
 #include "powermgmt.h"
 #include "usb.h"
 #include "acclog.h"
+#include "root_menu.h"
 #ifdef HAVE_IAP_ACCESSORY_POLL
 #include "adc.h"
 #endif
@@ -1088,13 +1089,18 @@ bool iap_resume_playlist_pending(void)
     return resume_load_state == RESUME_IDLE && resume_playlist_wanted();
 }
 
-/* Load the saved playlist without starting playback. playlist_resume()
- * shows splashes and reads the button queue, so it has to run on the UI
- * thread: ask it to, then wait with iap_wait_resume_playlist().
+/* Load the saved playlist without starting playback, quietly, as
+ * RockWheel's boot does (playlist_preload()), and on the UI thread, where
+ * RockWheel's own loads of the playlist run: ask it to, then wait with
+ * iap_wait_resume_playlist().
  */
 void iap_load_resume_playlist(void)
 {
-    if (resume_load_state != RESUME_IDLE)
+    /* Not during RockWheel's boot or Updating Library's steps, whose loops
+     * pass system events on: a load there would run in the middle of their
+     * work, and the boot's own preload at their end may load the list. The
+     * request is asked again until then (iap_wait_resume_playlist()). */
+    if (resume_load_state != RESUME_IDLE || !root_menu_playlist_ready())
         return;
     resume_load_state = RESUME_POSTED;
     resume_post_tick = current_tick;
@@ -1109,6 +1115,17 @@ bool iap_wait_resume_playlist(long timeout)
 
     while (resume_load_state != RESUME_DONE && TIME_BEFORE(current_tick, end))
     {
+        /* not asked yet: unless the boot's preload has loaded it meanwhile,
+         * asked once RockWheel lets it be */
+        if (resume_load_state == RESUME_IDLE)
+        {
+            if (!resume_playlist_wanted())
+            {
+                resume_load_state = RESUME_DONE;
+                break;
+            }
+            iap_load_resume_playlist();
+        }
         /* The screen showing may not pass system events on, as some
          * plugins don't. Forget a request not taken within 2 s, so that
          * a late event is ignored. */
@@ -1132,13 +1149,9 @@ void iap_load_playlist_ui(void)
     /* Check again: the user may have resumed playback meanwhile */
     if (resume_playlist_wanted())
     {
-        int result = playlist_resume();
-
-        /* remove the splashes playlist_resume() left on screen; plugins
-         * read buttons themselves and could take this for a key press */
-        if (get_current_activity() != ACTIVITY_PLUGIN)
-            button_queue_post(BUTTON_REDRAW, 0);
-        if (result != -1)
+        /* as RockWheel's boot loads it: nothing shown and no keys read,
+         * and given up after 5 s */
+        if (playlist_preload())
             resume_playlist_loaded = true;
         else if (playlist_amount() <= 0)
         {
