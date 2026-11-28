@@ -552,7 +552,8 @@ static void colour_row_draw(struct list_putlineinfo_t *info)
         return;
     const bool rtl = VP_IS_RTL(info->vp);
     const int margin = ui_metric(UI_METRIC_VALUE_MARGIN);
-    const int x = rtl ? margin : info->vp->width - margin - SWATCH;
+    const int x = rtl ? margin + UI_CLASSIC_GLASS_INSET
+                      : info->vp->width - UI_END_MARGIN(info->vp, margin) - SWATCH;
     const int y = info->y + (info->linedes->height - SWATCH) / 2;
     const unsigned old_fg = display->get_foreground();
     display->set_drawmode(DRMODE_FG);

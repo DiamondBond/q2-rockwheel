@@ -1043,6 +1043,14 @@ static bool coloured(const struct line_desc *line, int styles)
 }
 #endif
 
+/* CHEVRON_MARGIN at the row's right end: on the Shanling Q2's screen more
+   where the row reaches its right edge (UI_END_MARGIN) */
+static int end_margin(struct screen *display)
+{
+    (void)display;
+    return UI_END_MARGIN(*display->current_viewport, CHEVRON_MARGIN);
+}
+
 /* how much nearer the row's end than its margin a theme has the chevron,
    and with it the value beside it and where a name stops before them */
 static int chevron_shift(void)
@@ -1056,7 +1064,7 @@ static void draw_chevron(struct screen *display, int y, struct line_desc *line)
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
     if (display->screen_type == SCREEN_MAIN)
     {
-        int x = display->getwidth() - CHEVRON_W - CHEVRON_MARGIN + chevron_shift();
+        int x = display->getwidth() - CHEVRON_W - end_margin(display) + chevron_shift();
         const bool selected = line->style & (STYLE_INVERT|STYLE_COLORBAR|STYLE_GRADIENT);
         const unsigned fg = display->get_foreground();
         /* on a row not selected, which only the theme with one on every
@@ -1145,10 +1153,10 @@ static void draw_speaker(struct screen *display, int y, struct line_desc *line)
         return;
     int x;
     if (lang_is_rtl())
-        x = CHEVRON_MARGIN; /* where the text ends, without a strip */
+        x = CHEVRON_MARGIN + UI_CLASSIC_GLASS_INSET; /* where the text ends, without a strip */
     else
     {
-        x = display->getwidth() - SPEAKER_W - CHEVRON_MARGIN;
+        x = display->getwidth() - SPEAKER_W - end_margin(display);
         if (line->style & STYLE_CHEVRON)
             x -= CHEVRON_W + CHEVRON_MARGIN;
         if (has_value(display, line))
@@ -1181,7 +1189,7 @@ static void draw_value(struct screen *display, int y, struct line_desc *line)
 {
     if (!has_value(display, line))
         return;
-    int right = display->getwidth() - CHEVRON_MARGIN;
+    int right = display->getwidth() - end_margin(display);
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
     if (line->style & STYLE_CHEVRON)
         right -= CHEVRON_W + CHEVRON_MARGIN;
@@ -2163,7 +2171,7 @@ static int decoration_width(struct screen *display, const struct line_desc *line
     if (line->style & STYLE_CHEVRON)
         width += CHEVRON_W + CHEVRON_MARGIN;
 #endif
-    return width ? width + CHEVRON_MARGIN : 0;
+    return width ? width + end_margin(display) : 0;
 }
 
 void vput_line(struct screen *display,

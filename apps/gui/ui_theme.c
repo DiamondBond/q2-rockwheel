@@ -198,10 +198,12 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_TEXT_INSET]           = UI_CLASSIC_TEXT_INSET,
             [UI_METRIC_INITIAL_HEIGHT]       = 72,
             [UI_METRIC_INITIAL_MARGIN]       = 16,
-            [UI_METRIC_CHEVRON_MARGIN]       = 6 + UI_CLASSIC_GLASS_INSET,
+            /* from the glass too, where a row reaches the screen's right
+               edge: UI_END_MARGIN */
+            [UI_METRIC_CHEVRON_MARGIN]       = 6,
             [UI_METRIC_LEAD_GAP]             = 8,
-            [UI_METRIC_VALUE_MARGIN]         = 6 + UI_CLASSIC_GLASS_INSET,
-            [UI_METRIC_VALUE_MARGIN_CHEVRON] = 21 + UI_CLASSIC_GLASS_INSET,
+            [UI_METRIC_VALUE_MARGIN]         = 6,
+            [UI_METRIC_VALUE_MARGIN_CHEVRON] = 21,
             [UI_METRIC_VALUE_GAP]            = 8,
             [UI_METRIC_HINT_X]               = 6 + UI_CLASSIC_GLASS_INSET,
             [UI_METRIC_HINT_TOP]             = 6,

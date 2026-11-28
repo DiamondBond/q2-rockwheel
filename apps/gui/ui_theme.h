@@ -47,12 +47,18 @@ enum { UI_THEME_CLASSIC, UI_THEME_MODERN, UI_THEME_NEO, UI_THEME_DIETER, UI_THEM
 /* The Shanling Q2's screen: the Video's fonts and metrics, Classic's alone
    laid out for it (themes/iClassic-Square/375x320). Its glass hides the
    screen's corners, a radius of about 80 px: Classic's lists have their text
-   and the ends of their rows this much further in, clear of it in their
-   first and last rows */
+   this much further in, clear of it in their first and last rows; and what
+   stands at a row's right end (a value, the chevron, the speaker) moved in
+   together (UI_END_MARGIN), the outermost, 6 from the row's end, as far
+   from the screen's right edge: a row beside the pane or a scrollbar, 11
+   wide, has them where the Video's are */
 #define UI_375X320
 #define UI_CLASSIC_GLASS_INSET   17
+#define UI_END_MARGIN(vp, margin) ((margin) + \
+    MAX(0, UI_CLASSIC_GLASS_INSET - 6 - (LCD_WIDTH - (vp)->x - (vp)->width)))
 #else
 #define UI_CLASSIC_GLASS_INSET   0
+#define UI_END_MARGIN(vp, margin) (margin)
 #endif
 
 /* Classic's, where a constant is needed: the settings' defaults. Its skins

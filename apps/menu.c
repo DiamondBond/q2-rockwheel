@@ -726,7 +726,8 @@ static int menu_values_end(const struct list_putlineinfo_t *info)
         && (!ui_metric(UI_METRIC_ROW_RIGHT)
             || info->list->callback_has_children(info->line, info->list->data))
         && !(ui_metric(UI_METRIC_CHEVRON_ALL) && VP_IS_RTL(info->vp));
-    return info->vp->width - (chevron ? VALUE_MARGIN_CHEVRON : VALUE_MARGIN);
+    return info->vp->width - UI_END_MARGIN(info->vp, chevron ? VALUE_MARGIN_CHEVRON
+                                                             : VALUE_MARGIN);
 }
 
 /* A Settings row's second line in a theme of rows of two lines
@@ -822,7 +823,8 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
             if (group_style)
                 text = line_fit(text, info->vp->font,
                                 info->vp->width - info->x - info->item_indent
-                                - VALUE_MARGIN, fitted, sizeof(fitted));
+                                - UI_END_MARGIN(info->vp, VALUE_MARGIN),
+                                fitted, sizeof(fitted));
             /* the theme's hairline under the small name, on the row's last
                row from the text's start to as far from the list's end */
             const int hairline = group_style ? 0 : ui_metric(UI_METRIC_GROUP_HAIRLINE);
@@ -889,7 +891,8 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
             char fitted[MAX_PATH];
             text = line_fit(text, info->vp->font,
                             info->vp->width - info->x - info->item_indent
-                            - VALUE_MARGIN, fitted, sizeof(fitted));
+                            - UI_END_MARGIN(info->vp, VALUE_MARGIN),
+                            fitted, sizeof(fitted));
             if (text)
                 display->putsxy(info->x + info->item_indent,
                                 bar_y + (linedes.height
@@ -920,8 +923,9 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
         int name_width, height;
         display->getstringsize(whole, &name_width, &height);
         const int x = info->x + info->item_indent + name_width + VALUE_GAP;
-        const int right = info->vp->width - (info->list->callback_has_children ?
-                                             VALUE_MARGIN_CHEVRON : VALUE_MARGIN);
+        const int right = info->vp->width
+            - UI_END_MARGIN(info->vp, info->list->callback_has_children ?
+                                      VALUE_MARGIN_CHEVRON : VALUE_MARGIN);
         const int name_font = info->vp->font;
         const int font = list_subline_font(name_font);
         /* cut short in the form of the whole */

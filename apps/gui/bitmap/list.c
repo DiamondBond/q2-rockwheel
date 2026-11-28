@@ -349,7 +349,7 @@ static void draw_light_group(struct list_putlineinfo_t *info)
     char fitted[MAX_PATH];
     const char *text = line_fit(info->dsp_text, info->vp->font,
                                 info->vp->width - info->x - info->item_indent
-                                - ui_metric(UI_METRIC_VALUE_MARGIN),
+                                - UI_END_MARGIN(info->vp, ui_metric(UI_METRIC_VALUE_MARGIN)),
                                 fitted, sizeof(fitted));
     if (text)
         display->putsxy(info->x + info->item_indent,
