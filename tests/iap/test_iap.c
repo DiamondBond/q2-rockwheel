@@ -162,6 +162,12 @@ int iap_platform_send_hid_report(struct IAPContext* iap_ctx, const void* ptr,
     return (int)size;
 }
 
+void iap_platform_get_random(struct IAPContext* iap_ctx, void* ptr,
+                             size_t size) {
+    (void)iap_ctx;
+    memset(ptr, 0x5A, size);
+}
+
 IAPBool iap_platform_get_ipod_serial_num(struct IAPContext* iap_ctx,
                                          struct IAPSpan*    serial) {
     (void)iap_ctx;
