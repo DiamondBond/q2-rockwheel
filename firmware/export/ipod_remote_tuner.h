@@ -30,6 +30,12 @@ extern int radio_present;
 
 extern void rmt_tuner_freq(unsigned int len, const unsigned char *buf);
 extern void rmt_tuner_rds_data(unsigned int len, const unsigned char *buf);
+/* Ten times a second from the iAP thread: a pause's power off once it has
+   lasted, a frequency once tuning rests */
+void rmt_tuner_periodic(void);
+/* The remote went, or another identified: forget what was sent to it. Any
+   context. */
+void rmt_tuner_detached(void);
 
 int ipod_rmt_tuner_set(int setting, int value);
 int ipod_rmt_tuner_get(int setting);

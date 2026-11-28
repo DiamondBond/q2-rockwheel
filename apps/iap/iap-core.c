@@ -416,6 +416,7 @@ void iap_reset_device(struct device_t* device)
     /* Set again when the next accessory identifies with the RF Tuner
      * lingo */
     radio_present = 0;
+    rmt_tuner_detached();
 #endif
 }
 
@@ -1387,6 +1388,9 @@ void iap_periodic(void)
     iap_accessory_poll();
     iap_probe();
 #endif
+#if CONFIG_TUNER
+    rmt_tuner_periodic();
+#endif
 
     if (iap_rx_bad_sum != noted_bad_sum || iap_rx_too_long != noted_too_long
         || iap_rx_cut_off != noted_cut_off)
@@ -1797,14 +1801,9 @@ void iap_periodic(void)
             iap_send_tx();
 
             device.play_status = play_status;
-#if CONFIG_TUNER
-            /* Mute the radio of an Apple Radio Remote while playback
-             * isn't running. Only follow the play state: pausing or
-             * resuming here would at best repeat the change just seen,
-             * and would undo a change made since it was read. */
-            if (radio_present == 1)
-                tuner_set(RADIO_MUTE, play_status != AUDIO_STATUS_PLAY);
-#endif
+            /* The Radio Remote's tuner isn't switched here: the play
+             * status is the music's, and only the radio screen powers the
+             * tuner (radio.c), or music starting would turn it on */
         }
     }
 

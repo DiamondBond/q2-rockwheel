@@ -29,10 +29,6 @@
 #include "button.h"
 #include "audio.h"
 #include "settings.h"
-#include "tuner.h"
-#if CONFIG_TUNER
-#include "ipod_remote_tuner.h"
-#endif
 
 /*
  * This macro is meant to be used inside an IAP mode message handler.
@@ -60,9 +56,6 @@ static void cmd_ack(const unsigned char cmd, const unsigned char status)
 void iap_handlepkt_mode2(const unsigned int len, const unsigned char *buf)
 {
     static bool poweron_pressed = false;
-#if CONFIG_TUNER
-    static bool remote_mute = false;
-#endif
     unsigned int cmd = buf[1];
 
     /* We expect at least three bytes in the buffer, one for the
@@ -113,22 +106,12 @@ void iap_handlepkt_mode2(const unsigned int len, const unsigned char *buf)
 
             if(buf[2] != 0)
             {
+                /* Play is a button like the others, with a tuner too: the
+                 * radio screen pauses and resumes the radio on it
+                 * (ACTION_FM_PLAY). Switching the tuner here as well, on
+                 * every repeat of a held press, undid that. */
                 if(buf[2] & 1)
-                {
                     btn |= BUTTON_RC_PLAY;
-#if CONFIG_TUNER
-                    if (radio_present == 1) {
-                        if (remote_mute == 0) {
-                            /* Not Muted so  radio on*/
-                            tuner_set(RADIO_MUTE,0);
-                        } else {
-                            /* Muted so  radio off*/
-                            tuner_set(RADIO_MUTE,1);
-                        }
-                        remote_mute = !remote_mute;
-                    }
-#endif
-                }
                 if(buf[2] & 2)
                     btn |= BUTTON_RC_VOL_UP;
                 if(buf[2] & 4)
@@ -155,21 +138,11 @@ void iap_handlepkt_mode2(const unsigned int len, const unsigned char *buf)
                 {
                     if (audio_status() != AUDIO_STATUS_PLAY)
                         btn |= BUTTON_RC_PLAY;
-#if CONFIG_TUNER
-                    if (radio_present == 1) {
-                        tuner_set(RADIO_MUTE,0);
-                    }
-#endif
                 }
                 if(buf[3] & 2) /* pause */
                 {
                     if (audio_status() == AUDIO_STATUS_PLAY)
                         btn |= BUTTON_RC_PLAY;
-#if CONFIG_TUNER
-                    if (radio_present == 1) {
-                        tuner_set(RADIO_MUTE,1);
-                    }
-#endif
                 }
                 if(buf[3] & 128) /* Shuffle */
                 {
