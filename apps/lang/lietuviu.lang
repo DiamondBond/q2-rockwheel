@@ -19653,13 +19653,13 @@
 </phrase>
 <phrase>
   id: LANG_IAP2
-  desc: in the settings, the last row under General, with On or Off: whether the iPod answers a car that takes only an iPhone (Apple's iAP2), passing for one so that the car plays it; off, it is an iPod to every car and dock, as before. Newer: cars of recent years, whose systems no longer take an iPod. Short, as the value goes beside it on the iPod photo's rows of one line
+  desc: deprecated
   user: core
   <source>
-    *: "Newer Cars"
+    *: ""
   </source>
   <dest>
-    *: "Naujesnės mašinos"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -19667,13 +19667,111 @@
 </phrase>
 <phrase>
   id: LANG_HINT_IAP2
-  desc: the hint in the band under Settings > General while Newer Cars (LANG_IAP2) is selected, in three lines at most: when the user wants it on. Experimental: it may not work with every car yet. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  desc: deprecated
   user: core
   <source>
-    *: "For a car that plays an iPhone but not an iPod. Experimental."
+    *: ""
   </source>
   <dest>
-    *: "Automobiliui, kuris groja iPhone, bet ne iPod. Eksperimentinis."
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR
+  desc: in Settings, the row right under General, with its value at the right: what a car, a dock or a speaker finds on the iPod's USB port. Short, as its value goes beside it
+  user: core
+  <source>
+    *: "Car"
+  </source>
+  <dest>
+    *: "Mašina"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR_STANDARD
+  desc: a value of Car (LANG_CAR), the default: the iPod is an iPod to cars, docks and speakers (Apple's iAP, kept literal in brackets). Short, beside Car on the row
+  user: core
+  <source>
+    *: "Standard (iAP)"
+  </source>
+  <dest>
+    *: "Standartinis (iAP)"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR_IPHONE
+  desc: a value of Car (LANG_CAR): the iPod answers cars that take only an iPhone, passing for one (Apple's iAP 2, kept literal in brackets, with its space). Short, beside Car on the row
+  user: core
+  <source>
+    *: "iPhone Mode (iAP 2)"
+  </source>
+  <dest>
+    *: "iPhone režimas (iAP 2)"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR_USB_DRIVE
+  desc: a value of Car (LANG_CAR): no iAP at all, so a car reads the iPod as a USB memory stick. Short, beside Car on the row
+  user: core
+  <source>
+    *: "USB Drive"
+  </source>
+  <dest>
+    *: "USB diskas"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_CAR_STANDARD
+  desc: the hint under Car's list while Standard (iAP) is selected, two lines at most: what it is for. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "For cars, docks and speakers made for the iPod: they play your music."
+  </source>
+  <dest>
+    *: "Automobiliams, stotelėms ir kolonėlėms, skirtiems iPod: groja jūsų muziką."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_CAR_IPHONE
+  desc: the hint under Car's list while iPhone Mode (iAP 2) is selected, two lines at most: what it is for. Experimental: it may not work with every car yet. No percent sign
+  user: core
+  <source>
+    *: "For newer cars that take only an iPhone. Experimental."
+  </source>
+  <dest>
+    *: "Naujesniems automobiliams, kurie priima tik iPhone. Eksperimentinis."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_CAR_USB_DRIVE
+  desc: the hint under Car's list while USB Drive is selected, two lines at most: what it is for. No percent sign
+  user: core
+  <source>
+    *: "For cars that play music from a USB stick: the car reads the files itself."
+  </source>
+  <dest>
+    *: "Automobiliams, kurie groja muziką iš USB atmintinės: automobilis pats skaito failus."
   </dest>
   <voice>
     *: ""

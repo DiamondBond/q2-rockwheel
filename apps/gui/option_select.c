@@ -575,6 +575,15 @@ static void colour_row_draw(struct list_putlineinfo_t *info)
 }
 #endif
 
+#ifdef HAVE_CAR_SETTING
+/* the value selected, its hint, in the band as the settings' rows have
+   theirs (menu.c) */
+static const char *car_list_hint(int item, void *data)
+{
+    return car_value_hint(selection_to_val(data, item));
+}
+#endif
+
 bool option_screen(const struct settings_list *setting,
                    struct viewport parent[NB_SCREENS],
                    bool use_temp_var, const unsigned char* option_title)
@@ -630,6 +639,11 @@ bool option_screen(const struct settings_list *setting,
 #endif
     if(global_settings.talk_menu)
         gui_synclist_set_voice_callback(&lists, option_talk);
+#ifdef HAVE_CAR_SETTING
+    /* only in the wide lists, as the rows' hints */
+    if (setting->setting == &global_settings.car_mode && menu_wide())
+        gui_synclist_set_hint_callback(&lists, car_list_hint);
+#endif
 
     val_to_selection(setting, oldvalue, &nb_items, &selected, &function);
     gui_synclist_set_nb_items(&lists, nb_items);

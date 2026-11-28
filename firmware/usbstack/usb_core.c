@@ -86,8 +86,14 @@
 
 #ifdef USB_ENABLE_IAP
 #define NUM_CONFIGS 2
+/* Configuration 2, iAP's, offered only with its driver: not with Car's USB
+   Drive, where a host is told of configuration 1 alone (usb.c). With the
+   driver, as always before, both. Never a configuration of no interface,
+   which Windows can't take (PodBox d8baebfba4) */
+#define num_configs() (usb_cdrv_iap.enabled ? NUM_CONFIGS : 1)
 #else
 #define NUM_CONFIGS 1
+#define num_configs() NUM_CONFIGS
 #endif
 
 /*-------------------------------------------------------------------------*/
@@ -839,13 +845,14 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
 
     switch(type) {
         case USB_DT_DEVICE:
+            device_descriptor.bNumConfigurations = num_configs();
             ptr = &device_descriptor;
             size = sizeof(struct usb_device_descriptor);
             break;
 
         case USB_DT_OTHER_SPEED_CONFIG:
         case USB_DT_CONFIG: {
-            if(index >= NUM_CONFIGS) {
+            if(index >= num_configs()) {
                 logf("invalid config dt index %u", index);
                 break;
             }
@@ -919,8 +926,11 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
             break;
 
         case USB_DT_DEVICE_QUALIFIER:
-            ptr = &qualifier_descriptor;
             size = sizeof(struct usb_qualifier_descriptor);
+            memcpy(reqdata, &qualifier_descriptor, size);
+            ((struct usb_qualifier_descriptor *)reqdata)->bNumConfigurations =
+                num_configs();
+            ptr = reqdata;
             break;
 
         default:
@@ -984,7 +994,7 @@ static int usb_core_do_set_config(uint8_t new_config)
     iap_trace_logf("usb set_cfg %d->%d spd=%d", usb_config, new_config,
                    usb_drv_port_speed());
 
-    if(new_config > NUM_CONFIGS) {
+    if(new_config > num_configs()) {
         logf("usb_core: invalid config number");
         return -1;
     }

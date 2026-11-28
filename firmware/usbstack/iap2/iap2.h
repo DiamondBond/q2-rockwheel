@@ -32,7 +32,8 @@
 /* Between the parts of iAP2, all of them on one thread: usb_iap.c's
  * worker, "iap usb", without libiap's lock. link.c, control.c and the
  * protocol half of library.c touch no file and wait for nothing; what does
- * (starting playback) is a job for the UI thread (iap2_run_jobs()).
+ * (starting playback) is a job, run after the reports and the tick are
+ * answered (iap2_run_jobs()).
  *
  * - link.c: the HID reports, the link layer, the control session's framing;
  * - control.c: the control session's messages, the iPod in an iPhone's
@@ -149,9 +150,8 @@ int iap2_lib_slots(void);
 bool iap2_lib_track(int n, struct iap2_track *t);
 /* Changes whenever the tracks or their keys do; 0 without a table. */
 uint32_t iap2_lib_revision(void);
-/* Plays the tracks named by n keys, big-endian, from the start'th, as a job
- * on the UI thread. False when none is known, or the last is still being
- * started. */
+/* Plays the tracks named by n keys, big-endian, from the start'th, as a job.
+ * False when none is known, or the last is still to be started. */
 bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start);
 /* The playlists for the car, in a pool the library fills. A list's keys
  * are got one at a time. */
@@ -212,9 +212,8 @@ void iap2_art_work(void);
 
 /* ---- jobs ------------------------------------------------------------------ */
 
-/* Work that waits for playback or the disk, posted by the protocol to the UI
- * thread and run there by iap2_run_jobs() (usb_iap2.h); forgotten as the
- * session ends */
+/* Work that waits for playback or the disk, posted by the protocol and run
+ * by iap2_run_jobs() (usb_iap2.h); forgotten as the session ends */
 void iap2_jobs_reset(void);
 /* the session a job is asked in, and whether it is still open (usbiap's
  * count, iap_worker_session() and iap_session_live()) */

@@ -23,12 +23,19 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* iAP2, for cars that take an iPhone but no longer an iPod: Settings >
- * General > Newer Cars (global_settings.iap2), experimental and off by
- * default. Its code is firmware/usbstack/iap2/.
+/* Settings > Car, under General (global_settings.car_mode): what a car, a
+ * dock or a speaker finds on the iPod's USB port. Whatever it is,
+ * configuration 1, the disk Finder syncs through, is as before, and so is
+ * charge-only's HID; iAP is offered in charge-only too, but in USB Drive.
+ * - Standard (iAP), the default: configuration 2 is iAP1's, as before;
+ * - iPhone Mode (iAP 2): iAP1's configuration 2, also answering a car
+ *   that takes only an iPhone in an iPhone's place, as below; experimental;
+ * - USB Drive: no configuration 2: a device descriptor of one
+ *   configuration, so a car reads the iPod as a USB drive.
+ * iAP2's code is firmware/usbstack/iap2/.
  *
- * Off, every hook below is false or does nothing: iAP1 cars, docks and
- * Finder are as without it. On, with its memory reserved (iap2_apply()):
+ * Without iPhone Mode, every iAP2 hook below is false or does nothing. With
+ * it, and its memory reserved (iap2_apply()):
  * - configuration 2, the iAP one, is named "iPod USB Interface", and the
  *   vendor request 0x53 is answered with four zero bytes, as an iPhone
  *   does; configuration 1, the disk Finder syncs through, is as with it
@@ -42,14 +49,25 @@
 #ifdef USB_ENABLE_IAP
 #define HAVE_USB_IAP2
 #endif
-/* the setting's row: with iAP2, and in the iPods' simulator, to be seen */
+/* the setting's row: with USB iAP, and in the iPods' simulator, to be
+ * seen */
 #if defined(HAVE_USB_IAP2) || (defined(SIMULATOR) && defined(IPOD_ARCH))
-#define HAVE_IAP2_SETTING
+#define HAVE_CAR_SETTING
 #endif
+/* its values, as config.cfg's "car" has them */
+enum { CAR_MODE_IAP, CAR_MODE_IAP2, CAR_MODE_USB_DRIVE, CAR_MODES };
 
 #ifdef HAVE_USB_IAP2
 struct usb_ctrlrequest;
 struct usb_string_descriptor;
+
+/* The setting at boot and as a .cfg is loaded (settings_apply()), and its
+ * change on its row, the library's table made at once then. UI thread.
+ * Configuration 2's offer follows at the next USB connection. */
+void car_mode_apply(int mode);
+void car_mode_setting(int mode);
+/* configuration 2, iAP, offered: not in USB Drive (usb.c) */
+bool usb_iap_offered(void);
 
 /* The setting at boot and as a .cfg is loaded (settings_apply()): on, the
  * block of a fixed size taken, the audio buffer giving way, and the
@@ -88,20 +106,21 @@ bool usb_iap2_report(const uint8_t *report, size_t len);
 bool usb_iap2_sent(void);
 /* every tenth of a second, and when asked for sooner: true once the probe
  * has been answered, the session iAP2's and libiap quiet. It runs the jobs
- * a car's commands leave too (iap2_run_jobs()) */
+ * a car's commands leave too (iap2_run_jobs()), on the worker as iAP1's */
 bool usb_iap2_tick(void);
 /* the probe has been answered in this session: from any thread */
 bool usb_iap2_engaged(void);
 /* the iAP sink's rate, as playback sets it (iap/audio.c sink_set_freq()),
- * from the audio thread: the rate an iAP2 car is told the stream runs at */
+ * from the thread that sets it, the audio thread's or the worker's as it
+ * switches to the sink: the rate an iAP2 car is told the stream runs at */
 void usb_iap2_sink_rate(unsigned long rate);
 /* The work a car's commands leave that waits for playback and the disk
- * (playing the songs it chose, shuffle, repeat): posted to the UI thread as
- * SYS_IAP2_JOB, and run there by default_event_handler(), so that the
- * worker goes on taking the car's reports meanwhile */
+ * (playing the songs it chose, shuffle, repeat), on the worker */
 void iap2_run_jobs(void);
 #else
 static inline bool usb_iap2_enabled(void) { return false; }
+static inline void car_mode_apply(int mode) { (void)mode; }
+static inline void car_mode_setting(int mode) { (void)mode; }
 static inline void iap2_apply(bool on) { (void)on; }
 static inline void iap2_setting(bool on) { (void)on; }
 static inline bool iap2_library_due(void) { return false; }

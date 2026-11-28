@@ -885,14 +885,16 @@ MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
 #endif
           );
 
-/* General: the wheel and the buttons, the dark screen's and the sleep's,
-   Search's, and Newer Cars at the end. Keep Picture right under Wake Screen;
+/* General: the wheel and the buttons, the dark screen's and the sleep's, and
+   Search's. Keep Picture right under Wake Screen;
    Battery Capacity right above Turn Off After Sleep, whose Auto goes by it */
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
 MENUITEM_SETTING(wheel_sensitivity_item, &global_settings.wheel_sensitivity, NULL);
 #endif
-#ifdef HAVE_IAP2_SETTING
-MENUITEM_SETTING(iap2_item, &global_settings.iap2, NULL);
+#ifdef HAVE_CAR_SETTING
+/* Car, under General: what a car finds on the USB port; its values in a
+   list of their own, each with its hint (option_select.c) */
+MENUITEM_SETTING(car_item, &global_settings.car_mode, NULL);
 #endif
 MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #ifdef HAVE_BACKLIGHT
@@ -914,16 +916,12 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
           &wheel_sensitivity_item,
 #endif
-          &ipod_keyclick_menu
-#ifdef HAVE_IAP2_SETTING
-          , &iap2_item
-#endif
-          );
+          &ipod_keyclick_menu);
 
 /* About, then sections: the music's settings with the sleep timer, which
    stops it; the screen's; the menus' rows; and the system's at the end:
-   General, the clock, the language, Legal, Rebuild Synced Covers, Reset and
-   Turn Off.
+   General, Car, the clock, the language, Legal, Rebuild Synced Covers,
+   Reset and Turn Off.
    A section's name is a bar none selects (MENUITEM_GROUP). 1.2's list had
    grown to four screens with Rockbox's groups, and the iPod classic's order
    kept the EQ, Sound Check and Volume Limit apart. Rockbox's full settings
@@ -953,6 +951,9 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &wps_menu_row,
         &settings_group_system,
         &settings_general,
+#ifdef HAVE_CAR_SETTING
+        &car_item,
+#endif
 #if CONFIG_RTC
         &timedate_item,
 #endif

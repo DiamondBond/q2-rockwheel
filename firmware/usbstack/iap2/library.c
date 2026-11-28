@@ -697,19 +697,19 @@ static uint64_t key_of(const struct mp3entry *id3)
 
 /* ---- jobs --------------------------------------------------------------- */
 
-/* The work that waits for playback and the disk, done on the UI thread, as
- * the iPod's own choices are, so that the worker goes on taking the car's
- * reports meanwhile, which a full ring would otherwise drop: the worker sets
- * the flags and the songs and posts SYS_IAP2_JOB, the UI thread runs them
- * (iap2_run_jobs()) and clears them. Each does nothing for a car that has
- * gone since it asked (usbiap's session count), and one left waiting longer
- * than JOB_AGE, as behind a plugin that keeps the events, is given up. */
+/* The work that waits for playback and the disk, done on the worker after
+ * the reports and the tick are answered, as usbiap's iAP1 jobs are: the
+ * playlist's lock makes it wait for a list the iPod itself is building,
+ * which it would run inside on the UI thread, nested in that build's
+ * passing of events (action_userabort()). Meanwhile the car's reports wait
+ * in usb_iap.c's ring; one it drops, if the job outlasts the ring, costs a
+ * message, not the link (link.c takes a gap from a car that never sends a
+ * packet again). Each does nothing for a car that has gone since it asked
+ * (usbiap's session count). Set by the protocol and run by iap2_run_jobs()
+ * on the same thread, nothing waits for an event that could be lost. */
 enum { JOB_PLAY = 1, JOB_SHUFFLE = 2, JOB_REPEAT = 4 };
-#define JOB_AGE (5 * HZ)
-static volatile unsigned jobs;
-static volatile bool job_running;   /* the UI thread is in iap2_run_jobs() */
+static unsigned jobs;
 static unsigned int job_gen;        /* the session that asked */
-static long job_tick;
 static int job_count, job_first;
 
 void iap2_jobs_reset(void)
@@ -717,21 +717,17 @@ void iap2_jobs_reset(void)
     jobs = 0;
 }
 
+/* run at the next tick, which comes at once */
 static void post_job(unsigned job)
 {
     job_gen = iap2_port_session();
-    job_tick = current_tick;
     jobs |= job;
-    if (!button_queue_try_post(SYS_IAP2_JOB, 0))
-    {
-        jobs &= ~job;
-        iap2_log("iap2 job not posted: the UI's queue full");
-    }
+    iap2_port_tick_soon(1);
 }
 
 bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start)
 {
-    if (!blk || (jobs & JOB_PLAY) || job_running)
+    if (!blk || (jobs & JOB_PLAY))
         return false;
     int count = 0, first = 0;
     take_lock();
@@ -768,7 +764,8 @@ static void play_job(unsigned int gen)
     char *path = blk->path;
     struct playlist_insert_context c;
 
-    /* not to wait for a commit, as after a sync at Updating Library */
+    /* not to wait for a commit, as after a sync at Updating Library: the car's
+ * reports wait meanwhile */
     if (tagcache_search_would_wait() || !tagcache_search(tcs, tag_filename))
     {
         iap2_log("iap2 play refused: the database is busy");
@@ -821,19 +818,16 @@ static void play_job(unsigned int gen)
     playlist_start(start, 0, 0);
 }
 
-/* SYS_IAP2_JOB, on the UI thread */
+/* on the worker, from usb_iap2_tick() */
 void iap2_run_jobs(void)
 {
     const unsigned now = jobs;
     const unsigned int gen = job_gen;
-    if (!now || job_running)
+    if (!now)
         return;
-    job_running = true;
-    if (!blk || TIME_AFTER(current_tick, job_tick + JOB_AGE)
-        || !iap2_port_live(gen))
+    if (!blk || !iap2_port_live(gen))
     {
         jobs &= ~now;
-        job_running = false;
         return;
     }
     if (now & JOB_PLAY)
@@ -858,7 +852,6 @@ void iap2_run_jobs(void)
             audio_flush_and_reload_tracks();
     }
     jobs &= ~now;
-    job_running = false;
 }
 
 /* ---- the player --------------------------------------------------------- */

@@ -154,6 +154,10 @@ enum menu_panel menu_selected_panel(void);
 void menu_set_selected_panel(enum menu_panel panel);
 /* Whether a screen is taking the whole width, with nothing of the theme beside it */
 bool menu_wide(void);
+#ifdef HAVE_CAR_SETTING
+/* a value of Car's, its hint (menu.c) */
+const char *car_value_hint(int value);
+#endif
 #ifdef UI_MAIN_MENU_PANE
 /* and as the theme lays it out (%LW, a wide backdrop): the main menu too
    with Cover Beside Menu off */

@@ -204,13 +204,21 @@ static const struct {
 #endif
     { &global_settings.sleep_poweroff, LANG_HINT_SLEEP_POWEROFF },
 #endif
-#ifdef HAVE_IAP2_SETTING
-    { &global_settings.iap2, LANG_HINT_IAP2 },
-#endif
 };
 
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)
 extern const struct menu_item_ex rebuild_covers_item;
+#endif
+
+#ifdef HAVE_CAR_SETTING
+/* Car's row: the hint of the value it has, as its list's (option_select.c) */
+const char *car_value_hint(int value)
+{
+    static const int hints[CAR_MODES] = {
+        LANG_HINT_CAR_STANDARD, LANG_HINT_CAR_IPHONE, LANG_HINT_CAR_USB_DRIVE,
+    };
+    return (unsigned)value < CAR_MODES ? str(hints[value]) : NULL;
+}
 #endif
 
 static const char *item_hint(const struct menu_item_ex *item)
@@ -222,6 +230,10 @@ static const char *item_hint(const struct menu_item_ex *item)
 #endif
     if ((item->flags & MENU_TYPE_MASK) != MT_SETTING)
         return NULL;
+#ifdef HAVE_CAR_SETTING
+    if (item->variable == &global_settings.car_mode)
+        return car_value_hint(global_settings.car_mode);
+#endif
     for (unsigned i = 0; i < ARRAYLEN(hints); i++)
     {
         if (hints[i].variable == item->variable)
@@ -259,7 +271,12 @@ static bool setting_changes_in_place(const struct settings_list *setting)
                            /* but the theme, whose every change stops the
                               music and loads one: its list, to choose the
                               one wanted at once */
-                           && setting->setting != &global_settings.ui_theme));
+                           && setting->setting != &global_settings.ui_theme
+#ifdef HAVE_CAR_SETTING
+                           /* nor Car, whose list has a hint for each value */
+                           && setting->setting != &global_settings.car_mode
+#endif
+                           ));
 }
 
 static const char *setting_value(const struct settings_list *setting,

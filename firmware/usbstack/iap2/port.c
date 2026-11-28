@@ -52,11 +52,33 @@
 static const struct usb_string_descriptor config_name =
 USB_STRING_INITIALIZER(u"iPod USB Interface");
 
+static int car_mode;        /* Car's value: CAR_MODE_* */
 static volatile bool car;   /* this host has sent 0x53 or the probe */
 static bool active;         /* this session holds iAP2's memory */
 static volatile bool engaged;   /* and has answered the probe */
 static volatile unsigned long sink_rate; /* the iAP sink's, 0 not known */
 static struct timeout soon_tmo;
+
+/* ---- Car ---------------------------------------------------------------- */
+
+void car_mode_apply(int mode)
+{
+    car_mode = (unsigned)mode < CAR_MODES ? mode : CAR_MODE_IAP;
+    iap2_apply(car_mode == CAR_MODE_IAP2);
+}
+
+void car_mode_setting(int mode)
+{
+    car_mode = (unsigned)mode < CAR_MODES ? mode : CAR_MODE_IAP;
+    iap2_setting(car_mode == CAR_MODE_IAP2);
+}
+
+/* As USB connects (usb.c): configuration 2 is iAP's but in USB Drive, in
+ * charge-only too, for a car to charge from and play */
+bool usb_iap_offered(void)
+{
+    return car_mode != CAR_MODE_USB_DRIVE;
+}
 
 /* ---- the USB stack ------------------------------------------------------ */
 
@@ -136,7 +158,10 @@ bool usb_iap2_sent(void)
 
 bool usb_iap2_tick(void)
 {
-    return active && iap2_link_tick();
+    if (!active || !iap2_link_tick())
+        return false;
+    iap2_run_jobs();
+    return true;
 }
 
 /* the control session sends it at its next tick, which comes at once */

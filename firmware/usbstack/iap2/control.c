@@ -452,10 +452,10 @@ static void send_rate(unsigned long rate)
     rate_sent = rate;
 }
 
-/* the car may set the rate before DA00 or after: 44.1 kHz until it has */
 /* The rate is the stream's own, the sink's as playback sets it (the
  * Playback Frequency setting and the track), told now and again whenever it
- * changes; the car then sets the stream to it. Then the music resumes as
+ * changes; the car then sets the stream to it, 44.1 kHz said while the
+ * rate is not known. Then the music resumes as
  * an iAP1 car's would at its session's start: at the first connection, and
  * after a bus reset that paused it (iap2_player_autoplay()). */
 static void start_audio(void)

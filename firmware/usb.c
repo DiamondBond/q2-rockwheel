@@ -60,6 +60,9 @@
 #if defined(IPOD_ACCESSORY_PROTOCOL)
 #include "iap.h"
 #endif
+#ifdef USB_ENABLE_IAP
+#include "usb_iap2.h"
+#endif
 
 #if (!defined(BOOTLOADER) || defined(HAVE_BOOTLOADER_USB_MODE))
 #define USB_FULL_INIT
@@ -226,7 +229,9 @@ static inline void usb_configure_drivers(int for_state)
         usb_core_enable_driver(USB_DRIVER_AUDIO, (usb_audio == 1) || (usb_audio == 2)); // while "always" or "only in charge-only mode"
 #endif /* USB_ENABLE_AUDIO */
 #ifdef USB_ENABLE_IAP
-        usb_core_enable_driver(USB_DRIVER_IAP, false);
+        /* a car charging the iPod still plays it, but with Car's USB
+           Drive, which offers no iAP */
+        usb_core_enable_driver(USB_DRIVER_IAP, usb_iap_offered());
 #endif
 
 #ifdef USB_ENABLE_CHARGING_ONLY
@@ -251,7 +256,7 @@ static inline void usb_configure_drivers(int for_state)
         usb_core_enable_driver(USB_DRIVER_AUDIO, (usb_audio == 1) || (usb_audio == 3)); // while "always" or "only in mass-storage mode"
 #endif /* USB_ENABLE_AUDIO */
 #ifdef USB_ENABLE_IAP
-        usb_core_enable_driver(USB_DRIVER_IAP, true);
+        usb_core_enable_driver(USB_DRIVER_IAP, usb_iap_offered());
 #endif
 #ifdef USB_ENABLE_CHARGING_ONLY
         usb_core_enable_driver(USB_DRIVER_CHARGING_ONLY, false);
