@@ -68,8 +68,11 @@ extern bool iap_initialized; /* usb_iap.c: the session is live */
 #define PLAY_GUARD      (6 * HZ)
 /* a PlayControl waiting for the music to start is answered by then */
 #define PENDING_TIMEOUT (5 * HZ)
-/* a stream of records' search let go once the accessory stops reading */
+/* a stream of records' search let go once the accessory stops reading, and
+ * held at most this long before it is let go and opened again at the same
+ * place, so a commit or a power-off waiting on it gets in */
 #define CURSOR_IDLE     (HZ)
+#define CURSOR_MAX_AGE  (HZ)
 /* songs queued from a selection, and from all of the songs */
 #define DB_LIST_MAX     1024
 #define DB_LIST_MAX_ALL 128
@@ -229,6 +232,7 @@ static struct {
     struct IAPDBSelection         sel;
     uint32_t                      next_idx; /* the number of the next record */
     long                          used_tick;
+    long                          open_tick;
 } cur;
 
 static void cursor_close(void) {
@@ -296,8 +300,9 @@ static bool walk_open(const struct IAPDBSelection* sel, int tag, int kind) {
     cur.keep     = false;
     cur.tag      = tag;
     cur.kind     = kind;
-    cur.sel      = *sel;
-    cur.next_idx = 0;
+    cur.sel       = *sel;
+    cur.next_idx  = 0;
+    cur.open_tick = current_tick;
     return true;
 }
 
@@ -342,8 +347,16 @@ static int db_query(const struct IAPDBSelection* sel, int tag, int kind, int32_t
         cursor_close();
         return DB_NONE;
     }
-    const bool reuse = out_count == NULL && target >= 0 && cur.open && cur.keep && cur.tag == tag && cur.kind == kind &&
-                       same_filters(&cur.sel, sel) && (uint32_t)target >= cur.next_idx;
+    bool reuse = out_count == NULL && target >= 0 && cur.open && cur.keep && cur.tag == tag && cur.kind == kind &&
+                 same_filters(&cur.sel, sel) && (uint32_t)target >= cur.next_idx;
+    if(reuse && TIME_AFTER(current_tick, cur.open_tick + CURSOR_MAX_AGE)) {
+        /* held long enough: let go a while, for a commit or a power-off
+         * that waits for the holds (it looks each tick), then opened again
+         * and walked on to the same record */
+        cursor_close();
+        sleep(HZ / 50);
+        reuse = false;
+    }
     if(!reuse) {
         if(tagcache_search_would_wait()) {
             cursor_close();
@@ -851,6 +864,7 @@ enum job_kind {
 
 struct job {
     enum job_kind                    kind;
+    unsigned int                     gen; /* the session it is of */
     bool                             answer;
     struct IAPPlatformPendingControl pending;
     struct IAPDBSelection            sel;
@@ -861,13 +875,22 @@ struct job {
 static struct job jobs[4];
 static int        job_count;
 static struct Platform* job_plt;
+static unsigned int     job_gen; /* the running job's session */
+
+/* The session the running job is of is still open: the music isn't started
+ * nor moved for a car that has gone, as it may while a list is built,
+ * which yields. Asked before each playlist_start() and audio_skip(). */
+static bool job_live(void) {
+    return iap_session_live(job_gen);
+}
 
 static void job_answer(const struct job* j, bool ok) {
     if(!j->answer) {
         return;
     }
     struct IAPContext* ctx = _iap_acquire_ctx(true);
-    if(iap_initialized) {
+    /* not into a later session's endpoint */
+    if(iap_session_live(j->gen)) {
         check_act(iap_control_response(ctx, j->pending, ok), );
     }
     _iap_release_ctx();
@@ -883,14 +906,19 @@ static void job_add(struct Platform* plt, const struct job* j) {
         }
         return;
     }
-    jobs[job_count++] = *j;
+    jobs[job_count]       = *j;
+    jobs[job_count++].gen = iap_worker_session();
 }
 
-static void start_at(int start) {
+static bool start_at(int start) {
+    if(!job_live()) {
+        return false;
+    }
     if(global_settings.playlist_shuffle) {
         start = playlist_shuffle(current_tick, start);
     }
     playlist_start(start, 0, 0);
+    return true;
 }
 
 /* The queue made of what add() gives, a song's path each time, NULL at the
@@ -898,7 +926,7 @@ static void start_at(int start) {
  * what add() read, before the music starts */
 static bool queue_new(const char* (*add)(void* data), void (*finish)(void), void* data, int start) {
     const char* path = add(data);
-    if(path == NULL || playlist_create(NULL, NULL) == -1) {
+    if(path == NULL || !job_live() || playlist_create(NULL, NULL) == -1) {
         finish();
         return false;
     }
@@ -921,8 +949,7 @@ static bool queue_new(const char* (*add)(void* data), void (*finish)(void), void
         return false;
     }
     playlist_sync(NULL);
-    start_at(start < inserted ? start : 0);
-    return true;
+    return start_at(start < inserted ? start : 0);
 }
 
 #ifdef HAVE_TAGCACHE
@@ -1042,7 +1069,7 @@ static bool play_selection(struct Platform* plt, const struct IAPDBSelection* se
 #endif
     /* the queue as it is */
     const int amount = playlist_amount();
-    if(amount <= 0) {
+    if(amount <= 0 || !job_live()) {
         return false;
     }
     if(track_index != 0xFFFFFFFFu && (int)track_index < amount) {
@@ -1055,7 +1082,7 @@ static bool play_selection(struct Platform* plt, const struct IAPDBSelection* se
 
 static bool set_track(uint32_t index) {
     const int amount = playlist_amount();
-    if(amount <= 0 || index >= (uint32_t)amount) {
+    if(amount <= 0 || index >= (uint32_t)amount || !job_live()) {
         return false;
     }
     if(audio_status() == 0) {
@@ -1156,6 +1183,9 @@ static bool skip_album(int dir) {
                         visited += 1;
                     }
                 }
+                if(!job_live()) {
+                    return false;
+                }
                 if(audio_status() != 0) {
                     audio_skip(step);
                 } else {
@@ -1174,7 +1204,7 @@ static bool skip_album(int dir) {
         return true;
     }
 #endif
-    if(playlist_allow_dirplay(NULL)) {
+    if(playlist_allow_dirplay(NULL) && job_live()) {
         if(dir > 0) {
             audio_next_dir();
         } else {
@@ -1219,6 +1249,7 @@ void iap_platform_run_job(void) {
     for(int n = 0; n < job_count; n++) {
         const struct job j  = jobs[n];
         bool             ok = true;
+        job_gen             = j.gen;
         switch(j.kind) {
         case JOB_PLAY:
             ok = play_selection(job_plt, &j.sel, j.track);
@@ -2067,10 +2098,12 @@ void iap_platform_db_play_selection(struct IAPContext* iap_ctx, uint32_t track_i
 /* The list to resume is the UI's to load (playlist_preload(), and the
  * dircache it waits for), so the worker asks the UI thread for it with
  * SYS_IAP_USB_RESUME, which is handled as the screens pass system events
- * on; one a plugin keeps is given up after PENDING_TIMEOUT. Only these two
+ * on; one a plugin keeps is given up after PENDING_TIMEOUT. Only these
  * flags are shared, each written by one side. */
-static volatile bool        resume_wanted; /* by the worker, taken by the UI */
-static volatile signed char resume_result; /* by the UI: 1 resumed, -1 not */
+static volatile bool         resume_wanted;  /* by the worker, taken by the UI */
+static volatile unsigned int resume_gen;     /* by the worker: the session asking */
+static volatile bool         resume_running; /* by the UI, as it loads the list */
+static volatile signed char  resume_result;  /* by the UI: 1 resumed, -1 not */
 
 static void resume_request(struct Platform* plt, const struct IAPPlatformPendingControl* pending) {
     if(pending != NULL) {
@@ -2084,6 +2117,7 @@ static void resume_request(struct Platform* plt, const struct IAPPlatformPending
     }
     if(!resume_wanted) {
         resume_result = 0;
+        resume_gen    = iap_worker_session();
         resume_wanted = true;
         if(!button_queue_try_post(SYS_IAP_USB_RESUME, 0)) {
             resume_wanted = false;
@@ -2092,33 +2126,46 @@ static void resume_request(struct Platform* plt, const struct IAPPlatformPending
     }
 }
 
+/* Resume Playback's steps, as root_menu.c takes them, without its screen:
+ * the list it would load, its songs gone since checked
+ * (playlist_check_resume()), and the song to resume found again by its name's
+ * CRC (playlist_resume_track()). Loaded quietly, as the boot and Updating
+ * Library preload it; one too long for that 5 s, loaded as Resume Playback
+ * loads it, with its progress shown, rather than never resumed from the
+ * car. The car gone meanwhile, nothing starts. */
 void iap_usb_resume_ui(void) {
     if(!resume_wanted) {
         return; /* given up, or done */
     }
-    resume_wanted = false;
-    bool      ok  = true;
-    const int st  = audio_status();
+    resume_wanted      = false;
+    resume_running     = true;
+    const unsigned gen = resume_gen;
+    bool           ok  = true;
+    const int      st  = audio_status();
     if(!(st & AUDIO_STATUS_PLAY)) {
-        /* the list as Resume Playback has it, nothing shown */
-        ok = playlist_amount() > 0 || playlist_preload();
-        if(ok && playlist_amount() > 0) {
-            int           idx     = global_status.resume_index;
-            unsigned long elapsed = global_status.resume_elapsed;
-            unsigned long offset  = global_status.resume_offset;
-            if(idx < 0 || idx >= playlist_amount()) {
-                idx     = 0;
-                elapsed = 0;
-                offset  = 0;
-            }
-            playlist_start(idx, elapsed, offset);
-        } else {
-            ok = false;
+        int loaded = -1;
+        if(playlist_resumed() || playlist_preload()) {
+            loaded = 0;
+        } else if(iap_session_live(gen) && file_exists(PLAYLIST_CONTROL_FILE)) {
+            loaded = playlist_resume();
         }
-    } else if(st & AUDIO_STATUS_PAUSE) {
+        if(loaded >= 0) {
+            playlist_check_resume();
+        }
+        ok = loaded != -1 && playlist_amount() > 0 && iap_session_live(gen);
+        if(ok) {
+            if(global_status.resume_index != -1) {
+                playlist_resume_track(global_status.resume_index, global_status.resume_crc32, global_status.resume_elapsed,
+                                      global_status.resume_offset);
+            } else {
+                playlist_start(0, 0, 0); /* played to its end: from the top */
+            }
+        }
+    } else if((st & AUDIO_STATUS_PAUSE) && iap_session_live(gen)) {
         audio_resume();
     }
-    resume_result = ok ? 1 : -1;
+    resume_running = false;
+    resume_result  = ok ? 1 : -1;
     iap_worker_wake();
 }
 
@@ -2210,7 +2257,8 @@ void iap_platform_after_event(struct IAPContext* iap_ctx) {
         }
         /* else answered as the music starts, by sink_play() */
     }
-    if(plt->control_pending && TIME_AFTER(current_tick, plt->control_pending_tick + PENDING_TIMEOUT)) {
+    /* not while the UI thread loads the list, which may take longer */
+    if(plt->control_pending && !resume_running && TIME_AFTER(current_tick, plt->control_pending_tick + PENDING_TIMEOUT)) {
         resume_wanted = false;
         pending_answer(iap_ctx, (audio_status() & AUDIO_STATUS_PLAY) != 0);
     }

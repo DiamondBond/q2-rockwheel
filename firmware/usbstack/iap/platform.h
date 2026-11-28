@@ -36,6 +36,11 @@ void iap_worker_wake(void);
 void iap_worker_identified(void);
 /* the music was paused as the connection's last session ended: told once */
 bool iap_worker_take_detach_pause(void);
+/* the session open on the worker, 0 for none; and whether a session is
+ * still the live one, from any thread: what a car asked of playback is
+ * dropped once it has gone */
+unsigned int iap_worker_session(void);
+bool         iap_session_live(unsigned int gen);
 
 enum {
     IAP_SAMPR_BIT_32 = 1u << 0,

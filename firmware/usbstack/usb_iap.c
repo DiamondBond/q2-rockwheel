@@ -358,6 +358,14 @@ void iap_worker_identified(void) {
     identified_gen = worker_gen;
 }
 
+unsigned int iap_worker_session(void) {
+    return worker_gen;
+}
+
+bool iap_session_live(unsigned int gen) {
+    return iap_initialized && gen != 0 && gen == session_gen;
+}
+
 bool iap_worker_take_detach_pause(void) {
     const bool was   = paused_by_detach;
     paused_by_detach = false;
@@ -515,6 +523,15 @@ static void NORETURN_ATTR iap_worker(void) {
     struct queue_event ev;
     while(1) {
         queue_wait(&worker_queue, &ev);
+        if(ev.id == SYS_USB_CONNECTED) {
+            /* A computer takes the disk, the iAP session already closed, as
+             * another configuration was chosen first: told only between the
+             * worker's steps, so none of its writes, the playlist's control
+             * file's, goes on under the handover, and none is made until the
+             * disk is back. The wakes meanwhile are of no session. */
+            usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
+            usb_wait_for_disconnect(&worker_queue);
+        }
         worker_woken = false;
         worker_step();
     }
@@ -525,9 +542,8 @@ static bool worker_start(void) {
         return true;
     }
     mutex_init(&iap_ctx_mutex);
-    /* not one of the threads told of a computer's connection: it holds no
-     * file open between its events, and its host is no computer */
-    queue_init(&worker_queue, false);
+    /* one of the threads a computer's connection waits for (iap_worker()) */
+    queue_init(&worker_queue, true);
     worker_id = create_thread(iap_worker, worker_stack, sizeof(worker_stack), 0, worker_name IF_PRIO(, PRIORITY_SYSTEM) IF_COP(, CPU));
     return worker_id != 0;
 }
