@@ -73,7 +73,9 @@ void iap2_port_tick_soon(long ticks) { (void)ticks; }
 static int audio_switches;
 static bool audio_now;
 void iap2_port_audio(bool on) { audio_now = on; audio_switches++; }
-unsigned long iap2_port_rate(void) { return 44100; }
+/* the iAP sink's rate, as playback sets it */
+static unsigned long sink_rate = 44100;
+unsigned long iap2_port_rate(void) { return sink_rate; }
 unsigned long iap2_device_id(void) { return 0x1234ABCD; }
 
 void iap2_log_packet(bool out, const uint8_t *p, size_t len)
@@ -179,6 +181,9 @@ void iap2_player_press(uint16_t usage)
 static long seeked = -1;
 void iap2_player_seek(uint32_t ms) { seeked = ms; }
 void iap2_player_identified(void) { }
+static int resumes, autoplays;
+void iap2_player_resume(void) { resumes++; }
+void iap2_player_autoplay(void) { autoplays++; }
 void iap2_player_name(char *buf, size_t size) { snprintf(buf, size, "Sergei's iPod"); }
 int iap2_player_charging(void) { return 1; }
 int iap2_player_battery(void) { return 80; }
@@ -256,7 +261,7 @@ static void drain(void)
     {
         in_flight = false;
         take_report();
-        iap2_link_sent(0);
+        iap2_link_sent();
     }
 }
 
@@ -486,7 +491,8 @@ static void session(uint8_t retries, uint16_t rto_ms, uint16_t cack_ms)
     const uint8_t *name = at >= 0 ? param_of(v, vn, 0, &vn) : NULL;
     CHECK(name && !strcmp((const char *)name, "Sergei's iPod"));
 
-    /* the car's Play at once after identification is not taken */
+    /* the car's choice of songs at once after identification is not taken;
+     * its plain Play is, resuming in place */
     uint8_t keys[16], play[64];
     for (int b = 0; b < 8; b++)
     {
@@ -499,6 +505,11 @@ static void session(uint8_t retries, uint16_t rto_ms, uint16_t cack_ms)
     played_keys = -1;
     car_message(0x4C07, play, play_n);
     CHECK_EQ(played_keys, -1);
+    state = 2;
+    resumes = 0;
+    car_message(0x4C06, NULL, 0);
+    CHECK_EQ(resumes, 1);
+    state = 1;
 
     /* power: the five attributes asked for, a message each */
     pn = 0;
@@ -509,13 +520,27 @@ static void session(uint8_t retries, uint16_t rto_ms, uint16_t cack_ms)
     car_message(0xAE00, params, pn);
     CHECK_EQ(count_messages(mark, 0xAE01), 5);
 
-    /* USB audio: the sink taken, the rate 44.1 kHz as index 7 */
+    /* USB audio: the sink taken, its rate 44.1 kHz as index 7, the music
+     * resumed as iAP1's at a session's start; then a 48 kHz track: told
+     * again, index 8, at the next tick */
     mark = got_n;
+    autoplays = 0;
+    sink_rate = 44100;
     car_message(0xDA00, NULL, 0);
     CHECK(audio_now);
+    CHECK_EQ(autoplays, 1);
     at = find_message(mark, 0xDA01, &v, &vn);
     const uint8_t *rate = at >= 0 ? param_of(v, vn, 0, &vn) : NULL;
     CHECK(rate && vn == 1 && rate[0] == 7);
+    mark = got_n;
+    sink_rate = 48000;
+    tick_for(1);
+    at = find_message(mark, 0xDA01, &v, &vn);
+    rate = at >= 0 ? param_of(v, vn, 0, &vn) : NULL;
+    CHECK(rate && vn == 1 && rate[0] == 8);
+    mark = got_n;
+    tick_for(2);
+    CHECK_EQ(find_message(mark, 0xDA01, NULL, NULL), -1);
 
     /* now playing: the attributes asked for, then the position twice a
      * second while playing */
@@ -645,7 +670,28 @@ static void session(uint8_t retries, uint16_t rto_ms, uint16_t cack_ms)
         p[15] = sum_neg(m, 6) + 1;
         car_send(p, len);
         CHECK(audio_now);
-        car_seq--;
+        /* a car that retransmits sends that packet again; one that doesn't
+         * goes on with the next, which the iPod takes over the gap */
+        if (retries)
+            car_seq--;
+        car_message(0xDA02, NULL, 0);
+        CHECK(!audio_now);
+    }
+
+    /* a packet lost on the way, never received: a car that never
+     * retransmits goes on, and its next is taken; for one that does, the
+     * next is out of order and dropped until it sends the lost one again */
+    {
+        car_seq++;          /* the lost one */
+        car_message(0xDA00, NULL, 0);
+        CHECK_EQ(audio_now, !retries);
+        if (retries)
+        {
+            car_seq -= 2;   /* the lost one, sent again, then the next */
+            car_message(0x6803, NULL, 0);
+            car_message(0xDA00, NULL, 0);
+            CHECK(audio_now);
+        }
         car_message(0xDA02, NULL, 0);
         CHECK(!audio_now);
     }
