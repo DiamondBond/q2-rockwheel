@@ -18618,13 +18618,13 @@
 </phrase>
 <phrase>
   id: LANG_NIGHT_SCHEDULE
-  desc: in the Night Mode screen, the group of when it turns on and off by itself
+  desc: deprecated
   user: core
   <source>
-    *: "Schedule"
+    *: ""
   </source>
   <dest>
-    *: "Zamanlama"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -18632,13 +18632,13 @@
 </phrase>
 <phrase>
   id: LANG_NIGHT_ON_SCHEDULE
-  desc: in the Night Mode screen: it turns on and off by itself at those times
+  desc: deprecated
   user: core
   <source>
-    *: "On a Schedule"
+    *: ""
   </source>
   <dest>
-    *: "Zamanlamayla"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -24978,6 +24978,48 @@
   </source>
   <dest>
     *: "Güçlü"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NIGHT_AUTOMATIC
+  desc: a value of Night Mode, beside Off and On: on by itself during its Night Hours
+  user: core
+  <source>
+    *: "Automatic"
+  </source>
+  <dest>
+    *: "Otomatik"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NIGHT_HOURS
+  desc: in the Night Mode screen, the group of Starts and Ends, shown while it is Automatic
+  user: core
+  <source>
+    *: "Night Hours"
+  </source>
+  <dest>
+    *: "Gece saatleri"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_NIGHT_AUTOMATIC
+  desc: the hint under Night Mode's values Off, On and Automatic while Automatic is selected, in three lines at most: it turns on by itself at night, from the time of the row Starts to that of Ends, which are under it in the Night Mode screen, with their names as translated (LANG_NIGHT_STARTS, LANG_NIGHT_ENDS)
+  user: core
+  <source>
+    *: "On by itself at night: from Starts to Ends below."
+  </source>
+  <dest>
+    *: "Geceleri kendiliğinden açılır: aşağıdaki Başlangıç ile Bitiş arasında."
   </dest>
   <voice>
     *: ""

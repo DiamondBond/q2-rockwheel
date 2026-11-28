@@ -35,6 +35,7 @@
 #include "menu.h"
 #include "quickscreen.h"
 #include "gui/ui_theme.h"
+#include "night_mode.h"
 
 /* HASFLAG compares value to flags returns true if set, false otherwise */
 #define HASFLAG(settings_list, flag) ((settings_list->flags & (flag)) == (flag))
@@ -575,14 +576,27 @@ static void colour_row_draw(struct list_putlineinfo_t *info)
 }
 #endif
 
+/* A setting whose values have hints, the function that gives a value's: Car's
+   and Night Mode's (night_choice); NULL for another */
+typedef const char *value_hint_fn(int value);
+static value_hint_fn *value_hints(const struct settings_list *setting)
+{
 #ifdef HAVE_CAR_SETTING
+    if (setting->setting == &global_settings.car_mode)
+        return car_value_hint;
+#endif
+    if (setting->setting == &night_choice)
+        return night_choice_hint;
+    return NULL;
+}
+
 /* the value selected, its hint, in the band as the settings' rows have
    theirs (menu.c) */
-static const char *car_list_hint(int item, void *data)
+static const char *value_list_hint(int item, void *data)
 {
-    return car_value_hint(selection_to_val(data, item));
+    const struct settings_list *setting = data;
+    return value_hints(setting)(selection_to_val(setting, item));
 }
-#endif
 
 bool option_screen(const struct settings_list *setting,
                    struct viewport parent[NB_SCREENS],
@@ -639,11 +653,9 @@ bool option_screen(const struct settings_list *setting,
 #endif
     if(global_settings.talk_menu)
         gui_synclist_set_voice_callback(&lists, option_talk);
-#ifdef HAVE_CAR_SETTING
     /* only in the wide lists, as the rows' hints */
-    if (setting->setting == &global_settings.car_mode && menu_wide())
-        gui_synclist_set_hint_callback(&lists, car_list_hint);
-#endif
+    if (value_hints(setting) && menu_wide())
+        gui_synclist_set_hint_callback(&lists, value_list_hint);
 
     val_to_selection(setting, oldvalue, &nb_items, &selected, &function);
     gui_synclist_set_nb_items(&lists, nb_items);

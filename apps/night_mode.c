@@ -527,6 +527,44 @@ void night_schedule_changed(bool on)
 #endif
 }
 
+int night_choice;
+
+const char *night_choice_hint(int choice)
+{
+    return choice == NIGHT_CHOICE_AUTOMATIC ? str(LANG_HINT_NIGHT_AUTOMATIC) : NULL;
+}
+
+int night_mode_choice(void)
+{
+#if CONFIG_RTC
+    if (global_settings.night_schedule)
+        return NIGHT_CHOICE_AUTOMATIC;
+#endif
+    return global_settings.night_mode ? NIGHT_CHOICE_ON : NIGHT_CHOICE_OFF;
+}
+
+/* Automatic goes by the time it is now. On and Off stop the schedule, which
+   would otherwise turn the mode the other way at its next hour */
+void night_mode_choose(int choice)
+{
+    if (choice == night_mode_choice())
+        return;
+#if CONFIG_RTC
+    global_settings.night_schedule = choice == NIGHT_CHOICE_AUTOMATIC;
+    if (global_settings.night_schedule)
+    {
+        night_schedule_changed(true);
+        settings_save();
+        return;
+    }
+#endif
+    const bool on = choice == NIGHT_CHOICE_ON;
+    if (on != global_settings.night_mode)
+        night_set(on, false, true);
+    else
+        settings_save();
+}
+
 const char *night_time_format(char *buffer, size_t buffer_size, int value,
                               const char *unit)
 {

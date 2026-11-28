@@ -1840,7 +1840,8 @@ const struct settings_list settings[] = {
                        "night volume",
                        NULL, UNIT_INT, formatter_volume_step, NULL, NULL,
                        VOLUME_STEPS - 1, volume_steps + 1),
-    OFFON_SETTING(0, night_schedule, LANG_NIGHT_ON_SCHEDULE, false, "night schedule",
+    /* Automatic, as Night Mode's first row shows it (night_mode_choice()) */
+    OFFON_SETTING(F_BANFROMQS, night_schedule, LANG_NIGHT_MODE, false, "night schedule",
                   night_schedule_changed),
     INT_SETTING(0, night_start, LANG_NIGHT_STARTS, 22 * 60, "night start", UNIT_INT,
                 0, 24 * 60 - 5, 5, night_time_format, NULL, NULL),

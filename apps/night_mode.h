@@ -65,6 +65,17 @@ const char *night_time_format(char *buffer, size_t buffer_size, int value,
 /* After a value of the mode has been chosen on its screen */
 void night_settings_chosen(void);
 
+/* Its first row: Off, On, or Automatic, which is on by Night Hours, the
+   schedule (night_schedule), night_mode then following it. Two settings for
+   the three, as they were kept before the row had them */
+enum { NIGHT_CHOICE_OFF, NIGHT_CHOICE_ON, NIGHT_CHOICE_AUTOMATIC };
+int night_mode_choice(void);
+void night_mode_choose(int choice);
+/* the value of its list of the three while it's open (display_menu.c), and a
+   value's hint there (option_select.c): Automatic's */
+extern int night_choice;
+const char *night_choice_hint(int choice);
+
 /* The mode from the menu over Now Playing */
 void dark_theme_toggle(void);
 void night_mode_toggle(void);
