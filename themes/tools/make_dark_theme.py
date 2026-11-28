@@ -76,7 +76,7 @@ PHOTO = screen(os.path.join(HERE, "..", "iClassic-Square", "220x176", ".rockbox"
 # Video's, which that script copies
 Q2 = screen(os.path.join(HERE, "..", "iClassic-Square", "375x320", ".rockbox"),
             HEADER_HEIGHT=23,
-            BAR_X=58, BAR_Y=249, BAR_W=259, ART=(20, 52, 188, 220),
+            BAR_X=58, BAR_Y=259, BAR_W=259, ART=(20, 62, 188, 230),
             ART_REFLECTION_ROWS=22, LIGHT_REFLECTION="%Cr",
             SKINS=("wps", "sbs"),
             PANELS=VIDEO["PANELS"],

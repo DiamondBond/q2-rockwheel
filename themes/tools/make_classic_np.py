@@ -114,13 +114,13 @@ PHOTO = dict(
     MODES_FOOT=21,
 )
 # The Shanling Q2's 375x320: the Video's fonts and pitch beside a cover of
-# 168 px, 52 rows down, 20 in from the left as the column ends 20 from the
+# 168 px, 62 rows down, 20 in from the left as the column ends 20 from the
 # right, clear of the glass over the screen's corners; the battery's viewport
 # at 296
 Q2 = dict(VIDEO,
           WPS=os.path.join(HERE, "..", "iClassic-Square", "375x320", ".rockbox", "wps",
                            "iClassic-Square.wps"),
-          COVER_Y=52, COVER=168,
+          COVER_Y=62, COVER=168,
           COL=200, COL_W=155,
           BATTERY_RIGHT=320)
 STARS_ROWS = 13  # the small stars' row; their width is the Ratings picture's

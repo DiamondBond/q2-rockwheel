@@ -9,7 +9,7 @@ Plain Python, no imaging libraries:
     python3 themes/tools/make_pane_shadow.py
 
 Classic: in the pictures under its pane, the lists' backdrops and the About
-Backdrop, light and dark, on both screens, darkened in place, last: after
+Backdrop, light and dark, on each screen, darkened in place, last: after
 make_menu_icons.py, make_classic_220x176.py and make_dark_theme.py, and at a
 release's carry after those, on that branch's own pictures. A picture already
 done is left alone, and make_menu_icons.py and make_classic_220x176.py read the

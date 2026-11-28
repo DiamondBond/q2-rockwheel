@@ -6,7 +6,7 @@
 # If used for other works, as per this license, please include the following Attribution Text: "Modified/Derived from iClassic Square theme for iPod Video (CC-BY-SA 3.0) by Humberto Santana"
 #
 # The Shanling Q2's 375x320 screen: RockWheel's 320x240 skin of the same name
-# (themes/iClassic-Square/.rockbox/wps) laid out for it, in the same fonts and
+# (themes/iClassic-Square) laid out for it, in the same fonts and
 # pictures (themes/tools/make_classic_375x320.py), with more rows and a wider
 # pane. The Q2's glass hides the screen's corners, a radius of about 80 px:
 # the status line's texts and glyphs stand 56 px in from either side, the

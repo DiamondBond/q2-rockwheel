@@ -52,7 +52,7 @@ def main():
     check = sys.argv[1:] == ["--check"]
     stale = 0
     for theme, folders in THEMES:
-        for size in CLASSIC_SIZES if theme == "iClassic-Square" else SIZES:
+        for size in (CLASSIC_SIZES if theme == "iClassic-Square" else SIZES):
             for folder in folders:
                 where = os.path.join(ROOT, theme, size, "wps", folder)
                 for name in PICTURES:

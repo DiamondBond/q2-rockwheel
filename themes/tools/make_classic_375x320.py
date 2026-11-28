@@ -43,14 +43,15 @@ GLASS_R, GLASS_SLACK = 80, 4
 # as the skins of this screen have them (375x320/.rockbox/wps/iClassic-Square.*)
 PANE = W // 2                   # apps/gui/ui_theme.c's UI_METRIC_PANE_LEFT
 DOWN = 40                       # the pane's note, logo and disk, lower than the Video's
-ART = (20, 52, 188, 220)        # Now Playing's cover, 168 px
+ART = (20, 62, 188, 230)        # Now Playing's cover, 168 px
 REFLECTION_ROWS = 22            # %Cr's
-BAR_X, BAR_Y, BAR_W = 58, 249, 259
+BAR_X, BAR_Y, BAR_W = 58, 259, 259
 TROUGH = (58, 206, 262, 230)    # the Video's, its bar's 14 rows and the reflection's
 # the album art view's: white over the rows under the status bar, and in it,
-# transparent, the cover's place, 200 px as on the Video; the Stars of the
-# rating view as wide as the bar they stand in for
-BIG_ART = (88, 48, 200)
+# transparent, the cover's place, 264 px in the middle of those rows as the
+# Video's 200 fill its; the Stars of the rating view as wide as the bar they
+# stand in for
+BIG_ART = (55, 16, 264)
 
 # the Video's glyphs, as they are; the status line's on the same rows of the
 # same bar, in either look
@@ -137,6 +138,21 @@ def art_mask():
              for i in range(W)] for j in range(H - 24)]
 
 
+def stars():
+    """the Video's, as wide as the bar, their pale ground, which ends under the
+    cover's right edge there, to its right edge here too: each pixel of the
+    columns between on the row's pale as it was on white"""
+    rows = padded(read_bmp(os.path.join(LIGHT, "Stars.bmp")), BAR_W)
+    ink = min(min(p) for row in rows for p in row)
+    white = rows[0].index((255, 255, 255))
+    for row in rows:
+        pale = row[0]
+        row[white:ART[2] - BAR_X] = [
+            tuple(round(g + (c - 255) * (g - ink) / (255 - ink)) for c, g in zip(p, pale))
+            for p in row[white:ART[2] - BAR_X]]
+    return rows
+
+
 def now_playing(screen):
     rows = [list(row) for row in screen]
     # the cover's place without one: the panel's gradient, the note, the
@@ -199,12 +215,13 @@ def main():
     write_bmp(os.path.join(wps, "iClassic_bg.bmp"), now_playing(screen))
     write_bmp(os.path.join(wps, "PB.bmp"), lengthened(read_bmp(os.path.join(LIGHT, "PB.bmp")), BAR_W))
     write_bmp(os.path.join(wps, "Art Mask.bmp"), art_mask())
-    write_bmp(os.path.join(wps, "Stars.bmp"), padded(read_bmp(os.path.join(LIGHT, "Stars.bmp")), BAR_W))
+    write_bmp(os.path.join(wps, "Stars.bmp"), stars())
     for name in GLYPHS + STATUS:
         shutil.copy(os.path.join(LIGHT, name + ".bmp"), os.path.join(wps, name + ".bmp"))
     for name in STATUS:
         shutil.copy(os.path.join(DARK, name + ".bmp"), os.path.join(dark, name + ".bmp"))
-    for name in ("iClassic-Square.sbs", "iClassic-Square.wps"):
+    for name in ("iClassic-Square.sbs", "iClassic-Square.wps",
+                 "iClassic-Square-Dark.sbs", "iClassic-Square-Dark.wps"):
         if os.path.exists(os.path.join(OUT, "wps", name)):
             check(name)
 
