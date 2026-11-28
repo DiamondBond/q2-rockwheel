@@ -279,16 +279,18 @@
 %Vl(hints,71,154,78,14,4)%Vf(B5AEA5)
 %ac-15 / +30
 # the volume in the bar's place, as the wheel turns, shorter between its marks,
-# whose ink is as far from it on either side
+# whose ink is as far from it on either side; at a limit under the most a lock
+# in the right one's place, where its ink starts (%nL)
 %xl(W,Volume Track.bmp,0,0)
 %xl(v,Volume Left.bmp,0,0)
 %xl(V,Volume Right.bmp,0,0)
+%xl(lk,Volume Lock.bmp,1,0)
 %Vl(volume,0,142,220,11,-)
 %pv(30,0,160,11,Volume Fill.bmp,backdrop,W)
 %Vl(volume,18,143,7,10,-)
 %xd(v)
 %Vl(volume,195,143,15,10,-)
-%xd(V)
+%nL(V,lk)
 %Vl(volume,6,154,208,14,4)%Vf(B5AEA5)
 %ac%nv
 # rating: five large stars in the bar's place, the wheel sets them; right to

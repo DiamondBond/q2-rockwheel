@@ -1960,9 +1960,12 @@ WPS = """\
 # the volume: a knob turned to it in the cover's place (%nK, the firmware's),
 # the window the song's progress as ever (the knob shows the volume); under
 # the window, in the times' place, the word and the level beside it, at the
-# line's start
+# line's start; at a limit under the most a lock at its end (%nL), after it
 %Vl(volume,{margin},{times_y},{grid},{time_rows},4)%Vf(INK)
 %al%nv(2)
+%xl(lk,Volume Lock.bmp,0,0)
+%Vl(volume,{lock_x},{lock_y},{lock_w},{lock_h},-)
+%nL(-,lk)
 %Vl(knob,{margin},{cover_y},{cover},{cover},-)%Vf(INK)
 %nK
 # rating: five push keys, each in its hole, its lamp lit in the signal colour
@@ -2242,6 +2245,10 @@ def wps():
                 win_x=L["WIN"][0], lip_y=L["WIN"][3], win_w=L["WIN"][2] - L["WIN"][0],
                 bar_vps="\n".join(bar_vps), bar=bar, scrub=scrub, volume=volume,
                 times_y=L["TIMES_Y"], time_w=time_w, time_rows=fsm.height,
+                # Volume Lock.bmp, make_volume_lock.py's, is its Hold glyph
+                lock_x=W - M - SIZES["Hold"][0], lock_w=SIZES["Hold"][0],
+                lock_h=SIZES["Hold"][1],
+                lock_y=L["TIMES_Y"] + (fsm.height - SIZES["Hold"][1]) // 2,
                 times_right=W - M - time_w, under_x=M + time_w + 4,
                 under_w=grid - 2 * (time_w + 4), grid=grid, rating="\n".join(rating),
                 half_grid=grid // 2, level_x=W - M - grid // 2,

@@ -66,7 +66,8 @@ DISK_FILL = (round(128 * ABOUT_SCALE), round(11 * ABOUT_SCALE))
 # the glyphs taken as they are; the status line's, on its own bar, are
 # make_classic_header.py's and make_night_icon.py's, Now Playing's modes
 # make_classic_modes.py's
-GLYPHS = ("Ratings", "Stars", "Scrub Knob", "Scrub Hints", "Volume Left", "Volume Right")
+GLYPHS = ("Ratings", "Stars", "Scrub Knob", "Scrub Hints", "Volume Left", "Volume Right",
+          "Volume Lock")
 
 
 class Note(icons.Note):

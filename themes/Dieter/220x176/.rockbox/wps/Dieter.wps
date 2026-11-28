@@ -216,9 +216,12 @@
 # the volume: a knob turned to it in the cover's place (%nK, the firmware's),
 # the window the song's progress as ever (the knob shows the volume); under
 # the window, in the times' place, the word and the level beside it, at the
-# line's start
+# line's start; at a limit under the most a lock at its end (%nL), after it
 %Vl(volume,4,160,212,14,4)%Vf(211C18)
 %al%nv(2)
+%xl(lk,Volume Lock.bmp,0,0)
+%Vl(volume,207,162,9,10,-)
+%nL(-,lk)
 %Vl(knob,4,30,96,96,-)%Vf(211C18)
 %nK
 # rating: five push keys, each in its hole, its lamp lit in the signal colour

@@ -193,12 +193,16 @@
 %Vl(hints,75,152,70,14,5)%Vf(B4B6BD)
 %ac−15 / +30
 # the volume in the bar's place as the wheel turns; its speaker and its figure
-# in the times' place
+# in the times' place; at a limit under the most a lock at the other end, its
+# ink at the margin (%nL)
 %xl(v,Volume Left.bmp,0,0)
+%xl(lk,Volume Lock.bmp,0,0)
 %Vl(volume,0,140,220,11,-)
 %pv(7,0,206,11,Bar Fill.bmp,backdrop,K)
 %Vl(volume,7,154,12,10,-)
 %xd(v)
+%Vl(volume,205,154,8,10,-)
+%nL(-,lk)
 %Vl(volume,26,152,140,14,5)%Vf(B4B6BD)
 %al%nv
 # rating: five large stars in the bar's place, under the reflection; the

@@ -192,6 +192,11 @@ static const struct tag_info legal_tags[] =
     /* the volume as a knob turned to it in the middle of its viewport,
        drawn by the theme's code (Dieter's, dieter_glyphs.h) */
     TAG(SKIN_TOKEN_VOLUME_KNOB,           "nK", "", SKIN_REFRESH_DYNAMIC|SKIN_REFRESH_VOLUME),
+    /* %nL(speaker,lock): in its viewport the picture of the first label, the
+       right speaker, or with the volume at a limit under the most the second's,
+       a lock, as a stock iPod has it; the viewport cleared first, so that a
+       picture with alpha isn't laid on itself at each step. "-" for no speaker */
+    TAG(SKIN_TOKEN_VOLUME_LOCK,           "nL", "sS", SKIN_REFRESH_DYNAMIC|SKIN_REFRESH_VOLUME),
     /* its viewport's corners rounded as the theme rounds a cover of that
        place, in the screen's ground: a tile where a cover is missing */
     TAG(SKIN_TOKEN_ROUND_CORNERS,         "nc", "", SKIN_REFRESH_STATIC),

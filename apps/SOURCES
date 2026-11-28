@@ -110,6 +110,7 @@ gui/ui_theme.c
 gui/bitmap/list.c
 gui/bitmap/list-skinned.c
 gui/option_select.c
+gui/volume_limit.c
 #ifdef HAVE_PITCHCONTROL
 gui/pitchscreen.c
 #endif

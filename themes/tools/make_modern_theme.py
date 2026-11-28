@@ -592,12 +592,16 @@ WPS = """\
 %Vl(hints,{under_x},{times_y},{under_w},14,5)%Vf(SMALL)
 %ac−15 / +30
 # the volume in the bar's place as the wheel turns; its speaker and its figure
-# in the times' place
+# in the times' place; at a limit under the most a lock at the other end, its
+# ink at the margin (%nL)
 %xl(v,Volume Left.bmp,0,0)
+%xl(lk,Volume Lock.bmp,0,0)
 %Vl(volume,0,{bar_y},{w},{bar_h},-)
 %pv({bar})
 %Vl(volume,{margin},{speaker_y},{left_w},{left_h},-)
 %xd(v)
+%Vl(volume,{lock_x},{speaker_y},{lock_w},{lock_h},-)
+%nL(-,lk)
 %Vl(volume,{volume_x},{times_y},{volume_w},14,5)%Vf(SMALL)
 %al%nv
 # rating: five large stars in the bar's place, under the reflection; the
@@ -793,6 +797,7 @@ def wps():
     np_vps, np_show = np_status()
     ratings, stars = SIZES["Ratings"], SIZES["Stars"]
     left = SIZES["Volume_Left"]
+    lock = SIZES["Hold"]  # Volume Lock.bmp, make_volume_lock.py's, is its Hold glyph
     note, large = SIZES["Note_Playing"], SIZES["Note_Large"]
     bar_w, bar_h, _ = SIZES["Bar"]
     thick_w, thick_h, _ = SIZES["Thick_Bar"]
@@ -909,6 +914,7 @@ def wps():
                 thick="%d,0,%d,%d,Thick Bar Fill.bmp,backdrop,M" % (M, thick_w, thick_h),
                 thick_h=thick_h, lowtimes_y=THICK_Y + thick_h + 2,
                 left_w=left[0], left_h=left[1], speaker_y=TIMES_Y + 2,
+                lock_x=W - M - lock[0], lock_w=lock[0], lock_h=lock[1],
                 stars_n=stars[2], stars_x=(W - stars[0]) // 2, stars_w=stars[0],
                 stars_h=stars[1], rating_y=reflection_foot,
                 speed_y=speed_y, speed_h=H - speed_y,

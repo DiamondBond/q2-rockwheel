@@ -614,16 +614,18 @@ WPS = """\
 %Vl(hints,{under_x},{times_y},{under_w},{time_rows},4)%Vf(NEUTRAL)
 %ac-15 / +30
 # the volume in the bar's place, as the wheel turns, shorter between its marks,
-# whose ink is as far from it on either side
+# whose ink is as far from it on either side; at a limit under the most a lock
+# in the right one's place, where its ink starts (%nL)
 %xl(W,Volume Track.bmp,0,0)
 %xl(v,Volume Left.bmp,0,0)
 %xl(V,Volume Right.bmp,0,0)
+%xl(lk,Volume Lock.bmp,1,0)
 %Vl(volume,0,{bar_y},{w},{bar_h},-)
 %pv({volume_bar})
 %Vl(volume,{left_x},{marks_y},{left_w},{left_h},-)
 %xd(v)
 %Vl(volume,{right_x},{marks_y},{right_w},{right_h},-)
-%xd(V)
+%nL(V,lk)
 %Vl(volume,{margin},{times_y},{grid},{time_rows},4)%Vf(NEUTRAL)
 %ac%nv
 # rating: five large stars in the bar's place, the wheel sets them; right to

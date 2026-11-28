@@ -21563,3 +21563,17 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_VOLUME_LIMIT_PROMPT
+  desc: Volume Limit's screen, in bold over the volume bar in two or three lines: turning the wheel moves the mark under the bar to the highest volume allowed, and the iPod's centre button (Select) sets it; name that button as the iPod's own phrases do for this screen, its centre button
+  user: core
+  <source>
+    *: "Select a new maximum volume and press the Centre button to continue."
+  </source>
+  <dest>
+    *: "Izberite novo največjo glasnost in za nadaljevanje pritisnite sredinski gumb."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>

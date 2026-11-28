@@ -126,6 +126,13 @@ struct image_display {
     int16_t offset; /* offset into the bitmap strip to start */
 };
 
+/* %nL: the right speaker's picture, none in a skin without one, and the
+   lock's, which takes its place at a volume limit (draw_volume_lock()) */
+struct volume_lock {
+    OFFSETTYPE(struct gui_img*) speaker;
+    OFFSETTYPE(struct gui_img*) lock;
+};
+
 struct progressbar {
     enum skin_token_type type;
     bool  follow_lang_direction;

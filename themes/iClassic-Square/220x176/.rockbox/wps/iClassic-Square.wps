@@ -224,8 +224,10 @@
 %Vl(volume,33,143,154,23,-)
 %pv(7,0,140,23,PB.bmp)
 %xl(V,Volume Right.bmp,0,0)
+%xl(lk,Volume Lock.bmp,0,0)
+# the right speaker, or at a volume limit under the most a lock in its place
 %Vl(volume,191,140,21,21,-)
-%xd(V)
+%nL(V,lk)
 %xl(v,Volume Left.bmp,0,0)
 %Vl(volume,16,141,13,19,-)
 %xd(v)

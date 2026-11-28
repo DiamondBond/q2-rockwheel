@@ -438,6 +438,28 @@ static int parse_image_accent(struct skin_element *element,
     return 0;
 }
 
+/* %nL(speaker,lock): their pictures, loaded before it */
+static int parse_volume_lock(struct skin_element *element,
+                             struct wps_token *token,
+                             struct wps_data *wps_data)
+{
+    struct gui_img *speaker = NULL, *lock;
+    if (!isdefault(get_param(element, 0)))
+    {
+        speaker = skin_find_item(get_param_text(element, 0), SKIN_FIND_IMAGE, wps_data);
+        if (!speaker)
+            return WPS_ERROR_INVALID_PARAM;
+    }
+    lock = skin_find_item(get_param_text(element, 1), SKIN_FIND_IMAGE, wps_data);
+    struct volume_lock *vl = skin_buffer_alloc(sizeof(*vl));
+    if (!lock || !vl)
+        return WPS_ERROR_INVALID_PARAM;
+    vl->speaker = PTRTOSKINOFFSET(skin_buffer, speaker);
+    vl->lock = PTRTOSKINOFFSET(skin_buffer, lock);
+    token->value.data = PTRTOSKINOFFSET(skin_buffer, vl);
+    return 0;
+}
+
 static int parse_image_load(struct skin_element *element,
                             struct wps_token *token,
                             struct wps_data *wps_data)
@@ -2770,6 +2792,9 @@ static int skin_element_callback(struct skin_element* element, void* data)
                     break;
                 case SKIN_TOKEN_IMAGE_ACCENT:
                     function = parse_image_accent;
+                    break;
+                case SKIN_TOKEN_VOLUME_LOCK:
+                    function = parse_volume_lock;
                     break;
                 case SKIN_TOKEN_IMAGE_PRELOAD:
                 case SKIN_TOKEN_IMAGE_DISPLAY:

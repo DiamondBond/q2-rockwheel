@@ -51,8 +51,8 @@ VIDEO = screen(os.path.join(HERE, "..", "iClassic-Square", ".rockbox"),
                HEADER_GLYPHS=("Battery", "Playing Status", "Hold Icon",
                               "Memory Access", "Radio Icon", "Stereo Icon"),
                GROUND_GLYPHS=("Stars", "Ratings", "Signal", "Volume Left", "Volume Right",
-                              "Art Mask", "Scrub Hints", "Repeat Icon", "Shuffle Icon",
-                              "Status Shuffle Albums"),
+                              "Volume Lock", "Art Mask", "Scrub Hints", "Repeat Icon",
+                              "Shuffle Icon", "Status Shuffle Albums"),
                COPIED=("Scrub Knob", "Disk Fill", "Photos Icon"),
                DRAWN_MODES=False)
 PHOTO = screen(os.path.join(HERE, "..", "iClassic-Square", "220x176", ".rockbox"),
@@ -64,8 +64,8 @@ PHOTO = screen(os.path.join(HERE, "..", "iClassic-Square", "220x176", ".rockbox"
                        ("wps", "Wide Backdrop.bmp", False)),
                PANEL_X=110,  # the main menu's pane
                HEADER_GLYPHS=(),
-               GROUND_GLYPHS=("Stars", "Ratings", "Volume Left", "Volume Right", "Art Mask",
-                              "Scrub Hints"),
+               GROUND_GLYPHS=("Stars", "Ratings", "Volume Left", "Volume Right", "Volume Lock",
+                              "Art Mask", "Scrub Hints"),
                COPIED=("Scrub Knob", "Disk Fill", "Photos Icon"),
                # Now Playing's modes drawn in the dark colours: glyph_pixel()'s mix
                # by luma would thin their smoothed edges
