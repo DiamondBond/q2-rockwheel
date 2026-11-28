@@ -17,7 +17,7 @@
 %wd
 %Fl(2,14-Inter-SemiBold.fnt,512)
 %Fl(3,14-Inter-Bold.fnt,512)
-%?LW<%VI(wide)%?St(battery percentage)<%?nN<%Vd(ptitlewiden)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnightwide1i)|%Vd(pnightwide1)>|%?if(%bl, <, 20)<%Vd(pnightwide2i)|%?if(%bl, <, 100)<%Vd(pnightwide2)|%Vd(pnightwide)>>>|%Vd(ptitlewide)>%Vd(batwide)%Vd(ppctwide)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplaywide1i)|%Vd(pplaywide1)>|%?if(%bl, <, 20)<%Vd(pplaywide2i)|%?if(%bl, <, 100)<%Vd(pplaywide2)|%Vd(pplaywide)>>>|%?nN<%Vd(titlewiden)%Vd(nightwide)|%Vd(titlewide)>%Vd(batwide)%Vd(playwide)>|%VI(half)%?St(battery percentage)<%?nN<%Vd(ptn)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnight1i)|%Vd(pnight1)>|%?if(%bl, <, 20)<%Vd(pnight2i)|%?if(%bl, <, 100)<%Vd(pnight2)|%Vd(pnight)>>>|%Vd(pt)>%Vd(bat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)|%Vd(pplay1)>|%?if(%bl, <, 20)<%Vd(pplay2i)|%?if(%bl, <, 100)<%Vd(pplay2)|%Vd(pplay)>>>|%?nN<%Vd(tn)%Vd(night)|%Vd(t)>%Vd(bat)%Vd(play)>>
+%?LW<%VI(wide)%?St(battery percentage)<%?nN<%Vd(ptitlewiden)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnightwide1i)|%Vd(pnightwide1)>|%?if(%bl, <, 20)<%Vd(pnightwide2i)|%?if(%bl, <, 100)<%Vd(pnightwide2)|%Vd(pnightwide)>>>|%Vd(ptitlewide)>%Vd(batwide)%Vd(ppctwide)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplaywide1i)|%Vd(pplaywide1)>|%?if(%bl, <, 20)<%Vd(pplaywide2i)|%?if(%bl, <, 100)<%Vd(pplaywide2)|%Vd(pplaywide)>>>|%?nN<%Vd(titlewiden)%Vd(nightwide)|%Vd(titlewide)>%Vd(batwide)%Vd(playwide)>|%VI(half)%?St(battery percentage)<%Vd(pt)%Vd(bat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)|%Vd(pplay1)>|%?if(%bl, <, 20)<%Vd(pplay2i)|%?if(%bl, <, 100)<%Vd(pplay2)|%Vd(pplay)>>>|%?nN<%Vd(tn)%Vd(night)|%Vd(t)>%Vd(bat)%Vd(play)>>
 # beside the main menu, its pane by the row selected: Settings or Extras, the
 # iPod and its disk; the rest, the song's cover, or the note in the backdrop
 # and under it the library's count or the track (no Photos on this screen)
@@ -52,24 +52,14 @@
 %al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
 %Vl(ptitlewide,56,4,170,14,3)%Vf(F2F2F6)
 %s%al%Lt
-%Vl(ptn,56,4,32,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
 %Vl(ptitlewiden,56,4,164,14,3)%Vf(F2F2F6)
 %s%al%Lt
+# Night Mode's moon: in the half bar only without Battery Percentage, whose
+# level leaves the clock no room beside it; the wide bar has it either way
 %xl(N,Status Night.bmp,0,0)
 %Vl(night,129,4,16,16,-)
 %xd(N)
 %Vl(nightwide,259,4,16,16,-)
-%xd(N)
-%Vl(pnight,93,4,16,16,-)
-%xd(N)
-%Vl(pnight2,99,4,16,16,-)
-%xd(N)
-%Vl(pnight2i,100,4,16,16,-)
-%xd(N)
-%Vl(pnight1,106,4,16,16,-)
-%xd(N)
-%Vl(pnight1i,107,4,16,16,-)
 %xd(N)
 %Vl(pnightwide,227,4,16,16,-)
 %xd(N)
