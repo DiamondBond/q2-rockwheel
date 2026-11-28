@@ -268,6 +268,8 @@ int main(int argc, char **argv) {
         (tmp / name).write_text('')
     (tmp / 'sysfs.h').write_text('static bool sysfs_get_string(const char *p, char *v, int n)'
                                  ' { (void)p; (void)v; (void)n; return false; }\n')
+    # the wheel's sensitivities, from the real header: it includes nothing but stdbool/stdint
+    (tmp / 'wheel_policy.h').write_text('#include "firmware/export/wheel_policy.h"\n')
     src.write_text(r'''
 #include <assert.h>
 #include <stdbool.h>

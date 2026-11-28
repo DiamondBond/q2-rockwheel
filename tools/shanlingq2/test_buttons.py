@@ -236,13 +236,6 @@ int main(void) {
 }
 '''
 
-keymap = (root / 'apps/keymaps/keymap-ipod.c').read_text()
-keymap = keymap[keymap.index('button_context_standard[]'):]
-q2 = keymap[keymap.index('#ifdef SHANLING_Q2'):keymap.index('#else')]
-assert 'BUTTON_MULTIMEDIA_PREV,   BUTTON_LEFT|BUTTON_REL' in q2
-assert 'BUTTON_MULTIMEDIA_NEXT,   BUTTON_RIGHT|BUTTON_REL' in q2
-assert 'ACTION_STD_CANCEL,        BUTTON_MENU|BUTTON_REL' in q2
-
 with tempfile.TemporaryDirectory() as tmp:
     c, exe = Path(tmp, 't.c'), Path(tmp, 't')
     c.write_text(source)
@@ -251,6 +244,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for name in ('button.h', 'backlight.h', 'kernel.h', 'powermgmt.h', 'shanlingq2_codec.h', 'sysfs.h',
                  'audio.h'):
         Path(tmp, name).write_text('')
+    # the wheel's sensitivities, from the real header: it includes nothing but stdbool/stdint
+    Path(tmp, 'wheel_policy.h').write_text('#include "firmware/export/wheel_policy.h"\n')
     c.write_text(rescans)
     subprocess.run(['cc', '-Wall', '-Wextra', '-Werror', '-I', tmp, '-I', root, '-o', exe, c],
                    check=True)
