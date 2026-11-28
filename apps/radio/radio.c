@@ -36,6 +36,7 @@
 #endif
 #include "tuner.h"
 #include "power.h"
+#include "powermgmt.h"
 #include "sound.h"
 #include "screen_access.h"
 #include "splash.h"
@@ -643,11 +644,13 @@ void radio_screen(void)
                 break;
 
             /* the favourites written before a power-off, or the sleep's
-               flush (only in standby: the radio isn't heard) */
+               flush (only in standby: the radio isn't heard); not on a
+               battery the firmware writes nothing on */
             case SYS_SLEEP_FLUSH:
             case SYS_POWEROFF:
             case SYS_REBOOT:
-                presets_save();
+                if (battery_level_safe())
+                    presets_save();
                 default_event_handler(button);
                 break;
 
