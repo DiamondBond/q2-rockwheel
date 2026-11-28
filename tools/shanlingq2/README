@@ -38,8 +38,9 @@ on Library > Apps: pick it to start RockWheel in Q2 Pod's place. Boot stock
 OS (the System menu), Turn Off, Return held as it starts, or any exit starts
 Q2 Pod again. Q2 Pod's Boot to row is Rockbox's: the Q2 powers on in Q2 Pod.
 
-The screen is the iPod Video's 320x240, drawn in the middle of the Q2's
-375x320 with a black border (lcd-q2.c), as RockWheel's themes are made for it.
+The screen is the Q2's whole 375x320 (lcd-q2.c), in the Classic theme alone,
+light or dark (themes/iClassic-Square/375x320). Its list text stays clear of
+the glass over the screen's rounded corners.
 
 Launcher contract (kept for the q2-pod boot hook)
 -------------------------------------------------

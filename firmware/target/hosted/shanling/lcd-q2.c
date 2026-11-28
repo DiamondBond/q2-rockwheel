@@ -19,9 +19,9 @@
  ****************************************************************************/
 
 /* The Q2's /dev/fb0 is the 320x375 portrait panel, 32 bpp with red at bit 16.
- * Rockbox draws LCD_WIDTH x LCD_HEIGHT landscape, in the middle of the panel's
- * 375x320 (OX, OY), the rest black; each update is turned clockwise onto it,
- * landscape (x, y) at panel (319 - y, x), as the stock boot logo is stored.
+ * Rockbox draws all of it, landscape, LCD_WIDTH x LCD_HEIGHT = 375x320; each
+ * update is turned clockwise onto it, landscape (x, y) at panel (319 - y, x),
+ * as the stock boot logo is stored.
  * fb0 has two pages: an update is drawn on the hidden one, which is then
  * panned to (as stock demo does, so nothing is drawn while it is shown), and
  * its changed rectangle refreshed when that page is used again. */
@@ -42,8 +42,6 @@
 
 #define PANEL_W 375 /* landscape */
 #define PANEL_H 320
-#define OX ((PANEL_W - LCD_WIDTH) / 2)
-#define OY ((PANEL_H - LCD_HEIGHT) / 2)
 
 static int fd = -1;
 static uint32_t *panel;
@@ -72,7 +70,7 @@ void lcd_init_device(void)
         fix.smem_len >= 2 * var.yres * fix.line_length)
         pages = 2;
     for (unsigned i = 0; i < pages * PANEL_W * stride; i++)
-        panel[i] = 0xff000000; /* the border: opaque black on both pages */
+        panel[i] = 0xff000000; /* opaque black on both pages */
     var.yoffset = 0; /* the page the boot logo is on */
     ioctl(fd, FBIOPAN_DISPLAY, &var);
     lcd_set_active(true);
@@ -83,7 +81,7 @@ static void draw(int p, int x, int y, int width, int height)
     uint32_t *base = panel + p * PANEL_W * stride;
     for (int row = y; row < y + height; row++) {
         const fb_data *src = FBADDR(x, row);
-        uint32_t *dst = base + (OX + x) * stride + (PANEL_H - 1 - OY - row);
+        uint32_t *dst = base + x * stride + (PANEL_H - 1 - row);
         for (int i = 0; i < width; i++, dst += stride) {
             unsigned px = src[i]; /* RGB565, to the panel's x, r, g, b */
             unsigned r = px >> 11, g = (px >> 5) & 63, b = px & 31;
@@ -120,7 +118,7 @@ void lcd_update_rect(int x, int y, int width, int height)
     {
         /* Copy the displayed pixels, not possibly unflushed Rockbox drawing. */
         for (int col = stale_x; col < stale_x + stale_w; col++) {
-            unsigned offset = (OX + col) * stride + PANEL_H - OY - stale_y - stale_h;
+            unsigned offset = col * stride + PANEL_H - stale_y - stale_h;
             memcpy(panel + !page * PANEL_W * stride + offset,
                    panel + page * PANEL_W * stride + offset,
                    stale_h * sizeof(*panel));
