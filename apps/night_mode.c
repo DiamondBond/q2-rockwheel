@@ -165,6 +165,41 @@ static void night_settings_off(bool by_schedule)
     s->night_changed = 0;
 }
 
+#ifdef HAVE_LCD_TINT
+/* Warm Screen's green and blue, /256, from Low to High: about 5000, 4000 and
+   3000 K of a blackbody's colour against the panel's white, red as it is.
+   One table, to tune by eye */
+static const unsigned char warm_gains[WARM_LEVELS - 1][2] =
+{
+    { 228, 205 },
+    { 208, 161 },
+    { 180, 108 },
+};
+
+/* The screen at this strength, at once if now: the framebuffer's picture
+   sent again, as the display took the last one at the old tint. Otherwise
+   from the next update on, which goes out whole (lcd_set_tint()) */
+static void warm_screen_set(int level, bool now)
+{
+    const unsigned int old = lcd_tint;
+    if (level > WARM_OFF && level < WARM_LEVELS)
+        lcd_set_tint(warm_gains[level - 1][0], warm_gains[level - 1][1]);
+    else
+        lcd_set_tint(256, 256);
+    if (now && lcd_tint != old)
+        lcd_update();
+}
+
+/* as the mode says */
+static void warm_screen_apply(bool now)
+{
+    warm_screen_set(global_settings.night_mode ? global_settings.warm_screen
+                                               : WARM_OFF, now);
+}
+#else
+#define warm_screen_apply(now) do { } while (0)
+#endif
+
 /* Whether the theme on the screen is the dark one, while a change of it the
    schedule made waits for a screen it can change on (theme_can_change_here):
    -1 for none waiting */
@@ -194,6 +229,9 @@ static void night_apply_settings(bool old_dark, int old_volume, bool theme_now)
         else if (theme_shown_dark < 0)
             theme_shown_dark = old_dark;
     }
+    /* everywhere, a plugin's screen too, from its next update on; at once
+       where the theme would change */
+    warm_screen_apply(theme_now);
     settings_save();
 }
 
@@ -263,6 +301,8 @@ void night_mode_boot(void)
        ui_theme_switch(): an album's cover was read at the old one's size */
     album_header_forget_cover();
     theme_set_names(s->dark_theme);
+    /* drawn whole after this, at boot or with the settings */
+    warm_screen_apply(false);
     settings_loaded = true;
 }
 
@@ -457,6 +497,17 @@ void night_brightness_changed(int value)
     (void)value;
 #endif
 }
+
+#ifdef HAVE_LCD_TINT
+/* Its row changes it in place, as Shuffle's does: seen at once while the mode
+   is on; while it's off, the screen stays as it is, as with Dim Screen. Tried
+   out with the mode off, it would flash on and off as the row changed */
+void warm_screen_changed(int value)
+{
+    if (settings_loaded)
+        warm_screen_set(global_settings.night_mode ? value : WARM_OFF, true);
+}
+#endif
 
 /* Turned on, or its times changed, it goes by the time it is now */
 void night_schedule_changed(bool on)

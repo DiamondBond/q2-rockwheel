@@ -422,6 +422,9 @@ MENUITEM_SETTING(night_dim_item, &global_settings.night_dim, NULL);
 MENUITEM_SETTING(night_brightness_item, &global_settings.night_brightness,
                  night_value_callback);
 #endif
+#ifdef HAVE_LCD_TINT
+MENUITEM_SETTING(night_warm_item, &global_settings.warm_screen, NULL);
+#endif
 MENUITEM_SETTING(night_limit_item, &global_settings.night_limit, NULL);
 MENUITEM_SETTING(night_volume_item, &global_settings.night_volume, night_value_callback);
 MENUITEM_GROUP(night_group_schedule, ID2P(LANG_NIGHT_SCHEDULE));
@@ -435,6 +438,9 @@ MAKE_MENU(night_menu, ID2P(LANG_NIGHT_MODE), NULL, Icon_NOICON,
           &night_dark_item, &night_silent_item,
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
           &night_dim_item, &night_brightness_item,
+#endif
+#ifdef HAVE_LCD_TINT
+          &night_warm_item,
 #endif
           &night_limit_item, &night_volume_item,
           &night_group_schedule,

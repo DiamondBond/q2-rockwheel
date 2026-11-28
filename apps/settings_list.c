@@ -1827,6 +1827,13 @@ const struct settings_list settings[] = {
                 MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING, 1,
                 NULL, NULL, night_brightness_changed),
 #endif
+#ifdef HAVE_LCD_TINT
+    /* changed in place by its row in Night Mode's menu, which alone shows it */
+    CHOICE_SETTING(F_BANFROMQS, warm_screen, LANG_WARM_SCREEN, WARM_OFF, "night warm screen",
+                   "off,low,medium,high", warm_screen_changed, WARM_LEVELS,
+                   ID2P(LANG_OFF), ID2P(LANG_WARM_LOW), ID2P(LANG_WARM_MEDIUM),
+                   ID2P(LANG_WARM_HIGH)),
+#endif
     OFFON_SETTING(0, night_limit, LANG_NIGHT_LIMIT, true, "night limit", night_action_changed),
     /* by the volume bar, as the limit is, without its Off */
     TABLE_SETTING_LIST(F_NO_WRAP, night_volume, LANG_NIGHT_VOLUME, NIGHT_VOLUME_DEFAULT,

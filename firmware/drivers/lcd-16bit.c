@@ -151,6 +151,54 @@ bool lcd_update_held(int *x, int *y, int *width, int *height)
     return false;
 }
 
+#ifdef HAVE_LCD_TINT
+/* uncached: the other core reads it for its own updates (lcd_send_rect(),
+   lcd_update_from()) */
+unsigned int lcd_tint SHAREDBSS_ATTR;
+bool lcd_tint_whole;
+
+void lcd_set_tint(unsigned int green, unsigned int blue)
+{
+    unsigned int tint = 0;
+    if (green < 256 || blue < 256)
+        tint = LCD_TINT_ON | MIN(green, 255u) << 8 | MIN(blue, 255u);
+    if (tint == lcd_tint)
+        return;
+    lcd_tint = tint;
+    lcd_tint_whole = true;
+}
+
+fb_data lcd_tint_pixel(fb_data pixel)
+{
+    const unsigned int tint = lcd_tint;
+    if (!tint)
+        return pixel;
+    const unsigned int green = ((pixel >> 5) & 0x3f) * ((tint >> 8) & 0xff) >> 8;
+    const unsigned int blue = (pixel & 0x1f) * (tint & 0xff) >> 8;
+    return (pixel & 0xf800) | green << 5 | blue;
+}
+
+bool lcd_tint_take_whole(void)
+{
+#if NUM_CORES > 1
+    if (CURRENT_CORE != CPU)
+        return false;
+#endif
+#if defined(CPU_ARM) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+    /* a crash screen: as it comes */
+    if (!irq_enabled())
+        return false;
+#endif
+    /* a slide's frames are its own: the update after it */
+    if (!lcd_tint_whole || updates_owner)
+        return false;
+    lcd_tint_whole = false;
+    /* as lcd_update_held() widens one: only the rectangle was filtered */
+    update_filter(0, 0, LCD_WIDTH, LCD_HEIGHT, false);
+    return true;
+}
+#endif /* HAVE_LCD_TINT */
+
 /*** drawing functions ***/
 
 /* Draw a horizontal line (optimised) */

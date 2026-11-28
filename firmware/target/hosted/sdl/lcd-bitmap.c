@@ -110,6 +110,9 @@ static unsigned long get_lcd_pixel(int x, int y)
 #if LCD_PIXELFORMAT == RGB565SWAPPED
     unsigned bits = *FBADDR(x, y);
     return (bits >> 8) | (bits << 8);
+#elif defined(HAVE_LCD_TINT)
+    /* as the iPod's driver sends it */
+    return lcd_tint_pixel(*FBADDR(x, y));
 #else
     return *FBADDR(x, y);
 #endif
@@ -166,6 +169,14 @@ void lcd_update_rect(int x_start, int y_start, int width, int height)
     lcd_update_filter_rect(x_start, y_start, width, height);
     if (lcd_update_held(&x_start, &y_start, &width, &height))
         return;
+#endif
+#ifdef HAVE_LCD_TINT
+    if (lcd_tint_whole && lcd_tint_take_whole())
+    {
+        x_start = y_start = 0;
+        width = LCD_WIDTH;
+        height = LCD_HEIGHT;
+    }
 #endif
 #ifdef HAVE_LCD_FLIP
     if (sim_lcd_flipped)

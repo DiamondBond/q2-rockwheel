@@ -1207,6 +1207,11 @@ struct user_settings
        CAR_MODE_USB_DRIVE (no iAP configuration): usb_iap2.h */
     int car_mode;
 #endif
+#ifdef HAVE_LCD_TINT
+    /* Night Mode's Warm Screen: while it is on, the screen warmer, less blue
+       (lcd_set_tint()); 0 off, at first, then Low, Medium, High: WARM_* */
+    int warm_screen;
+#endif
 };
 
 /* the times the hint of where Sort By is shows at most (sort_by_hints) */

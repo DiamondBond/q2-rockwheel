@@ -20064,3 +20064,59 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_WARM_SCREEN
+  desc: in the Night Mode screen: warmer colours, less blue, on the whole screen while it is on; Off or how strong
+  user: core
+  <source>
+    *: "Warm Screen"
+  </source>
+  <dest>
+    *: "หน้าจอโทนอุ่น"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_WARM_LOW
+  desc: a value of Night Mode's Warm Screen: slightly warmer colours
+  user: core
+  <source>
+    *: "Low"
+  </source>
+  <dest>
+    *: "น้อย"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_WARM_MEDIUM
+  desc: a value of Night Mode's Warm Screen: warmer colours
+  user: core
+  <source>
+    *: "Medium"
+  </source>
+  <dest>
+    *: "ปานกลาง"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_WARM_HIGH
+  desc: a value of Night Mode's Warm Screen: the warmest colours, the least blue
+  user: core
+  <source>
+    *: "High"
+  </source>
+  <dest>
+    *: "มาก"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>

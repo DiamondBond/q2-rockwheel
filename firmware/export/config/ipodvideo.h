@@ -59,6 +59,12 @@
 #define LCD_DEPTH  16   /* 65536 colours */
 #define LCD_PIXELFORMAT RGB565 /* rgb565 */
 
+#ifndef BOOTLOADER
+/* Night Mode's Warm Screen: the pixels warmed on their way to the display
+   (lcd_set_tint()) */
+#define HAVE_LCD_TINT
+#endif
+
 /* LCD stays visible without backlight - simulator hint */
 #define HAVE_TRANSFLECTIVE_LCD
 

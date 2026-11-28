@@ -60,6 +60,12 @@
    lcd_update_rect() swaps the bytes on the way out */
 #define LCD_PIXELFORMAT RGB565
 
+#ifndef BOOTLOADER
+/* Night Mode's Warm Screen: the pixels warmed on their way to the display
+   (lcd_set_tint()) */
+#define HAVE_LCD_TINT
+#endif
+
 /* Define this if the LCD can shut down */
 #define HAVE_LCD_SHUTDOWN
 

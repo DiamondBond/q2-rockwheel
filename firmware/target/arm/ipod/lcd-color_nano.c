@@ -395,6 +395,46 @@ static void lcd_write_line(int count, unsigned long *src)
     } while (count > 0);
 }
 
+#ifdef HAVE_LCD_TINT
+/* The two pixels of a word warmed (lcd_set_tint()), as lcd-as-video.S warms
+   them: a field of either times a gain under 256 stays within its halfword */
+static inline unsigned long tint_pair(unsigned long p, unsigned long green,
+                                      unsigned long blue)
+{
+    const unsigned long b = ((p & 0x001f001f) * blue >> 8) & 0x001f001f;
+    const unsigned long g = (((p >> 5) & 0x003f003f) * green >> 8) & 0x003f003f;
+    return (p & 0xf800f800) | b | g << 5;
+}
+
+/* lcd_write_line() warmed by tint. Its arithmetic goes on while the FIFO
+   empties: the bus takes about 50 cycles a word (LCD_BUS_CYCLES_PX) */
+static void lcd_write_line_tint(int count, unsigned long *src,
+                                unsigned int tint)
+{
+    const unsigned long green = (tint >> 8) & 0xff, blue = tint & 0xff;
+    do {
+        unsigned long p = tint_pair(*src++, green, blue);
+        p = ((p & 0x00ff00ff) << 8) | ((p >> 8) & 0x00ff00ff); /* as above */
+        while (!(LCD2_BLOCK_CTRL & LCD2_BLOCK_TXOK)); /* FIFO wait */
+        LCD2_BLOCK_DATA = p;                          /* output 2 pixels */
+        count -= 2;
+    } while (count > 0);
+}
+
+/* lcd_write_line(), warmed if tint: lcd_tint as read for the rectangle.
+   Inlined: a test and a branch more than before, untinted */
+static FORCE_INLINE void write_line(int count, unsigned long *src,
+                                    unsigned int tint)
+{
+    if (tint)
+        lcd_write_line_tint(count, src, tint);
+    else
+        lcd_write_line(count, src);
+}
+#else
+#define write_line(count, src, tint) lcd_write_line(count, src)
+#endif
+
 /* The rectangle within the screen; false if nothing's left of it. Out of the
    screen, the panel's region and the count of pixels sent wouldn't agree */
 static bool clip_rect(int *x, int *y, int *width, int *height)
@@ -435,6 +475,23 @@ static NO_INLINE void lcd_write_column(const fb_data *src, int pairs)
         LCD2_BLOCK_DATA = p;                          /* output 2 pixels */
     } while (--pairs);
 }
+
+#ifdef HAVE_LCD_TINT
+/* lcd_write_column() warmed by tint, as lcd_write_line_tint() */
+static NO_INLINE void lcd_write_column_tint(const fb_data *src, int pairs,
+                                            unsigned int tint)
+{
+    const unsigned long green = (tint >> 8) & 0xff, blue = tint & 0xff;
+    do {
+        unsigned long p = src[0] | ((unsigned long)src[LCD_WIDTH] << 16);
+        src += 2*LCD_WIDTH;
+        p = tint_pair(p, green, blue);
+        p = ((p & 0x00ff00ff) << 8) | ((p >> 8) & 0x00ff00ff); /* as above */
+        while (!(LCD2_BLOCK_CTRL & LCD2_BLOCK_TXOK)); /* FIFO wait */
+        LCD2_BLOCK_DATA = p;                          /* output 2 pixels */
+    } while (--pairs);
+}
+#endif
 
 /* lcd_type 0 and 2: the panel's region for a rectangle sent column by
    column, in the order the panel refreshes them (LCD_TYPE0_ENTRY_COLUMNS) */
@@ -503,6 +560,9 @@ static void lcd_update_rect_columns(int x, int y, int width, int height)
     /* horiz runs against our x: the rightmost column goes first */
     const fb_data *column = FBADDR(x + width - 1, y);
     const int column_bytes = height * sizeof(fb_data);
+#ifdef HAVE_LCD_TINT
+    const unsigned int tint = lcd_tint;
+#endif
     unsigned long slot = USEC_TIMER << 4;
 
     while (width > 0) {
@@ -517,6 +577,11 @@ static void lcd_update_rect_columns(int x, int y, int width, int height)
         LCD2_BLOCK_CTRL   = 0x34000000;
 
         for (c = 0; c < columns; c++, column--) {
+#ifdef HAVE_LCD_TINT
+            if (tint)
+                lcd_write_column_tint(column, height / 2, tint);
+            else
+#endif
             lcd_write_column(column, height / 2);
 
             /* to the next column's slot, if there's one */
@@ -558,6 +623,9 @@ static void write_rect(int x, int y, int width, int height)
     lcd_setup_drawing_region(x, y, width, height);
 
     addr = (unsigned long*)FBADDR(x, y);
+#ifdef HAVE_LCD_TINT
+    const unsigned int tint = lcd_tint;
+#endif
 
     while (height > 0) {
         int r, h, pixels_to_write;
@@ -577,12 +645,12 @@ static void write_rect(int x, int y, int width, int height)
 
         if (LCD_WIDTH == width) {
             /* for each row and column in a single call */
-            lcd_write_line(h*width, addr);
+            write_line(h*width, addr, tint);
             addr += LCD_WIDTH/2*h;
         } else {
             /* for each row */
             for (r = 0; r < h; r++) {
-                lcd_write_line(width, addr);
+                write_line(width, addr, tint);
                 addr += LCD_WIDTH/2;
             }
         }
@@ -603,6 +671,14 @@ void lcd_update_rect(int x, int y, int width, int height)
        driver holds its updates, as the iPod Video's does */
     if (lcd_update_held(&x, &y, &width, &height))
         return;
+#ifdef HAVE_LCD_TINT
+    if (lcd_tint_whole && lcd_tint_take_whole())
+    {
+        x = y = 0;
+        width = LCD_WIDTH;
+        height = LCD_HEIGHT;
+    }
+#endif
 
     if (!clip_rect(&x, &y, &width, &height))
         return;

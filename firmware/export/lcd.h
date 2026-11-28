@@ -295,6 +295,29 @@ extern void lcd_send_rect(int x, int y, int width, int height, bool last,
                           long show_at);
 #endif
 
+#ifdef HAVE_LCD_TINT
+#if LCD_PIXELFORMAT != RGB565
+#error HAVE_LCD_TINT is written for RGB565
+#endif
+/* A warmer screen (Night Mode's Warm Screen): each pixel's green and blue
+   scaled by green/256 and blue/256 as it goes to the display, its red as it
+   is; 256 and 256 for none. The framebuffer stays as drawn, so the main
+   core's next update goes out whole, once, for no part of the screen to
+   keep the tint it had. Not the YUV blits of the video players. */
+extern void lcd_set_tint(unsigned int green, unsigned int blue);
+/* 0 for none, else LCD_TINT_ON | green << 8 | blue, each 0..255: read once
+   per rectangle by the drivers, from either core */
+#define LCD_TINT_ON 0x80000000u
+extern unsigned int lcd_tint;
+/* a pixel as the display shows it, for a screendump and the simulator */
+extern fb_data lcd_tint_pixel(fb_data pixel);
+/* lcd_update_rect()'s, after its hold: true once after a change, on the main
+   core and outside a slide, for its rectangle to be the whole screen, which
+   it has filtered (lcd_update_filter) */
+extern bool lcd_tint_whole;
+extern bool lcd_tint_take_whole(void);
+#endif
+
 /* performance function */
 #if defined(HAVE_LCD_COLOR)
 #if MEMORYSIZE > 2

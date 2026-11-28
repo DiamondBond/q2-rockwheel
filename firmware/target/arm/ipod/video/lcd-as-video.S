@@ -65,6 +65,80 @@ lcd_write_data:                       /* r1 = pixel count, must be even */
 
     ldmpc   regs=r4
 
+#ifdef HAVE_LCD_TINT
+/****************************************************************************
+ * void lcd_write_data_tint(const fb_data *addr,
+ *                          int pixelcount,
+ *                          unsigned int tint);
+ *
+ * lcd_write_data() with each pixel's green and blue scaled by the tint's
+ * green/256 and blue/256 (lcd_set_tint()), red as it is. The two pixels of a
+ * word are scaled at once: a field of either times a gain under 256 stays
+ * within its halfword (63 * 255 < 65536). 11 cycles a word, the gains being
+ * under 256 for the multiplier's shortest time.
+ */
+/* \w tinted; r2 green's gain, r3 blue's, r4 0x001f001f, r5 0x003f003f,
+   r6 0xf800f800, r11 and r12 scratch */
+.macro tint_word w
+    and     r11, \w, r4               /* the blues */
+    mul     r12, r11, r3
+    and     r11, r5, \w, lsr #5       /* the greens */
+    and     \w, \w, r6                /* the reds */
+    and     r12, r4, r12, lsr #8
+    orr     \w, \w, r12
+    mul     r12, r11, r2
+    and     r12, r5, r12, lsr #8
+    orr     \w, \w, r12, lsl #5
+.endm
+
+    .align  2
+    .global lcd_write_data_tint
+    .type   lcd_write_data_tint, %function
+                                      /* r0 = addr, must be aligned */
+                                      /* r1 = pixel count, must be even */
+lcd_write_data_tint:                  /* r2 = tint */
+    stmfd   sp!, {r4-r11, lr}
+    and     r3, r2, #0xff             /* blue's gain */
+    mov     r2, r2, lsr #8
+    and     r2, r2, #0xff             /* green's */
+    ldr     r4, =0x001f001f
+    ldr     r5, =0x003f003f
+    ldr     r6, =0xf800f800
+    mov     lr, #0x30000000           /* LCD data port */
+
+    subs    r1, r1, #8
+    blt     .tint_rest
+.tint_loop8:
+    ldmia   r0!, {r7-r10}
+    tint_word r7
+    tint_word r8
+    tint_word r9
+    tint_word r10
+    stmia   lr, {r7-r10}
+    subs    r1, r1, #8
+    bge     .tint_loop8
+
+.tint_rest:
+    /* r1 + 8 pixels are left, 0 to 6: its bits tell */
+    tst     r1, #4
+    beq     .tint_two
+    ldmia   r0!, {r7-r8}
+    tint_word r7
+    tint_word r8
+    stmia   lr, {r7-r8}
+.tint_two:
+    tst     r1, #2
+    beq     .tint_done
+    ldr     r7, [r0], #4
+    tint_word r7
+    str     r7, [lr]
+.tint_done:
+    ldmpc   regs=r4-r11
+
+    .ltorg
+    .size   lcd_write_data_tint, .-lcd_write_data_tint
+#endif /* HAVE_LCD_TINT */
+
 /****************************************************************************
  * extern void lcd_write_yuv420_lines(unsigned char const * const src[3],
  *                                    unsigned bcmaddr
