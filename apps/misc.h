@@ -28,8 +28,10 @@
 
 extern const unsigned char * const byte_units[];
 extern const unsigned char * const * const kibyte_units;
-/* a value's unit (UNIT_SEC...) as shown beside it, in the menu's language:
-   "" for UNIT_INT, NULL for one without a word (UNIT_SIGNED) */
+/* a value's unit (UNIT_SEC...) as shown beside it, in the menu's language
+   where misc.c has a phrase for it (per sec, MB, kb/s, units/10ms and % are
+   the same in every language): "" for UNIT_INT, NULL for one without a word
+   (UNIT_SIGNED) */
 const char *unit_string(int unit);
 /* Format a large-range value for output, using the appropriate unit so that
  * the displayed value is in the range 1 <= display < 1000 (1024 for "binary"
