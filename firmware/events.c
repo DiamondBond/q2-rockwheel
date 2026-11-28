@@ -23,9 +23,10 @@
 #include "kernel.h"
 #include "panic.h"
 
-/* the simulator had 24 at once; the EQ editor's makeups still waiting for
-   the music add one for a while: room to spare */
-#define MAX_SYS_EVENTS 32
+/* 2.2.0's integration measured 24 at once in the simulator, about 25 on the
+   iPod, and up to 31 by the code: the buffer-low event with five disk-idle
+   callbacks pending. A full table panics, so room to spare */
+#define MAX_SYS_EVENTS 40
 
 /* the runs of a oneshot in one send, the first and those asked for during
    one: a callback asked for again at every run gives its sender back then */
