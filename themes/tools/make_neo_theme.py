@@ -32,6 +32,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fnt_width  # noqa: E402
+import radio_layout  # noqa: E402
 
 # the reflection's rows and its strength at the top, of 256: the firmware's
 # default %Cr in the light skin; on the dark paper a cover's dark foot was
@@ -955,13 +956,57 @@ def wps():
     return text.replace("%?nN<{show}", show)
 
 
+# The radio, as the stock iPod 5G drew it with the Radio Remote, in Neo's
+# look: Now Playing's status line titled Radio, the radio's sign while it
+# plays and pause in standby; under it the cards of make_radio_art.py's
+# Radio.bmp, its backdrop, which has the line's ground and hairline in the
+# colours of the default tone, and what radio_layout.py places over them
+FMS = """\
+# Neo: the radio. Made by themes/tools/make_neo_theme.py, its cards by
+# make_radio_art.py and their contents' places by radio_layout.py
+%wd
+%X(Radio.bmp)
+{fonts}
+{radio_fonts}
+{images}
+# the status line's clock and title: with Battery Percentage where the glyphs
+# leave room
+{np_show}
+{show}
+{radio_show}
+{np_vps}
+{vps}
+{radio_vps}
+"""
+RADIO_TITLE = "%s%ac%Sx(Radio)"
+
+
+def fms(dark):
+    global NP_TITLE
+    vps, show, _ = status(W)
+    pvps, pshow, prooms = status(W, "p", pct=True, font=5, font_name=WPS_FONTS[3])
+    saved, NP_TITLE = NP_TITLE, RADIO_TITLE
+    np_vps, np_show = np_status(prooms)
+    NP_TITLE = saved
+    vps = vps + "\n" + pvps
+    show = battery_line(pshow, show)
+    screen = "video" if W == 320 else "photo"
+    radio_fonts, radio_show, radio_vps = radio_layout.themed_radio(
+        "Neo", screen, dark, radio_layout.card_top("Neo", screen), 2 + len(WPS_FONTS))
+    return radio_layout.play_glyph_radio(fill(
+        FMS, fonts=fonts(WPS_FONTS), radio_fonts=radio_fonts, images=images(False),
+        np_show=np_show, show=show, radio_show=radio_show, np_vps=np_vps, vps=vps,
+        radio_vps=radio_vps))
+
+
 def main():
     for layout in LAYOUTS:
         use(layout)
         os.makedirs(OUT, exist_ok=True)
         for (name, colours), reflect in zip(COLOURS.items(), REFLECTS):
             colours = dict(colours, REFLECT=reflect)
-            for ext, text in (("sbs", sbs()), ("wps", wps())):
+            for ext, text in (("sbs", radio_layout.play_glyph_radio(sbs())), ("wps", wps()),
+                              ("fms", fms(name.endswith("-Dark")))):
                 for role, value in colours.items():
                     text = text.replace("(%s)" % role, "(%s)" % value)
                 with open(os.path.join(OUT, "%s.%s" % (name, ext)), "w",

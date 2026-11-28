@@ -1,0 +1,88 @@
+# Dieter: the radio. Made by themes/tools/make_dieter_theme.py, its cards by
+# make_radio_art.py and their contents' places by radio_layout.py
+%wd
+%X(Radio.bmp)
+%Fl(2,15-Inter-SemiBold.fnt)
+%Fl(3,14-Inter-Medium.fnt)
+%Fl(4,14-Inter-Medium.fnt)
+%Fl(5,14-Inter-SemiBold.fnt)
+%Fl(6,64-Inter-Digits.fnt)
+%Fl(7,25-Inter-Unit.fnt)
+%Fl(8,12-Inter-SemiBold.fnt)
+%Fl(9,15-Inter-SemiBold.fnt)
+%Fl(10,14-Inter-Medium.fnt)
+%xl(B,Battery.bmp,0,0,24)
+%xl(P,Playing Status.bmp,0,0,4)
+%xl(H,Hold.bmp,0,0)
+%xl(N,Night.bmp,0,0)
+%?St(battery percentage)<%Vd(pnpclock)%?nN<%Vd(pnptitle1)|%Vd(pnptitle0)>%Vd(bat)%?nN<%Vd(ppct)%?if(%bl, <, 10)<%Vd(pmoon1)%Vd(pplayn11)|%?if(%bl, <, 100)<%Vd(pmoon2)%Vd(pplayn12)|%Vd(pmoon)%Vd(pplayn1)>>|%Vd(ppct)%?if(%bl, <, 10)<%Vd(pplayn01)|%?if(%bl, <, 100)<%Vd(pplayn02)|%Vd(pplayn0)>>>|%Vd(npclock)%Vd(nptitle)%Vd(bat)%?nN<%Vd(moon)%Vd(playn1)|%Vd(playn0)>>
+# the card: the frequency, pale in standby; the strip: the volume while it
+# changes, else the dial or the station's text (%tv)
+%Vd(freq)
+%?mv(2.0)<%Vd(volume)|%?tv<%Vd(dial)|%?if(%mp, =, 9)<%Vd(rdsdim)|%Vd(rds)>>>
+# the status line on the backdrop's strip: the clock, the title, the glyphs
+%Vl(npclock,4,1,42,14,5)%Vf(211C18)
+%al%?cf<%cH:%cM|%cl:%cM>
+%Vl(nptitle,62,1,96,14,5)%Vf(211C18)
+%s%ac%Sx(Radio)
+%Vl(pnpclock,4,1,31,14,5)%Vf(211C18)
+%al%?cf<%cH:%cM|%cl:%cM>
+%Vl(pnptitle0,40,1,108,14,5)%Vf(211C18)
+%s%ac%Sx(Radio)
+%Vl(pnptitle1,40,1,94,14,5)%Vf(211C18)
+%s%ac%Sx(Radio)
+%Vl(bat,199,3,16,10,-)
+%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
+%Vl(playn0,185,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(moon,185,3,9,10,-)
+%xd(N)
+%Vl(playn1,171,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(ppct,165,1,32,14,5)%Vf(211C18)
+%aR%?bl<|%bl%%>
+%Vl(pplayn0,151,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pplayn02,158,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pplayn01,165,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon,151,3,9,10,-)
+%xd(N)
+%Vl(pplayn1,137,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon2,158,3,9,10,-)
+%xd(N)
+%Vl(pplayn12,144,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon1,165,3,9,10,-)
+%xd(N)
+%Vl(pplayn11,151,3,9,10,-)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+# the frequency, drawn by the firmware (apps/radio/radio_skin.c): the digits'
+# cell, their baseline on row 106; "MHz" and a favourite's triangle in the
+# colours of unit and fav; in standby each viewport's background
+%Vl(freq,8,55,204,64,6)%Vf(211C19)%Vb(ABA7A3)
+%Vl(unit,0,0,1,1,7)%Vf(6B6963)%Vb(C1BEB9)
+%Vl(fav,0,0,1,1,-)%Vf(E65921)%Vb(E6B9A5)
+# the dial over the strip, and the needle
+%Vl(dial,10,131,200,35,8)%Vf(6B6963)%Vb(C1BEB9)
+%Vl(needle,0,0,1,1,-)%Vf(E65921)%Vb(E6B9A5)
+# the station's name (RDS), or a favourite's from a file, over its text; the
+# first viewport of each takes the dial away
+%Vl(rds,10,131,200,35,-)
+%Vl(rds,10,134,200,15,9)%Vf(211C19)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rds,10,149,200,14,10)%Vf(6B6963)
+%s%ac%tz
+%Vl(rdsdim,10,131,200,35,-)
+%Vl(rdsdim,10,134,200,15,9)%Vf(ABA7A3)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rdsdim,10,149,200,14,10)%Vf(C1BEB9)
+%s%ac%tz
+# the volume, in the strip's middle between its speakers
+%xl(t,Radio Volume Track.bmp,0,0)
+%xl(l,Radio Volume Low.bmp,10,12)
+%xl(u,Radio Volume High.bmp,181,12)
+%Vl(volume,10,132,200,33,-)
+%xd(l)%xd(u)%pv(26,13,148,6,Radio Volume.bmp,backdrop,t)

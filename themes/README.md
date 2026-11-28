@@ -35,7 +35,12 @@ installed as `Inter-OFL.txt`). The fonts it came with had no Cyrillic. Letters
 Inter doesn't have come from GNU Unifont, which Rockbox also carries in the
 top-level `fonts/` (`16-GNU-Unifont.fnt`). `53-Inter-Letters.fnt` is the large
 letter of Quick Scroll over a long list: Inter Bold in 52 px, only the capitals
-of Latin, Greek and Cyrillic, the digits and "#".
+of Latin, Greek and Cyrillic, the digits, "#" and the point, which Classic's
+pane beside the main menu also takes for the radio's frequency. The radio's
+own, `93-Inter-Digits.fnt` and `35-Inter-Unit.fnt` on the Video and
+`64-Inter-Digits.fnt` and `25-Inter-Unit.fnt` on the photo, are Inter Bold
+with only the frequency's digits and point, and "MHz", made by
+`tools/make_radio_fonts.sh`, which `make_fonts.sh` runs.
 
 The fonts of the menus and the text, the 24, 18, 17 and 14 px ones, have the
 other alphabets as well, merged into them by `tools/make_script_fonts.sh` after
@@ -136,6 +141,13 @@ after a change, in this order:
 - `make_dark_theme.py`: the dark theme, all of it from the light one, of
   either screen, but for the status line's glyphs, which
   `make_classic_header.py` and `make_night_icon.py` make.
+- `make_radio_art.py`, after the dark theme: the radio's pictures in every
+  theme, light and dark, of either screen (`Radio Backdrop.bmp` and the radio's
+  sign in the status line for Classic, `Radio.bmp` for the others, the strip's
+  volume bar), drawn from scratch as the stock iPod 5G's radio was laid out:
+  brushed metal and a faux LCD in Classic, cards in the others. Its places and
+  colours are `radio_layout.py`'s, which Classic's hand-written radio skins
+  (`*.fms`) follow and the other themes' scripts write theirs from.
 - `make_pane_shadow.py`, last: the list's shadow over the main menu's pane, as
   on a stock iPod classic, in the lists' backdrops and the About Backdrop,
   light and dark, of either screen; a picture that has it is left alone. The

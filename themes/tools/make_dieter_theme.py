@@ -31,12 +31,15 @@
 import math
 import os
 import struct
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 FONTS = os.path.join(ROOT, "themes", "fonts", ".rockbox", "fonts")
 THEME = os.path.join(ROOT, "themes", "Dieter")
 HEADER = os.path.join(ROOT, "apps", "gui", "dieter_glyphs.h")
+sys.path.insert(0, HERE)
+import radio_layout  # noqa: E402
 
 # --- colours -------------------------------------------------------------------
 # By look. The flat roles are RGB565's colours, as the firmware's table has
@@ -1492,6 +1495,46 @@ def header():
         f.write("\n".join(out) + "\n")
 
 
+# The radio, as the stock iPod 5G drew it with the Radio Remote, in Dieter's
+# look: Now Playing's status line titled Radio, the radio's sign while it
+# plays and pause in standby; under it the cards of make_radio_art.py's
+# Radio.bmp, its backdrop (Wide.bmp with them), and what radio_layout.py
+# places over them
+FMS = """\
+# Dieter: the radio. Made by themes/tools/make_dieter_theme.py, its cards by
+# make_radio_art.py and their contents' places by radio_layout.py
+%wd
+%X(Radio.bmp)
+{fonts}
+{radio_fonts}
+{images}
+{status_show}
+{radio_show}
+# the status line on the backdrop's strip: the clock, the title, the glyphs
+{np_vps}
+{vps}
+{radio_vps}
+"""
+
+
+def fms(dark):
+    W = L["W"]
+    out, branches, rooms, text_y, cell = status(W)
+    show = "%%Vd(bat)%%?nN<%s|%s>" % ("".join(branches[1]), "".join(branches[0]))
+    pout, pbranches, prooms, _, _ = status(W, pct=True, level=(L["F_STAT"], 5))
+    pshow = "%%Vd(bat)%%?nN<%s|%s>" % ("".join(pbranches[1]), "".join(pbranches[0]))
+    np_vps, np_show = np_status(prooms, text_y, cell, "%s%ac%Sx(Radio)")
+    status_show = battery_line(np_show + pshow, "%Vd(npclock)%Vd(nptitle)" + show)
+    wfonts = [L["F_TITLE"], L["F_NPSUB"], L["F_SMALL"], L["F_STAT"]]
+    screen = "video" if L is VIDEO else "photo"
+    radio_fonts, radio_show, radio_vps = radio_layout.themed_radio(
+        "Dieter", screen, dark, radio_layout.card_top("Dieter", screen), 2 + len(wfonts))
+    return radio_layout.play_glyph_radio(fill(
+        FMS, fonts=fonts(wfonts), radio_fonts=radio_fonts, images=images(False),
+        status_show=status_show, radio_show=radio_show, np_vps="\n".join(np_vps),
+        vps="\n".join(out + pout), radio_vps=radio_vps))
+
+
 # --- the skins ------------------------------------------------------------------------------
 CLOCK = "%al%?cf<%cH:%cM|%cl:%cM>"
 TITLE = "%al%nx%Lt"
@@ -1939,16 +1982,15 @@ WPS = """\
 SIGNAL_SETTING = "dieter colour"
 
 
-def np_status(prooms, text_y, cell):
+def np_status(prooms, text_y, cell, text="%s%ac%Sx(Now Playing)"):
     """Now Playing's clock and title, and with Battery Percentage theirs: on
     the iPod photo the title in the middle of the room between the clock,
     then as wide as its widest time, and the glyphs; on the Video in the
     screen's middle, narrower where it would reach them. Its viewports and
-    what Battery Percentage shows of them"""
+    what Battery Percentage shows of them; text: the title, the radio's too"""
     M = L["SM"]
     clock_w, _, _ = L["CLOCK"]
     title_x, title_w = L["NP_TITLE"]
-    text = "%s%ac%Sx(Now Playing)"
 
     def vp(label, x, w):
         return "%%Vl(%s,%d,%d,%d,%d,5)%%Vf(INK)" % (label, x, text_y, w, cell)
@@ -2287,7 +2329,8 @@ def main():
             size = small_lamp_size()
             SIZES["Small Lamps"] = (size, size, 1)
             look_pictures(look, p)
-            texts = {"sbs": sbs(), "wps": wps()}
+            texts = {"sbs": radio_layout.play_glyph_radio(sbs()), "wps": wps(),
+                     "fms": fms(look.endswith("-Dark"))}
             colours = {
                 "INK": hex565(p["INK"]), "SECOND": hex565(p["SECOND"]),
                 "PANE": hex565(p["PANE"]), "W_RIM": hex565(p["W_RIM"]),

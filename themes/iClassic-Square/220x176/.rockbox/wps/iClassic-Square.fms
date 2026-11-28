@@ -1,0 +1,116 @@
+# Theme: iClassic Square
+# By: Humberto Santana (humbertosantana@hotmail.com)
+# License: Creative Commons Attribution-Share Alike 3.0 (http://creativecommons.org/licenses/by-sa/3.0/)
+# A few elements derived from iLike Theme for 320x240 by Alan Brito, which was ported from the 176x132 version by H. Pearce
+# If used for other works, as per this license, please include the following Attribution Text: "Modified/Derived from iClassic Square theme for iPod Video (CC-BY-SA 3.0) by Humberto Santana"
+#
+# FMS File: the radio on the iPod photo's 220x176, laid out as the Video's (its FMS says
+# how): the faux LCD with the clock and the frequency, the strip with the dial, the
+# station's text or the volume. The places are themes/tools/radio_layout.py's.
+%wd
+%X(Radio Backdrop.bmp)
+%Fl(2,14-Inter-Bold.fnt,512)
+%Fl(3,12-Inter-SemiBold.fnt)
+%Fl(4,14-Inter-Bold.fnt)
+%Fl(5,64-Inter-Digits.fnt)
+%Fl(6,25-Inter-Unit.fnt)
+%xl(T,Radio Volume Track.bmp,0,0)
+%xl(L,Radio Volume Low.bmp,12,11)
+%xl(H,Radio Volume High.bmp,183,11)
+%?St(battery percentage)<%Vd(titlebat)|%Vd(title)>
+%?St(battery percentage)<%Vd(numbat)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnum1i)|%Vd(pnum1)>|%?if(%bl, <, 20)<%Vd(pnum2i)|%?if(%bl, <, 100)<%Vd(pnum2)|%Vd(pnum)>>>|%Vd(nonumbat)>
+%?nN<%?St(battery percentage)<%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(nightnum1i)|%Vd(nightnum1)>|%?if(%bl, <, 20)<%Vd(nightnum2i)|%?if(%bl, <, 100)<%Vd(nightnum2)|%Vd(nightnum)>>>|%Vd(night)>|>
+# the LCD: the clock and the frequency, pale in standby (%mp 9: the radio paused)
+%?if(%mp, =, 9)<%Vd(clockdim)|%Vd(clock)>%Vd(freq)
+# the strip: the volume while it changes; else the dial, or the station's text (%tv)
+%?mv(2.0)<%Vd(volume)|%?tv<%Vd(dial)|%?if(%mp, =, 9)<%Vd(rdsdim)|%Vd(rds)>>>
+# the status line; the radio's sign where the play glyph goes while it plays
+%Vl(title,6,1,105,14,4)%Vf(000000)
+%s%al%Sx(Radio)
+%Vl(titlebat,6,1,70,14,4)%Vf(000000)
+%s%al%Sx(Radio)
+%xl(B,Battery.bmp,0,0,24)
+# its charge in its own colours in the cover's, unless the setting says
+%xK(B)
+%V(191,2,25,11,-)
+%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
+%?St(battery percentage)<%Vd(numbat)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnum1i)|%Vd(pnum1)>|%?if(%bl, <, 20)<%Vd(pnum2i)|%?if(%bl, <, 100)<%Vd(pnum2)|%Vd(pnum)>>>|%Vd(nonumbat)>
+%?nN<%?St(battery percentage)<%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(nightnum1i)|%Vd(nightnum1)>|%?if(%bl, <, 20)<%Vd(nightnum2i)|%?if(%bl, <, 100)<%Vd(nightnum2)|%Vd(nightnum)>>>|%Vd(night)>|>
+%Vl(numbat,155,1,32,12,2)%Vf(000000)
+%aR%?bl<|%bl%%>
+%xl(P,Playing Status.bmp,0,0,4)
+# the play glyph and the radio's take Classic's colour, if it has one other than its blue
+%xA(P)
+%xl(R,Status Radio.bmp,0,0)
+%xA(R)
+# with Battery Percentage the play glyph's ink ends 6 px before the level's first digit's
+# (half-covered columns), in every layout: a viewport for 100 %, 20-99 (2), 10-19 (2i), 2-9 and 0
+# (1), and 1 % (1i), a 1's ink starting a pixel further into its cell; the lock and
+# the moon with it
+%Vl(pnum,139,1,16,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%Vl(pnum2,145,1,16,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%Vl(pnum2i,146,1,16,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%Vl(pnum1,152,1,16,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%Vl(pnum1i,153,1,16,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%Vl(nonumbat,171,1,16,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%xl(h,Hold Icon.bmp,0,1)
+%Vl(pnum,83,1,13,13,-)
+%?mh<%xd(h)|>
+%Vl(pnum2,89,1,13,13,-)
+%?mh<%xd(h)|>
+%Vl(pnum2i,90,1,13,13,-)
+%?mh<%xd(h)|>
+%Vl(pnum1,96,1,13,13,-)
+%?mh<%xd(h)|>
+%Vl(pnum1i,97,1,13,13,-)
+%?mh<%xd(h)|>
+%Vl(nonumbat,115,1,13,13,-)
+%?mh<%xd(h)|>
+# Night Mode on: the moon, just left of the play glyph beside the battery
+%xl(N,Status Night.bmp,0,0)
+%Vl(night,149,0,16,16,-)
+%xd(N)
+%Vl(nightnum,117,0,16,16,-)
+%xd(N)
+%Vl(nightnum2,123,0,16,16,-)
+%xd(N)
+%Vl(nightnum2i,124,0,16,16,-)
+%xd(N)
+%Vl(nightnum1,130,0,16,16,-)
+%xd(N)
+%Vl(nightnum1i,131,0,16,16,-)
+%xd(N)
+
+# the clock at the LCD's top right, in the iPod's format
+%Vl(clock,130,23,74,14,4)%Vf(3C3F33)
+%ar%?cf<%cH:%cM|%cl:%cM>
+%Vl(clockdim,130,23,74,14,4)%Vf(B4BB8E)
+%ar%?cf<%cH:%cM|%cl:%cM>
+# the frequency: the digits' cell, their baseline on row 104; "MHz" and a favourite's
+# triangle in the colours of unit and fav
+%Vl(freq,7,53,206,64,5)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(unit,0,0,1,1,6)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(fav,0,0,1,1,-)%Vf(3C3F33)%Vb(B4BB8E)
+# the dial over the strip, and the needle
+%Vl(dial,8,132,204,34,3)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(needle,0,0,1,1,-)%Vf(E01C1C)%Vb(C9A08C)
+# the station's text; the first viewport of each takes the dial away
+%Vl(rds,8,132,204,34,-)
+%Vl(rds,8,135,204,14,4)%Vf(3C3F33)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rds,8,150,204,12,3)%Vf(3C3F33)
+%s%ac%tz
+%Vl(rdsdim,8,132,204,34,-)
+%Vl(rdsdim,8,135,204,14,4)%Vf(B4BB8E)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rdsdim,8,150,204,12,3)%Vf(B4BB8E)
+%s%ac%tz
+# the volume, in the strip's middle between its speakers
+%Vl(volume,8,133,204,32,-)
+%xd(L)%xd(H)%pv(28,13,148,6,Radio Volume.bmp,backdrop,T)
