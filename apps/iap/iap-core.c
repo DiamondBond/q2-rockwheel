@@ -689,16 +689,62 @@ void iap_bitrate_set(const int ratenum)
    checksum (length+mode+parameters+checksum == 0)
 */
 
+/* Frame a payload, from its lingo byte on, and write it to the UART. The
+ * bytes go out one by one without yielding, so a frame leaves whole even
+ * when another thread sends too.
+ */
+static void iap_write_frame(const unsigned char *payload, ptrdiff_t len)
+{
+    unsigned char head[5];
+    int i, n = 0, chksum;
+
+    head[n++] = 0xFF;
+    head[n++] = 0x55;
+    if (len < 256)
+    {
+        /* Short packet */
+        head[n++] = len;
+        chksum = len;
+    } else {
+        /* Long packet */
+        head[n++] = 0x00;
+        head[n++] = (len >> 8) & 0xFF;
+        head[n++] = len & 0xFF;
+        chksum = head[3] + head[4];
+    }
+    for (i = 0; i < len; i++)
+        chksum += payload[i];
+
+#if defined(LOGF_ENABLE) && defined(ROCKBOX_HAS_LOGF)
+    logf("T: %s", hexstring(payload, len));
+#endif
+
+    for (i = 0; i < n; i++)
+    {
+        while(!tx_rdy()) ;
+        tx_writec(head[i]);
+    }
+    for (i = 0; i < len; i++)
+    {
+        while(!tx_rdy()) ;
+        tx_writec(payload[i]);
+    }
+    while(!tx_rdy()) ;
+    tx_writec((0x100 - (chksum & 0xFF)) & 0xFF);
+}
+
 /* Send the current content of the TX buffer.
  * This will check for TX buffer overflow and panic, but it might
  * be too late by then (although one would have to overflow the complete
  * RX buffer as well)
+ *
+ * Only the iAP thread builds packets in the TX buffer: a handler may wait
+ * on the disk with one half built, and another thread's packet would
+ * overwrite it. Other threads send with iap_send_pkt().
  */
 void iap_send_tx(void)
 {
-    int i, chksum;
     ptrdiff_t txlen;
-    unsigned char* txstart;
 
     txlen = iap_txnext - iap_txpayload;
 
@@ -708,50 +754,25 @@ void iap_send_tx(void)
     if (txlen > TX_BUFLEN)
         panicf("IAP: TX buffer overflow");
 
-    if (txlen < 256)
-    {
-        /* Short packet */
-        txstart = iap_txstart+2;
-        *(txstart+2) = txlen;
-        chksum = txlen;
-    } else {
-        /* Long packet */
-        txstart = iap_txstart;
-        *(txstart+2) = 0x00;
-        *(txstart+3) = (txlen >> 8) & 0xFF;
-        *(txstart+4) = (txlen) & 0xFF;
-        chksum = *(txstart+3) + *(txstart+4);
-    }
-    *(txstart) = 0xFF;
-    *(txstart+1) = 0x55;
-
-    for (i=0; i<txlen; i++)
-    {
-        chksum += iap_txpayload[i];
-    }
-    *(iap_txnext) = 0x100 - (chksum & 0xFF);
-
-#if defined(LOGF_ENABLE) && defined(ROCKBOX_HAS_LOGF)
-    logf("T: %s", hexstring(txstart+3, (iap_txnext - txstart)-3));
-#endif
-    for (i=0; i <= (iap_txnext - txstart); i++)
-    {
-        while(!tx_rdy()) ;
-        tx_writec(txstart[i]);
-    }
+    iap_write_frame(iap_txpayload, txlen);
 }
 
-/* This is just a compatibility wrapper around the new TX buffer
- * infrastructure
+/* Send a whole packet from the caller's memory, from its lingo byte on.
+ * It doesn't touch the TX buffer, so any thread may: the radio's tuner
+ * from the UI thread, the recording source from audio_set_source().
  */
 void iap_send_pkt(const unsigned char * data, const int len)
 {
     if (!iap_running)
         return;
 
-    iap_txnext = iap_txpayload;
-    IAP_TX_PUT_DATA(data, len);
-    iap_send_tx();
+    if (len <= 0)
+        return;
+
+    if (len > TX_BUFLEN)
+        panicf("IAP: TX buffer overflow");
+
+    iap_write_frame(data, len);
 }
 
 bool iap_getc(IF_IAP_MP(int port,) const unsigned char x)
@@ -1266,6 +1287,7 @@ void iap_periodic(void)
     static int pb_count;
 
     if(!iap_setupflag) return;
+
 
     if (iap_unmute_pending)
     {

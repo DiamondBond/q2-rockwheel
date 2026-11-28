@@ -58,10 +58,10 @@ bool iap_record(bool onoff)
     if (!DEVICE_LINGO_SUPPORTED(0x01))
         return false;
 
-    /* iPodModeChange */
-    IAP_TX_INIT(0x01, 0x06);
-    IAP_TX_PUT(onoff ? 0x00 : 0x01);
-    iap_send_tx();
+    /* iPodModeChange, from the caller's thread (audio_set_source()):
+       through iap_send_pkt(), not the iAP thread's TX buffer */
+    const unsigned char data[] = {0x01, 0x06, onoff ? 0x00 : 0x01};
+    iap_send_pkt(data, sizeof(data));
 
     return onoff;
 }
