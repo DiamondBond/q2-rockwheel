@@ -1267,18 +1267,19 @@ static inline void remote_volume(action_cur_t *cur)
 }
 
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
-/* Whether the screen takes a press of this itself: its context, or one it
-   goes on to, has it for an action (not for ACTION_NONE, which says it does
-   nothing there), whatever the button before */
-static bool press_taken(const action_cur_t *cur, int button)
+/* Whether the core's map of a context, or one it goes on to, has a press of
+   this for an action (not for ACTION_NONE, which says it does nothing
+   there), whatever the button before. Not a plugin's map, which may give
+   another list on each call (pluginlib's): that is asked once a press, by
+   action_code_lookup() */
+static bool press_taken(int context, int button)
 {
-    int context = cur->context & ~ALLOW_SOFTLOCK;
+    context &= ~ALLOW_SOFTLOCK;
     /* a chain goes through a few contexts at most */
-    for (int depth = 0; depth < 8 && context != (int)CONTEXT_STOPSEARCHING; depth++)
+    for (int depth = 0; depth < 8 && context != (int)CONTEXT_STOPSEARCHING
+                        && !(context & CONTEXT_PLUGIN); depth++)
     {
-        const struct button_mapping *items =
-            (context & CONTEXT_PLUGIN) && cur->get_context_map
-            ? cur->get_context_map(context) : get_context_mapping(context);
+        const struct button_mapping *items = get_context_mapping(context);
         if (!items)
             return false;
         int i = 0;
@@ -1293,34 +1294,64 @@ static bool press_taken(const action_cur_t *cur, int button)
     return false;
 }
 
-/* Select and Menu pressed together, with Settings > Brightness Shortcut on:
-   the brightness strip, as the press of the second. Not in a game, whose
-   buttons are all its own, nor where Select's press or Menu's, or the two
-   together, act at once, as the keyboard's, a yes/no's, the radio's and the
-   clock's do: the first would have acted before the second came. Nor as a
-   list that loads asks whether to stop (the screen isn't there yet), nor
-   while a slide is to come. Elsewhere Select and Menu act as they are let
-   go, and the press of either alone goes on as ever, at once */
-static bool brightness_chord(const action_cur_t *cur)
+static bool is_action(int action)
 {
-    return cur->button == (BUTTON_SELECT | BUTTON_MENU)
-        && global_settings.brightness_shortcut
-        && !asking_abort && !transition_active() && !plugin_is_game()
-        && !press_taken(cur, BUTTON_SELECT) && !press_taken(cur, BUTTON_MENU)
-        && !press_taken(cur, BUTTON_SELECT | BUTTON_MENU);
+    return action != ACTION_UNKNOWN && action != ACTION_NONE;
 }
 
-/* the strip gone, every button up: as if none had been pressed */
-static int brightness_strip_done(action_last_t *last, int ret)
+/* Select and Menu pressed together, with Settings > Brightness Shortcut on:
+   the brightness strip, as the press of the second, once it was looked up
+   as ever. Not in a game, whose buttons are all its own, nor where the
+   screen takes the two together (pluginlib's plugins quit with them), nor
+   where Select's press or Menu's acts at once, as the keyboard's, a
+   yes/no's and the clock's: the first would have acted before the second
+   came. Its press's own lookup tells, the button before; the
+   core's maps tell for both at once. Nor as a list that loads asks whether
+   to stop (the screen isn't there yet), nor while a slide is to come, nor on
+   the Brightness slider itself. Elsewhere Select and Menu act as they are
+   let go, and the press of either alone goes on as ever, at once */
+static bool brightness_chord(const action_last_t *last, const action_cur_t *cur)
 {
+    if (cur->button != (BUTTON_SELECT | BUTTON_MENU)
+        || !global_settings.brightness_shortcut || is_action(cur->action)
+        || asking_abort || transition_active() || plugin_is_game()
+        || brightness_slider_shows())
+        return false;
+    if ((last->button == BUTTON_SELECT || last->button == BUTTON_MENU)
+        && is_action(last->action))
+        return false;
+    return !press_taken(cur->context, BUTTON_SELECT)
+        && !press_taken(cur->context, BUTTON_MENU);
+}
+
+/* a brightness changed on the strip, which a remote's volume press closed:
+   the screen drawn again at the next call, for a number it shows */
+static bool strip_redraw_owed;
+
+/* The strip, from the chord (held, its buttons) or Now Playing's menu;
+   gone, every button up: as if none had been pressed, or a remote's volume
+   press that closed it taken as it came */
+static int brightness_strip(action_last_t *last, action_cur_t *cur, int held)
+{
+    const int old = global_settings.brightness;
+    int pass;
+    const int ret = brightness_strip_run(held, &pass);
     last->action = ACTION_NONE;
     last->button = BUTTON_NONE | BUTTON_REL;
+    last->context = cur->context;
     last->wait_for_release = false;
     last->repeated = false;
     last->tick = current_tick;
-    return no_click(ret);
+    if (pass == BUTTON_NONE)
+        return no_click(ret);
+    strip_redraw_owed = global_settings.brightness != old;
+    cur->button = pass;
+    action_code_lookup(last, cur);
+    remote_volume(cur);
+    return update_action_last(last, cur);
 }
 #endif
+
 
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
@@ -1357,10 +1388,15 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
         return no_click(ACTION_TREE_WPS);
 
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    if (strip_redraw_owed)
+    {
+        strip_redraw_owed = false;
+        return no_click(ACTION_REDRAW);
+    }
     /* Now Playing's menu's Brightness, as Now Playing shows again */
     if (!asking_abort && !transition_active()
         && brightness_strip_due((cur->context & ~ALLOW_SOFTLOCK) == CONTEXT_WPS))
-        return brightness_strip_done(last, brightness_strip_run(0));
+        return brightness_strip(last, cur, 0);
 #endif
 
     /*if button = none/special; returns immediately*/
@@ -1368,11 +1404,6 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     {
         return no_click(cur->button);
     }
-
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    if (brightness_chord(cur))
-        return brightness_strip_done(last, brightness_strip_run(cur->button));
-#endif
 
     update_screen_has_lock(last, cur);
 
@@ -1387,6 +1418,11 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     action_code_lookup(last, cur);
 
     do_softlock(last, cur);
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    if (brightness_chord(last, cur))
+        return brightness_strip(last, cur, cur->button);
+#endif
 
     remote_volume(cur);
 

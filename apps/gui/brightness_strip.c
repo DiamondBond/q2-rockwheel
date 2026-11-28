@@ -29,6 +29,7 @@
 #include "lang.h"
 #include "language.h"
 #include "misc.h"
+#include "list.h"
 #include "menu.h"
 #include "screen_access.h"
 #include "viewport.h"
@@ -225,17 +226,41 @@ static int buttons_down(void)
     return button_status() & ~(BUTTON_SCROLL_BACK | BUTTON_SCROLL_FWD);
 }
 
+/* a remote's volume button: it closes the strip and sets the volume */
+static bool remote_volume(int keys)
+{
+#if defined(BUTTON_RC_VOL_UP) && defined(BUTTON_RC_VOL_DOWN)
+    return keys == BUTTON_RC_VOL_UP || keys == BUTTON_RC_VOL_DOWN;
+#else
+    (void)keys;
+    return false;
+#endif
+}
+
+/* the clicker's click for a press or a step that changed the brightness,
+   as a list's, which doesn't click past its end */
+static void click(int button)
+{
+    keyclick_click(true, button);
+}
+
 /* a system event, which closes the strip and goes on to the caller */
 static bool system_event(int button)
 {
     return button != BUTTON_REDRAW && (button & (SYS_EVENT | BUTTON_MULTIMEDIA));
 }
 
-int brightness_strip_run(int held)
+int brightness_strip_run(int held, int *pass)
 {
+    *pass = BUTTON_NONE;
     fb_data *keep = transition_spare();
     if (!keep)
         return ACTION_NONE;
+    /* a list's rule for its clicks, set for the list's own wheel, isn't
+       the strip's */
+    keyclick_set_callback(NULL, NULL);
+    if (held)
+        click(held);
     const int top = STRIP_TOP - 1, rows = STRIP_ROWS + 1;
     /* the pane's cover, a frame on its way to the display from the COP */
     menu_cover_wait();
@@ -283,7 +308,11 @@ int brightness_strip_run(int held)
         if (keys & (BUTTON_SCROLL_BACK | BUTTON_SCROLL_FWD))
         {
             const int steps = wheel_event_steps(button_get_data());
-            dirty |= step(keys & BUTTON_SCROLL_FWD ? steps : -steps);
+            if (step(keys & BUTTON_SCROLL_FWD ? steps : -steps))
+            {
+                click(button);
+                dirty = true;
+            }
             due = current_tick + CLOSE_TICKS;
             continue;
         }
@@ -294,7 +323,12 @@ int brightness_strip_run(int held)
                 held &= ~keys;
             continue;
         }
-        /* a press closes it, and does nothing else */
+        /* a press closes it and does nothing else; a remote's volume, with
+           the strip's own buttons up, goes on to set the volume */
+        if (remote_volume(keys) && !(held & buttons_down()))
+            *pass = button;
+        else
+            click(button);
         break;
     }
 
@@ -309,6 +343,10 @@ int brightness_strip_run(int held)
     if (global_settings.brightness != old)
         settings_save();
 
+    /* the remote's volume press, taken by get_action() as it came: its
+       repeats and its release after it as ever */
+    if (*pass != BUTTON_NONE)
+        return ret;
     /* the buttons still down let go before anything else is read: their
        repeats and releases, and the closing press's, go nowhere */
     while (ret == ACTION_NONE && (buttons_down() || !button_queue_empty()))
@@ -368,6 +406,30 @@ static void slider_draw(struct viewport *vp)
     display->set_viewport(last);
 }
 
+static bool slider_shows;
+
+bool brightness_slider_shows(void)
+{
+    return slider_shows;
+}
+
+/* the slider's click, as a list's: none for a step past either end */
+static bool slider_click(int action, void *data)
+{
+    (void)data;
+    switch (action)
+    {
+        case ACTION_STD_NEXT:
+        case ACTION_STD_NEXTREPEAT:
+            return global_settings.brightness < MAX_BRIGHTNESS_SETTING;
+        case ACTION_STD_PREV:
+        case ACTION_STD_PREVREPEAT:
+            return global_settings.brightness > MIN_BRIGHTNESS_SETTING;
+        default:
+            return true;
+    }
+}
+
 bool brightness_slider_screen(void)
 {
     struct viewport vp;
@@ -379,6 +441,7 @@ bool brightness_slider_screen(void)
     push_current_activity(ACTIVITY_OPTIONSELECT);
     sb_set_persistent_title(str(LANG_BRIGHTNESS), Icon_NOICON, SCREEN_MAIN);
     viewportmanager_theme_enable(SCREEN_MAIN, true, &vp);
+    slider_shows = true;
 
     bool done = false, redraw = true;
     while (!done)
@@ -386,7 +449,12 @@ bool brightness_slider_screen(void)
         if (redraw)
             slider_draw(&vp);
         redraw = false;
+        keyclick_set_callback(slider_click, NULL);
         const int action = get_action(CONTEXT_LIST|ALLOW_SOFTLOCK, HZ);
+        /* the music's previous and next, as in the list of values it
+           replaces */
+        if (gui_list_skip_track(action))
+            continue;
         switch (action)
         {
             case ACTION_STD_NEXT:
@@ -423,6 +491,7 @@ bool brightness_slider_screen(void)
         }
     }
 
+    slider_shows = false;
     if (global_settings.brightness != old)
         settings_save();
     viewportmanager_theme_undo(SCREEN_MAIN, false);

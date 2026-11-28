@@ -1016,6 +1016,36 @@ static void _lists_uiviewport_update_callback(unsigned short id,
         gui_synclist_draw(current_lists);
 }
 
+bool gui_list_skip_track(int action)
+{
+    switch (action)
+    {
+        case ACTION_LIST_SKIPPREV:
+            if (audio_status() & AUDIO_STATUS_PLAY)
+            {
+                struct mp3entry *id3 = audio_current_track();
+                if (id3 && id3->elapsed >= DEFAULT_SKIP_THRESH)
+                {
+                    if (!chapters_skip(id3, -1))
+                    {
+                        audio_pre_ff_rewind();
+                        audio_ff_rewind(0);
+                    }
+                }
+                else
+                    audio_prev();
+            }
+            return true;
+        case ACTION_LIST_SKIPNEXT:
+            if ((audio_status() & AUDIO_STATUS_PLAY)
+                && !chapters_skip(audio_current_track(), 1))
+                audio_next();
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
 {
     int action = *actionptr;
@@ -1180,26 +1210,8 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
             return true;
 
         case ACTION_LIST_SKIPPREV:
-            if (audio_status() & AUDIO_STATUS_PLAY)
-            {
-                struct mp3entry *id3 = audio_current_track();
-                if (id3 && id3->elapsed >= DEFAULT_SKIP_THRESH)
-                {
-                    if (!chapters_skip(id3, -1))
-                    {
-                        audio_pre_ff_rewind();
-                        audio_ff_rewind(0);
-                    }
-                }
-                else
-                    audio_prev();
-            }
-            return true;
-
         case ACTION_LIST_SKIPNEXT:
-            if ((audio_status() & AUDIO_STATUS_PLAY)
-                && !chapters_skip(audio_current_track(), 1))
-                audio_next();
+            gui_list_skip_track(action);
             return true;
         case ACTION_STD_PREVREPEAT:
             allow_wrap = false; /* Prevent list wraparound on repeating actions */

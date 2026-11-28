@@ -446,6 +446,11 @@ extern bool gui_synclist_keyclick_callback(int action, void* data);
  * NOTE: *action may be changed regardless of return value
  */
 extern bool gui_synclist_do_button(struct gui_synclist * lists, int *action);
+/* ⏮ and ⏭ as every list has them: the music's previous track (its start
+   or the chapter's, past the first seconds) and its next; true if the
+   action was one of them. For a screen that replaces a list, as Settings >
+   Brightness's slider */
+extern bool gui_list_skip_track(int action);
 #if !defined(PLUGIN)
 struct listitem_viewport_cfg;
 
