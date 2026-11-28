@@ -24,22 +24,6 @@ ICLASSIC = os.path.join(HERE, '..', 'iClassic-Square', '.rockbox', 'wps',
 SS = 4  # supersampling per axis
 
 
-def read_bmp(path):
-    d = open(path, 'rb').read()
-    off, = struct.unpack_from('<I', d, 10)
-    w, h, _, bpp = struct.unpack_from('<iiHH', d, 18)
-    bottom_up = h > 0
-    h = abs(h)
-    row = (w * bpp // 8 + 3) & ~3
-    px = []
-    for y in range(h):
-        base = off + (h - 1 - y if bottom_up else y) * row
-        px.append([tuple(reversed(d[base + x * bpp // 8:
-                                    base + x * bpp // 8 + 3]))
-                   for x in range(w)])
-    return px
-
-
 def write_bmp(path, px, alpha=None):
     """px: rows of (r, g, b); alpha: rows of 0..255 for a 32 bit image"""
     h, w = len(px), len(px[0])
@@ -155,11 +139,18 @@ def make_mask(folder, w, h):
               [[(255, 255, 255)] * w for _ in range(h)])
 
 
+# The grey down the left part of the stars' ground (x 58..147), row by row:
+# the album art's reflection as the backdrop had it at x=30 when Stars.bmp
+# was drawn (97b6aba738). Since b3f388bea1 the backdrop is white there, so
+# it can't be sampled any more; this keeps the committed Stars.bmp as it is.
+STARS_FADE = (240, 241, 242, 242, 242, 243, 244, 244, 245, 246, 246, 246,
+              248, 247, 248, 248, 249, 249, 250, 251, 252, 253, 253, 254)
+
+
 def iclassic():
-    # trough at x 58..261, y 206..229; the album art reflection fades down
-    # its left part (same in every column, sampled at x=30), white elsewhere
-    bg = read_bmp(os.path.join(ICLASSIC, 'iClassic_bg.bmp'))
-    plain = [[bg[206 + y][30] if 58 + x <= 147 else (255, 255, 255)
+    # trough at x 58..261, y 206..229: STARS_FADE in its left part, white
+    # elsewhere
+    plain = [[(STARS_FADE[y],) * 3 if 58 + x <= 147 else (255, 255, 255)
               for x in range(204)] for y in range(24)]
     make_stars(ICLASSIC, plain, 11.5)
     # the blue part of the 23px bar is its top 14 rows
