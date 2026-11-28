@@ -43,6 +43,7 @@
 #include "settings.h"
 #include "gui/ui_theme.h"
 #include "settings_list.h"
+#include "night_mode.h"
 #include "option_select.h"
 #include "screens.h"
 #include "talk.h"
@@ -209,6 +210,9 @@ static const struct {
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)
 extern const struct menu_item_ex rebuild_covers_item;
 #endif
+#if CONFIG_RTC
+extern const struct menu_item_ex night_mode_row;
+#endif
 
 #ifdef HAVE_CAR_SETTING
 /* Car's row: the hint of the value it has, as its list's (option_select.c) */
@@ -227,6 +231,11 @@ static const char *item_hint(const struct menu_item_ex *item)
     /* an action, which has no variable */
     if (item == &rebuild_covers_item)
         return str(LANG_HINT_REBUILD_COVERS);
+#endif
+#if CONFIG_RTC
+    /* Night Mode's first row, with its hours while it's Automatic */
+    if (item == &night_mode_row)
+        return night_hours_hint();
 #endif
     if ((item->flags & MENU_TYPE_MASK) != MT_SETTING)
         return NULL;

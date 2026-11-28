@@ -75,6 +75,11 @@ void night_mode_choose(int choice);
    value's hint there (option_select.c): Automatic's */
 extern int night_choice;
 const char *night_choice_hint(int choice);
+#if CONFIG_RTC
+/* the hint under its first row in its menu: the hours while it's Automatic,
+   as Starts and Ends show them; NULL otherwise */
+const char *night_hours_hint(void);
+#endif
 
 /* The mode from the menu over Now Playing */
 void dark_theme_toggle(void);

@@ -474,7 +474,8 @@ static char *night_row_name(int selected_item, void *data,
     return buffer;
 }
 
-MENUITEM_FUNCTION_DYNTEXT(night_mode_item, 0, night_choice_open,
+/* its hint, the hours while it's Automatic: menu.c */
+MENUITEM_FUNCTION_DYNTEXT(night_mode_row, 0, night_choice_open,
                           night_row_name, NULL, NULL, NULL, Icon_NOICON);
 #if CONFIG_RTC
 MENUITEM_GROUP(night_group_hours, ID2P(LANG_NIGHT_HOURS));
@@ -496,7 +497,7 @@ MENUITEM_SETTING(night_limit_item, &global_settings.night_limit, NULL);
 MENUITEM_SETTING(night_volume_item, &global_settings.night_volume, night_value_callback);
 
 MAKE_MENU(night_menu, ID2P(LANG_NIGHT_MODE), NULL, Icon_NOICON,
-          &night_mode_item,
+          &night_mode_row,
 #if CONFIG_RTC
           &night_group_hours,
           &night_start_item, &night_end_item,

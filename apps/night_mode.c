@@ -534,6 +534,20 @@ const char *night_choice_hint(int choice)
     return choice == NIGHT_CHOICE_AUTOMATIC ? str(LANG_HINT_NIGHT_AUTOMATIC) : NULL;
 }
 
+#if CONFIG_RTC
+const char *night_hours_hint(void)
+{
+    static char hint[192];
+    char start[16], end[16];
+    if (!global_settings.night_schedule)
+        return NULL;
+    night_time_format(start, sizeof(start), global_settings.night_start, NULL);
+    night_time_format(end, sizeof(end), global_settings.night_end, NULL);
+    snprintf(hint, sizeof(hint), str(LANG_HINT_NIGHT_HOURS), start, end);
+    return hint;
+}
+#endif
+
 int night_mode_choice(void)
 {
 #if CONFIG_RTC

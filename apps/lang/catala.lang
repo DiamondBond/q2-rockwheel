@@ -21400,3 +21400,17 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_HINT_NIGHT_HOURS
+  desc: the hint under Night Mode's first row in the Night Mode screen while it is Automatic, in three lines at most: it is on each night from the first time to the second (Starts, Ends), each %s a time as 22:00 or 10:00 PM, in that order
+  user: core
+  <source>
+    *: "On from %s to %s each night."
+  </source>
+  <dest>
+    *: "Actiu de %s a %s cada nit."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
