@@ -785,9 +785,15 @@ static void script_sleep_until(long tick)
 /* a host's ms off the kernel, for what's polled: a tick is 10 ms at 1x */
 static void script_poll(void)
 {
+#ifdef HAVE_SDL_THREADS
     void *me = sim_thread_unlock();
     SDL_Delay(1);
     sim_thread_lock(me);
+#else
+    /* sigaltstack threads, configure's choice where it can: the kernel's
+       threads take turns on this one, and have no lock to give up */
+    sleep(1);
+#endif
 }
 
 /* Until the boot is done and the UI waits for a key, the keys before taken.
