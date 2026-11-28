@@ -1827,7 +1827,7 @@ const struct settings_list settings[] = {
                 NULL, NULL, night_brightness_changed),
 #endif
 #ifdef HAVE_LCD_TINT
-    /* changed in place by its row in Night Mode's menu, which alone shows it */
+    /* from its list in Night Mode's menu, the row that alone shows it */
     CHOICE_SETTING(F_BANFROMQS, warm_screen, LANG_WARM_SCREEN, WARM_OFF, "night warm screen",
                    "off,low,medium,high", warm_screen_changed, WARM_LEVELS,
                    ID2P(LANG_OFF), ID2P(LANG_WARM_LOW), ID2P(LANG_WARM_MEDIUM),

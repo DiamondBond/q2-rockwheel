@@ -503,12 +503,13 @@ MAKE_MENU(night_menu, ID2P(LANG_NIGHT_MODE), NULL, Icon_NOICON,
           &night_start_item, &night_end_item,
 #endif
           &night_group_actions,
-          &night_dark_item, &night_silent_item,
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-          &night_dim_item, &night_brightness_item,
-#endif
+          &night_dark_item,
 #ifdef HAVE_LCD_TINT
           &night_warm_item,
+#endif
+          &night_silent_item,
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+          &night_dim_item, &night_brightness_item,
 #endif
           &night_limit_item, &night_volume_item);
 

@@ -25310,3 +25310,17 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_HINT_WARM_SCREEN
+  desc: the hint under the Night Mode screen while Warm Screen is selected, in three lines at most: the whole screen gets warmer, less blue colours while Night Mode is on, with its name as translated (LANG_NIGHT_MODE)
+  user: core
+  <source>
+    *: "Tints the screen warmer while Night Mode is on."
+  </source>
+  <dest>
+    *: "Face culorile ecranului mai calde cât timp Modul de noapte este activ."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>

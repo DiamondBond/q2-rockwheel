@@ -211,6 +211,9 @@ static const struct {
 #endif
     { &global_settings.sleep_poweroff, LANG_HINT_SLEEP_POWEROFF },
 #endif
+#ifdef HAVE_LCD_TINT
+    { &global_settings.warm_screen, LANG_HINT_WARM_SCREEN },
+#endif
 };
 
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)
@@ -312,6 +315,11 @@ static bool setting_changes_in_place(const struct settings_list *setting)
 #ifdef HAVE_USB_ASK
                            /* nor USB, for the same */
                            && setting->setting != &global_settings.usb_mode
+#endif
+#ifdef HAVE_LCD_TINT
+                           /* nor Warm Screen, whose four strengths are seen
+                              in its list as it passes them */
+                           && setting->setting != &global_settings.warm_screen
 #endif
                            ));
 }

@@ -499,9 +499,9 @@ void night_brightness_changed(int value)
 }
 
 #ifdef HAVE_LCD_TINT
-/* Its row changes it in place, as Shuffle's does: seen at once while the mode
-   is on; while it's off, the screen stays as it is, as with Dim Screen. Tried
-   out with the mode off, it would flash on and off as the row changed */
+/* From its list, as the cursor passes each value: seen at once while the mode
+   is on, and put back by Menu; while it's off, the screen stays as it is, as
+   with Dim Screen. Tried out with the mode off, it would flash on and off */
 void warm_screen_changed(int value)
 {
     if (settings_loaded)
