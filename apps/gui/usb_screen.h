@@ -36,6 +36,8 @@ extern void gui_usb_screen_run(bool early_usb, intptr_t seqnum);
    charging screen; or that screen at once. SYS_USB_CONNECTED once shown, so
    that the screens go back to the main menu; 0 if none */
 long usb_charge_screen(void);
+/* whether usb_charge_screen() would show one now */
+bool usb_charge_screen_due(void);
 /* After a USB session (misc.c): if it ended by the disk given back after an
    eject, the cable still in, the charging screen, without words */
 void usb_charge_after_session(void);

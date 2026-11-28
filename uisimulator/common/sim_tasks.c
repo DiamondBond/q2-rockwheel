@@ -219,7 +219,7 @@ void sim_trigger_usb(bool inserted)
                                 ? SIM_CHARGE_ASK : SIM_CHARGE_SETTING;
             sim_charge_seq++;
             is_usb_inserted = true;
-            button_queue_try_post(SYS_USB_CHARGE_HOST, 0);
+            button_queue_post_remove_head(SYS_USB_CHARGE_HOST, 0);
             return;
         }
         sim_charge_reason = SIM_CHARGE_NONE;

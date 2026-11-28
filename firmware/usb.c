@@ -442,27 +442,39 @@ static void usb_charge_connection(int reason)
     usb_charge_told = false;
 }
 
+/* a host that proved itself an iPhone Mode car: never the disk
+   (usb_core.c), and so never asked or shown the charging screen */
+static inline bool usb_charge_host_is_car(void)
+{
+#ifdef HAVE_USB_IAP2
+    return usb_iap2_host_is_car();
+#else
+    return false;
+#endif
+}
+
 void usb_host_configured(int config)
 {
-    /* Sync, as before: the disk's path doesn't come here */
+    /* Sync, as before: it returns at once */
     if(!usb_power_only)
         return;
     /* a computer, or a car reading a drive: configuration 1; a car on iAP
        takes 2, and is asked nothing. Once told, it stays so until the
        connection ends, through a bus reset and its configuration again */
-    if(config != 1 || usb_charge_told
+    if(config != 1 || usb_charge_told || usb_charge_host_is_car()
        || (usb_charge_reason != CHARGE_FOR_SETTING
            && usb_charge_reason != CHARGE_FOR_ASK))
         return;
     usb_charge_told = true;
     usb_charge_seq++;
-    /* never waits: a full queue leaves it to the main menu's loop */
-    button_queue_try_post(SYS_USB_CHARGE_HOST, 0);
+    /* never waits, and isn't lost to the keys before it: one of it kept in
+       the UI's queue, as the plug events are */
+    button_queue_post_remove_head(SYS_USB_CHARGE_HOST, 0);
 }
 
 unsigned int usb_charge_host(void)
 {
-    return usb_charge_told
+    return usb_charge_told && !usb_charge_host_is_car()
            && (usb_charge_reason == CHARGE_FOR_SETTING
                || usb_charge_reason == CHARGE_FOR_ASK) ? usb_charge_seq : 0;
 }
@@ -495,6 +507,7 @@ static void usb_reconnect(bool offer_disk)
     if(usb_state != USB_INSERTED && usb_state != USB_POWERED)
         return;
     if(offer_disk ? !usb_power_only || usb_charge_reason != CHARGE_FOR_ASK
+                    || usb_charge_host_is_car()
                   : !exclusive_storage_enabled || !usb_storage_ejected())
         return;
 

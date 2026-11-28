@@ -67,6 +67,12 @@
 #include "ata_mmc.h"
 #endif
 #include "health_log.h"
+#ifdef HAVE_USB_ASK
+#include "charge_glyphs.h"
+#include "root_menu.h"
+#include "list.h"
+#include "menu.h"
+#endif
 
 struct usb_screen_vps_t
 {
@@ -1052,11 +1058,6 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
    USB screen's frame: Classic's battery glossy over a soft shadow, the
    others' flat in their own colours. Any button, or the cable out, goes to
    the main menu. */
-#include "charge_glyphs.h"
-#include "root_menu.h"
-#include "list.h"
-#include "menu.h"
-
 #define CHARGE_RGB(v) LCD_RGBPACK((v) >> 16, ((v) >> 8) & 0xff, (v) & 0xff)
 #ifdef UI_220X176
 /* the body's top left in Classic: as the Video's, a little right of the
@@ -1345,11 +1346,18 @@ static void charge_screen_run(int words)
         if (charging_state() != charge_charging)
             charge_draw(&parent[SCREEN_MAIN]);
     }
-    /* its release and repeats aren't the menu's */
+    /* its release and repeats aren't the menu's. A connection with the
+       button still held, which is Sync's, is answered at once: the USB
+       thread waits for this thread's acknowledgement */
     do
     {
         button = button_get_w_tmo(HZ / 50);
-        if (IS_SYSEVENT(button) && button != SYS_USB_CONNECTED)
+        if (button == SYS_USB_CONNECTED)
+        {
+            default_event_handler(button);
+            break;
+        }
+        if (IS_SYSEVENT(button))
             default_event_handler(button);
     }
     while (button != BUTTON_NONE || button_status() != BUTTON_NONE);
@@ -1451,13 +1459,19 @@ static void charge_wait_for_disk(void)
         viewportmanager_theme_undo(i, false);
 }
 
-long usb_charge_screen(void)
+bool usb_charge_screen_due(void)
 {
     const unsigned int seq = usb_charge_host();
     /* none, or shown, or up now; not during the boot's steps nor Updating
        Library's, whose loops pass events on: the main menu's loop shows it
        as they end */
-    if (!seq || seq == charge_shown || charge_up || !root_menu_playlist_ready())
+    return seq && seq != charge_shown && !charge_up && root_menu_playlist_ready();
+}
+
+long usb_charge_screen(void)
+{
+    const unsigned int seq = usb_charge_host();
+    if (!usb_charge_screen_due())
         return 0;
     charge_shown = seq;
     charge_up = true;
@@ -1476,8 +1490,14 @@ void usb_charge_after_session(void)
         return;
     ipod_usb_handed_back = false;
     /* the cable still in: the disk was given back, the host never had it
-       again */
+       again. A new connection's screen, the cable out and in meanwhile,
+       waits for this one to end */
     if (usb_inserted())
+    {
+        const bool was_up = charge_up;
+        charge_up = true;
         charge_screen_run(-1);
+        charge_up = was_up;
+    }
 }
 #endif /* HAVE_USB_ASK */

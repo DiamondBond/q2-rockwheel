@@ -289,8 +289,8 @@ bool usb_storage_ejected(void);
  * chose configuration 1 in this connection: the number of such connections
  * since boot, for the UI to show its screen once each
  * (SYS_USB_CHARGE_HOST), 0 while there is none. Not a car on iAP
- * (configuration 2), nor the charge-only that follows an eject. From any
- * thread. */
+ * (configuration 2) nor one known for an iPhone Mode car, nor the
+ * charge-only that follows an eject. From any thread. */
 unsigned int usb_charge_host(void);
 /* that connection waits for Ask Every Time's answer */
 bool usb_charge_host_asks(void);

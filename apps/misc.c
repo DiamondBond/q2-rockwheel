@@ -838,9 +838,17 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
         }
 #ifdef HAVE_USB_ASK
         /* a computer has the iPod in charge-only: Ask Every Time's question
-           or the charging screen, unless it waits for the main menu */
+           or the charging screen, unless it waits for the main menu. As for
+           SYS_USB_CONNECTED, the caller's cleanup comes first (a plugin's,
+           exit_on_usb()), and once it has, SYS_USB_CONNECTED, so that the
+           caller leaves */
         case SYS_USB_CHARGE_HOST:
-            return usb_charge_screen();
+            if (!usb_charge_screen_due())
+                return 0;
+            if (callback != NULL)
+                callback(parameter);
+            usb_charge_screen();
+            return SYS_USB_CONNECTED;
 #endif
 
 #ifdef HAVE_IDLE_SLEEP
