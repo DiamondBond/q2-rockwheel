@@ -1680,6 +1680,15 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
             }
             for (counter=0;counter<read_count;counter++)
             {
+                /* A record may read a file's tags, and a whole list takes
+                 * minutes at 19200 baud: the rest isn't sent once the
+                 * accessory has left, or once the computer has the disk,
+                 * where they would be made of failed reads */
+                if (iap_reply_must_stop())
+                {
+                    cmd_ack(cmd, IAP_ACK_CMD_FAILED);
+                    break;
+                }
                 switch(buf[3]) /* type number */
                 {
                     case 0x01: /* Playlists */
@@ -1731,9 +1740,6 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
                     iap_send_pkt(data, 7 + nlen + 1);
                 }
                 yield();
-                /* each record may read a file's tags: USB isn't kept
-                 * waiting for the whole list */
-                iap_answer_usb();
             }
             break;
         }

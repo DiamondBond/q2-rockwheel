@@ -276,8 +276,11 @@ void iap_set_repeat(int mode, bool restore);
 void iap_seek_start(bool forward);
 void iap_seek_stop(void);
 /* A USB connect queued for the iAP thread answered now: from its waits and
- * long loops */
-void iap_answer_usb(void);
+ * long loops; true if one was */
+bool iap_answer_usb(void);
+/* Between a long reply's records: the accessory has left the dock, or a
+ * USB connect has just been answered, and the reply stops */
+bool iap_reply_must_stop(void);
 int iap_seek_dir(void);
 
 uint32_t iap_get_trackpos(void);

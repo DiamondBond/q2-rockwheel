@@ -143,14 +143,20 @@ static void iap_post_once(volatile bool *queued, long id)
 
 /* A USB connect in the queue answered at once, from a wait or a long loop
  * on the iAP thread: the USB thread gives the computer the disk only once
- * every thread has answered, so it doesn't wait for the handler's end */
-void iap_answer_usb(void)
+ * every thread has answered, so it doesn't wait for the handler's end.
+ * True if one was. */
+bool iap_answer_usb(void)
 {
     struct queue_event ev;
+    bool answered = false;
 
     while (queue_peek_ex(&iap_queue, &ev, QPEEK_REMOVE_EVENTS,
                          QPEEK_FILTER1(SYS_USB_CONNECTED)))
+    {
         usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
+        answered = true;
+    }
+    return answered;
 }
 
 /* These are pointer used to manage a dynamically allocated buffer which
@@ -637,7 +643,8 @@ static void iap_start(void);
 static bool acc_plugged;
 static int acc_absent;
 
-static void iap_accessory_poll(void)
+/* true when it ended the session */
+static bool iap_accessory_poll(void)
 {
     if (adc_read(ADC_ACCESSORY) < 10)
     {
@@ -651,7 +658,9 @@ static void iap_accessory_poll(void)
         acc_plugged = false;
         acclog_note("accessory gone from the dock: session reset");
         iap_reset_state(IF_IAP_MP(0));
+        return true;
     }
+    return false;
 }
 
 /* An accessory in the dock at boot that hasn't spoken two seconds later is
@@ -692,6 +701,27 @@ static void iap_probe(void)
     iap_send_pkt(data, sizeof(data));
 }
 #endif /* HAVE_IAP_ACCESSORY_POLL */
+
+/* Between a long reply's records: true once it must stop. The accessory
+ * left the dock, which is polled here every 100 ms, as iap_periodic()
+ * can't while the reply holds the thread; or USB waited for this thread,
+ * whose connect is then answered, after which the disk is the computer's
+ * and records would be made of failed reads. After PodBox's
+ * iap_reply_must_stop() (df287ce13f). */
+bool iap_reply_must_stop(void)
+{
+    bool gone = false;
+#ifdef HAVE_IAP_ACCESSORY_POLL
+    static long next_poll;
+
+    if (TIME_AFTER(current_tick, next_poll))
+    {
+        next_poll = current_tick + MS_TO_TICKS(100);
+        gone = iap_accessory_poll();
+    }
+#endif
+    return iap_answer_usb() || gone;
+}
 
 /* Set up the needed infrastructure: the message queue and message
  * handler thread. This runs at boot, in thread context. The buffers and
