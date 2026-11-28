@@ -1,0 +1,214 @@
+/***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * The iAP2 link layer and control session are ported from PodBox
+ * (firmware/usbstack/usb_iap2.c and usb_iap2_control.c, GPLv2+), whose
+ * protocol facts come from lvalen91/carplayd (public domain) and, for facts
+ * only, usenocturne/nocturne; PodBox's docs/podbox/iap2-sources.md lists
+ * them. Adapted for RockWheel: its memory reserved by the setting, its log
+ * the accessory log, its library the database.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
+ ****************************************************************************/
+#ifndef IAP2_INTERNAL_H
+#define IAP2_INTERNAL_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Between the parts of iAP2, all of them on one thread: usb_iap.c's
+ * worker, "iap usb", without libiap's lock. link.c, control.c and the
+ * protocol half of library.c touch no file and wait for nothing; what does
+ * (starting playback) is a job, run by iap2_run_jobs() after the reports
+ * and the tick are answered.
+ *
+ * - link.c: the HID reports, the link layer, the control session's framing;
+ * - control.c: the control session's messages, the iPod in an iPhone's
+ *   place;
+ * - library.c: the memory, the library on the database, the player;
+ * - artwork.c: the playing track's cover as a JPEG. */
+
+/* ---- the memory ---------------------------------------------------------- */
+
+/* The longest packet the iPod sends; holds a car's certificate, about 950
+ * bytes, in one. And the longest it takes, offered in its SYN+ACK: an
+ * identification with many languages outgrows the first. */
+#define IAP2_MAX_PACKET 1024
+#define IAP2_RX_PACKET  8192
+/* the iPod's packets awaiting acknowledgement */
+#define IAP2_SLOTS      8
+/* An input report: its ID, its link control byte, then up to 94 bytes, the
+ * largest report usb_iap.c declares at full speed and the seventh at high
+ * speed. Sent by DMA from uncached memory. */
+#define IAP2_REPORT_MAX 96
+
+struct iap2_slot
+{
+    uint8_t packet[IAP2_MAX_PACKET];
+    uint16_t len;
+    bool queued;            /* to go out, the first time or again */
+    uint8_t tries;
+    long sent;
+};
+
+struct iap2_link_mem
+{
+    uint8_t rx[IAP2_RX_PACKET + 256];   /* reports into packets */
+    uint8_t cs[IAP2_RX_PACKET + 256];   /* control bytes into messages */
+    struct iap2_slot slots[IAP2_SLOTS];
+};
+
+/* The reserved memory (library.c): the link's, the cover's JPEG, then the
+ * library's tables. NULL while iAP2 is off. */
+struct iap2_link_mem *iap2_link_mem(void);
+/* the input report buffer, uncached, IAP2_REPORT_MAX bytes */
+uint8_t *iap2_report_buf(void);
+/* the cover's: the encoder's state, then the JPEG */
+uint8_t *iap2_jpeg_buf(size_t *size);
+/* A car's connection holds the memory from its start to its end: false at
+ * the start when iAP2 is off, and nothing else of it is called then. */
+bool iap2_session_begin(void);
+void iap2_session_end(void);
+
+/* ---- the link layer (link.c), for the control session -------------------- */
+
+/* A message is built in place in the next free packet: start returns where
+ * it goes and how much fits, or NULL when the link is down or full; send
+ * queues the n bytes built. */
+uint8_t *iap2_message_start(size_t *room);
+void iap2_message_send(size_t n);
+/* As send, on the file transfer session; false when the car's link has
+ * none, and nothing is sent. */
+bool iap2_file_send(size_t n);
+/* packets that can be queued now */
+size_t iap2_room(void);
+
+/* link.c's entry points, from usb_iap2.c's hooks */
+void iap2_link_connect(void);
+bool iap2_link_report(const uint8_t *report, size_t len);
+bool iap2_link_sent(int status);
+bool iap2_link_tick(void);
+bool iap2_link_seen(void);
+
+/* ---- the control session (control.c), for the link layer ----------------- */
+
+void iap2_control_link_up(void);
+void iap2_control_reset(void);
+void iap2_control_receive(const uint8_t *msg, size_t len);
+void iap2_control_file(const uint8_t *data, size_t len);
+/* a packet has gone, and another can be queued */
+void iap2_control_room(void);
+void iap2_control_tick(void);
+
+/* ---- the port (usb_iap2.c) ------------------------------------------------ */
+
+/* An input report on the HID endpoint: 0, or the driver's error */
+int iap2_port_send(const uint8_t *report, size_t len);
+bool iap2_port_highspeed(void);
+/* a tick in that many ticks, ahead of the next tenth of a second */
+void iap2_port_tick_soon(long ticks);
+/* the iAP sink takes playback, or gives it back to the iPod's own output */
+void iap2_port_audio(bool on);
+/* the stream's rate as the car set it, 0 if it hasn't: from the USB
+ * thread, read at each tick */
+unsigned long iap2_port_rate(void);
+/* a number of the iPod's own, from its serial number */
+unsigned long iap2_device_id(void);
+/* the log: packets, and lines of events (acclog) */
+void iap2_log_packet(bool out, const uint8_t *p, size_t len);
+void iap2_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* ---- the library and the player (library.c), for the control session ----- */
+
+/* A track as iAP2 sends it. Its key is persistent: iTunesDB's dbid for a
+ * song Finder synced, else a hash of its path (library.c says why). The
+ * names are good until the next call; NULL when untagged. */
+struct iap2_track
+{
+    uint64_t key;           /* 0: no track in this slot, skip it */
+    const char *title, *album, *artist, *albumartist, *genre, *composer;
+    uint64_t album_id, artist_id, albumartist_id, genre_id, composer_id;
+    uint32_t length;        /* ms */
+    int tracknum, discnum;
+};
+/* Slots run from 0 to the count; false past the end, or when the table has
+ * gone (a rebuild): the library is then sent again from the start. */
+int iap2_lib_slots(void);
+bool iap2_lib_track(int n, struct iap2_track *t);
+/* Changes whenever the tracks or their keys do; 0 without a table. */
+uint32_t iap2_lib_revision(void);
+/* Plays the tracks named by n keys, big-endian, from the start'th, as a job.
+ * False when none is known, or the last is still being started. */
+bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start);
+/* The playlists for the car, in a pool the library fills. A list's keys
+ * are got one at a time. */
+#define IAP2_LISTS_MAX 48
+struct iap2_list
+{
+    uint64_t id;            /* the same at every connection */
+    char name[64];
+    uint32_t count;
+};
+/* the playlists made at Updating Library: how many, -1 without the table */
+int iap2_lib_playlists(const struct iap2_list **all);
+uint64_t iap2_lib_list_key(const struct iap2_list *l, uint32_t i);
+
+/* The playing track, for Now Playing: false when nothing is loaded. */
+struct iap2_now
+{
+    uint64_t key;
+    uint32_t hash;          /* of its path: a new track */
+    const char *title, *album, *artist, *albumartist;
+    uint32_t length, elapsed;   /* ms */
+    int tracknum;
+};
+bool iap2_player_now(struct iap2_now *np);
+/* 0 stopped, 1 playing, 2 paused */
+int iap2_player_state(void);
+int iap2_player_queue_index(void);
+int iap2_player_queue_count(void);
+bool iap2_player_shuffle(void);
+/* 0 off, 1 one, 2 all, as iAP2 has them */
+int iap2_player_repeat(void);
+/* the car's buttons: a HID consumer usage pressed */
+void iap2_player_press(uint16_t usage);
+void iap2_player_seek(uint32_t ms);
+/* the car took or left playback: for the connect guard */
+void iap2_player_identified(void);
+/* the iPod's name, as Finder named it */
+void iap2_player_name(char *buf, size_t size);
+/* 0 not charging, 1 charging, 2 charged; the battery in % */
+int iap2_player_charging(void);
+int iap2_player_battery(void);
+
+/* The playing track's cover, a 300x300 JPEG made on the iAP thread a band
+ * at a time (artwork.c): start for the playing track, true while one is
+ * being made; then ready, false until it is made or failed; data its bytes,
+ * 0 for none. */
+bool iap2_art_start(void);
+bool iap2_art_ready(void);
+size_t iap2_art_data(const uint8_t **data);
+void iap2_art_stop(void);
+/* one band; from the tick */
+void iap2_art_work(void);
+
+/* ---- jobs ------------------------------------------------------------------ */
+
+/* Work that waits for playback or the disk, posted by the protocol and run
+ * by iap2_run_jobs() (usb_iap2.h) */
+void iap2_jobs_reset(void);
+
+#endif /* IAP2_INTERNAL_H */

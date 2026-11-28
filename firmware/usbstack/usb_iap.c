@@ -38,6 +38,7 @@
 #include "usb_class_driver.h"
 #include "usb_hid_def.h"
 #include "usb_iap.h"
+#include "usb_iap2.h"
 
 struct usb_class_driver_ep_allocation usb_iap_ep_allocs[2] = {
     /* uac input */
@@ -354,6 +355,12 @@ void iap_worker_wake(void) {
     }
 }
 
+/* a tick for the worker now, as the 100 ms one: iAP2's timed answers */
+void iap_worker_tick(void) {
+    tick_pending = true;
+    iap_worker_wake();
+}
+
 void iap_worker_identified(void) {
     identified_gen = worker_gen;
 }
@@ -428,9 +435,12 @@ static void worker_open(unsigned int gen) {
     if(!ctx_ok) {
         acclog_note("iap usb: no memory for the session");
     }
+    /* iAP2's too, with Newer Cars on: it takes over at the car's probe */
+    usb_iap2_connect();
 }
 
 static void worker_close(void) {
+    usb_iap2_disconnect();
     struct IAPContext* ctx = _iap_acquire_ctx(true);
     if(ctx_ok) {
         check_act(iap_deinit_ctx(ctx), );
@@ -491,14 +501,18 @@ static void worker_step(void) {
         rx_dropped = 0;
     }
 
+    /* iAP2's, once the car's probe is answered, outside libiap's lock and
+     * never into libiap (usb_iap2.h) */
     if(sent_pending) {
         sent_pending = false;
-        worker_call(CALL_SENT, 0);
+        if(!usb_iap2_sent()) {
+            worker_call(CALL_SENT, 0);
+        }
     }
     while(rx_tail != rx_head) {
         uint8_t      report_gen;
         const size_t len = rx_pop(&report_gen);
-        if(report_gen == (uint8_t)worker_gen) {
+        if(report_gen == (uint8_t)worker_gen && !usb_iap2_report(rx_report, len)) {
             worker_call(CALL_REPORT, len);
         }
         if(session_gen != worker_gen) {
@@ -508,12 +522,18 @@ static void worker_step(void) {
         }
         if(sent_pending) {
             sent_pending = false;
-            worker_call(CALL_SENT, 0);
+            if(!usb_iap2_sent()) {
+                worker_call(CALL_SENT, 0);
+            }
         }
     }
     if(tick_pending) {
         tick_pending = false;
-        worker_call(CALL_TICK, 0);
+        if(!usb_iap2_tick()) {
+            worker_call(CALL_TICK, 0);
+        }
+    } else if(usb_iap2_engaged()) {
+        /* libiap quiet */
     } else {
         worker_call(CALL_NONE, 0); /* the UI thread's resume, perhaps */
     }
@@ -706,7 +726,8 @@ static void usb_iap_transfer_complete(int ep, int dir, int status, int length) {
     (void)length;
 
     if((ep | dir) == HID_EP_IN) {
-        check_act(status == 0, return);
+        /* iAP2's link is told of a failed report too, to send on */
+        check_act(status == 0 || usb_iap2_engaged(), return);
 #if DEBUG_DUMP_TX
         LOG("ep=%d dir=%d state=%d length=%d", ep, dir, status, length);
 #endif
@@ -827,6 +848,7 @@ static bool control_request_if_endpoint(struct usb_ctrlrequest* req, uint8_t* re
                 uint32_t sample_rate = reqdata[0] | (reqdata[1] << 8) | (reqdata[2] << 16);
                 check_act(iap_audio_set_sampr(sample_rate), goto stall);
                 stream.sample_rate = sample_rate;
+                usb_iap2_audio_rate(sample_rate);
                 LOG("audio stream sampling rate %lu", stream.sample_rate);
                 break;
             }

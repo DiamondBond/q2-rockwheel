@@ -32,6 +32,8 @@ struct IAPContext* _iap_acquire_ctx(bool lock);
 void               _iap_release_ctx(void);
 /* the worker woken to look at its flags again, from any thread */
 void iap_worker_wake(void);
+/* and to tick at once, from any thread or a timeout */
+void iap_worker_tick(void);
 /* the open session's accessory has identified (iap_usb_state()) */
 void iap_worker_identified(void);
 /* the music was paused as the connection's last session ended: told once */

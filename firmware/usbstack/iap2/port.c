@@ -1,0 +1,216 @@
+/***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * The identity an iAP2 car looks for (vendor request 0x53, the iAP
+ * configuration's name, no disk for a car) follows PodBox's
+ * firmware/usbstack/usb_core.c and usb.c (GPLv2+); its iap2-sources.md has
+ * them observed from an iPhone in a car.
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
+ ****************************************************************************/
+
+/* iAP2's hooks into the USB stack and the iAP driver (usb_iap2.h), and the
+ * port the link layer and the control session send and log through. */
+
+#include <stdio.h>
+#include <stdarg.h>
+#include <string.h>
+#include "config.h"
+#include "system.h"
+#include "kernel.h"
+#include "usb_ch9.h"
+#include "usb_core.h"
+#include "usb_drv.h"
+#include "pcm_mixer.h"
+#include "pcm_sink.h"
+#include "acclog.h"
+
+#include "../usb_iap.h"
+#include "../iap/platform.h"
+#include "usb_iap2.h"
+#include "iap2.h"
+
+/* Sent by a car looking for an iPhone before it selects the iAP
+ * configuration, a 4-byte read: an iPhone answers four zero bytes, an iPod
+ * refuses it. Nothing public says what it asks. */
+#define USB_REQ_APPLE_0x53 0x53
+
+static const struct usb_string_descriptor config_name =
+USB_STRING_INITIALIZER(u"iPod USB Interface");
+
+static volatile bool car;   /* this host has sent 0x53 or the probe */
+static bool active;         /* this session holds iAP2's memory */
+static volatile bool engaged;   /* and has answered the probe */
+static volatile unsigned long rate; /* the stream's, as the car set it */
+static struct timeout soon_tmo;
+
+/* ---- the USB stack ------------------------------------------------------ */
+
+bool usb_iap2_host_is_car(void)
+{
+    return car;
+}
+
+void usb_iap2_host_new(void)
+{
+    car = false;
+}
+
+bool usb_iap2_vendor_request(struct usb_ctrlrequest *req, uint8_t *reqdata)
+{
+    if (req->bRequest != USB_REQ_APPLE_0x53 || !usb_iap2_enabled()
+        || (req->bRequestType & USB_TYPE_MASK) != USB_TYPE_VENDOR
+        || !(req->bRequestType & USB_DIR_IN) || req->wLength > 4)
+        return false;
+    if (!car)
+        acclog_note("iap2 vendor request 0x53: a car");
+    car = true;
+    memset(reqdata, 0, req->wLength);
+    usb_core_control_response(USB_CONTROL_ACK, reqdata, req->wLength);
+    return true;
+}
+
+const struct usb_string_descriptor *usb_iap2_config_string(void)
+{
+    return usb_iap2_enabled() ? &config_name : NULL;
+}
+
+/* ---- the iAP driver ----------------------------------------------------- */
+
+void usb_iap2_connect(void)
+{
+    if (active)
+        usb_iap2_disconnect();
+    engaged = false;
+    active = iap2_session_begin();
+    if (active)
+        iap2_link_connect();
+}
+
+void usb_iap2_disconnect(void)
+{
+    if (!active)
+        return;
+    timeout_cancel(&soon_tmo);
+    /* the link and the control session reset: the sink given back */
+    iap2_link_connect();
+    engaged = false;
+    active = false;
+    iap2_session_end();
+}
+
+bool usb_iap2_report(const uint8_t *report, size_t len)
+{
+    if (!active || !iap2_link_report(report, len))
+        return false;
+    if (!car)
+        acclog_note("iap2 probe on the iAP configuration: a car");
+    car = true;
+    engaged = true;
+    return true;
+}
+
+bool usb_iap2_engaged(void)
+{
+    return engaged;
+}
+
+bool usb_iap2_sent(void)
+{
+    return active && iap2_link_sent(0);
+}
+
+bool usb_iap2_tick(void)
+{
+    if (!active || !iap2_link_tick())
+        return false;
+    iap2_run_jobs();
+    return true;
+}
+
+void usb_iap2_audio_rate(unsigned long r)
+{
+    rate = r;
+}
+
+/* ---- the port ----------------------------------------------------------- */
+
+int iap2_port_send(const uint8_t *report, size_t len)
+{
+    return usb_drv_send_nonblocking(usb_iap_ep_allocs[1].ep, (void *)report,
+                                    len);
+}
+
+bool iap2_port_highspeed(void)
+{
+    return usb_drv_port_speed();
+}
+
+static int soon_callback(struct timeout *tmo)
+{
+    (void)tmo;
+    iap_worker_tick();
+    return 0;
+}
+
+void iap2_port_tick_soon(long ticks)
+{
+    timeout_register(&soon_tmo, soon_callback, MAX(ticks, 1), 0);
+}
+
+void iap2_port_audio(bool on)
+{
+    if (on)
+    {
+        /* the three rates of the stream the car sets one of */
+        iap_audio_configure_samprs(0);
+        mixer_switch_sink(PCM_SINK_IAP);
+    }
+    else
+        mixer_switch_sink(PCM_SINK_BUILTIN);
+    acclog_note("iap2 usb audio %s", on ? "on" : "off");
+}
+
+unsigned long iap2_port_rate(void)
+{
+    return rate;
+}
+
+/* the "car connected" state the UI reads (iap_usb_state()), as libiap's
+ * identification sets it */
+void iap2_player_identified(void)
+{
+    iap_worker_identified();
+}
+
+unsigned long iap2_device_id(void)
+{
+    return usb_core_serial_hash();
+}
+
+void iap2_log_packet(bool out, const uint8_t *p, size_t len)
+{
+    acclog_packet(out ? ACCLOG_OUT : ACCLOG_IN, ACCLOG_USB, p, len);
+}
+
+void iap2_log(const char *fmt, ...)
+{
+    char line[96];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    acclog_note("%s", line);
+}

@@ -53,6 +53,7 @@
 
 #ifdef USB_ENABLE_IAP
 #include "usb_iap.h"
+#include "usb_iap2.h"
 #endif
 #include "iap-usb.h"
 
@@ -520,6 +521,10 @@ void usb_core_init(void)
 
 void usb_core_exit(void)
 {
+#ifdef HAVE_USB_IAP2
+    /* the cable gone: the next host is not known to be a car */
+    usb_iap2_host_new();
+#endif
     usb_core_do_set_config(0);
     /* Leaving USB: give the disk back even with a bus reset pending,
      * which made the SET_CONFIG(0) above keep it for the host. */
@@ -875,6 +880,13 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
             config_descriptor.bNumInterfaces = config_states[index].num_interfaces;
             config_descriptor.bConfigurationValue = index + 1;
             config_descriptor.wTotalLength = (uint16_t)size;
+#ifdef HAVE_USB_IAP2
+            /* an iPhone's name for the iAP configuration, with Newer Cars
+               on; none for the disk's, as without it */
+            config_descriptor.iConfiguration =
+                index + 1 == usb_cdrv_iap.config && usb_iap2_config_string()
+                ? USB_STRING_INDEX_IAP2_CONFIG : 0;
+#endif
             memcpy(reqdata, &config_descriptor, sizeof(struct usb_config_descriptor));
 
             ptr = reqdata;
@@ -885,6 +897,13 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
                 size = usb_strings[index]->bLength;
                 ptr = usb_strings[index];
             }
+#ifdef HAVE_USB_IAP2
+            else if(index == USB_STRING_INDEX_IAP2_CONFIG
+                    && usb_iap2_config_string()) {
+                ptr = usb_iap2_config_string();
+                size = ((const struct usb_string_descriptor *)ptr)->bLength;
+            }
+#endif
             else if(index == 0xee) {
                 /* We don't have a real OS descriptor, and we don't handle
                  * STALL correctly on some devices, so we return any valid
@@ -922,6 +941,17 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
         usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
     }
 }
+
+#ifdef USB_ENABLE_IAP
+/* the serial number the host is given, hashed: for iAP2's device UUID */
+unsigned long usb_core_serial_hash(void)
+{
+    uint32_t h = 2166136261u;
+    for(int i = 0; i < (usb_string_iSerial.bLength - 2) / 2; i++)
+        h = (h ^ (uint16_t)usb_string_iSerial.wString[i]) * 16777619u;
+    return h;
+}
+#endif
 
 static void usb_core_init_interfaces(void)
 {
@@ -997,6 +1027,11 @@ static int usb_core_do_set_config(uint8_t new_config)
         }
     }
 
+#ifdef HAVE_USB_IAP2
+    /* a host that proved itself an iAP2 car is never handed the disk */
+    if(require_exclusive && usb_iap2_host_is_car())
+        require_exclusive = false;
+#endif
     if(require_exclusive) {
         /* Also preserve a pending handover across repeated SET_CONFIG.
          * Restarting it discards acknowledgements and races the USB UI. */
@@ -1076,6 +1111,11 @@ static void request_handler_device(struct usb_ctrlrequest* req, uint8_t* reqdata
             break;
         #endif
         default:
+#ifdef HAVE_USB_IAP2
+            /* 0x53, with Newer Cars on */
+            if(usb_iap2_vendor_request(req, reqdata))
+                break;
+#endif
             logf("bad req:desc %d:%d", req->bRequest, req->wValue);
             usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
             break;
