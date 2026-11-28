@@ -111,11 +111,12 @@ static void plugin_tsr(int (*exit_callback)(bool));
 
 extern struct battery_tables_t device_battery_tables; /* powermgmt.c */
 
+#include "hang.h"
+
 #ifdef HAVE_PLUGIN_CHECK_OPEN_CLOSE
 /* File handle leak prophylaxis */
 #include "bitarray.h"
 #include "file_internal.h" /* for MAX_OPEN_FILES */
-#include "hang.h"
 
 #define PCOC_WRAPPER(_x_)   WRAPPER(_x_)
 

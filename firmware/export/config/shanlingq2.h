@@ -7,9 +7,10 @@
 
 #define MODEL_NAME   "Shanling Q2"
 
-/* LCD dimensions: the 320x375 panel, used landscape */
-#define LCD_WIDTH  375
-#define LCD_HEIGHT 320
+/* LCD dimensions: RockWheel's themes are the iPod Video's 320x240, drawn in
+ * the middle of the 320x375 panel, used landscape (lcd-q2.c) */
+#define LCD_WIDTH  320
+#define LCD_HEIGHT 240
 /* sqrt(375^2 + 320^2) / 3.5 = 141 */
 #define LCD_DPI 141
 
@@ -45,16 +46,16 @@
 
 /* define this if you would like tagcache to build on this target */
 #define HAVE_TAGCACHE
+/* the database in RAM, as on the iPod (config.h leaves it out of hosted
+ * builds): RockWheel's lists and Cover Flow are made from it */
+#define HAVE_TC_RAMCACHE
 
-#define LCD_DEPTH  32
-#define LCD_PIXELFORMAT XRGB8888
+/* the iPod Video's pixels, which RockWheel's drawing takes fb_data for;
+ * lcd-q2.c widens them to the panel's 32 bpp */
+#define LCD_DEPTH  16
+#define LCD_PIXELFORMAT RGB565
 
 #define CONFIG_LCD LCD_INGENIC_LINUX
-
-/* The glass hides the panel's corners (about 80 px radius): lists keep clear
- * of them. x, y, width, height, font (1: the user's), and the user's colours;
- * sb_create_from_settings ignores a setting without all seven */
-#define DEFAULT_UI_VIEWPORT "16,32,343,256,1,-,-"
 
 /* Define this if the LCD can be toggled */
 #define HAVE_LCD_ENABLE
@@ -80,6 +81,10 @@
 /* KeyPad configuration for plugins: the iPod's buttons and wheel */
 #define CONFIG_KEYPAD IPOD_4G_PAD
 #define HAVE_SCROLLWHEEL
+/* wheel_policy.c's (RockWheel's lists take their rows from it), as the iPod
+ * Video's; the Q2's wheel posts no speed, so a step is a row */
+#define WHEEL_ACCEL_START 360
+#define WHEEL_ACCELERATION 3
 
 /* Linux handles USB; Rockbox leaves it alone */
 #ifndef SIMULATOR
@@ -125,4 +130,4 @@
 /* ROLO */
 #define BOOTFILE_EXT "q2"
 #define BOOTFILE     "rockbox." BOOTFILE_EXT
-#define BOOTDIR      "/.rockbox"
+#define BOOTDIR      ROCKBOX_DIR

@@ -19,7 +19,8 @@
  ****************************************************************************/
 
 /* The Q2's /dev/fb0 is the 320x375 portrait panel, 32 bpp with red at bit 16.
- * Rockbox draws 375x320 landscape; each update is turned clockwise onto it,
+ * Rockbox draws LCD_WIDTH x LCD_HEIGHT landscape, in the middle of the panel's
+ * 375x320 (OX, OY), the rest black; each update is turned clockwise onto it,
  * landscape (x, y) at panel (319 - y, x), as the stock boot logo is stored.
  * fb0 has two pages: an update is drawn on the hidden one, which is then
  * panned to (as stock demo does, so nothing is drawn while it is shown), and
@@ -39,6 +40,11 @@
 #include "kernel.h"
 #include "panic.h"
 
+#define PANEL_W 375 /* landscape */
+#define PANEL_H 320
+#define OX ((PANEL_W - LCD_WIDTH) / 2)
+#define OY ((PANEL_H - LCD_HEIGHT) / 2)
+
 static int fd = -1;
 static uint32_t *panel;
 static unsigned stride; /* panel pixels per row */
@@ -54,8 +60,8 @@ void lcd_init_device(void)
     if (fd < 0 || ioctl(fd, FBIOGET_VSCREENINFO, &var) ||
         ioctl(fd, FBIOGET_FSCREENINFO, &fix))
         panicf("Cannot open /dev/fb0");
-    if (var.xres != LCD_HEIGHT || var.yres != LCD_WIDTH || var.bits_per_pixel != 32 ||
-        fix.line_length < LCD_HEIGHT * 4)
+    if (var.xres != PANEL_H || var.yres != PANEL_W || var.bits_per_pixel != 32 ||
+        fix.line_length < PANEL_H * 4)
         panicf("Unexpected framebuffer %ux%u, %u bpp", var.xres, var.yres,
                var.bits_per_pixel);
     stride = fix.line_length / 4;
@@ -65,6 +71,8 @@ void lcd_init_device(void)
     if (var.yres_virtual >= 2 * var.yres &&
         fix.smem_len >= 2 * var.yres * fix.line_length)
         pages = 2;
+    for (unsigned i = 0; i < pages * PANEL_W * stride; i++)
+        panel[i] = 0xff000000; /* the border: opaque black on both pages */
     var.yoffset = 0; /* the page the boot logo is on */
     ioctl(fd, FBIOPAN_DISPLAY, &var);
     lcd_set_active(true);
@@ -72,14 +80,15 @@ void lcd_init_device(void)
 
 static void draw(int p, int x, int y, int width, int height)
 {
-    uint32_t *base = panel + p * LCD_WIDTH * stride;
+    uint32_t *base = panel + p * PANEL_W * stride;
     for (int row = y; row < y + height; row++) {
         const fb_data *src = FBADDR(x, row);
-        uint32_t *dst = base + x * stride + (LCD_HEIGHT - 1 - row);
+        uint32_t *dst = base + (OX + x) * stride + (PANEL_H - 1 - OY - row);
         for (int i = 0; i < width; i++, dst += stride) {
-            uint32_t px; /* fb_data is b, g, r, x: the panel's byte order */
-            memcpy(&px, &src[i], sizeof px);
-            *dst = px | 0xff000000; /* opaque, as display_logo writes */
+            unsigned px = src[i]; /* RGB565, to the panel's x, r, g, b */
+            unsigned r = px >> 11, g = (px >> 5) & 63, b = px & 31;
+            *dst = 0xff000000 | (r << 3 | r >> 2) << 16 | (g << 2 | g >> 4) << 8 |
+                   (b << 3 | b >> 2); /* opaque, as display_logo writes */
         }
     }
 }
@@ -111,9 +120,9 @@ void lcd_update_rect(int x, int y, int width, int height)
     {
         /* Copy the displayed pixels, not possibly unflushed Rockbox drawing. */
         for (int col = stale_x; col < stale_x + stale_w; col++) {
-            unsigned offset = col * stride + LCD_HEIGHT - stale_y - stale_h;
-            memcpy(panel + !page * LCD_WIDTH * stride + offset,
-                   panel + page * LCD_WIDTH * stride + offset,
+            unsigned offset = (OX + col) * stride + PANEL_H - OY - stale_y - stale_h;
+            memcpy(panel + !page * PANEL_W * stride + offset,
+                   panel + page * PANEL_W * stride + offset,
                    stale_h * sizeof(*panel));
         }
     }

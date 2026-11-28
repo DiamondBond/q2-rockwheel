@@ -223,6 +223,17 @@ sub theme_install {
             }
             print "theme: $File::Find::name -> $dest\n" if $verbose;
             copy($File::Find::name, $dest);
+            # a build in another folder (--rbdir): the themes' paths into it
+            (my $rb = $rbdir) =~ s{^/}{};
+            if ($rb ne ".rockbox" && $dest =~ /\.(cfg|sbs|wps|fms)$/i) {
+                open(my $in, '<:raw', $dest) or die "can't read $dest";
+                my $text = do { local $/; <$in> };
+                close($in);
+                $text =~ s{/\.rockbox/}{/$rb/}g;
+                open(my $out, '>:raw', $dest) or die "can't write $dest";
+                print $out $text;
+                close($out);
+            }
             return unless ($dest =~ /\.bmp$/i);
             $packaged{lc($rel)} = 1;
             my $dither = $backdrops->{lc($rel)};
@@ -770,7 +781,7 @@ sub buildzip {
     # RockWheel, the iPod Video and Photo builds: only the plugins its menus
     # open, with their data, and the viewers of those; or, for its second
     # archive, only Rockbox's games of ROCKWHEEL_GAMES
-    if ($modelname =~ /\b(ipodvideo|ipodcolor)\b/ && -e "$ROOT/apps/plugins/ROCKWHEEL") {
+    if ($modelname =~ /\b(ipodvideo|ipodcolor|shanlingq2)\b/ && -e "$ROOT/apps/plugins/ROCKWHEEL") {
         my $list = sub {
             open my $fh, "$ROOT/apps/plugins/$_[0]" or die "can't open $_[0]";
             my @names = grep { /\S/ && !/^#/ } map { s/\s+//gr } <$fh>;
@@ -875,8 +886,8 @@ sub buildzip {
         }
         # Q2 Pod's card-app files: Rockbox's row on Library's Apps, run in Q2 Pod's place
         copy("$ROOT/tools/shanlingq2/card/q2app", "$temp_dir/q2app");
-        copy("$ROOT/tools/shanlingq2/card/q2-rockbox", "$temp_dir/q2-rockbox");
-        chmod 0755, "$temp_dir/q2-rockbox";
+        copy("$ROOT/tools/shanlingq2/card/q2-rockwheel", "$temp_dir/q2-rockwheel");
+        chmod 0755, "$temp_dir/q2-rockwheel";
     }
 
     # until buildwps.pl is fixed, manually copy the classic_statusbar theme across

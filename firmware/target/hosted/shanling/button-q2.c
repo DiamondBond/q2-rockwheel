@@ -38,11 +38,13 @@
 #include "shanlingq2_codec.h"
 #include "sysfs.h"
 #include "wheel-q2.h"
+#include "wheel_policy.h"
 
 enum { KEYS, WHEEL, AVRCP, NDEV };
 static const char *const names[NDEV] = { "md-gpio-keys", "hyn_sliderbar", "(AVRCP)" };
 static struct pollfd fds[NDEV];
-static int wheel_step;
+static int wheel_step, q2pod_step; /* q2pod_step: Q2 Pod's Wheel Sensitivity */
+static int sensitivity = WHEEL_SENSITIVITY_HIGH;
 /* The headset has been the output while its input was open (kept through the
  * writer's own fallback to the DAC, which can come first); it left while
  * playing, so its return is a plug-in */
@@ -115,10 +117,27 @@ void button_init_device(void)
         _exit(0x51);
 
     FILE *config = fopen("/mnt/data/config.ini", "re");
-    wheel_step = wheel_read_step(config);
+    q2pod_step = wheel_read_step(config);
+    button_wheel_sensitivity(sensitivity);
     if (config)
         fclose(config);
     q2_key_tone_init();
+}
+
+/* RockWheel's Wheel Sensitivity on Q2 Pod's step: Low takes half as far again
+ * for a row, as the iPod's 6 places to its 4; Medium and High are Q2 Pod's.
+ * ponytail: no dead zone (the iPod's Medium), the Q2's ring reports no
+ * resting finger apart from a turn; add one in wheel_ticks if it's missed */
+void button_wheel_sensitivity(int s)
+{
+    sensitivity = s;
+    if (q2pod_step)
+        wheel_step = s == WHEEL_SENSITIVITY_LOW ? q2pod_step * 3 / 2 : q2pod_step;
+}
+
+int button_wheel_get_sensitivity(void)
+{
+    return sensitivity;
 }
 
 void button_close_device(void)

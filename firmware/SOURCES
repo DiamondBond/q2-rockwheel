@@ -445,7 +445,7 @@ backlight-sw-fading.c
 drivers/led.c
 drivers/button.c
 drivers/button_queue.c
-#ifdef HAVE_WHEEL_ACCELERATION
+#if defined(HAVE_WHEEL_ACCELERATION) || defined(SHANLING_Q2)
 drivers/wheel_policy.c
 #endif
 #if (CONFIG_PLATFORM & PLATFORM_NATIVE)

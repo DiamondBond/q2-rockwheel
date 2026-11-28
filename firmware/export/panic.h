@@ -63,8 +63,13 @@ void panic_record_set_clock(unsigned long secs);
 /* Where the next boot writes the record, as the screen names it, and where to
    send it: the same in every language */
 #define CRASH_LOG_FILE         ROCKBOX_DIR "/crash.log"
+#ifdef SHANLING_Q2
+#define CRASH_LOG_SHOWN        ".rockwheel/crash.log"
+#define CRASH_REPORT_ADDRESS   "github.com/DiamondBond/q2-rockwheel/issues"
+#else
 #define CRASH_LOG_SHOWN        ".rockbox/crash.log"
 #define CRASH_REPORT_ADDRESS   "s.sarkisian@mail.com"
+#endif
 #ifdef SIMULATOR
 #define PANIC_RECORD_SIM_FILE  ROCKBOX_DIR "/.panic_record.bin"
 #endif

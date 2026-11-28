@@ -514,8 +514,8 @@
 #define UI_TITLE                    "Shanling Q2"
 #define UI_WIDTH                    375
 #define UI_HEIGHT                   320
-#define UI_LCD_POSX                 0
-#define UI_LCD_POSY                 0
+#define UI_LCD_POSX                 ((375 - LCD_WIDTH) / 2)
+#define UI_LCD_POSY                 ((320 - LCD_HEIGHT) / 2)
 
 #elif defined(RG_NANO)
 #define UI_TITLE                    "Anbernic RG Nano"
