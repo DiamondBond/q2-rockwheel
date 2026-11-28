@@ -38,7 +38,10 @@ static int mono_mode = -1, old_band = -1;
 
 int radio_present = 0;
 
-static int tuner_frequency = 0;
+static int tuner_frequency = 0; /* the remote's last answer */
+/* what the remote was last sent or answered: a set is sent unless it is
+ * that, as an answer may come up to 0.4 s after its set */
+static int sent_freq = 0;
 static int tuner_signal_power = 0;
 static bool radio_tuned = false;
 
@@ -89,6 +92,7 @@ void rmt_tuner_freq(unsigned int len, const unsigned char *buf)
     }
 
     tuner_frequency = khz *1000 ;
+    sent_freq = tuner_frequency;
     radio_tuned = true;
     rmt_tuner_signal_power(buf[6]);
 }
@@ -96,7 +100,7 @@ void rmt_tuner_freq(unsigned int len, const unsigned char *buf)
 static void rmt_tuner_set_freq(int curr_freq)
 {
     last_freq_tick = current_tick;
-    if (curr_freq != tuner_frequency)
+    if (curr_freq != sent_freq)
     {
         radio_tuned = false;
         tuner_signal_power = 0;
@@ -113,6 +117,7 @@ static void rmt_tuner_set_freq(int curr_freq)
             data[4] = (khz >>  8) & 0xFF;
             data[5] = (khz >>  0) & 0xFF;
             iap_send_pkt(data, sizeof(data));
+            sent_freq = curr_freq;
             tune_unanswered = true;
         }
     }
@@ -135,6 +140,7 @@ static void rmt_tuner_sleep(int state)
          * not when it resumes from a pause that turned the tuner off */
         rds_init();
         tuner_frequency = 0;
+        sent_freq = 0;
         radio_tuned = false;
         tuner_on = true;
         power_off_at = 0;
@@ -176,6 +182,7 @@ static void rmt_tuner_sleep(int state)
         pending_freq = 0;
         tune_unanswered = false;
         tuner_frequency = 0;
+        sent_freq = 0;
         radio_tuned = false;
         /* mute flag on (pause) */
         const unsigned char pause[] = {0x03, 0x09, 0x03, 0x02};
@@ -266,6 +273,7 @@ void rmt_tuner_detached(void)
     pending_freq = 0;
     tune_unanswered = false;
     tuner_frequency = 0;
+    sent_freq = 0;
     radio_tuned = false;
     old_tuner_param = 0xFF;
 }
