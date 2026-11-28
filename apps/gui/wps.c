@@ -1463,10 +1463,13 @@ long gui_wps_show(void)
 
             case ACTION_WPS_VOLUP: /* fall through */
             case ACTION_WPS_VOLDOWN:
-                if (state->display_mode == WPS_MODE_SCRUB
-                    || state->display_mode == WPS_MODE_LYRICS
-                    || state->display_mode == WPS_MODE_RATING
-                    || state->display_mode == WPS_MODE_SPEED)
+                /* the views turn by the wheel; a remote's volume buttons are
+                   the volume in every view */
+                if ((state->display_mode == WPS_MODE_SCRUB
+                     || state->display_mode == WPS_MODE_LYRICS
+                     || state->display_mode == WPS_MODE_RATING
+                     || state->display_mode == WPS_MODE_SPEED)
+                    && !(get_action_statuscode(NULL) & ACTION_REMOTE))
                 {
                     display_mode_turn(button == ACTION_WPS_VOLUP ? 1 : -1);
                     update = false;

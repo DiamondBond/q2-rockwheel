@@ -1245,6 +1245,23 @@ static bool sim_splash_poll(void)
 }
 #endif
 
+/* A remote's volume buttons set the volume on any screen whose map has no
+   use for them: Now Playing's, the radio's and the quick screen's have. Two
+   of the hundred steps a press or a repeat, as in Now Playing. */
+static inline void remote_volume(action_cur_t *cur)
+{
+#if defined(BUTTON_RC_VOL_UP) && defined(BUTTON_RC_VOL_DOWN)
+    const int button = cur->button & ~BUTTON_REPEAT;
+    if (cur->action != ACTION_UNKNOWN
+        || (button != BUTTON_RC_VOL_UP && button != BUTTON_RC_VOL_DOWN))
+        return;
+    adjust_volume(button == BUTTON_RC_VOL_UP ? 2 : -2);
+    cur->action = ACTION_NONE;
+#else
+    (void)cur;
+#endif
+}
+
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
     send_event(GUI_EVENT_ACTIONUPDATE, NULL);
@@ -1292,6 +1309,8 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     action_code_lookup(last, cur);
 
     do_softlock(last, cur);
+
+    remote_volume(cur);
 
     return update_action_last(last, cur);
 }
