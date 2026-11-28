@@ -8136,10 +8136,64 @@ static int tagtree_songs_slot(const struct search_instruction *songs,
     return -1;
 }
 
+/* what a song played within all songs is looked for in: its list's index,
+   or its playlist's text */
+static int32_t find_block[1024];
+
+/* The place of a song in a list's playlist, by the database's entries that
+   its index has after the places, written with it at the import: four bytes
+   a song, where the playlist has its path. fd is the index, read past its
+   header. -1 if the entry isn't known in memory, isn't in there, or the line
+   at its place isn't the path: the entry is found by its path's hash. */
+static int tagtree_find_in_index(int fd, const struct tagtree_list_header *h,
+                                 const char *file, const char *path)
+{
+    const long entry = tagcache_find_entry(path);
+    const size_t len = strlen(path);
+    if (entry < 0 || len >= sizeof(find_block)
+        || lseek(fd, sizeof(*h) + (off_t)h->count * sizeof(uint32_t),
+                 SEEK_SET) < 0)
+        return -1;
+
+    int place = -1;
+    for (uint32_t done = 0; place < 0 && done < h->count; )
+    {
+        const uint32_t n = MIN(h->count - done, ARRAYLEN(find_block));
+        const ssize_t want = n * sizeof(*find_block);
+        if (read(fd, find_block, want) != want)
+            return -1;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            if (find_block[i] == entry)
+            {
+                place = done + i;
+                break;
+            }
+        }
+        done += n;
+    }
+
+    uint32_t seek;
+    if (place < 0
+        || lseek(fd, sizeof(*h) + (off_t)place * sizeof(seek), SEEK_SET) < 0
+        || read(fd, &seek, sizeof(seek)) != sizeof(seek))
+        return -1;
+    const int pfd = open(file, O_RDONLY);
+    if (pfd < 0)
+        return -1;
+    char * const line = (char *)find_block;
+    const bool same = lseek(pfd, seek, SEEK_SET) == (off_t)seek
+        && read(pfd, line, len + 1) == (ssize_t)(len + 1)
+        && !memcmp(line, path, len) && line[len] == '\n';
+    close(pfd);
+    return same ? place : -1;
+}
+
 /* the place of a line in a playlist file, -1 if it isn't there */
 static int tagtree_find_in_playlist(const char *file, const char *line)
 {
-    static char block[4096];
+    char * const block = (char *)find_block;
+    const size_t size = sizeof(find_block);
     const size_t len = strlen(line);
     size_t have = 0;
     int number = 0;
@@ -8150,7 +8204,7 @@ static int tagtree_find_in_playlist(const char *file, const char *line)
 
     while (result < 0)
     {
-        ssize_t got = read(fd, block + have, sizeof(block) - have);
+        ssize_t got = read(fd, block + have, size - have);
         if (got <= 0)
             break;
         have += got;
@@ -8168,7 +8222,7 @@ static int tagtree_find_in_playlist(const char *file, const char *line)
         have = end - start;
         memmove(block, start, have);
         /* longer than any line should be */
-        if (have == sizeof(block))
+        if (have == size)
             break;
     }
     close(fd);
@@ -8193,8 +8247,13 @@ bool tagtree_play_song_in_library(const char *path)
     cpu_boost(true);
     snprintf(file, sizeof(file), "%s/%s", TAGTREE_PLAYLIST_DIR,
              tagtree_playlist_names[slot]);
-    int index = tagtree_find_in_playlist(file, path);
-    bool ok = index >= 0 && index < (int)h.count;
+    /* the playlist's text, read up to the song, took ~430 ms on the Video;
+       its entries in the index are a few times fewer bytes */
+    int index = tagtree_find_in_index(fd, &h, file, path);
+    if (index < 0)
+        index = tagtree_find_in_playlist(file, path);
+    bool ok = index >= 0 && index < (int)h.count
+              && lseek(fd, sizeof(h), SEEK_SET) == sizeof(h);
     if (ok)
     {
         /* as when playing a list: at once, without the fade */
