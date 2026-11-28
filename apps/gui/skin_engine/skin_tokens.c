@@ -707,10 +707,14 @@ const char *get_radio_token(struct wps_token *token, int preset_offset,
             if (tuner_get(RADIO_TUNED))
                 return "t";
             return NULL;
-        case SKIN_TOKEN_TUNER_SCANMODE:
-            if (radio_get_mode() == RADIO_SCAN_MODE)
-                return "s";
+        case SKIN_TOKEN_TUNER_SCANMODE: /* no modes: the favourites and the
+                                           search are each a button's */
             return NULL;
+        case SKIN_TOKEN_TUNER_VIEW:
+            if (intval)
+                *intval = radio_get_view();
+            itoa_buf(buf, buf_size, radio_get_view());
+            return buf;
         case SKIN_TOKEN_TUNER_STEREO:
             if (radio_is_stereo())
                 return "s";
@@ -762,8 +766,12 @@ const char *get_radio_token(struct wps_token *token, int preset_offset,
             preset %= preset_count;
             if (preset < 0)
                 preset += preset_count;
+            /* a favourite has a name only from a file of Rockbox's */
             if (token->type == SKIN_TOKEN_PRESET_NAME)
-                radio_get_preset_name(preset, buf, buf_size);
+            {
+                if (!radio_get_preset_name(preset, buf, buf_size) || !buf[0])
+                    return NULL;
+            }
             else if (token->type == SKIN_TOKEN_PRESET_FREQ)
                 format_freq_MHz(radio_get_preset_freq(preset),
                                 region_data->freq_step, buf, buf_size);

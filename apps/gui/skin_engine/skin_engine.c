@@ -432,6 +432,16 @@ struct gui_wps *skin_get_gwps(enum skinnable_screens skin, enum screen_type scre
     return &skins[skin][screen].gui_wps;
 }
 
+bool skin_data_is(const struct wps_data *data, enum skinnable_screens skin)
+{
+    FOR_NB_SCREENS(i)
+    {
+        if (data == &skins[skin][i].data)
+            return true;
+    }
+    return false;
+}
+
 bool skin_has_file(enum skinnable_screens skin, enum screen_type screen)
 {
     struct gui_skin *s = &skins[skin][screen];

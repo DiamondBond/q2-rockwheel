@@ -34,6 +34,9 @@
 #include "button.h"
 #include "night_mode.h"
 #include "action.h"
+#if CONFIG_TUNER
+#include "radio.h"
+#endif
 #include "kernel.h"
 #include "core_alloc.h"
 
@@ -1281,10 +1284,16 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     wake_screen_context(cur->context);
 #ifdef HAVE_WHEEL_ACCELERATION
     /* the wheel's steps half as far where they're the volume's, a step of its
-       hundred each; elsewhere as ever, in the screens opened from Now Playing
-       too, as each takes its actions */
-    button_wheel_fine((cur->context & ~ALLOW_SOFTLOCK) == CONTEXT_WPS
-                      && wps_wheel_is_volume() && !plugin_is_running());
+       hundred each: Now Playing's, and the radio's on the station's text;
+       elsewhere as ever, in the screens opened from Now Playing too, as each
+       takes its actions */
+    const int fine_context = cur->context & ~ALLOW_SOFTLOCK;
+    button_wheel_fine(((fine_context == CONTEXT_WPS && wps_wheel_is_volume())
+#if CONFIG_TUNER
+                       || (fine_context == CONTEXT_FM
+                           && radio_get_view() == RADIO_VIEW_RDS)
+#endif
+                      ) && !plugin_is_running());
 #endif
 
     if (dark_return_due(cur->context))

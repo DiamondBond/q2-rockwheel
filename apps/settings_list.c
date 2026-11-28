@@ -354,11 +354,7 @@ static const char graphic_numeric[] = "graphic,numeric";
 #define DEFAULT_THEME_ICLASSIC
 #define DEFAULT_WPSNAME  UI_CLASSIC_SKIN
 #define DEFAULT_SBSNAME  UI_CLASSIC_SKIN
-#ifdef UI_220X176
-#define DEFAULT_FMS_NAME "-" /* the built-in radio screen, as ui_theme.c has it */
-#else
 #define DEFAULT_FMS_NAME UI_CLASSIC_SKIN
-#endif
 #define DEFAULT_FONTNAME UI_CLASSIC_FONT
 #else
 #define DEFAULT_WPSNAME  "cabbiev2"

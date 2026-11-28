@@ -2103,13 +2103,8 @@ void ui_theme_to_settings(bool dark)
     strmemccpy(s->wps_file, look->skin, sizeof(s->wps_file));
     strmemccpy(s->sbs_file, look->skin, sizeof(s->sbs_file));
 #if CONFIG_TUNER
-#ifdef UI_220X176
-    /* no theme has a radio screen of its own on this screen (it needs
-       Apple's remote tuner): the built-in one */
-    strmemccpy(s->fms_file, "-", sizeof(s->fms_file));
-#else
+    /* the radio with Apple's Radio Remote, on either screen */
     strmemccpy(s->fms_file, look->skin, sizeof(s->fms_file));
-#endif
 #endif
     strmemccpy(s->backdrop_file, look->backdrop, sizeof(s->backdrop_file));
     strmemccpy(s->font_file, theme->list_font, sizeof(s->font_file));

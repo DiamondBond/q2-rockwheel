@@ -56,6 +56,9 @@
 #include "menus/exported_menus.h"
 #include "string-extra.h"
 #include "root_menu.h"
+#if CONFIG_TUNER
+#include "radio.h"
+#endif
 #include "audio.h"
 #include "sound.h"
 #include "viewport.h"
@@ -366,13 +369,15 @@ static bool is_group_row(const struct menu_item_ex *menu, int row)
            == MT_GROUP;
 }
 
+/* the row of an item, or of the next one shown if it isn't, as Radio when
+   the remote goes: the selection stays where it was, not at the top */
 static int find_menu_selection(int selected)
 {
     int i;
     for (i=0; i< current_subitems_count; i++)
-        if (current_subitems[i] == selected)
+        if (current_subitems[i] >= selected)
             return i;
-    return 0;
+    return current_subitems_count > 0 ? current_subitems_count - 1 : 0;
 }
 /* A setting's name on its row. On the iPod photo the two settings of the
    sleep have a shorter one where a language's leaves their values no room
@@ -1502,6 +1507,10 @@ static enum menu_panel item_panel(const struct menu_item_ex *menu, int selected)
             return MENU_PANEL_EXTRAS;
         case GO_TO_PHOTOS:
             return MENU_PANEL_PHOTOS;
+#if CONFIG_TUNER
+        case GO_TO_FM:
+            return MENU_PANEL_RADIO;
+#endif
         default:
             return MENU_PANEL_NONE;
     }
@@ -1571,6 +1580,9 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
      * this function, e.g. with viewport_set_defaults(parent, screen)
      * start_action allows an action to be processed
      * by menu logic by bypassing get_action on the initial run */
+#if CONFIG_TUNER
+    bool radio_there = radio_hardware_present();
+#endif
     start_action = init_menu_lists(menu, &lists, selected, true, parent,
                                    buf, sizeof buf);
     vps = *(lists.parent);
@@ -1600,6 +1612,25 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
         /* query audio status to see if it changed */
         redraw_lists = query_audio_status(&old_audio_status);
         menu_cover_memory();
+#if CONFIG_TUNER
+        /* the Radio Remote attached or gone: the main menu's Radio and
+           Settings' Radio Region come or go at once */
+        if (radio_there != radio_hardware_present())
+        {
+            radio_there = !radio_there;
+            if (menu == &root_menu_ || menu == &main_menu_)
+            {
+                init_menu_lists(menu, &lists,
+                                get_menu_selection(gui_synclist_get_sel_pos(&lists),
+                                                   menu),
+                                false, vps, buf, sizeof buf);
+                redraw_lists = true;
+                /* the key read for the list before it, not for this one */
+                if (!(action & SYS_EVENT))
+                    action = ACTION_NONE;
+            }
+        }
+#endif
 
 #ifdef HAVE_TOUCHSCREEN
         /* need to translate touch actions *first* so the menu callback has

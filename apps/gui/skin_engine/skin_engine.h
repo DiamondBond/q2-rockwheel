@@ -118,6 +118,9 @@ struct gui_wps *skin_get_gwps(enum skinnable_screens skin, enum screen_type scre
 /* Whether a skin file was loaded for the screen - false when it has none, or
  * only a built-in default */
 bool skin_has_file(enum skinnable_screens skin, enum screen_type screen);
+/* whether it is that skin's, of a screen; without loading it */
+struct wps_data;
+bool skin_data_is(const struct wps_data *data, enum skinnable_screens skin);
 /* The area a skin sets aside for the screen's own list, %Vi(-,...), or NULL
  * if it has none */
 struct viewport *skin_get_info_vp(enum skinnable_screens skin,

@@ -194,19 +194,31 @@ const struct button_mapping button_context_recscreen[]  = {
 
 /** FM Radio Screen **/
  #if CONFIG_TUNER
+ /* As a stock iPod's radio: Select switches the dial and the station's text
+    as it's let go, and held marks a favourite once; ⏮/⏭ go to the next
+    favourite as they're let go, and held search; Play is standby, held the
+    radio off; Menu leaves it playing. What a held button sends on after its
+    action, and its release, do nothing. */
  static const struct button_mapping button_context_radio[]  = {
-     { ACTION_FM_MENU,           BUTTON_SELECT | BUTTON_REPEAT,   BUTTON_NONE },
+     { ACTION_FM_MENU,           BUTTON_SELECT | BUTTON_REPEAT,   BUTTON_SELECT },
+     { ACTION_NONE,              BUTTON_SELECT | BUTTON_REPEAT,   BUTTON_NONE },
+     { ACTION_FM_MODE,           BUTTON_SELECT | BUTTON_REL,      BUTTON_SELECT },
+     { ACTION_NONE,              BUTTON_SELECT | BUTTON_REL,      BUTTON_NONE },
+     { ACTION_NONE,              BUTTON_SELECT,                   BUTTON_NONE },
      { ACTION_FM_STOP,           BUTTON_PLAY | BUTTON_REPEAT,     BUTTON_PLAY },
-     { ACTION_FM_MODE,           BUTTON_SELECT,                   BUTTON_NONE },
      { ACTION_FM_EXIT,           BUTTON_MENU | BUTTON_REL,        BUTTON_MENU },
      { ACTION_FM_PLAY,           BUTTON_PLAY | BUTTON_REL,        BUTTON_PLAY },
      { ACTION_SETTINGS_INC,      BUTTON_SCROLL_FWD,               BUTTON_NONE },
      { ACTION_SETTINGS_INCREPEAT,BUTTON_SCROLL_FWD|BUTTON_REPEAT, BUTTON_NONE },
      { ACTION_SETTINGS_DEC,      BUTTON_SCROLL_BACK,              BUTTON_NONE },
      { ACTION_SETTINGS_DECREPEAT,BUTTON_SCROLL_BACK|BUTTON_REPEAT,BUTTON_NONE },
-     { ACTION_STD_NEXT,          BUTTON_RIGHT,                    BUTTON_NONE },
+     { ACTION_STD_NEXT,          BUTTON_RIGHT|BUTTON_REL,         BUTTON_RIGHT },
+     { ACTION_NONE,              BUTTON_RIGHT|BUTTON_REL,         BUTTON_NONE },
+     { ACTION_NONE,              BUTTON_RIGHT,                    BUTTON_NONE },
      { ACTION_STD_NEXTREPEAT,    BUTTON_RIGHT|BUTTON_REPEAT,      BUTTON_NONE },
-     { ACTION_STD_PREV,          BUTTON_LEFT,                     BUTTON_NONE },
+     { ACTION_STD_PREV,          BUTTON_LEFT|BUTTON_REL,          BUTTON_LEFT },
+     { ACTION_NONE,              BUTTON_LEFT|BUTTON_REL,          BUTTON_NONE },
+     { ACTION_NONE,              BUTTON_LEFT,                     BUTTON_NONE },
      { ACTION_STD_PREVREPEAT,    BUTTON_LEFT|BUTTON_REPEAT,       BUTTON_NONE },
      LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_SETTINGS)
  }; /* button_context_radio */

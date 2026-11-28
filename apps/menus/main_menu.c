@@ -935,7 +935,11 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &show_info_item,
         &settings_group_music,
         &shuffle_item, &repeat_mode,
-        &settings_sound, &settings_playback, &sleep_timer_item,
+        &settings_sound, &settings_playback,
+#if CONFIG_TUNER
+        &radio_region_item, /* with the Radio Remote attached */
+#endif
+        &sleep_timer_item,
         &settings_group_display,
 #ifdef HAVE_BACKLIGHT
         &backlight_timeout,

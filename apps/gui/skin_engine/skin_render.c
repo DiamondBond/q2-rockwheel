@@ -1038,6 +1038,9 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
     const bool now_playing = get_current_activity() == ACTIVITY_WPS
                              && data == skin_get_gwps(WPS, SCREEN_MAIN)->data;
     bool view_cleared = false;
+#if CONFIG_TUNER
+    const bool radio = in_radio_screen() && skin_data_is(data, FM_SCREEN);
+#endif
 
     /* Framebuffer is likely dirty */
     if ((refresh_mode&SKIN_REFRESH_ALL) == SKIN_REFRESH_ALL)
@@ -1127,6 +1130,17 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
         if (viewport->children_count)
             skin_render_viewport(get_child(viewport->children, 0), gwps,
                                  skin_viewport, vp_refresh_mode);
+#if CONFIG_TUNER
+        /* the radio's frequency and dial, and its pane beside the main menu,
+           which a skin can't draw, as their viewports are cleared */
+        if ((vp_refresh_mode & SKIN_REFRESH_ALL) == SKIN_REFRESH_ALL
+            && skin_viewport->label != VP_DEFAULT_LABEL)
+        {
+            const char *vplabel = SKINOFFSETTOPTR(skin_buffer, skin_viewport->label);
+            if (vplabel)
+                radio_skin_draw(gwps, skin_viewport, vplabel, radio);
+        }
+#endif
         if (volume_only)
         {
             const struct viewport *vp = &skin_viewport->vp;

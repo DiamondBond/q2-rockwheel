@@ -23880,3 +23880,122 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_RADIO
+  desc: the main menu's row of the FM radio, after Extras, shown while Apple's Radio Remote is attached, and the radio screen's title, as on a stock iPod: short, as the status line has the battery beside it
+  user: core
+  <source>
+    *: none
+    radio: "Radio"
+  </source>
+  <dest>
+    *: none
+    radio: "Radio"
+  </dest>
+  <voice>
+    *: none
+    radio: "Radio"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_RADIO_REGION
+  desc: Settings' row of the radio's region, which sets the band and its steps, shown while Apple's Radio Remote is attached; its value, a region's name, goes beside it
+  user: core
+  <source>
+    *: none
+    radio: "Radio Region"
+  </source>
+  <dest>
+    *: none
+    radio: "Radioregion"
+  </dest>
+  <voice>
+    *: none
+    radio: "Radioregion"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_AMERICAS
+  desc: a radio region in Settings > Radio Region: North and South America (87.9-107.9 MHz in 200 kHz steps, as the tuner has them)
+  user: core
+  <source>
+    *: none
+    radio: "Americas"
+  </source>
+  <dest>
+    *: none
+    radio: "Amerika"
+  </dest>
+  <voice>
+    *: none
+    radio: "Amerika"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_ASIA
+  desc: a radio region in Settings > Radio Region: Asia (87.5-108 MHz in 100 kHz steps)
+  user: core
+  <source>
+    *: none
+    radio: "Asia"
+  </source>
+  <dest>
+    *: none
+    radio: "Asia"
+  </dest>
+  <voice>
+    *: none
+    radio: "Asia"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_AUSTRALIA
+  desc: a radio region in Settings > Radio Region: Australia (87.5-108 MHz in 200 kHz steps)
+  user: core
+  <source>
+    *: none
+    radio: "Australia"
+  </source>
+  <dest>
+    *: none
+    radio: "Australia"
+  </dest>
+  <voice>
+    *: none
+    radio: "Australia"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_ADDED_TO_FAVORITES
+  desc: a short splash on the radio screen as Select held marks the station tuned as a favourite, a triangle on the dial
+  user: core
+  <source>
+    *: none
+    radio: "Added to Favorites"
+  </source>
+  <dest>
+    *: none
+    radio: "Lagt til i favoritter"
+  </dest>
+  <voice>
+    *: none
+    radio: "Lagt til i favoritter"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_REMOVED_FROM_FAVORITES
+  desc: a short splash on the radio screen as Select held takes the station tuned out of the favourites
+  user: core
+  <source>
+    *: none
+    radio: "Removed from Favorites"
+  </source>
+  <dest>
+    *: none
+    radio: "Fjernet fra favoritter"
+  </dest>
+  <voice>
+    *: none
+    radio: "Fjernet fra favoritter"
+  </voice>
+</phrase>

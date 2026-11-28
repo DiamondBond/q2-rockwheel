@@ -1239,7 +1239,7 @@ static const struct root_items items[] = {
 #endif
 
 #if CONFIG_TUNER
-    [GO_TO_FM] =            { radio, NULL, &radio_settings_menu },
+    [GO_TO_FM] =            { radio, NULL, NULL }, /* no menu: a stock iPod's radio */
 #endif
 
     [GO_TO_RECENTBMARKS] =  { load_bmarks, NULL, &bookmark_settings_menu },
@@ -1383,7 +1383,9 @@ MENUITEM_RETURNVALUE(rec, ID2P(LANG_RECORDING), GO_TO_RECSCREEN,
                         NULL, Icon_Recording);
 #endif
 #if CONFIG_TUNER
-MENUITEM_RETURNVALUE(fm, ID2P(LANG_FM_RADIO), GO_TO_FM,
+/* Radio, after Extras as on a stock iPod 5G, while the Radio Remote is
+   attached: the menu is made again as it comes and goes (menu.c) */
+MENUITEM_RETURNVALUE(fm, ID2P(LANG_RADIO), GO_TO_FM,
                         item_callback, Icon_Radio_screen);
 #endif
 MENUITEM_RETURNVALUE(menu_, ID2P(LANG_SETTINGS), GO_TO_MAINMENU,
@@ -1513,10 +1515,10 @@ void root_menu_set_default(void* setting, void* defaultval)
 #ifdef HAVE_TAGCACHE
     char order[] = "bookmarks, database, cover_flow, search, playlists, artists, "
                    "albums, compilations, songs, podcasts, genres, composers, "
-                   "audiobooks, photos, extras, settings, shuffle_songs, "
+                   "audiobooks, photos, extras, radio, settings, shuffle_songs, "
                    "shuffle, wps";
 #else
-    char order[] = "bookmarks, database, photos, extras, settings, shuffle_songs, shuffle, wps";
+    char order[] = "bookmarks, database, photos, extras, radio, settings, shuffle_songs, shuffle, wps";
 #endif
     (void)defaultval;
 
@@ -1629,8 +1631,13 @@ static int item_callback(int action,
             else if (this_item == &wps_item)
             {
                 /* as Now Playing on a stock iPod: none with nothing to play,
-                   rather than Resume Playback that plays nothing */
-                if (!now_playing_available())
+                   rather than Resume Playback that plays nothing; the radio
+                   left playing by Menu is what plays */
+                if (!now_playing_available()
+#if CONFIG_TUNER
+                    && get_radio_status() == FMRADIO_OFF
+#endif
+                   )
                     return ACTION_EXIT_MENUITEM;
             }
 #ifdef HAVE_TAGCACHE
@@ -2900,6 +2907,11 @@ static int saved_screen(int screen)
 {
     if (screen == GO_TO_ROOT || screen == GO_TO_PLUGIN)
         return screen;
+#if CONFIG_TUNER
+    /* not the radio: at the boot the Radio Remote hasn't spoken yet */
+    if (screen == GO_TO_FM)
+        return GO_TO_ROOT;
+#endif
     return screen >= 0 && screen < NUM_ITEMS && items[screen].function
            ? screen : GO_TO_ROOT;
 }
@@ -3031,6 +3043,11 @@ void root_menu(void)
                 ui_theme_set_section(UI_SECTION_SYSTEM, true);
 
                 next_screen = do_menu(&root_menu_, &selected, NULL, false);
+#if CONFIG_TUNER
+                /* Now Playing with the radio left on by Menu: the radio */
+                if (next_screen == GO_TO_WPS && get_radio_status() != FMRADIO_OFF)
+                    next_screen = GO_TO_FM;
+#endif
 #ifdef HAVE_TAGCACHE
                 music_from_main_menu = next_screen == GO_TO_DBBROWSER;
                 if (next_screen == GO_TO_SEARCH)
@@ -3090,6 +3107,12 @@ void root_menu(void)
                    to the screen left, as from any other way there (the
                    owner's decision, 2026-11-25) */
                 next_screen = previous_music;
+#if CONFIG_TUNER
+                /* the radio only while it is on: turned off, held Play is
+                   Now Playing's again */
+                if (next_screen == GO_TO_FM && get_radio_status() == FMRADIO_OFF)
+                    next_screen = previous_music = GO_TO_WPS;
+#endif
                 break;
             case GO_TO_ROOTITEM_CONTEXT:
                 next_screen = load_context_screen(selected);

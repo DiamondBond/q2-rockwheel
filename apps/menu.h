@@ -145,6 +145,7 @@ enum menu_panel {
     MENU_PANEL_SETTINGS = 1,
     MENU_PANEL_EXTRAS,
     MENU_PANEL_PHOTOS,
+    MENU_PANEL_RADIO,   /* a skin of four options shows its last, the music's */
     MENU_PANEL_NONE,
 };
 enum menu_panel menu_selected_panel(void);
