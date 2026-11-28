@@ -1731,6 +1731,9 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
                     iap_send_pkt(data, 7 + nlen + 1);
                 }
                 yield();
+                /* each record may read a file's tags: USB isn't kept
+                 * waiting for the whole list */
+                iap_answer_usb();
             }
             break;
         }

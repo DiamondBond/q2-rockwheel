@@ -123,6 +123,35 @@ static bool iap_restore_pending = false;
 
 static long thread_stack[(DEFAULT_STACK_SIZE*8)/sizeof(long)];
 static struct event_queue iap_queue;
+/* At most one tick and one packet event in iap_queue at a time: while a
+ * handler keeps the thread busy, the 100 ms ticks and the UART's packets
+ * filled it, and a full queue drops its oldest event, which could be the USB
+ * connect whose answer the USB thread waits for without end */
+static volatile bool tick_queued, msg_queued;
+
+/* From an interrupt handler too */
+static void iap_post_once(volatile bool *queued, long id)
+{
+    int level = disable_irq_save();
+    if (!*queued)
+    {
+        *queued = true;
+        queue_post(&iap_queue, id, 0);
+    }
+    restore_irq(level);
+}
+
+/* A USB connect in the queue answered at once, from a wait or a long loop
+ * on the iAP thread: the USB thread gives the computer the disk only once
+ * every thread has answered, so it doesn't wait for the handler's end */
+void iap_answer_usb(void)
+{
+    struct queue_event ev;
+
+    while (queue_peek_ex(&iap_queue, &ev, QPEEK_REMOVE_EVENTS,
+                         QPEEK_FILTER1(SYS_USB_CONNECTED)))
+        usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
+}
 
 /* These are pointer used to manage a dynamically allocated buffer which
  * will hold both the RX and TX side of things.
@@ -425,7 +454,7 @@ static int iap_task(struct timeout *tmo)
 {
     (void) tmo;
 
-    queue_post(&iap_queue, IAP_EV_TICK, 0);
+    iap_post_once(&tick_queued, IAP_EV_TICK);
     return MS_TO_TICKS(100);
 }
 
@@ -535,6 +564,7 @@ static void iap_thread(void)
              */
             case IAP_EV_TICK:
             {
+                tick_queued = false;
                 iap_periodic();
                 /* pick up packets whose IAP_EV_MSG_RCVD event was lost
                    to a queue overflow, they would otherwise sit in the
@@ -546,6 +576,9 @@ static void iap_thread(void)
             /* Handle a newly received message from the device */
             case IAP_EV_MSG_RCVD:
             {
+                /* a packet in from now on posts again; one in before is
+                 * drained by this */
+                msg_queued = false;
                 iap_handlepkt();
                 break;
             }
@@ -971,7 +1004,7 @@ bool iap_getc(IF_IAP_MP(int port,) const unsigned char x)
             iap_rxlen -= (s->len + 2);
             iap_rxpayload = iap_rxnext;
             iap_rx_frames++;
-            queue_post(&iap_queue, IAP_EV_MSG_RCVD, 0);
+            iap_post_once(&msg_queued, IAP_EV_MSG_RCVD);
         } else {
             /* Invalid frame */
             iap_rx_bad_sum++;
@@ -1136,6 +1169,7 @@ bool iap_wait_resume_playlist(long timeout)
             break;
         }
         sleep(HZ/20);
+        iap_answer_usb();
     }
     return resume_load_state == RESUME_DONE;
 }
@@ -2062,7 +2096,7 @@ void iap_handlepkt(void)
            delay the handling of the new packet */
         if(iap_repeatbtn)
         {
-            queue_post(&iap_queue, IAP_EV_MSG_RCVD, 0);
+            iap_post_once(&msg_queued, IAP_EV_MSG_RCVD);
             sleep(1);
             return;
         }

@@ -152,6 +152,7 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
                     /* FM transmitter sends this: */
                     /* FF 55 06 00 01 05 00 02 01 F1 (mode switch) */
                     sleep(HZ/3);
+                    iap_answer_usb();
                     /* RF Transmitter: Begin transmission */
                     IAP_TX_INIT(0x05, 0x02);
 
