@@ -1181,9 +1181,11 @@ bool iap_play_or_resume(void)
     if (playlist_amount() <= 0)
         return false;
 
-    if (resume_playlist_loaded)
+    /* continue where the user left off: in the list loaded for the
+     * accessory, or the one RockWheel's boot preloaded, not started since */
+    if ((resume_playlist_loaded || playlist_resumed())
+        && global_status.resume_index != -1)
     {
-        /* continue where the user left off */
         resume_playlist_loaded = false;
         playlist_resume_track(global_status.resume_index,
                               global_status.resume_crc32,
