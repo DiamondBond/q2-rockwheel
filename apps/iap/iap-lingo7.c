@@ -21,6 +21,7 @@
 #include "system.h"
 #include "tuner.h"
 #include "acclog.h"
+#include "fmradio.h"
 #if CONFIG_TUNER
 #include "ipod_remote_tuner.h"
 #endif
@@ -295,6 +296,11 @@ void iap_handlepkt_mode7(const unsigned int len, const unsigned char *inbuffer)
             if ((inbuffer[2] >> 2) & 0x01) {
                 /* Stereo Source */
             }
+
+            /* the tuner, on for the setup above, off again unless the radio
+             * plays (a remote that identified again in the middle of it) */
+            rmt_tuner_attached(inbuffer[4] & 0x01,
+                               get_radio_status() == FMRADIO_PLAYING);
             break;
         }
         /* case 03 ToAccessory GetTunerCtrl 2 bytes */

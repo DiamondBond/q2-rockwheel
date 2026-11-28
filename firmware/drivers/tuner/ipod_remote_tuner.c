@@ -255,8 +255,9 @@ void rmt_tuner_periodic(void)
     }
 }
 
-/* The accessory went, or another identified: what was sent to the last
- * remote is sent again to the next. Any context. */
+/* The accessory went, or another identified: the next remote's tuner is
+ * off until set up, and gets the band, mode and frequency radio.c last set
+ * at its power on (rmt_tuner_sleep()). Any context. */
 void rmt_tuner_detached(void)
 {
     tuner_on = false;
@@ -267,8 +268,26 @@ void rmt_tuner_detached(void)
     tuner_frequency = 0;
     radio_tuned = false;
     old_tuner_param = 0xFF;
-    old_band = -1;
-    mono_mode = -1;
+}
+
+/* After an attach's setup, which powers the tuner on where it can switch
+ * its power (RetTunerCaps, iap-lingo7.c): off again unless the radio plays,
+ * so that a remote used for its buttons doesn't keep it on. With the radio
+ * playing, as when a remote identifies again in the middle of it, it is set
+ * up again as at a power on. */
+void rmt_tuner_attached(bool power_ctrl, bool radio_playing)
+{
+    if (radio_playing)
+    {
+        tuner_on = false;
+        rmt_tuner_sleep(0);
+    }
+    else if (power_ctrl)
+    {
+        const unsigned char data[] = {0x07, 0x05, 0x00};
+        iap_send_pkt(data, sizeof(data));
+        acclog_note("tuner: off after the attach");
+    }
 }
 
 /* band: 0 for 87.5-108 MHz, 2 for Japan's 76-90 MHz, as RADIO_REGION

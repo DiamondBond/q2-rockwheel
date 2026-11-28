@@ -23,6 +23,8 @@
 #ifndef _IPOD_REMOTE_TUNER_H_
 #define _IPOD_REMOTE_TUNER_H_
 
+#include <stdbool.h>
+
 #define HAVE_RADIO_REGION
 #define TIMEOUT_VALUE 20
 
@@ -33,9 +35,12 @@ extern void rmt_tuner_rds_data(unsigned int len, const unsigned char *buf);
 /* Ten times a second from the iAP thread: a pause's power off once it has
    lasted, a frequency once tuning rests */
 void rmt_tuner_periodic(void);
-/* The remote went, or another identified: forget what was sent to it. Any
-   context. */
+/* The remote went, or another identified: its tuner off until set up again.
+   Any context. */
 void rmt_tuner_detached(void);
+/* The end of an attach's setup: the tuner off again, if it can switch its
+   power, unless the radio plays; then set up again */
+void rmt_tuner_attached(bool power_ctrl, bool radio_playing);
 
 int ipod_rmt_tuner_set(int setting, int value);
 int ipod_rmt_tuner_get(int setting);
