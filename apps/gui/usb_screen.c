@@ -51,6 +51,7 @@
 #include "bitmaps/usbbattery.h"
 #include "power.h"
 #include "itunesdb.h"
+#include "transition.h"
 #include "string-extra.h"
 #include "gui/ui_theme.h"
 #include "skin_engine/skin_display.h"
@@ -1293,6 +1294,8 @@ static void charge_draw(struct viewport *parent)
 static void charge_screen_run(int words)
 {
     struct viewport parent[NB_SCREENS];
+    /* a slide's held display would hide the screen's first frame */
+    transition_cancel();
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
     cover_palette_leave();
 #endif
@@ -1385,6 +1388,8 @@ static int charge_question(unsigned int seq)
 {
     struct gui_synclist lists;
     int answer = ANSWER_NONE;
+    /* as in charge_screen_run() */
+    transition_cancel();
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
     cover_palette_leave();
 #endif
