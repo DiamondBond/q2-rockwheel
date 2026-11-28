@@ -11229,12 +11229,8 @@ static void notes_room_done(void)
    The dbid and path hash of each song of the last sync are kept, sorted by
    dbid; one of this sync with that dbid and another path is noted in the
    moved list by its old path, for the playlists made on the iPod to keep it. */
-#define IDS_FILE    ROCKBOX_DIR "/itunesdb_ids.dat"
-#define IDS_MAGIC   0x49445331  /* "IDS1" */
-struct id_pair {        /* as the file has them */
-    uint64_t dbid;
-    uint64_t hash;
-};
+#define IDS_FILE    ITUNESDB_IDS_FILE
+#define IDS_MAGIC   ITUNESDB_IDS_MAGIC
 struct id_track {       /* and with the track, to find its path */
     uint64_t dbid;
     uint64_t hash;
@@ -11427,8 +11423,9 @@ static void note_moved_songs(void)
     {
         changed = head[1] != (uint32_t)count;
         same_songs_begin(head[1]);
-        struct id_pair small[64];
-        struct id_pair *old = block ? (struct id_pair *)(ids + n) : small;
+        struct itunesdb_id_pair small[64];
+        struct itunesdb_id_pair *old =
+            block ? (struct itunesdb_id_pair *)(ids + n) : small;
         const size_t old_size = block ? block : sizeof(small);
         int at = 0;
         ssize_t got;
@@ -11499,7 +11496,7 @@ static void note_moved_songs(void)
         fw_put(&out, head, sizeof(head));
         for (int i = 0; i < count; i++)
         {
-            const struct id_pair pair = { ids[i].dbid, ids[i].hash };
+            const struct itunesdb_id_pair pair = { ids[i].dbid, ids[i].hash };
             fw_put(&out, &pair, sizeof(pair));
         }
         fw_close(&out, true);

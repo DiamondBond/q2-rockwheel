@@ -109,6 +109,15 @@ struct itunesdb_moved {
 };
 /* the path now of a song moved from the path of old_hash */
 bool itunesdb_moved_to(uint64_t old_hash, char *path, size_t size);
+/* The dbid and path hash of each song of the last sync, sorted by dbid,
+   after a head of the magic and their count: kept for the moved list, and
+   read by iAP2 for its keys (firmware/usbstack/iap2/library.c) */
+#define ITUNESDB_IDS_FILE  ROCKBOX_DIR "/itunesdb_ids.dat"
+#define ITUNESDB_IDS_MAGIC 0x49445331  /* "IDS1" */
+struct itunesdb_id_pair {   /* as the file has them */
+    uint64_t dbid;
+    uint64_t hash;          /* itunesdb_path_hash() of its path */
+};
 
 /* the hash that a database entry and an iTunesDB track are matched by */
 uint64_t itunesdb_path_hash(const char *path);
