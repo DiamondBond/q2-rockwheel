@@ -3169,7 +3169,17 @@ const struct settings_list settings[] = {
                    "Powersave",
                    "Performance"),
 #endif
-#if !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
+#ifdef HAVE_USB_ASK
+    /* Settings > USB, under General: Sync, the default, as a stock iPod;
+       Charge Only; or Ask Every Time, charge-only until the question at a
+       computer's connection is answered (usb_screen.c). Its list has a hint
+       for each value (option_select.c); applied as a value is chosen */
+    CHOICE_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED,
+                   usb_mode, LANG_USB_ROW, USB_MODE_MASS_STORAGE, "usb mode",
+                   "mass storage,charge,ask", usb_set_mode, 3,
+                   ID2P(LANG_USB_SYNC), ID2P(LANG_USB_CHARGE_ONLY),
+                   ID2P(LANG_USB_ASK)),
+#elif !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
     CHOICE_SETTING(0,
                    usb_mode,
                    LANG_USB_MODE,

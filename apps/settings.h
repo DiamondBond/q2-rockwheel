@@ -35,6 +35,7 @@
 #include "gui/ui_theme.h" /* UI_MAIN_MENU_PANE */
 #include "eq_files.h" /* EQ_PATH_MAX */
 #include "usb_iap2.h" /* HAVE_CAR_SETTING */
+#include "usb.h" /* HAVE_USB_ASK */
 
 struct opt_items {
     unsigned const char* string;
@@ -1061,7 +1062,11 @@ struct user_settings
 #if defined(DX50) || defined(DX90)
     int governor;
 #endif
-#if !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
+#if (!defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))) \
+    || defined(HAVE_USB_ASK)
+    /* Settings > USB, under General, with HAVE_USB_ASK: USB_MODE_MASS_STORAGE
+       (Sync), USB_MODE_CHARGE (Charge Only) or USB_MODE_ASK (Ask Every
+       Time), usb.h */
     int usb_mode;
 #endif
 #if defined(BUTTON_REC) || \

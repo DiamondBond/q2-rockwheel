@@ -231,6 +231,19 @@ const char *car_value_hint(int value)
 }
 #endif
 
+#ifdef HAVE_USB_ASK
+/* USB's list: the hint of each value (option_select.c) */
+const char *usb_value_hint(int value)
+{
+    static const int hints[] = {
+        [USB_MODE_MASS_STORAGE] = LANG_HINT_USB_SYNC,
+        [USB_MODE_CHARGE] = LANG_HINT_USB_CHARGE_ONLY,
+        [USB_MODE_ASK] = LANG_HINT_USB_ASK,
+    };
+    return (unsigned)value < ARRAYLEN(hints) ? str(hints[value]) : NULL;
+}
+#endif
+
 static const char *item_hint(const struct menu_item_ex *item)
 {
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)
@@ -248,6 +261,11 @@ static const char *item_hint(const struct menu_item_ex *item)
 #ifdef HAVE_CAR_SETTING
     if (item->variable == &global_settings.car_mode)
         return car_value_hint(global_settings.car_mode);
+#endif
+#ifdef HAVE_USB_ASK
+    /* the row's own, which tells of the other values (mockup 7E) */
+    if (item->variable == &global_settings.usb_mode)
+        return str(LANG_HINT_USB);
 #endif
     for (unsigned i = 0; i < ARRAYLEN(hints); i++)
     {
@@ -290,6 +308,10 @@ static bool setting_changes_in_place(const struct settings_list *setting)
 #ifdef HAVE_CAR_SETTING
                            /* nor Car, whose list has a hint for each value */
                            && setting->setting != &global_settings.car_mode
+#endif
+#ifdef HAVE_USB_ASK
+                           /* nor USB, for the same */
+                           && setting->setting != &global_settings.usb_mode
 #endif
                            ));
 }

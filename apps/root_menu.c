@@ -98,6 +98,7 @@
 #include "artist_rows.h"
 #include "usb_iap2.h"
 #endif
+#include "usb_screen.h"
 #include "hang.h"
 
 struct root_items {
@@ -3012,6 +3013,12 @@ void root_menu(void)
             tagtree_albums_reordered();
             list_covers_load();
         }
+#endif
+#ifdef HAVE_USB_ASK
+        /* a computer's charge-only screen come during the boot or Updating
+           Library, as the menu shows: its button goes to the menu */
+        if (usb_charge_screen() == SYS_USB_CONNECTED)
+            next_screen = GO_TO_ROOT;
 #endif
         switch (next_screen)
         {

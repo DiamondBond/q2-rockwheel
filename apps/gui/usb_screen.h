@@ -28,5 +28,18 @@
 extern void gui_usb_screen_run(bool early_usb, intptr_t seqnum);
 #endif
 
+#include "usb.h"
+#ifdef HAVE_USB_ASK
+/* SYS_USB_CHARGE_HOST, and the main menu's loop: a computer that has the
+   iPod in charge-only (usb_charge_host()) gets its screen once a connection,
+   where that's safe: Ask Every Time's question, then the disk or the
+   charging screen; or that screen at once. SYS_USB_CONNECTED once shown, so
+   that the screens go back to the main menu; 0 if none */
+long usb_charge_screen(void);
+/* After a USB session (misc.c): if it ended by the disk given back after an
+   eject, the cable still in, the charging screen, without words */
+void usb_charge_after_session(void);
+#endif
+
 #endif
 

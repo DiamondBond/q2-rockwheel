@@ -159,6 +159,10 @@ bool menu_wide(void);
 /* a value of Car's, its hint (menu.c) */
 const char *car_value_hint(int value);
 #endif
+#ifdef HAVE_USB_ASK
+/* a value of USB's, its hint (menu.c) */
+const char *usb_value_hint(int value);
+#endif
 #ifdef UI_MAIN_MENU_PANE
 /* and as the theme lays it out (%LW, a wide backdrop): the main menu too
    with Cover Beside Menu off */

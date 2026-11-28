@@ -829,8 +829,19 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             menu_cover_resume_look();
 #endif
             system_restore_database();
+#ifdef HAVE_USB_ASK
+            /* the disk given back after an eject, the cable still in: the
+               charging screen, as a stock 5G's */
+            usb_charge_after_session();
+#endif
             return SYS_USB_CONNECTED;
         }
+#ifdef HAVE_USB_ASK
+        /* a computer has the iPod in charge-only: Ask Every Time's question
+           or the charging screen, unless it waits for the main menu */
+        case SYS_USB_CHARGE_HOST:
+            return usb_charge_screen();
+#endif
 
 #ifdef HAVE_IDLE_SLEEP
         case SYS_SLEEP_FLUSH:

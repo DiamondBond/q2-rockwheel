@@ -128,6 +128,18 @@ static int usb_audio = 0;
 #endif
 static bool usb_host_present = false;
 static int usb_num_acks_to_expect = 0;
+#if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
+/* Why a host has the iPod in charge-only, for the UI's screens
+   (usb_screen.c): set at each connection, a soft reconnect's included */
+static enum {
+    CHARGE_FOR_NONE,    /* Sync: the disk offered */
+    CHARGE_FOR_SETTING, /* Charge Only, or Sync with a button held */
+    CHARGE_FOR_ASK,     /* Ask Every Time, not answered */
+    CHARGE_FOR_EJECT,   /* the disk given back after an eject */
+} usb_charge_reason = CHARGE_FOR_NONE;
+static bool usb_charge_told;          /* this connection's host counted */
+static unsigned int usb_charge_seq;   /* connections counted */
+#endif
 static uint32_t usb_broadcast_seqnum = 0x80000000;
 #if defined(USB_FIREWIRE_HANDLING) || \
     (defined(USB_APPLE_DISK_MODE) && !defined(BOOTLOADER))
@@ -421,6 +433,88 @@ static void usb_set_host_present(bool present)
     usb_configure_drivers(USB_INSERTED);
 }
 
+#if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
+/* A new connection, by the cable or a soft reconnect: its host not yet
+   counted, its reason the one given */
+static void usb_charge_connection(int reason)
+{
+    usb_charge_reason = reason;
+    usb_charge_told = false;
+}
+
+void usb_host_configured(int config)
+{
+    /* Sync, as before: the disk's path doesn't come here */
+    if(!usb_power_only)
+        return;
+    /* a computer, or a car reading a drive: configuration 1; a car on iAP
+       takes 2, and is asked nothing. Once told, it stays so until the
+       connection ends, through a bus reset and its configuration again */
+    if(config != 1 || usb_charge_told
+       || (usb_charge_reason != CHARGE_FOR_SETTING
+           && usb_charge_reason != CHARGE_FOR_ASK))
+        return;
+    usb_charge_told = true;
+    usb_charge_seq++;
+    /* never waits: a full queue leaves it to the main menu's loop */
+    button_queue_try_post(SYS_USB_CHARGE_HOST, 0);
+}
+
+unsigned int usb_charge_host(void)
+{
+    return usb_charge_told
+           && (usb_charge_reason == CHARGE_FOR_SETTING
+               || usb_charge_reason == CHARGE_FOR_ASK) ? usb_charge_seq : 0;
+}
+
+bool usb_charge_host_asks(void)
+{
+    return usb_charge_reason == CHARGE_FOR_ASK;
+}
+
+void usb_offer_disk(void)
+{
+    queue_post(&usb_queue, USB_RECONNECT, 1);
+}
+
+void usb_hand_back(void)
+{
+    queue_post(&usb_queue, USB_RECONNECT, 0);
+}
+
+/* The disk offered after Ask Every Time's Sync, or given back to the player
+   after the host ejected it, the cable still in: the bus let go as an unplug
+   lets it go, the disk given back by that same path if the host had it
+   (usb_core_exit(): its drivers' disconnect, usb_release_exclusive_storage(),
+   SYS_USB_DISCONNECTED), and taken again a moment later in the new mode, so
+   that the host enumerates the iPod anew: the disk then, or charge-only with
+   no disk at all, which no command of the host's can reach. */
+static void usb_reconnect(bool offer_disk)
+{
+    /* the cable out meanwhile, or the state not what was asked for by now */
+    if(usb_state != USB_INSERTED && usb_state != USB_POWERED)
+        return;
+    if(offer_disk ? !usb_power_only || usb_charge_reason != CHARGE_FOR_ASK
+                  : !exclusive_storage_enabled || !usb_storage_ejected())
+        return;
+
+    usb_stack_enable(false);
+    usb_set_host_present(false);
+    /* what the bus left queued belongs to the connection just ended */
+    while(queue_peek_ex(&usb_queue, NULL, QPEEK_REMOVE_EVENTS,
+                        QPEEK_FILTER2(USB_TRANSFER_COMPLETION,
+                                      USB_NOTIFY_CLASS_DRIVER)));
+    /* off the bus long enough for any host and hub to see the iPod gone,
+       before it shows itself again */
+    sleep(HZ/2);
+
+    usb_power_only = !offer_disk;
+    usb_charge_connection(offer_disk ? CHARGE_FOR_NONE : CHARGE_FOR_EJECT);
+    usb_state = USB_POWERED;
+    usb_stack_enable(true);
+}
+#endif /* HAVE_USB_ASK && HAVE_USBSTACK */
+
 /*--- General driver code ---*/
 static void NORETURN_ATTR usb_thread(void)
 {
@@ -493,6 +587,13 @@ static void NORETURN_ATTR usb_thread(void)
             if(button_status() & ~USBPOWER_BTN_IGNORE) {
                 usb_power_only = !usb_power_only;
             }
+#if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
+            /* Ask Every Time charges until answered; a button held turns it,
+               as Charge Only, to Sync at once */
+            usb_charge_connection(!usb_power_only ? CHARGE_FOR_NONE
+                                  : usb_mode == USB_MODE_ASK ? CHARGE_FOR_ASK
+                                  : CHARGE_FOR_SETTING);
+#endif
 #endif
 
 #ifndef USB_DETECT_BY_REQUEST
@@ -556,12 +657,21 @@ static void NORETURN_ATTR usb_thread(void)
 #endif
 
             usb_state = USB_EXTRACTED;
+#if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
+            usb_charge_connection(CHARGE_FOR_NONE);
+#endif
 #ifndef BOOTLOADER
             send_event(SYS_EVENT_USB_EXTRACTED, NULL);
 #endif
             usb_set_host_present(false);
             break;
             /* USB_EXTRACTED: */
+
+#if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
+        case USB_RECONNECT:
+            usb_reconnect(ev.data != 0);
+            break;
+#endif
 
         /*** Miscellaneous USB thread duties ***/
 

@@ -1068,6 +1068,12 @@ static int usb_core_do_set_config(uint8_t new_config)
     usb_charging_maxcurrent_change(usb_charging_maxcurrent());
     #endif
 
+#ifdef HAVE_USB_ASK
+    /* the configuration a host has the iPod in, for the charge-only
+       screens; with Sync it returns at once (usb.c) */
+    usb_host_configured(usb_config);
+#endif
+
     return 0;
 }
 

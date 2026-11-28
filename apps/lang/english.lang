@@ -25261,3 +25261,171 @@
     backlight_brightness: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_USB_ROW
+  desc: in Settings, the row right under General, with its value at the right: whether a computer the iPod is connected to gets its disk to sync, or the iPod only charges. Short, as its value goes beside it
+  user: core
+  <source>
+    *: "USB"
+  </source>
+  <dest>
+    *: "USB"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_SYNC
+  desc: a value of USB (LANG_USB_ROW), the default: a computer gets the iPod's disk, to sync with Finder or iTunes, as on a stock iPod. Also the first answer in the question at connection (LANG_USB_ASK_TITLE). Short, beside USB on the row
+  user: core
+  <source>
+    *: "Sync"
+  </source>
+  <dest>
+    *: "Sync"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_CHARGE_ONLY
+  desc: a value of USB (LANG_USB_ROW): a computer gets no disk, the iPod only charges and can be used meanwhile. Also the second answer in the question at connection (LANG_USB_ASK_TITLE). Short, beside USB on the row
+  user: core
+  <source>
+    *: "Charge Only"
+  </source>
+  <dest>
+    *: "Charge Only"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_ASK
+  desc: a value of USB (LANG_USB_ROW): at each connection to a computer the iPod asks whether to sync or only charge. Short, beside USB on the row
+  user: core
+  <source>
+    *: "Ask Every Time"
+  </source>
+  <dest>
+    *: "Ask Every Time"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB
+  desc: the hint in the band under Settings while USB (LANG_USB_ROW) is selected, two lines at most: the values other than Sync it has. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "Charge Only, or ask each time it connects to a computer."
+  </source>
+  <dest>
+    *: "Charge Only, or ask each time it connects to a computer."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB_SYNC
+  desc: the hint under USB's list while Sync is selected, two lines at most: what it does. Finder and iTunes are the Mac's and Windows' apps that sync the iPod, kept as they are. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "Finder and iTunes see the iPod when it connects, and it charges."
+  </source>
+  <dest>
+    *: "Finder and iTunes see the iPod when it connects, and it charges."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB_CHARGE_ONLY
+  desc: the hint under USB's list while Charge Only is selected, two lines at most: the computer gets no disk; a button held while plugging the cable in syncs that once. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "It only charges; the computer won't see it. Hold a button as it connects to sync."
+  </source>
+  <dest>
+    *: "It only charges; the computer won't see it. Hold a button as it connects to sync."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB_ASK
+  desc: the hint under USB's list while Ask Every Time is selected, two lines at most: it asks at each connection, and until it is answered the iPod only charges. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "It asks each time it connects; until you choose, it only charges."
+  </source>
+  <dest>
+    *: "It asks each time it connects; until you choose, it only charges."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_ASK_TITLE
+  desc: the title of the list shown as the iPod connects to a computer with USB set to Ask Every Time, its rows Sync and Charge Only: whether the computer gets the disk to sync. One line in the title bar
+  user: core
+  <source>
+    *: "Sync with this computer?"
+  </source>
+  <dest>
+    *: "Sync with this computer?"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_NOT_SYNCING
+  desc: one line in bold under the big battery of the charging screen, with USB set to Charge Only and a computer connected: the computer won't sync with the iPod. One line across the screen
+  user: core
+  <source>
+    *: "Charge Only: not syncing."
+  </source>
+  <dest>
+    *: "Charge Only: not syncing."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CHARGE_SCREEN_CHARGING
+  desc: the title of the charging screen (a big battery), in the middle of its title bar, while the battery charges, as on a stock iPod. One or two short words
+  user: core
+  <source>
+    *: "Charging"
+  </source>
+  <dest>
+    *: "Charging"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CHARGE_SCREEN_CHARGED
+  desc: the title of the same screen once the battery is full and the iPod runs on the computer's power, as on a stock iPod. One or two short words
+  user: core
+  <source>
+    *: "Charged"
+  </source>
+  <dest>
+    *: "Charged"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
