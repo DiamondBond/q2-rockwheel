@@ -218,6 +218,13 @@ bool set_time_screen(const char* title, struct tm *tm, bool set_date)
 
             viewport_set_defaults(vp, s);
             last_vp = screen->set_viewport(vp);
+#ifdef UI_375X320
+            /* its text clear of the glass over the screen's corners, as the
+               lists' is: the ends of the rows of the list before cleared */
+            screen->clear_viewport();
+            vp->x += UI_CLASSIC_TEXT_INSET;
+            vp->width -= 2 * UI_CLASSIC_TEXT_INSET;
+#endif
             nb_lines = viewport_get_nb_lines(vp);
 
             /* minimum lines needed is 2 + title line */

@@ -2172,8 +2172,8 @@ static void draw_field(struct screen *display)
        text ends. Right to left from the other end */
     const int pad = global_settings.list_text_padding;
     const int inset = ui_metric(UI_METRIC_ROW_COVER_INSET);
-    const int covers = ROUNDED ? (inset ? inset : pad) : 6;
-    const int end = ROUNDED ? pad : 6;
+    const int covers = ROUNDED ? (inset ? inset : pad) : 6 + UI_CLASSIC_GLASS_INSET;
+    const int end = ROUNDED ? pad : 6 + UI_CLASSIC_GLASS_INSET;
     int x = VP_IS_RTL(&field_vp) ? end : covers;
     int w = field_vp.width - covers - end;
     int h = ROUNDED ? FIELD_HEIGHT : line + 2;

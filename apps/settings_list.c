@@ -357,10 +357,11 @@ static const char graphic_numeric[] = "graphic,numeric";
 
 /* Default theme settings */
 #if (((LCD_WIDTH == 320) && (LCD_HEIGHT == 240)) \
-     || ((LCD_WIDTH == 220) && (LCD_HEIGHT == 176))) && defined(HAVE_LCD_COLOR)
+     || ((LCD_WIDTH == 220) && (LCD_HEIGHT == 176)) \
+     || ((LCD_WIDTH == 375) && (LCD_HEIGHT == 320))) && defined(HAVE_LCD_COLOR)
 /* The stock iPod look: iClassic Square from themes/, which buildzip.pl
    installs for this screen size, on the iPod photo's that of
-   themes/iClassic-Square/220x176 */
+   themes/iClassic-Square/220x176, on the Shanling Q2's of 375x320 */
 #define DEFAULT_THEME_ICLASSIC
 #define DEFAULT_WPSNAME  UI_CLASSIC_SKIN
 #define DEFAULT_SBSNAME  UI_CLASSIC_SKIN
@@ -3027,10 +3028,18 @@ const struct settings_list settings[] = {
     /* by name, so the row's order is free; only on Select, as it stops the
        music and loads the theme. Its list turns a copy, as every list is
        drawn in the theme the setting names */
+#ifdef UI_375X320
+    /* Classic alone has skins of this screen: a config.cfg's other theme
+       is read as no value, so Classic stays */
+    CHOICE_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED, ui_theme, LANG_THEME,
+                   UI_THEME_CLASSIC, "ui theme", "classic", ui_theme_changed,
+                   1, ID2P(LANG_THEME_CLASSIC)),
+#else
     CHOICE_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED, ui_theme, LANG_THEME,
                    UI_THEME_CLASSIC, "ui theme", "classic,modern,neo,dieter", ui_theme_changed,
                    UI_THEME_COUNT, ID2P(LANG_THEME_CLASSIC), ID2P(LANG_THEME_MODERN),
                    ID2P(LANG_THEME_NEO), ID2P(LANG_THEME_DIETER)),
+#endif
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
     /* Settings > General: Low, the default, a step 6 of the click wheel's 96
        places, 16 a turn, and the first 4 places of a touch dropped; Medium,

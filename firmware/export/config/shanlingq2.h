@@ -7,10 +7,10 @@
 
 #define MODEL_NAME   "Shanling Q2"
 
-/* LCD dimensions: RockWheel's themes are the iPod Video's 320x240, drawn in
- * the middle of the 320x375 panel, used landscape (lcd-q2.c) */
-#define LCD_WIDTH  320
-#define LCD_HEIGHT 240
+/* LCD dimensions: the 320x375 panel, used landscape, all of it (lcd-q2.c);
+ * Classic has skins of its own for it (themes/iClassic-Square/375x320) */
+#define LCD_WIDTH  375
+#define LCD_HEIGHT 320
 /* sqrt(375^2 + 320^2) / 3.5 = 141 */
 #define LCD_DPI 141
 

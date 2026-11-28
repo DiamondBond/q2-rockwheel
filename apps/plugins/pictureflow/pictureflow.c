@@ -5260,6 +5260,13 @@ static void update_scroll_animation(void)
 #define PANEL_ROW    18
 #define PANEL_ROWS   6
 #define PANEL_W      PANEL_H
+#elif (LCD_WIDTH == 375) && (LCD_HEIGHT == 320)
+/* the Shanling Q2's: the Video's fonts and rows, ten of them, and as wide as
+   that is tall */
+#define PANEL_HEAD   40
+#define PANEL_ROW    20
+#define PANEL_ROWS   10
+#define PANEL_W      PANEL_H
 #else
 #define PANEL_HEAD   40
 #define PANEL_ROW    20
@@ -9189,8 +9196,14 @@ static bool covers_stop(bool *held)
    before USB. */
 static void prepare_covers(void)
 {
-    /* the jobs, and room for a picture and the decoder after them */
+    /* the jobs, and room for a picture and the decoder after them: on the
+       Shanling Q2's screen a picture of 320 px a side, nearly twice the
+       Video's 240, which the Video's room didn't leave the decoder room for */
+#if (LCD_WIDTH == 375) && (LCD_HEIGHT == 320)
+    const size_t decode_size = 0x80000;
+#else
     const size_t decode_size = 0x40000;
+#endif
     ALIGN_BUFFER(pf_idx.buf, pf_idx.buf_sz, sizeof(uint64_t));
     if (pf_idx.buf_sz < decode_size + 64 * sizeof(struct cover_job))
     {

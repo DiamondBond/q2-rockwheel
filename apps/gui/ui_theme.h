@@ -43,6 +43,18 @@ enum { UI_THEME_CLASSIC, UI_THEME_MODERN, UI_THEME_NEO, UI_THEME_DIETER, UI_THEM
 #define UI_MENU_PANE
 #endif
 
+#if (LCD_WIDTH == 375) && (LCD_HEIGHT == 320)
+/* The Shanling Q2's screen: the Video's fonts and metrics, Classic's alone
+   laid out for it (themes/iClassic-Square/375x320). Its glass hides the
+   screen's corners, a radius of about 80 px: Classic's lists have their text
+   and the ends of their rows this much further in, clear of it in their
+   first and last rows */
+#define UI_375X320
+#define UI_CLASSIC_GLASS_INSET   17
+#else
+#define UI_CLASSIC_GLASS_INSET   0
+#endif
+
 /* Classic's, where a constant is needed: the settings' defaults. Its skins
    and backdrops have the same names on either screen */
 #define UI_CLASSIC_SKIN          "iClassic-Square"
@@ -61,7 +73,7 @@ enum { UI_THEME_CLASSIC, UI_THEME_MODERN, UI_THEME_NEO, UI_THEME_DIETER, UI_THEM
 #define UI_CLASSIC_SELECTOR_START LCD_RGBPACK(0x5a, 0x9a, 0xef)
 #define UI_CLASSIC_SELECTOR_END  LCD_RGBPACK(0x29, 0x69, 0xd6)
 #define UI_CLASSIC_SELECTOR_TEXT LCD_RGBPACK(0xff, 0xff, 0xff)
-#define UI_CLASSIC_TEXT_INSET    5
+#define UI_CLASSIC_TEXT_INSET    (5 + UI_CLASSIC_GLASS_INSET)
 /* the dark ground, as in themes/tools/make_dark_theme.py */
 #define UI_CLASSIC_DARK_GROUND_R 18
 #define UI_CLASSIC_DARK_GROUND_G 18

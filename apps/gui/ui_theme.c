@@ -198,12 +198,12 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_TEXT_INSET]           = UI_CLASSIC_TEXT_INSET,
             [UI_METRIC_INITIAL_HEIGHT]       = 72,
             [UI_METRIC_INITIAL_MARGIN]       = 16,
-            [UI_METRIC_CHEVRON_MARGIN]       = 6,
+            [UI_METRIC_CHEVRON_MARGIN]       = 6 + UI_CLASSIC_GLASS_INSET,
             [UI_METRIC_LEAD_GAP]             = 8,
-            [UI_METRIC_VALUE_MARGIN]         = 6,
-            [UI_METRIC_VALUE_MARGIN_CHEVRON] = 21,
+            [UI_METRIC_VALUE_MARGIN]         = 6 + UI_CLASSIC_GLASS_INSET,
+            [UI_METRIC_VALUE_MARGIN_CHEVRON] = 21 + UI_CLASSIC_GLASS_INSET,
             [UI_METRIC_VALUE_GAP]            = 8,
-            [UI_METRIC_HINT_X]               = 6,
+            [UI_METRIC_HINT_X]               = 6 + UI_CLASSIC_GLASS_INSET,
             [UI_METRIC_HINT_TOP]             = 6,
             [UI_METRIC_HINT_PITCH]           = 21,
             [UI_METRIC_NAME_PART_CUT]        = 5,
@@ -213,12 +213,13 @@ static const struct ui_theme ui_themes[] = {
             /* the cover on columns 0 to 35, the text's cell from 45 */
             [UI_METRIC_ROW_COVER_GAP]        = 9,
             /* the pane from the list's end, the list's shadow over it as
-               stock's: in its backdrops, and over all drawn on them */
-            [UI_METRIC_PANE_LEFT]            = 160,
+               stock's: in its backdrops, and over all drawn on them; the
+               list half the screen's width */
+            [UI_METRIC_PANE_LEFT]            = LCD_WIDTH / 2,
             [UI_METRIC_PANE_SHADOW]          = 100,
             [UI_METRIC_HEADER_COVER_TOP]     = 6,
             [UI_METRIC_HEADER_COVER_GAP]     = 10,
-            [UI_METRIC_HEADER_TEXT_MARGIN]   = 6,
+            [UI_METRIC_HEADER_TEXT_MARGIN]   = 6 + UI_CLASSIC_GLASS_INSET,
             [UI_METRIC_HEADER_NAME_TOP]      = 5,
             [UI_METRIC_HEADER_NAME_LEADING]  = 2,
             [UI_METRIC_HEADER_ARTIST_GAP]    = 1,

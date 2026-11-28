@@ -295,8 +295,14 @@ enum itunesdb_cover_reason {
    is as on a stock iPod, with the room of the status bar it has given to it:
    136 on a screen 240 high */
 /* what itunesdb_load_slide() needs in its buffer beyond the slide: its header,
-   the way to an aligned address, and the rest of its slot, which it reads whole */
+   the way to an aligned address, and the rest of its slot, which it reads whole:
+   on the Shanling Q2's screen the header and a slide of 181 px end 2 bytes into
+   a 2 KB block, so the slot's rest is nearly 2 KB */
+#if (LCD_WIDTH == 375) && (LCD_HEIGHT == 320)
+#define ITUNESDB_SLIDE_ROOM 4096
+#else
 #define ITUNESDB_SLIDE_ROOM 2048
+#endif
 #define ITUNESDB_SLIDE_SIZE MIN(MAX(LCD_HEIGHT * 17 / 30, LCD_WIDTH * 2 / 5), \
                                 LCD_HEIGHT * 2 / 3)
 

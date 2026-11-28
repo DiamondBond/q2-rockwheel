@@ -293,6 +293,14 @@ int view_text(const char *title, const char *text)
 
     info.sbs_has_title = rb->sb_set_persistent_title(title, Icon_NOICON, SCREEN_MAIN);
     rb->viewportmanager_theme_enable(SCREEN_MAIN, true, &info.vp);
+#ifdef UI_375X320
+    /* its lines' ends clear of the glass over the screen's corners, as the
+       lists' text is: the ends of the rows of the list before cleared */
+    rb->screens[SCREEN_MAIN]->set_viewport(&info.vp);
+    rb->screens[SCREEN_MAIN]->clear_viewport();
+    info.vp.x += UI_CLASSIC_TEXT_INSET;
+    info.vp.width -= 2 * UI_CLASSIC_TEXT_INSET;
+#endif
     init_view(&info, title, text);
 
     /* handle themes that draw over the UI viewport */

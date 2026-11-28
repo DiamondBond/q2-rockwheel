@@ -682,6 +682,28 @@ void list_draw(struct screen *display, struct gui_synclist *list)
             hint = NULL;
             draw_lines = list_text_vp->height / list->line_height[screen];
         }
+#ifdef UI_375X320
+        /* Classic's lists end short of the screen's foot, their text clear of
+           the glass: the band goes on to the foot under it, under the
+           scrollbar's foot too, and goes from there with the hint */
+        struct viewport foot = *parent;
+        foot.y = parent->y + parent->height;
+        foot.height = LCD_HEIGHT - foot.y;
+        if (foot.height > 0)
+        {
+            if (hint)
+            {
+                band.height += foot.height;
+                list_draw_hint(display, &foot, NULL, 0);
+            }
+            else
+            {
+                display->set_viewport(&foot);
+                display->clear_viewport();
+            }
+            display->set_viewport(parent);
+        }
+#endif
     }
 
     linedes.height = list->line_height[screen];
