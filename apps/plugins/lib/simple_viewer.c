@@ -45,6 +45,11 @@ static bool isbrchr(const unsigned char *str, int len)
     const unsigned char *p = "!,-.:;?　、。！，．：；？―";
     if (isspace(*str))
         return true;
+#ifdef UI_375X320
+    /* not in a number, as "3.0" in "(CC-BY-SA 3.0)" */
+    if (*str == '.' && isdigit(str[1]))
+        return false;
+#endif
 
     while(*p)
     {
