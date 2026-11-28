@@ -35,6 +35,8 @@
 #include "usb_drv.h"
 #include "pcm_mixer.h"
 #include "pcm_sink.h"
+#include "audio.h"
+#include "button.h"
 #include "acclog.h"
 
 #include "../usb_iap.h"
@@ -53,7 +55,7 @@ USB_STRING_INITIALIZER(u"iPod USB Interface");
 static volatile bool car;   /* this host has sent 0x53 or the probe */
 static bool active;         /* this session holds iAP2's memory */
 static volatile bool engaged;   /* and has answered the probe */
-static volatile unsigned long rate; /* the stream's, as the car set it */
+static volatile unsigned long sink_rate; /* the iAP sink's, 0 not known */
 static struct timeout soon_tmo;
 
 /* ---- the USB stack ------------------------------------------------------ */
@@ -129,20 +131,20 @@ bool usb_iap2_engaged(void)
 
 bool usb_iap2_sent(void)
 {
-    return active && iap2_link_sent(0);
+    return active && iap2_link_sent();
 }
 
 bool usb_iap2_tick(void)
 {
-    if (!active || !iap2_link_tick())
-        return false;
-    iap2_run_jobs();
-    return true;
+    return active && iap2_link_tick();
 }
 
-void usb_iap2_audio_rate(unsigned long r)
+/* the control session sends it at its next tick, which comes at once */
+void usb_iap2_sink_rate(unsigned long r)
 {
-    rate = r;
+    sink_rate = r;
+    if (engaged)
+        iap_worker_tick();
 }
 
 /* ---- the port ----------------------------------------------------------- */
@@ -174,7 +176,10 @@ void iap2_port_audio(bool on)
 {
     if (on)
     {
-        /* the three rates of the stream the car sets one of */
+        /* The three rates, of which playback chooses one. The list set
+         * again, the rate is known again only as the sink is set to one:
+         * meanwhile the mixer's is the one it will set. */
+        sink_rate = 0;
         iap_audio_configure_samprs(0);
         mixer_switch_sink(PCM_SINK_IAP);
     }
@@ -183,9 +188,44 @@ void iap2_port_audio(bool on)
     acclog_note("iap2 usb audio %s", on ? "on" : "off");
 }
 
+/* the sink's as last set, else the mixer's while the sink is current, the
+ * one it is about to set */
 unsigned long iap2_port_rate(void)
 {
-    return rate;
+    if (sink_rate)
+        return sink_rate;
+    return pcm_current_sink() == PCM_SINK_IAP ? mixer_get_frequency() : 0;
+}
+
+unsigned int iap2_port_session(void)
+{
+    return iap_worker_session();
+}
+
+bool iap2_port_live(unsigned int gen)
+{
+    return iap_session_live(gen);
+}
+
+void iap2_player_resume(void)
+{
+    const int st = audio_status();
+    if (!(st & AUDIO_STATUS_PLAY))
+        iap_usb_resume_request();
+    else if (st & AUDIO_STATUS_PAUSE)
+        button_queue_try_post(BUTTON_MULTIMEDIA_PLAYPAUSE, 0);
+}
+
+void iap2_player_autoplay(void)
+{
+    if (!iap_worker_autoplay_due())
+        return;
+    const int st = audio_status();
+    if (!(st & AUDIO_STATUS_PLAY) || (st & AUDIO_STATUS_PAUSE))
+    {
+        iap2_log("iap2 resumed as the car took the audio");
+        iap2_player_resume();
+    }
 }
 
 /* the "car connected" state the UI reads (iap_usb_state()), as libiap's

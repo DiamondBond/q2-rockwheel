@@ -373,6 +373,15 @@ bool iap_session_live(unsigned int gen) {
     return iap_initialized && gen != 0 && gen == session_gen;
 }
 
+/* the music due to resume as an accessory's session begins: at the
+ * connection's first, or after a bus reset's end of a session paused it, as
+ * iap_platform_tick() has it for iAP1; told once */
+bool iap_worker_autoplay_due(void) {
+    const bool first       = !platform.autoplay_done;
+    platform.autoplay_done = true;
+    return iap_worker_take_detach_pause() || first;
+}
+
 bool iap_worker_take_detach_pause(void) {
     const bool was   = paused_by_detach;
     paused_by_detach = false;
@@ -726,7 +735,7 @@ static void usb_iap_transfer_complete(int ep, int dir, int status, int length) {
     (void)length;
 
     if((ep | dir) == HID_EP_IN) {
-        /* iAP2's link is told of a failed report too, to send on */
+        /* iAP2's link is told a failed report has gone too, to send on */
         check_act(status == 0 || usb_iap2_engaged(), return);
 #if DEBUG_DUMP_TX
         LOG("ep=%d dir=%d state=%d length=%d", ep, dir, status, length);
@@ -848,7 +857,6 @@ static bool control_request_if_endpoint(struct usb_ctrlrequest* req, uint8_t* re
                 uint32_t sample_rate = reqdata[0] | (reqdata[1] << 8) | (reqdata[2] << 16);
                 check_act(iap_audio_set_sampr(sample_rate), goto stall);
                 stream.sample_rate = sample_rate;
-                usb_iap2_audio_rate(sample_rate);
                 LOG("audio stream sampling rate %lu", stream.sample_rate);
                 break;
             }

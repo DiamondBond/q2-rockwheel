@@ -38,6 +38,12 @@ void iap_worker_tick(void);
 void iap_worker_identified(void);
 /* the music was paused as the connection's last session ended: told once */
 bool iap_worker_take_detach_pause(void);
+/* the music due to resume as a session begins: the connection's first, or
+ * after such a pause; told once (usb_iap.c) */
+bool iap_worker_autoplay_due(void);
+/* the queue resumed in place on the UI thread, quietly, as for a car's
+ * Play (platform.c), for iAP2, which has no command to answer */
+void iap_usb_resume_request(void);
 /* the session open on the worker, 0 for none; and whether a session is
  * still the live one, from any thread: what a car asked of playback is
  * dropped once it has gone */

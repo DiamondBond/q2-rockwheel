@@ -116,6 +116,11 @@ static uint32_t *order;
 static int capacity;            /* entries the table has room for */
 static bool session;            /* a car's connection holds the memory */
 static bool free_at_end;        /* switched off during it */
+static bool wanted;             /* the setting is on */
+/* An allocation was refused: not tried again at every settings_apply(),
+ * as a theme or a colour calls it with music playing, but only at the
+ * switch, or at Updating Library with the music stopped (as Last.fm's) */
+static bool refused;
 
 /* the table as made */
 static volatile bool ready;
@@ -249,6 +254,7 @@ static void free_if_off(void)
 void iap2_apply(bool on)
 {
     init_lock();
+    wanted = on;
     if (!on)
     {
         take_lock();
@@ -258,22 +264,39 @@ void iap2_apply(bool on)
         return;
     }
     free_at_end = false;
-    if (!blk && !take_block())
+    if (!blk && !refused && !take_block())
+    {
+        refused = true;
         logf("iap2: no memory for its block");
+    }
 }
 
+static void library_update(bool (*go_on)(void), bool at_switch);
+
 /* Switched on in Settings: the block and the table at once, the library
- * read as at Updating Library, for a car connected before the next */
+ * read as at Updating Library, for a car connected before the next. A
+ * refusal before is tried again here. */
 void iap2_setting(bool on)
 {
+    refused = false;
     iap2_apply(on);
     if (on && blk)
-        iap2_library_update(NULL);
+        library_update(NULL, true);
+}
+
+bool iap2_library_due(void)
+{
+    return wanted;
+}
+
+void iap2_library_update(bool (*go_on)(void))
+{
+    library_update(go_on, false);
 }
 
 bool usb_iap2_enabled(void)
 {
-    return blk != NULL && !free_at_end;
+    return blk != NULL && wanted && !free_at_end;
 }
 
 struct iap2_link_mem *iap2_link_mem(void)
@@ -499,18 +522,39 @@ static void read_playlists(const char *dir, int depth, uint32_t *used,
 }
 
 /* At Updating Library, and as Newer Cars is switched on: the table taken
- * for the database as it is now, if it outgrew the last, and made again */
-void iap2_library_update(bool (*go_on)(void))
+ * for the database as it is now, if it outgrew the last, and made again.
+ * Memory is taken with music playing only at the switch; Updating
+ * Library's music is stopped, and a refused block is tried again there. */
+static void library_update(bool (*go_on)(void), bool at_switch)
 {
     free_if_off();
-    if (!blk || !tagcache_is_in_ram())
+    if (!wanted)
         return;
+    const bool may_alloc = at_switch || !(audio_status() & AUDIO_STATUS_PLAY);
+    if (!blk && may_alloc)
+    {
+        refused = !take_block();
+        if (refused)
+            logf("iap2: no memory for its block");
+    }
+    if (!blk)
+        return;
+    if (!tagcache_is_in_ram())
+    {
+        /* the last table may be of an older database: none, until the
+         * database is in memory again */
+        take_lock();
+        ready = false;
+        give_lock();
+        return;
+    }
     const int n = tagcache_entry_count();
-    /* a table to grow while music plays only as the setting is switched
-     * on, as the block was: Updating Library's music is stopped */
-    if ((!keys || capacity < n) && !take_table(n))
+    if ((!keys || capacity < n) && (!may_alloc || !take_table(n)))
     {
         logf("iap2 table refused: %d entries", n);
+        take_lock();
+        ready = false;
+        give_lock();
         return;
     }
     take_lock();
@@ -522,7 +566,7 @@ void iap2_library_update(bool (*go_on)(void))
     if (!tagcache_read_entries(note_entry, NULL, true))
     {
         logf("iap2 table: no database");
-        return;
+        return;     /* ready stays false */
     }
     qsort(order, live, sizeof(*order), cmp_order);
     const uint32_t dbids = take_dbids();
@@ -653,10 +697,19 @@ static uint64_t key_of(const struct mp3entry *id3)
 
 /* ---- jobs --------------------------------------------------------------- */
 
-/* The work that waits for playback and the disk, taken by iap2_run_jobs()
- * from the iAP driver: set here, cleared there. */
+/* The work that waits for playback and the disk, done on the UI thread, as
+ * the iPod's own choices are, so that the worker goes on taking the car's
+ * reports meanwhile, which a full ring would otherwise drop: the worker sets
+ * the flags and the songs and posts SYS_IAP2_JOB, the UI thread runs them
+ * (iap2_run_jobs()) and clears them. Each does nothing for a car that has
+ * gone since it asked (usbiap's session count), and one left waiting longer
+ * than JOB_AGE, as behind a plugin that keeps the events, is given up. */
 enum { JOB_PLAY = 1, JOB_SHUFFLE = 2, JOB_REPEAT = 4 };
+#define JOB_AGE (5 * HZ)
 static volatile unsigned jobs;
+static volatile bool job_running;   /* the UI thread is in iap2_run_jobs() */
+static unsigned int job_gen;        /* the session that asked */
+static long job_tick;
 static int job_count, job_first;
 
 void iap2_jobs_reset(void)
@@ -664,9 +717,21 @@ void iap2_jobs_reset(void)
     jobs = 0;
 }
 
+static void post_job(unsigned job)
+{
+    job_gen = iap2_port_session();
+    job_tick = current_tick;
+    jobs |= job;
+    if (!button_queue_try_post(SYS_IAP2_JOB, 0))
+    {
+        jobs &= ~job;
+        iap2_log("iap2 job not posted: the UI's queue full");
+    }
+}
+
 bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start)
 {
-    if (!blk || (jobs & JOB_PLAY))
+    if (!blk || (jobs & JOB_PLAY) || job_running)
         return false;
     int count = 0, first = 0;
     take_lock();
@@ -687,63 +752,93 @@ bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start)
         return false;
     job_count = count;
     job_first = first;
-    jobs |= JOB_PLAY;
     iap2_log("iap2 play %d of %u keys from %d", count, (unsigned)n, first);
+    post_job(JOB_PLAY);
     return true;
 }
 
-static void play_job(void)
+/* The car's songs as the queue, from the one it chose, in two passes as
+ * usbiap's queue_new(): the songs read through first, the user's queue left
+ * as it is, so that a list none of whose songs can be had, or a car gone
+ * meanwhile, changes nothing; then the queue replaced, the inserts stopped
+ * if the car goes. There is no copy of the old queue to put back then. */
+static void play_job(unsigned int gen)
 {
     struct tagcache_search *tcs = &blk->tcs;
     char *path = blk->path;
     struct playlist_insert_context c;
-    int inserted = 0;
 
-    /* the worker answers the car meanwhile: it doesn't wait for a commit */
-    if (tagcache_search_would_wait())
+    /* not to wait for a commit, as after a sync at Updating Library */
+    if (tagcache_search_would_wait() || !tagcache_search(tcs, tag_filename))
     {
         iap2_log("iap2 play refused: the database is busy");
         return;
     }
-    if (playlist_create(NULL, NULL) == -1)
-        return;
-    if (playlist_insert_context_create(NULL, &c, PLAYLIST_INSERT_LAST, false,
-                                       false) < 0)
+    int songs = 0, start = 0;
+    for (int i = 0; i < job_count; i++)
     {
-        playlist_insert_context_release(&c);
+        if (tagcache_retrieve(tcs, blk->job[i], tag_filename, path,
+                              sizeof(blk->path)) && path[0])
+        {
+            if (i < job_first)
+                start++;
+            songs++;
+        }
+        if (!(i & 63) && !iap2_port_live(gen))
+            break;
+    }
+    if (!songs || !iap2_port_live(gen)
+        || playlist_create(NULL, NULL) == -1)
+    {
+        tagcache_search_finish(tcs);
         return;
     }
-    if (tagcache_search(tcs, tag_filename))
+    int inserted = 0;
+    if (playlist_insert_context_create(NULL, &c, PLAYLIST_INSERT_LAST, false,
+                                       false) >= 0)
     {
-        for (int i = 0; i < job_count; i++)
+        for (int i = 0; i < job_count && iap2_port_live(gen); i++)
         {
-            if (!tagcache_retrieve(tcs, blk->job[i], tag_filename, path,
-                                   sizeof(blk->path))
-                || playlist_insert_context_add(&c, path) < 0)
-            {
-                if (i < job_first)
-                    job_first--;
-                continue;
-            }
-            inserted++;
+            if (tagcache_retrieve(tcs, blk->job[i], tag_filename, path,
+                                  sizeof(blk->path)) && path[0]
+                && playlist_insert_context_add(&c, path) >= 0)
+                inserted++;
         }
-        tagcache_search_finish(tcs);
     }
     playlist_insert_context_release(&c);
+    tagcache_search_finish(tcs);
     if (!inserted)
         return;
     playlist_sync(NULL);
-    playlist_start(MAX(0, MIN(job_first, inserted - 1)), 0, 0);
+    if (!iap2_port_live(gen))
+        return;
+    if (start >= inserted)
+        start = 0;
+    /* shuffled from the chosen song with Shuffle on, as a selection plays
+     * from an iAP1 car and on the iPod */
+    if (global_settings.playlist_shuffle)
+        start = playlist_shuffle(current_tick, start);
+    playlist_start(start, 0, 0);
 }
 
+/* SYS_IAP2_JOB, on the UI thread */
 void iap2_run_jobs(void)
 {
     const unsigned now = jobs;
-    if (!now || !blk)
+    const unsigned int gen = job_gen;
+    if (!now || job_running)
         return;
+    job_running = true;
+    if (!blk || TIME_AFTER(current_tick, job_tick + JOB_AGE)
+        || !iap2_port_live(gen))
+    {
+        jobs &= ~now;
+        job_running = false;
+        return;
+    }
     if (now & JOB_PLAY)
-        play_job();
-    if (now & JOB_SHUFFLE)
+        play_job(gen);
+    if ((now & JOB_SHUFFLE) && iap2_port_live(gen))
     {
         global_settings.playlist_shuffle =
             global_settings.playlist_shuffle ? SHUFFLE_OFF : SHUFFLE_SONGS;
@@ -751,7 +846,7 @@ void iap2_run_jobs(void)
         if (audio_status() & AUDIO_STATUS_PLAY)
             playlist_reorder(global_settings.playlist_shuffle);
     }
-    if (now & JOB_REPEAT)
+    if ((now & JOB_REPEAT) && iap2_port_live(gen))
     {
         /* off, all, one, off: as the car's button turns */
         global_settings.repeat_mode =
@@ -763,6 +858,7 @@ void iap2_run_jobs(void)
             audio_flush_and_reload_tracks();
     }
     jobs &= ~now;
+    job_running = false;
 }
 
 /* ---- the player --------------------------------------------------------- */
@@ -833,8 +929,14 @@ void iap2_player_press(uint16_t usage)
     const int state = iap2_player_state();
     switch (usage)
     {
-    case 0xCD: button = BUTTON_MULTIMEDIA_PLAYPAUSE; break;
-    case 0xB0: if (state != 1) button = BUTTON_MULTIMEDIA_PLAYPAUSE; break;
+    /* Play while stopped resumes in place, quietly, as an iAP1 car's */
+    case 0xCD:
+        if (state == 0)
+            iap2_player_resume();
+        else
+            button = BUTTON_MULTIMEDIA_PLAYPAUSE;
+        break;
+    case 0xB0: if (state != 1) iap2_player_resume(); break;
     case 0xB1: if (state == 1) button = BUTTON_MULTIMEDIA_PLAYPAUSE; break;
     case 0xB5: button = BUTTON_MULTIMEDIA_NEXT; break;
     case 0xB6: button = BUTTON_MULTIMEDIA_PREV; break;
@@ -844,10 +946,10 @@ void iap2_player_press(uint16_t usage)
     case 0xE9: button = BUTTON_MULTIMEDIA_VOLUME_UP; break;
     case 0xEA: button = BUTTON_MULTIMEDIA_VOLUME_DOWN; break;
     case 0xB9:              /* Random Play: saves the settings, reorders */
-        jobs |= JOB_SHUFFLE;
+        post_job(JOB_SHUFFLE);
         break;
     case 0xBC:              /* Repeat */
-        jobs |= JOB_REPEAT;
+        post_job(JOB_REPEAT);
         break;
     }
     if (button != BUTTON_NONE)

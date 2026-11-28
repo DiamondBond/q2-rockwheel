@@ -25,7 +25,7 @@
 
 /* iAP2's control session, with the iPod as the phone. A message is 40 40,
  * its length and its ID, then parameters, each its length, its ID and its
- * data; a group parameter's data is more parameters. On the iAP thread.
+ * data; a group parameter's data is more parameters. On the worker (iap2.h).
  *
  * - building and reading messages;
  * - the conversation, in the order a car takes it: once the link is up the
@@ -114,9 +114,10 @@ static void make_ids(void)
              "52570000-6970-6F64-2D77-%08lX0002-MPN-26.6.2", id);
 }
 
-/* The car's Play commands are not taken for this long after it identifies:
- * cars send one at once, which would replace what the user was listening
- * to (RevisionOS's idea; this is RockWheel's own code). */
+/* The car's choice of songs to play (PlayMediaLibraryItems) is not taken
+ * for this long after it identifies: cars send one at once, which would
+ * replace what the user was listening to. Its plain Play resumes in place
+ * meanwhile, as later (RevisionOS's idea; this is RockWheel's own code). */
 #define PLAY_GUARD (6 * HZ)
 
 /* the iPod's name, read as the car identifies */
@@ -223,8 +224,11 @@ static void group_start(uint16_t id)
     param(id, NULL, 0);
 }
 
+/* not for a group that didn't fit: its start may be past the room */
 static void group_end(void)
 {
+    if (!m.ok)
+        return;
     const size_t n = m.len - m.group;
     m.b[m.group] = n >> 8;
     m.b[m.group + 1] = n;
@@ -232,23 +236,24 @@ static void group_end(void)
 
 /* quiet: not logged, as each of the library's updates and the position
  * twice a second, which would push the session's start out of the log */
-static void msg_send_as(bool quiet)
+static bool msg_send_as(bool quiet)
 {
     if (!m.ok)
     {
         event("too long", m.id, m.len);
-        return;
+        return false;
     }
     m.b[2] = m.len >> 8;
     m.b[3] = m.len;
     if (!quiet)
         iap2_log_packet(true, m.b, m.len);
     iap2_message_send(m.len);
+    return true;
 }
 
-static void msg_send(void)
+static bool msg_send(void)
 {
-    msg_send_as(false);
+    return msg_send_as(false);
 }
 
 static void send_empty(uint16_t id)
@@ -310,7 +315,7 @@ static long due_in(long ticks)
 static uint8_t next_transfer = 0x80; /* file transfer IDs run 80 to FF */
 static uint8_t artwork;            /* the artwork transfer just named, or 0 */
 /* the cover's transfer: see the now playing part */
-enum { ART_IDLE, ART_MAKING, ART_ANNOUNCED, ART_SENDING };
+enum { ART_IDLE, ART_MAKING, ART_SETUP, ART_ANNOUNCED, ART_SENDING };
 static struct
 {
     int phase;
@@ -448,12 +453,18 @@ static void send_rate(unsigned long rate)
 }
 
 /* the car may set the rate before DA00 or after: 44.1 kHz until it has */
+/* The rate is the stream's own, the sink's as playback sets it (the
+ * Playback Frequency setting and the track), told now and again whenever it
+ * changes; the car then sets the stream to it. Then the music resumes as
+ * an iAP1 car's would at its session's start: at the first connection, and
+ * after a bus reset that paused it (iap2_player_autoplay()). */
 static void start_audio(void)
 {
-    const unsigned long rate = iap2_port_rate();
     audio_on = true;
     iap2_port_audio(true);
+    const unsigned long rate = iap2_port_rate();
     send_rate(rate ? rate : 44100);
+    iap2_player_autoplay();
 }
 
 static void stop_audio(void)
@@ -938,6 +949,9 @@ void iap2_control_room(void)
 #define PB_QUEUE_LIST    0x0E /* 1: the queue's list follows */
 #define PB_APP_BUNDLE    0x10
 
+/* The app playing, as an iPhone names its Music app: what every head unit
+ * has been made against, as with "iPod USB Interface". PodBox sends its
+ * own name and bundle, which its one car took too. */
 #define APP_NAME   "Music"
 #define APP_BUNDLE "com.apple.Music"
 
@@ -1009,17 +1023,27 @@ static size_t file_room(void)
     return iap2_message_start(&room) && room > 2 ? room - 2 : 0;
 }
 
+/* A setup that finds no free slot is ART_SETUP, sent again by the pump for
+ * five seconds (PodBox df287ce13f) */
 static void announce_artwork(uint32_t size)
 {
     const uint8_t setup[10] = {0, 0, 0, 0, size >> 24, size >> 16,
                                size >> 8, size, 0, 2};
-    if (!file_packet(aw.id, 0x04, setup, sizeof(setup)) && no_file_session)
+    aw.size = size;
+    if (!file_packet(aw.id, 0x04, setup, sizeof(setup)))
     {
-        iap2_art_stop();
-        aw.phase = ART_IDLE;
+        if (no_file_session)
+        {
+            iap2_art_stop();
+            aw.phase = ART_IDLE;
+        }
+        else if (aw.phase != ART_SETUP)
+        {
+            aw.phase = ART_SETUP;
+            aw.started = current_tick;
+        }
         return;
     }
-    aw.size = size;
     aw.started = current_tick;
     aw.phase = ART_ANNOUNCED;
 }
@@ -1049,11 +1073,13 @@ static void start_artwork(uint8_t id)
         announce_artwork(0);
 }
 
-/* the empty transfer, while the cover is still being made */
+/* the empty transfer, while the cover is still being made; tried again at
+ * the next pump if the link had no room */
 static void blank_artwork(void)
 {
     static const uint8_t setup[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
-    file_packet(aw.id, 0x04, setup, sizeof(setup));
+    if (!file_packet(aw.id, 0x04, setup, sizeof(setup)))
+        return;
     aw.blank = aw.id;
     aw.id = 0;
     aw.late = true;
@@ -1082,6 +1108,16 @@ static bool announce_late_artwork(uint32_t size)
 
 static void artwork_pump(void)
 {
+    if (aw.phase == ART_SETUP)
+    {
+        if (TIME_AFTER(current_tick, aw.started + 5 * HZ))
+        {
+            iap2_art_stop();
+            aw.phase = ART_IDLE;
+        }
+        else
+            announce_artwork(aw.size);
+    }
     if (aw.phase == ART_MAKING)
     {
         const uint8_t *data;
@@ -1258,15 +1294,18 @@ static void send_now_playing(bool media)
 
 /* The position alone, as an iPhone sends it about twice a second while
  * playing: PodBox's car does not run the position on itself, and its
- * progress bar stays at 0:00 without. */
-static void send_position(unsigned long elapsed)
+ * progress bar stays at 0:00 without. False when the link has no slot to
+ * spare: one is kept for a change of track or state (PodBox df287ce13f). */
+static bool send_position(unsigned long elapsed)
 {
-    if (!(playback_mask & 1u << PB_POSITION) || !msg_start(NOW_PLAYING_UPDATE))
-        return;
+    if (!(playback_mask & 1u << PB_POSITION))
+        return true;
+    if (iap2_room() < 2 || !msg_start(NOW_PLAYING_UPDATE))
+        return false;
     group_start(1);
     param_u32(PB_POSITION, elapsed);
     group_end();
-    msg_send_as(true);
+    return msg_send_as(true);
 }
 
 /* What changed since the last update: the track, the state, or a position
@@ -1288,14 +1327,17 @@ static void poll_now_playing(void)
     if (!track && state == np_state && modes == np_modes &&
         drift < 3000 && drift > -3000)
     {
-        if (state == 1 && TIME_AFTER(current_tick, np_tick + HZ / 2))
+        if (state == 1 && TIME_AFTER(current_tick, np_tick + HZ / 2) &&
+            send_position(elapsed))
         {
             np_elapsed = elapsed;
             np_tick = current_tick;
-            send_position(elapsed);
         }
         return;
     }
+    /* not with no free slot: what changed is still to send at the next */
+    if (!iap2_room())
+        return;
     np_hash = key;
     np_state = state;
     np_modes = modes;
@@ -1552,7 +1594,7 @@ void iap2_control_link_up(void)
     send_empty(REQUEST_CERTIFICATE);
 }
 
-/* the car's Play just after it identified: see PLAY_GUARD */
+/* the car's choice just after it identified: see PLAY_GUARD */
 static bool guarded(uint16_t id)
 {
     if (!identified || !TIME_BEFORE(current_tick, identified_at + PLAY_GUARD))
@@ -1644,10 +1686,11 @@ void iap2_control_receive(const uint8_t *msg, size_t len)
     case PLAY_CURRENT_SELECTION:
     case PLAY_LIBRARY_COLLECTION:
     case PLAY_LIBRARY_SPECIAL:
-        /* what plays goes on: the iPod's own choice stays, as with the
-         * guard, and the car's Play button plays it */
-        if (!guarded(id) && iap2_player_state() != 1)
-            iap2_player_press(0xB0);
+        /* What plays goes on, resumed in place if it isn't playing, as an
+         * iAP1 car's Play: these replace nothing, so the guard leaves them
+         * be. A collection or a "special" one is not taken as a choice. */
+        if (iap2_player_state() != 1)
+            iap2_player_resume();
         break;
     case START_USB_AUDIO:
         start_audio();

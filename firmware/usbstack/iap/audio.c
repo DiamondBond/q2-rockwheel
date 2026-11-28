@@ -26,6 +26,7 @@
 #include "usb_drv.h"
 
 #include "../usb_iap.h"
+#include "usb_iap2.h"
 #include "audio.h"
 #include "buffer.h"
 #include "libiap/iap.h"
@@ -76,6 +77,8 @@ static void sink_set_freq(uint16_t freq) {
     }
     set_freq = freq;
     cur_freq = freq;
+    /* the rate an iAP2 car is told (DA01), and the car then sets */
+    usb_iap2_sink_rate(samprs[freq]);
 
     struct IAPContext* ctx = _iap_acquire_ctx(true);
     check_act(iap_select_sampr(ctx, samprs[freq]), );

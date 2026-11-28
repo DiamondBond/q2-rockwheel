@@ -2728,7 +2728,7 @@ static void library_update_screen(const char *words)
         /* With Newer Cars on, the songs and playlists an iAP2 car is sent,
            by the database and the playlists' indexes as they are now: made
            here, and never as a car connects */
-        if (usb_iap2_enabled() && !held_event)
+        if (iap2_library_due() && !held_event)
         {
             step_begin();
             iap2_library_update(library_playlists_go_on);

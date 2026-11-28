@@ -900,6 +900,10 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
         case SYS_IAP_USB_RESUME:
             iap_usb_resume_ui();
             return SYS_IAP_USB_RESUME;
+        /* and an iAP2 car's choice of songs, or its shuffle or repeat */
+        case SYS_IAP2_JOB:
+            iap2_run_jobs();
+            return SYS_IAP2_JOB;
 #endif
 #ifdef HAVE_HOTSWAP_STORAGE_AS_MAIN
         case SYS_FS_CHANGED:

@@ -2157,6 +2157,11 @@ static void resume_request(struct Platform* plt, const struct IAPPlatformPending
     }
 }
 
+/* iAP2's: the same resume, with no libiap command to answer */
+void iap_usb_resume_request(void) {
+    resume_request(NULL, NULL);
+}
+
 /* Resume Playback's steps, as root_menu.c takes them, without its screen:
  * the list it would load, its songs gone since checked
  * (playlist_check_resume()), and the song to resume found again by its name's

@@ -26,7 +26,7 @@
  * sending the probe below, which is also a well-formed iAP1 packet that
  * libiap refuses as an opening. The probe is echoed as an iPhone does, and
  * every report after it comes here instead of to libiap, until the next
- * connection. On the iAP thread (iap2.h).
+ * connection. On the worker (iap2.h).
  *
  * - Sending: one packet at a time, split into the smallest input reports
  *   that hold it. The echo and the SYN+ACK are flags, built when the
@@ -273,14 +273,14 @@ static void send_next(void)
 
 static void drop_acked(void);
 
-bool iap2_link_sent(int status)
+/* The report in flight has gone, or failed: the driver doesn't say which,
+ * and a packet is only sent again as the car's link parameters ask */
+bool iap2_link_sent(void)
 {
     if (!seen || !tx_busy)
         return false;
     tx_busy = false;
     tx_stuck_logged = false;
-    if (status != 0)
-        iap2_log("iap2 report status %d", status);
     if (tx_slot && tx_off >= tx_len)
     {
         /* never sent again, so done with once sent */
@@ -503,10 +503,23 @@ static void take_packet(const uint8_t *p, size_t len)
     else if (n)
     {
         /* Out of order or repeated, the packet is dropped; the iPod's next
-         * packet names the last one taken. One repeated, its
-         * acknowledgement lost, is acknowledged again. One before the link
-         * is up is not taken, so not acknowledged either. */
-        if (link_up && seq == (uint8_t)(peer_seq + 1))
+         * packet names the last one taken, and a car that retransmits sends
+         * the missing one again. One repeated, its acknowledgement lost, is
+         * acknowledged again. One before the link is up is not taken, so
+         * not acknowledged either. A car that never retransmits (no
+         * retries in its SYN) can't fill a gap: a packet ahead of the next
+         * one, after one corrupted or lost on the way, is taken as the
+         * next, the gap noted, or every later one would be dropped too. A
+         * message cut by the gap is dropped with it. */
+        const uint8_t ahead = (uint8_t)(seq - peer_seq - 1);
+        const bool gap = ahead != 0 && ahead < 127 && max_sends <= 1;
+        if (link_up && gap)
+        {
+            iap2_log("iap2 %u packets lost before seq %02x",
+                     (unsigned)ahead, seq);
+            cs_len = 0;
+        }
+        if (link_up && (ahead == 0 || gap))
         {
             peer_seq = seq;
             if (cack && !unacked++)

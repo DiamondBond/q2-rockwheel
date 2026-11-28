@@ -61,11 +61,13 @@ void iap2_setting(bool on);
 /* the setting on and its memory had */
 bool usb_iap2_enabled(void);
 /* The table of the library's songs and playlists made again, for the
- * database as it is: at Updating Library, music stopped, while go_on says.
- * UI thread. Nothing without the setting. */
+ * database as it is: at Updating Library, music stopped, while go_on says,
+ * the memory taken first if it was refused before. UI thread. Due only
+ * with the setting on. */
+bool iap2_library_due(void);
 void iap2_library_update(bool (*go_on)(void));
 
-/* the USB stack's (usb_core.c, usb.c), on the USB thread */
+/* the USB stack's (usb_core.c), on the USB thread */
 bool usb_iap2_host_is_car(void);
 void usb_iap2_host_new(void);
 /* the vendor request 0x53, answered: false to STALL it, as an iPod does */
@@ -90,15 +92,19 @@ bool usb_iap2_sent(void);
 bool usb_iap2_tick(void);
 /* the probe has been answered in this session: from any thread */
 bool usb_iap2_engaged(void);
-/* the stream's rate as the car set it, from the USB thread */
-void usb_iap2_audio_rate(unsigned long rate);
-/* The work that waits for playback (playing the songs a car chose,
- * shuffle, repeat), on the worker */
+/* the iAP sink's rate, as playback sets it (iap/audio.c sink_set_freq()),
+ * from the audio thread: the rate an iAP2 car is told the stream runs at */
+void usb_iap2_sink_rate(unsigned long rate);
+/* The work a car's commands leave that waits for playback and the disk
+ * (playing the songs it chose, shuffle, repeat): posted to the UI thread as
+ * SYS_IAP2_JOB, and run there by default_event_handler(), so that the
+ * worker goes on taking the car's reports meanwhile */
 void iap2_run_jobs(void);
 #else
 static inline bool usb_iap2_enabled(void) { return false; }
 static inline void iap2_apply(bool on) { (void)on; }
 static inline void iap2_setting(bool on) { (void)on; }
+static inline bool iap2_library_due(void) { return false; }
 static inline void iap2_library_update(bool (*go_on)(void)) { (void)go_on; }
 #endif
 

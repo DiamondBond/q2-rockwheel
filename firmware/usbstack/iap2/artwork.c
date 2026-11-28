@@ -27,8 +27,8 @@
  * The cover is the largest of the playing track's that the buffer holds
  * (the theme's, or the iAP slot's), scaled to 300x300: nothing is read from
  * the disk while music plays, and nothing is allocated. It is made on the
- * iAP thread a few rows of macroblocks at a tick, each a few milliseconds
- * on the 5G, into the reserved block; a cover that leaves the buffer
+ * worker a few rows of macroblocks at a tick (their time on the 5G not
+ * measured), into the reserved block; a cover that leaves the buffer
  * meanwhile, as at a track change, ends the making with none.
  *
  * A baseline JPEG, small rather than fast: one 16x16 macroblock at a time,
@@ -47,7 +47,8 @@
 #include "iap2.h"
 
 #define SIDE 300
-/* rows of macroblocks a tick: about 5 ms each on the 5G */
+/* rows of macroblocks a tick, 19 in all: their time on the 5G is not
+ * measured */
 #define ROWS_A_TICK 3
 
 /* ---- tables ------------------------------------------------------------- */

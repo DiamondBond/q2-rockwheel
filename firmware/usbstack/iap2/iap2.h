@@ -32,8 +32,7 @@
 /* Between the parts of iAP2, all of them on one thread: usb_iap.c's
  * worker, "iap usb", without libiap's lock. link.c, control.c and the
  * protocol half of library.c touch no file and wait for nothing; what does
- * (starting playback) is a job, run by iap2_run_jobs() after the reports
- * and the tick are answered.
+ * (starting playback) is a job for the UI thread (iap2_run_jobs()).
  *
  * - link.c: the HID reports, the link layer, the control session's framing;
  * - control.c: the control session's messages, the iPod in an iPhone's
@@ -96,10 +95,10 @@ bool iap2_file_send(size_t n);
 /* packets that can be queued now */
 size_t iap2_room(void);
 
-/* link.c's entry points, from usb_iap2.c's hooks */
+/* link.c's entry points, from port.c's hooks */
 void iap2_link_connect(void);
 bool iap2_link_report(const uint8_t *report, size_t len);
-bool iap2_link_sent(int status);
+bool iap2_link_sent(void);
 bool iap2_link_tick(void);
 bool iap2_link_seen(void);
 
@@ -113,7 +112,7 @@ void iap2_control_file(const uint8_t *data, size_t len);
 void iap2_control_room(void);
 void iap2_control_tick(void);
 
-/* ---- the port (usb_iap2.c) ------------------------------------------------ */
+/* ---- the port (port.c) --------------------------------------------------- */
 
 /* An input report on the HID endpoint: 0, or the driver's error */
 int iap2_port_send(const uint8_t *report, size_t len);
@@ -122,8 +121,8 @@ bool iap2_port_highspeed(void);
 void iap2_port_tick_soon(long ticks);
 /* the iAP sink takes playback, or gives it back to the iPod's own output */
 void iap2_port_audio(bool on);
-/* the stream's rate as the car set it, 0 if it hasn't: from the USB
- * thread, read at each tick */
+/* the rate the stream runs at: the iAP sink's, as playback sets it (from
+ * the audio thread, usb_iap2_sink_rate()), 0 while not known */
 unsigned long iap2_port_rate(void);
 /* a number of the iPod's own, from its serial number */
 unsigned long iap2_device_id(void);
@@ -150,8 +149,9 @@ int iap2_lib_slots(void);
 bool iap2_lib_track(int n, struct iap2_track *t);
 /* Changes whenever the tracks or their keys do; 0 without a table. */
 uint32_t iap2_lib_revision(void);
-/* Plays the tracks named by n keys, big-endian, from the start'th, as a job.
- * False when none is known, or the last is still being started. */
+/* Plays the tracks named by n keys, big-endian, from the start'th, as a job
+ * on the UI thread. False when none is known, or the last is still being
+ * started. */
 bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start);
 /* The playlists for the car, in a pool the library fills. A list's keys
  * are got one at a time. */
@@ -185,6 +185,11 @@ bool iap2_player_shuffle(void);
 int iap2_player_repeat(void);
 /* the car's buttons: a HID consumer usage pressed */
 void iap2_player_press(uint16_t usage);
+/* the music resumed in place, or unpaused, as an iAP1 car's Play */
+void iap2_player_resume(void);
+/* as the car takes the audio: resumed as iAP1 resumes it at a session's
+ * start, at the connection's first and after a bus reset that paused it */
+void iap2_player_autoplay(void);
 void iap2_player_seek(uint32_t ms);
 /* the car took or left playback: for the connect guard */
 void iap2_player_identified(void);
@@ -194,7 +199,7 @@ void iap2_player_name(char *buf, size_t size);
 int iap2_player_charging(void);
 int iap2_player_battery(void);
 
-/* The playing track's cover, a 300x300 JPEG made on the iAP thread a band
+/* The playing track's cover, a 300x300 JPEG made on the worker a band
  * at a time (artwork.c): start for the playing track, true while one is
  * being made; then ready, false until it is made or failed; data its bytes,
  * 0 for none. */
@@ -207,8 +212,13 @@ void iap2_art_work(void);
 
 /* ---- jobs ------------------------------------------------------------------ */
 
-/* Work that waits for playback or the disk, posted by the protocol and run
- * by iap2_run_jobs() (usb_iap2.h) */
+/* Work that waits for playback or the disk, posted by the protocol to the UI
+ * thread and run there by iap2_run_jobs() (usb_iap2.h); forgotten as the
+ * session ends */
 void iap2_jobs_reset(void);
+/* the session a job is asked in, and whether it is still open (usbiap's
+ * count, iap_worker_session() and iap_session_live()) */
+unsigned int iap2_port_session(void);
+bool iap2_port_live(unsigned int gen);
 
 #endif /* IAP2_INTERNAL_H */
