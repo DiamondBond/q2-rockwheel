@@ -346,6 +346,11 @@ void radio_screen(void)
     push_current_activity(ACTIVITY_FM);
     in_screen = true;
 
+    /* The music stops before the presets take their memory: nothing is
+     * allocated while it plays. With the radio on, it isn't playing. */
+    if(radio_status == FMRADIO_OFF)
+        audio_stop();
+
     if(radio_preset_count() <= 0)
     {
         radio_load_presets(global_settings.fmr_file);
@@ -353,12 +358,8 @@ void radio_screen(void)
     /* TODO: Can this be moved somewhere else? */
     get_wps_state()->id3 = NULL;
     get_wps_state()->nid3 = NULL;
-#ifdef HAVE_ALBUMART
-    radioart_init(true);
-#endif    
-
-    if(radio_status == FMRADIO_OFF)
-        audio_stop();
+    /* No radio art, which took the whole buffer for itself: the stock
+     * radio has none, and radio_get_art_hid() finds none without it */
 
     fms_fix_displays(FMS_ENTER);
 
