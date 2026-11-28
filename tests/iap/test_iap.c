@@ -162,6 +162,19 @@ int iap_platform_send_hid_report(struct IAPContext* iap_ctx, const void* ptr,
     return (int)size;
 }
 
+static size_t logged_in, logged_out;
+
+void iap_platform_log_packet(struct IAPContext* iap_ctx, IAPBool from_accessory,
+                             const void* data, size_t size) {
+    (void)iap_ctx;
+    CHECK(data != NULL && size >= 2);
+    if(from_accessory) {
+        logged_in++;
+    } else {
+        logged_out++;
+    }
+}
+
 void iap_platform_get_random(struct IAPContext* iap_ctx, void* ptr,
                              size_t size) {
     (void)iap_ctx;
@@ -1488,6 +1501,87 @@ static void test_request_during_multi_report_response(void) {
     iap_deinit_ctx(&ctx);
 }
 
+/* upstream 98b37ff36f, c9bc89e350 and 8a675862ac as carried onto PR #27's
+ * libiap, and the packet log hook */
+static void test_reidentify_auth_bits_and_log(void) {
+    check_case = "reidentify_auth_bits_and_log";
+    struct IAPContext    ctx;
+    struct mock_platform mp;
+
+    /* an unknown General command first: NACKed with BadParameter */
+    init_test_ctx(&ctx, &mp);
+    logged_in  = 0;
+    logged_out = 0;
+    send_pkt(&ctx, &mp, IAPLingoID_General, 0x3F, false, 0, NULL, 0);
+    CHECK_EQ(mp.tx_count, 1);
+    CHECK_EQ(mp.tx_packets[0].command, IAPGeneralCommandID_IPodAck);
+    CHECK_EQ(mp.tx_packets[0].payload[0], IAPAckStatus_EBadParameter);
+    CHECK_EQ(mp.tx_packets[0].payload[1], 0x3F);
+    complete_pending_tx(&ctx);
+    CHECK_EQ(logged_in, 1);
+    CHECK_EQ(logged_out, 1);
+    iap_deinit_ctx(&ctx);
+
+    /* IdentifyDeviceLingoes without transaction IDs, notifications on */
+    init_test_ctx(&ctx, &mp);
+    logged_in  = 0;
+    logged_out = 0;
+    struct IAPIdentifyDeviceLingoesPayload id = {
+        .lingoes_bits =
+            swap_32(IAPIdentifyDeviceLingoesLingoBits_General |
+                    IAPIdentifyDeviceLingoesLingoBits_ExtendedInterface),
+        .options   = swap_32(IAPIdentifyDeviceLingoesOptions_NoAuth),
+        .device_id = 0,
+    };
+    send_pkt(&ctx, &mp, IAPLingoID_General,
+             IAPGeneralCommandID_IdentifyDeviceLingoes, false, 0, &id,
+             sizeof(id));
+    CHECK_EQ(mp.tx_packets[0].payload[0], IAPAckStatus_Success);
+    CHECK_EQ(ctx.trans_id_support, 2);
+    CHECK_EQ(ctx.phase, IAPPhase_Authed);
+    complete_pending_tx(&ctx);
+    uint8_t enable = 1;
+    send_pkt(&ctx, &mp, IAPLingoID_ExtendedInterface,
+             IAPExtendedInterfaceCommandID_SetPlayStatusChangeNotification,
+             false, 0, &enable, 1);
+    CHECK(ctx.enabled_notifications_4 != 0);
+    complete_pending_tx(&ctx);
+
+    /* identifies again, now with IDPS and transaction IDs, as a head unit
+     * that restarts its iAP stack: the mode decided again, the old
+     * session's registrations dropped */
+    send_pkt(&ctx, &mp, IAPLingoID_General, IAPGeneralCommandID_StartIDPS, true,
+             0x0033, NULL, 0);
+    CHECK_EQ(mp.tx_count, 1);
+    CHECK_EQ(mp.tx_packets[0].command, IAPGeneralCommandID_IPodAck);
+    CHECK_EQ(mp.tx_packets[0].trans_id, 0x0033);
+    CHECK_EQ(mp.tx_packets[0].payload[0], IAPAckStatus_Success);
+    CHECK_EQ(ctx.trans_id_support, 1);
+    CHECK_EQ(ctx.phase, IAPPhase_IDPS);
+    CHECK_EQ(ctx.enabled_notifications_4, 0);
+    complete_pending_tx(&ctx);
+    CHECK_EQ(logged_in, 3);
+    CHECK_EQ(logged_out, 3);
+    iap_deinit_ctx(&ctx);
+
+    /* a 2011 Nissan Murano's options, 0x06: immediate authentication and a
+     * reserved bit, which starts the authentication */
+    init_test_ctx(&ctx, &mp);
+    id.options = swap_32(0x06);
+    send_pkt(&ctx, &mp, IAPLingoID_General,
+             IAPGeneralCommandID_IdentifyDeviceLingoes, false, 0, &id,
+             sizeof(id));
+    CHECK_EQ(mp.tx_packets[0].payload[0], IAPAckStatus_Success);
+    mp.tx_count = 0;
+    complete_pending_tx(&ctx);
+    CHECK_EQ(ctx.phase, IAPPhase_Auth);
+    CHECK_EQ(mp.tx_count, 1);
+    CHECK_EQ(mp.tx_packets[0].command,
+             IAPGeneralCommandID_GetAccessoryAuthenticationInfo);
+    complete_pending_tx(&ctx);
+    iap_deinit_ctx(&ctx);
+}
+
 int main(void) {
     check_time_limit(30);
     test_identify_lingoes_auth_modes();
@@ -1497,5 +1591,6 @@ int main(void) {
     test_album_and_playlist_skip_controls();
     test_vehicle_protocol_completeness();
     test_request_during_multi_report_response();
+    test_reidentify_auth_bits_and_log();
     return check_done("iap");
 }

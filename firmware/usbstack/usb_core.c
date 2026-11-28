@@ -818,6 +818,8 @@ static void control_request_handler_drivers(struct usb_ctrlrequest* req, uint8_t
         /* nope. flag error */
         logf("bad req 0x%x:0x%x:0x%x:0x%x:0x%x", req->bRequestType,req->bRequest,
             req->wValue, req->wIndex, req->wLength);
+        iap_trace_logf("usb STALL %02X:%02X v=%04X i=%04X", req->bRequestType,
+                       req->bRequest, req->wValue, req->wIndex);
         usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
     }
 }
@@ -1208,6 +1210,15 @@ static void usb_core_control_request_handler(struct usb_ctrlrequest* req, uint8_
     }
 #endif
     usb_core_init_interfaces();
+#ifdef IAP_TRACE
+    /* on the USB thread, as the accessory log takes notes only from threads;
+       HID SET_REPORT carries the iAP packets, which the log has already */
+    if(!(req->bRequestType == 0x21 && req->bRequest == 0x09)) {
+        iap_trace_logf("usb setup %02X:%02X v=%04X i=%04X l=%u",
+                       req->bRequestType, req->bRequest, req->wValue,
+                       req->wIndex, req->wLength);
+    }
+#endif
 
     switch(req->bRequestType & USB_RECIP_MASK) {
         case USB_RECIP_DEVICE:
@@ -1238,7 +1249,6 @@ static void do_bus_reset(void) {
 void usb_core_bus_reset(void)
 {
     logf("usb_core: bus reset");
-    iap_trace_logf("usb reset cfg=%d spd=%d", usb_config, usb_drv_port_speed());
     if(bus_reset_pending) {
         return;
     }
@@ -1367,6 +1377,8 @@ void usb_core_handle_notify(long id, intptr_t data)
             usb_core_do_set_config(data);
             break;
         case USB_NOTIFY_BUS_RESET:
+            iap_trace_logf("usb reset cfg=%d spd=%d", usb_config,
+                           usb_drv_port_speed());
             usb_core_do_set_config(0);
             do_bus_reset();
 #ifdef HAVE_USB_CHARGING_ENABLE
@@ -1405,14 +1417,6 @@ void usb_core_control_cancelled(void)
 }
 
 void usb_core_setup_received(struct usb_ctrlrequest* req) {
-#ifdef IAP_TRACE
-    /* HID SET_REPORT carries the iAP packets, which usb_iap traces itself */
-    if(!(req->bRequestType == 0x21 && req->bRequest == 0x09)) {
-        iap_trace_logf("usb setup %02X:%02X v=%04X i=%04X l=%u",
-                       req->bRequestType, req->bRequest, req->wValue,
-                       req->wIndex, req->wLength);
-    }
-#endif
     if(bus_reset_pending) {
         logf("usb_core: bus resetting tick=%lu", current_tick);
         return;
@@ -1451,10 +1455,6 @@ void usb_core_control_response(enum usb_control_response response, const void* d
     }
 
     if(response == USB_CONTROL_STALL) {
-        iap_trace_logf("usb STALL %02X:%02X v=%04X i=%04X",
-                       handling_request.bRequestType,
-                       handling_request.bRequest, handling_request.wValue,
-                       handling_request.wIndex);
         set_ep0_state(EP0_READY);
         usb_drv_stall(EP_CONTROL, true, true);
         restore_irq(oldlevel);

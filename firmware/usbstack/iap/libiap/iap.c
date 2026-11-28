@@ -1675,6 +1675,7 @@ static IAPBool handle_packet(struct IAPContext* ctx, const uint8_t* const data, 
         checksum += *ptr;
     }
     check_ret(checksum == 0, iap_false);
+    iap_platform_log_packet(ctx, iap_true, span.ptr, span.size);
     /* read lingo id */
     check_ret(iap_span_read_8(&span, &buf.u8), iap_false);
     uint8_t lingo = buf.u8;
@@ -1901,6 +1902,7 @@ IAPBool _iap_send_packet(struct IAPContext* ctx, uint8_t lingo, uint16_t command
     }
     checksum *= -1;
     *final_ptr = checksum;
+    iap_platform_log_packet(ctx, iap_false, ptr + 1 /* sof */ + (length <= 0xFC ? 1 : 3), length);
 
     check_ret(_iap_send_hid_reports(ctx, ptr - ctx->send_buf, final_ptr - ctx->send_buf + 1 /* include checksum */), iap_false);
     return iap_true;

@@ -470,7 +470,6 @@ static void usb_iap_disconnect(void) {
     _iap_release_ctx();
     check_act(iap_audio_deinit(), );
     LOG("disconnected");
-    iap_trace_flush();
 }
 
 static void usb_iap_transfer_complete(int ep, int dir, int status, int length) {
@@ -701,10 +700,6 @@ static void usb_iap_notify_event(intptr_t data) {
             iap_platform_autoplay(ctx);
         }
 
-        /* write the trace out before its RAM buffer fills up */
-        if(iap_trace_needs_flush()) {
-            iap_trace_flush();
-        }
     } break;
     }
 }

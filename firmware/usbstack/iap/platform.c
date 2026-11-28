@@ -18,6 +18,7 @@
  *
  ****************************************************************************/
 #include <stdlib.h>
+#include "acclog.h"
 #include "audio.h"
 #include "buffering.h"
 #include "core_alloc.h"
@@ -127,6 +128,11 @@ int iap_platform_send_hid_report(struct IAPContext* iap_ctx, const void* ptr, si
 #endif
     const int ret = usb_drv_send_nonblocking(HID_EP_IN, (void*)ptr, size);
     return ret == 0 ? (int)size : ret;
+}
+
+void iap_platform_log_packet(struct IAPContext* iap_ctx, IAPBool from_accessory, const void* data, size_t size) {
+    (void)iap_ctx;
+    acclog_packet(from_accessory ? ACCLOG_IN : ACCLOG_OUT, ACCLOG_USB, data, size);
 }
 
 /* not cryptographic, which is enough while the signature of the

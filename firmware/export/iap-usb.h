@@ -5,9 +5,11 @@
 
 #include "config.h"
 
-/* Define to record every iAP accessory session (USB setup traffic, iAP
- * packets and decisions) to ROCKBOX_DIR "/iap_trace.log", for diagnosing a
- * head unit. The file is appended to and never trimmed. */
+/* The iAP packets a car or dock and the iPod exchange over USB, and short
+ * notes of the session (the configuration chosen, the identification, play
+ * starts, errors), always go to the accessory log in RAM (acclog.h), written
+ * only at the next computer connection. Define IAP_TRACE for the driver's
+ * detailed notes there as well: the USB setup requests, each decision. */
 /* #define IAP_TRACE */
 
 #ifdef USB_ENABLE_IAP
@@ -45,14 +47,11 @@ static inline void iap_on_repeat_state(int state) {
 #endif
 
 #if defined(USB_ENABLE_IAP) && defined(IAP_TRACE)
-/* usbstack/iap/debug.c */
+/* usbstack/iap/debug.c: into the accessory log, from threads only, never
+ * from an interrupt handler (acclog_note()) */
 void iap_trace_logf(const char* fmt, ...);
 void iap_trace_hex(const char* prefix, const void* data, size_t len);
-void iap_trace_flush(void);
-bool iap_trace_needs_flush(void);
 #else
 #define iap_trace_logf(...)        do { } while(0)
 #define iap_trace_hex(...)         do { } while(0)
-#define iap_trace_flush()          do { } while(0)
-#define iap_trace_needs_flush()    false
 #endif

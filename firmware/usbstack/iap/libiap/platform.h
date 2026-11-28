@@ -87,6 +87,9 @@ struct IAPPlatformArtwork {
 void* iap_platform_malloc(struct IAPContext* iap_ctx, size_t size, int flags);
 void  iap_platform_free(struct IAPContext* iap_ctx, void* ptr);
 int   iap_platform_send_hid_report(struct IAPContext* iap_ctx, const void* ptr, size_t size);
+/* each packet from its lingo byte on, without its framing and checksum, as
+ * it is received whole and as it is sent */
+void  iap_platform_log_packet(struct IAPContext* iap_ctx, IAPBool from_accessory, const void* data, size_t size);
 void  iap_platform_get_random(struct IAPContext* iap_ctx, void* ptr, size_t size);
 
 /* system info */
