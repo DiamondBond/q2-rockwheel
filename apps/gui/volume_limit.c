@@ -36,6 +36,7 @@
 #include "ui_theme.h"
 #include "wheel_policy.h"
 #include "wps.h"
+#include "list.h"
 #include "usb.h"
 #include "skin_engine/skin_engine.h"
 #include "menus/exported_menus.h"
@@ -47,8 +48,10 @@
    5% of the bar each) at a time, Play plays or pauses to listen, Select sets
    it, Menu leaves it as it was. The right end is no limit: there is no Off.
    No combination lock. The setting changes only as Select keeps it: until
-   then the limit chosen is heard as a cap on the volume alone, which comes
-   off for whatever writes the volume meanwhile (system_event()). */
+   then the limit chosen is heard as a cap on the codec's volume alone, the
+   volume itself (global_status.volume) staying its user's, so that nothing
+   written meanwhile, by whatever writes the settings or the volume, has the
+   limit or the volume it caps (preview()). */
 
 #ifdef UI_220X176
 #define TEXT_MARGIN   10
@@ -92,8 +95,10 @@ struct row {
 
 static struct viewport vp;
 static int limit;        /* the triangle's place, volume_steps[]'s index */
-static int user_volume;  /* the volume as its user set it, which the limit caps meanwhile */
-static int left_volume;  /* the volume as the screen last left it */
+static bool moved;       /* the triangle moved since the screen opened */
+static int seen_limit;   /* the setting as last seen, which Night Mode may change */
+static int user_volume;  /* the volume, its user's, as last seen */
+static int heard;        /* the codec's volume: its user's, capped by the limit chosen */
 
 static bool classic(void)
 {
@@ -158,9 +163,11 @@ static unsigned triangle_colour(const struct row *r)
     return ui_colour(UI_COLOUR_SIGNAL);
 }
 
-/* the row, over its rows of the screen's width, cleared first */
-static void draw_row(const struct row *r)
+/* the row, made now, over its rows of the screen's width, cleared first:
+   its pictures are in the skin's memory, which moves, taken again for it */
+static void draw_row(struct row *r)
 {
+    make_row(r);
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(&vp);
     display->set_drawmode(DRMODE_SOLID | DRMODE_INVERSEVID);
@@ -170,7 +177,9 @@ static void draw_row(const struct row *r)
     const unsigned fg = display->get_foreground();
     display->set_drawmode(DRMODE_SOLID);
 
-    const int fill = (skin_volume_share() * r->width + 500) / 1000;
+    /* filled to the volume heard: capped, to the triangle */
+    const int share = heard < user_volume ? (100 - 5 * limit) * 10 : skin_volume_share();
+    const int fill = (share * r->width + 500) / 1000;
     if (r->plain || !skin_volume_bar_draw(r->x, r->y, r->width, r->rows, fill))
     {
         display->set_foreground(ui_colour(UI_COLOUR_SIGNAL));
@@ -203,7 +212,6 @@ static void draw_row(const struct row *r)
 static void update_row(void)
 {
     struct row r;
-    make_row(&r);
     draw_row(&r);
     screens[SCREEN_MAIN].update_rect(0, r.top, LCD_WIDTH, r.bottom - r.top);
 }
@@ -273,7 +281,7 @@ static void draw(void)
     display->set_foreground(ui_colour(UI_COLOUR_TEXT));
     for (int i = 0; i < n; i++, y += line_h)
     {
-        char buf[128];
+        char buf[256];
         const int l = MIN(len[i], (int)sizeof(buf) - 1);
         memcpy(buf, line[i], l);
         buf[l] = '\0';
@@ -282,78 +290,75 @@ static void draw(void)
         display->putsxy((vp.width - w) / 2, y, buf);
     }
     display->set_drawmode(DRMODE_SOLID);
+    /* made again: the text's drawing may have waited on the disk for its
+       glyphs, and the skin's memory moved meanwhile */
     draw_row(&r);
     display->set_viewport(&vp);
     display->update_viewport();
     display->set_viewport(last);
 }
 
+/* the codec at the volume heard, the volume itself left its user's, as
+   iap_set_mute() does: sound_set_volume() sets both, and nothing of it is
+   queued to be written */
+static void hear(int volume)
+{
+    heard = volume;
+    sound_set_volume(volume);
+    global_status.volume = user_volume;
+}
+
 /* The limit at volume_steps[index] heard at once: the volume is its user's
    capped by it, so that a lower limit is heard as it is chosen and a higher
    one brings the volume back up to its user's at the most, never past it.
-   The setting itself stays as it was, which caps the volume as well */
+   The setting stays as it was, which caps the volume as well */
 static void preview(int index)
 {
-    /* set meanwhile elsewhere, as by a remote's buttons */
-    if (global_status.volume != left_volume)
-        user_volume = global_status.volume;
+    /* set meanwhile elsewhere, as by a remote's buttons or Night Mode */
+    user_volume = global_status.volume;
     limit = index;
     const int volume = MIN(user_volume, volume_steps[index]);
-    if (volume != global_status.volume)
-    {
-        global_status.volume = volume;
-        setvol();
-    }
-    left_volume = global_status.volume;
+    /* a cap again too, as a setvol() elsewhere may have taken it off */
+    if (volume != heard || volume < user_volume)
+        hear(volume);
 }
 
-/* the volume as its user has it again, as Menu leaves */
+/* the codec at the volume as its user has it, capped by the setting, as
+   the screen leaves */
 static void restore(void)
 {
-    if (global_status.volume != left_volume)
-        user_volume = global_status.volume;
-    if (global_status.volume != user_volume)
-    {
-        global_status.volume = user_volume;
+    if (heard != global_status.volume)
         setvol();
-    }
-    left_volume = global_status.volume;
+    heard = global_status.volume;
 }
 
-/* A system event, handed on. Those that write the volume (a power-off, a
-   reboot, the sleep's flush, USB) see its user's, the cap taken off for them
-   and put back after, the sound as it is meanwhile: what is written is never
-   a limit being chosen. True if it ends the screen, as USB does */
+/* A system event, handed on: the volume a power-off, a reboot, the sleep's
+   flush or USB writes is its user's, as it always is here. True if it ends
+   the screen, as USB does. Its handling may have set the volume, or the
+   codec to it (a setvol()): the cap again */
 static bool system_event(int action)
 {
+    if (default_event_handler(action) == SYS_USB_CONNECTED)
+        return true;
+    preview(limit);
+    return false;
+}
+
+/* the wheel's click, as a list's: none for a step past either end */
+static bool click(int action, void *data)
+{
+    (void)data;
     switch (action)
     {
-        case SYS_POWEROFF:
-        case SYS_REBOOT:
-        case SYS_USB_CONNECTED:
-#ifdef HAVE_IDLE_SLEEP
-        case SYS_SLEEP_FLUSH:
-#endif
-#ifdef HAVE_USB_ASK
-        case SYS_USB_CHARGE_HOST:
-#endif
-            break;
+        case ACTION_STD_NEXT:
+        case ACTION_STD_NEXTREPEAT:
+            return limit > 0;
+        case ACTION_STD_PREV:
+        case ACTION_STD_PREVREPEAT:
+            return limit < VOLUME_STEPS - 1;
         default:
-            return default_event_handler(action) == SYS_USB_CONNECTED;
+            return true;
     }
-    if (global_status.volume != left_volume)
-        user_volume = global_status.volume;
-    const int capped = global_status.volume;
-    global_status.volume = user_volume;
-    if (default_event_handler(action) == SYS_USB_CONNECTED)
-    {
-        /* it ends as by Menu: the sound as the volume is */
-        setvol();
-        left_volume = global_status.volume;
-        return true;
-    }
-    global_status.volume = capped;
-    return false;
 }
 
 /* a step of the wheel, up or down: false if it was at the end already */
@@ -362,6 +367,7 @@ static bool step(int steps)
     const int index = MAX(MIN(limit - steps, VOLUME_STEPS - 1), 0);
     if (index == limit)
         return false;
+    moved = true;
     preview(index);
     return true;
 }
@@ -382,7 +388,9 @@ void volume_limit_screen(void)
     /* a limit of a dB off the table, as an old config.cfg may have, at its
        step, which it is once one is set here */
     limit = index_of(global_settings.volume_limit);
-    user_volume = left_volume = global_status.volume;
+    seen_limit = global_settings.volume_limit;
+    moved = false;
+    user_volume = heard = global_status.volume;
 
     const bool was_wide = menu_wide();
     if (!was_wide)
@@ -408,7 +416,12 @@ void volume_limit_screen(void)
             update_row();
             dirty = false;
         }
+        keyclick_set_callback(click, NULL);
         const int action = get_action(CONTEXT_TREE | ALLOW_SOFTLOCK, HZ / 2);
+        /* the music's previous and next, as in the list of values it
+           replaces */
+        if (gui_list_skip_track(action))
+            continue;
         switch (action)
         {
             case ACTION_STD_NEXT:
@@ -441,9 +454,19 @@ void volume_limit_screen(void)
                 redraw = true;
                 break;
             case ACTION_NONE:
-                /* the volume set meanwhile elsewhere, as by a remote's
-                   buttons: its user's, capped as chosen, the fill showing it */
-                if (global_status.volume != left_volume)
+                /* the limit set meanwhile by Night Mode starting or ending:
+                   the triangle at it, if it wasn't moved */
+                if (global_settings.volume_limit != seen_limit)
+                {
+                    seen_limit = global_settings.volume_limit;
+                    if (!moved)
+                        limit = index_of(seen_limit);
+                    preview(limit);
+                    dirty = true;
+                }
+                /* the volume set meanwhile, as by a remote's buttons: its
+                   user's, capped as chosen, the fill showing it */
+                else if (global_status.volume != user_volume)
                 {
                     preview(limit);
                     dirty = true;
@@ -455,13 +478,14 @@ void volume_limit_screen(void)
         }
     }
 
-    if (!set)
-        restore();
-    else if (volume_steps[limit] != global_settings.volume_limit)
+    /* kept, a limit moved to: one not moved is the setting as it is now */
+    if (set && moved && volume_steps[limit] != global_settings.volume_limit)
     {
         global_settings.volume_limit = volume_steps[limit];
         settings_save();
     }
+    /* the codec at the volume, capped by the setting as it is now */
+    restore();
     viewportmanager_theme_undo(SCREEN_MAIN, false);
     pop_current_activity();
     if (!was_wide)
