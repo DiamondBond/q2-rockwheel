@@ -20,6 +20,7 @@
 #include "kernel.h"
 #include "system.h"
 #include "tuner.h"
+#include "acclog.h"
 #if CONFIG_TUNER
 #include "ipod_remote_tuner.h"
 #endif
@@ -204,41 +205,51 @@ void iap_handlepkt_mode7(const unsigned int len, const unsigned char *inbuffer)
                 IAP_TX_PUT(statusnotifymaskbyte);
                 iap_send_tx();
             }
-            if ((inbuffer[5] >> 1) & 0x01) {
-                /* Supports FM Europe/US Tuner 87.5 - 108.0 Mhz */
-                /* Apple firmware sends this before setting region */
-                IAP_TX_INIT(0x07, 0x0E);
-                IAP_TX_PUT(0x00);
-                iap_send_tx();
-                /* Apple firmware then sends region */
-                IAP_TX_INIT(0x07, 0x08);
-                IAP_TX_PUT(0x02);
-                iap_send_tx();
-            } else if ((inbuffer[5] >> 3) & 0x01) {
-                /* Supports FM Wide Tuner 76 - 108.0 Mhz */
-                /* apple firmware send this before setting region */
-                IAP_TX_INIT(0x07, 0x0E);
-                IAP_TX_PUT(0x00);
-                iap_send_tx();
-                /* Apple firmware then send region */
-                IAP_TX_INIT(0x07, 0x08);
-                IAP_TX_PUT(0x08);
-                iap_send_tx();
-            } else if ((inbuffer[5] >> 2) & 0x01) {
-                /* Supports FM Japan Tuner 76 - 90.0 Mhz */
-                /* apple firmware send this before setting region */
-                IAP_TX_INIT(0x07, 0x0E);
-                IAP_TX_PUT(0x41);
-                iap_send_tx();
-                /* Apple firmware then send region */
-                IAP_TX_INIT(0x07, 0x08);
-                IAP_TX_PUT(0x04);
-                iap_send_tx();
-            } else if ((inbuffer[5] >> 0) & 0x01) {
-                /* Supports AM Tuner */
-                IAP_TX_INIT(0x07, 0x08);
-                IAP_TX_PUT(0x01);
-                iap_send_tx();
+            /* SetTunerBand takes the band's ID, as libiap's spec has
+             * them (spec/lingoes/rf-tuner/tuner-band.h): 0x00 AM, 0x01 FM
+             * Europe/US, 0x02 FM Japan, 0x03 FM wide. Before 2.2.0 this
+             * sent the caps' bits instead, 0x02 for Europe/US (Japan's
+             * ID), 0x08 wide, 0x04 Japan and 0x01 AM, after a comment
+             * that Apple's firmware sends the region then. The accessory
+             * log has the exchange, and GetTunerBand asks the remote
+             * which it took. */
+            {
+                int band = -1;
+                unsigned char mode = 0x00;
+
+                if ((inbuffer[5] >> 1) & 0x01) {
+                    /* Supports FM Europe/US Tuner 87.5 - 108.0 Mhz */
+                    band = 0x01;
+                } else if ((inbuffer[5] >> 3) & 0x01) {
+                    /* Supports FM Wide Tuner 76 - 108.0 Mhz */
+                    band = 0x03;
+                } else if ((inbuffer[5] >> 2) & 0x01) {
+                    /* Supports FM Japan Tuner 76 - 90.0 Mhz:
+                     * 100 kHz steps, 50 us */
+                    band = 0x02;
+                    mode = 0x41;
+                } else if ((inbuffer[5] >> 0) & 0x01) {
+                    /* Supports AM Tuner */
+                    band = 0x00;
+                }
+
+                acclog_note("tuner caps %02x %02x %02x %02x: band 0x%02x",
+                            inbuffer[2], inbuffer[3], inbuffer[4],
+                            inbuffer[5], band & 0xff);
+                if (band > 0x00) {
+                    /* apple firmware sends this before setting region */
+                    IAP_TX_INIT(0x07, 0x0E);
+                    IAP_TX_PUT(mode);
+                    iap_send_tx();
+                }
+                if (band >= 0x00) {
+                    /* SetTunerBand, then GetTunerBand */
+                    IAP_TX_INIT(0x07, 0x08);
+                    IAP_TX_PUT(band);
+                    iap_send_tx();
+                    IAP_TX_INIT(0x07, 0x06);
+                    iap_send_tx();
+                }
             }
 
             if ((inbuffer[2]  & 0x03) > 0) {
@@ -304,15 +315,20 @@ void iap_handlepkt_mode7(const unsigned int len, const unsigned char *inbuffer)
 
         /* case 07 ToIpod      RetTunerBand 3 bytes
          * Returns current band for Tuner. See 0x08 below
-         *
-         * Should/Can we do something with these?
          */
+        case 0x07:
+        {
+            /* the answer to GetTunerBand after SetTunerBand above */
+            CHECKLEN(3);
+            acclog_note("tuner: the remote's band is 0x%02x", inbuffer[2]);
+            break;
+        }
 
         /* case 08 ToAccessory SetTuneBand
-         *         Set Bit 0 for AM
-         *         Set Bit 1 for FM Europe/U S 87.5-108Mhz
-         *         Set Bit 2 for FM JApan 76.0-90.0Mhz
-         *         Set Bit 3 for FM Wide 76.0-108Mhz
+         *         0x00 AM
+         *         0x01 FM Europe/US 87.5-108Mhz
+         *         0x02 FM Japan 76.0-90.0Mhz
+         *         0x03 FM Wide 76.0-108Mhz
          *         Currently we send this after receiving capabilities
          *         on 0x02 above
          */
