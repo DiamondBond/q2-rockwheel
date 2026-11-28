@@ -1,3 +1,5 @@
+> **Shanling Q2:** this fork's `shanlingq2` branch runs RockWheel on the Shanling Q2 under [Q2 Pod](https://github.com/DiamondBond/q2-pod): install it from **Library › App Store › RockWheel** and start it from **Library › Apps**. The Q2's notes are in [tools/shanlingq2/README](tools/shanlingq2/README). Releases here are the Q2's; RockWheel for the iPod is [ssarkisy/RockWheel](https://github.com/ssarkisy/RockWheel), and the rest of this page is about the iPod.
+
 ![RockWheel 2.1 for iPod Video and iPod Photo](docs/images/banner-2.1.png)
 
 <a href="https://github.com/sponsors/ssarkisy"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sponsor-dark.svg"><img src="docs/images/sponsor-light.svg" alt="Sponsor" width="104" height="32"></picture></a> <a href="https://buymeacoffee.com/sarkisian"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/coffee-dark.svg"><img src="docs/images/coffee-light.svg" alt="Buy me a coffee" width="158" height="32"></picture></a>

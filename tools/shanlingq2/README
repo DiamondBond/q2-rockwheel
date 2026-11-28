@@ -2,8 +2,10 @@ Shanling Q2 (hosted) tools
 ==========================
 
 The Q2 runs Linux 5.15 on an Ingenic X2000 (MIPS32r2, nan2008, FP64) with
-glibc 2.28. Rockbox runs hosted from the card, /mnt/mmc/.rockbox/rockbox, in
-place of the stock player (/release/bin/demo). The stock rootfs has no adb,
+glibc 2.28. RockWheel runs hosted from the card, /mnt/mmc/.rockwheel/rockbox,
+in place of the stock player (/release/bin/demo). The port is q2-rockbox's
+(https://github.com/DiamondBond/q2-rockbox, branch shanlingq2), so what
+follows of Rockbox holds for RockWheel, in its own folder. The stock rootfs has no adb,
 telnet or ssh (only a getty on ttyS3), so the dev loader below is the way to
 run anything on the device.
 
@@ -28,27 +30,16 @@ V1.3R, so stock V1.32 flashes back over it.
 
 Installing a release
 --------------------
-1. Flash Q2 Pod V8.3 or later (https://github.com/DiamondBond/q2-pod/releases):
-   copy its update.tar to the card's root and flash it from System settings >
-   System Update > TF card update. This is done once. Without Q2 Pod, the dev
-   loader above (mkupdate.py) does the same for the stock OS.
-2. Unzip rockbox.zip from the releases page
-   (https://github.com/DiamondBond/q2-rockbox/releases) to the card's root,
-   giving /.rockbox. The card must be exFAT or FAT (stock mounts it so that
-   binaries on it run).
-3. On Q2 Pod 1.9.4 and later, Rockbox is a row on Library > Apps: pick it to
-   start Rockbox. System settings > Power > Boot to: Rockbox makes the Q2 start
-   in Rockbox at power-on; without that choice it starts in Q2 Pod. Q2 Pod V9.4
-   to 1.9.3 start Rockbox at power-on unless Boot to says Q2 Pod, and V8.5–V9.3
-   always start it when /.rockbox/rockbox is on the card.
+On Q2 Pod 1.9.4 or later (https://github.com/DiamondBond/q2-pod/releases),
+install RockWheel from Library > App Store, or unzip rockbox.zip from the
+releases page (https://github.com/DiamondBond/q2-rockwheel/releases) to the
+card's root, giving /.rockwheel beside Rockbox's /.rockbox. RockWheel is a row
+on Library > Apps: pick it to start RockWheel in Q2 Pod's place. Boot stock
+OS (the System menu), Turn Off, Return held as it starts, or any exit starts
+Q2 Pod again. Q2 Pod's Boot to row is Rockbox's: the Q2 powers on in Q2 Pod.
 
-To get back to Q2 Pod: Settings > System > Boot stock OS, or hold Return or
-Play/Pause at power-on. Q2 Pod runs for that session; the next power-on
-follows the saved Boot to choice. Starting without the
-card also gives Q2 Pod. Shutting down (hold Play) exits to Q2 Pod for that
-session and does not change that saved choice. For USB storage or a device
-poweroff, go to Q2 Pod first. Stock firmware V1.32 flashes back over the loader
-(V1.3R) to remove it.
+The screen is the iPod Video's 320x240, drawn in the middle of the Q2's
+375x320 with a black border (lcd-q2.c), as RockWheel's themes are made for it.
 
 Launcher contract (kept for the q2-pod boot hook)
 -------------------------------------------------
@@ -62,12 +53,11 @@ Reboot shortcut; system-hosted.c). Rockbox runs without demo's watchdog (checkap
 hciplayer (started by demo), so ALSA is free. A Rockbox that hangs keeps the
 stock UI away until the binary is removed with a card reader.
 
-Q2 Pod 1.9.4's Library > Apps row (and Home's Shortcut, set to Rockbox) also
-starts Rockbox after demo. The zip's .rockbox/q2app says takeover=1, so demo
-writes "rockbox" to /tmp/q2pod-takeover, stops its watchdog and hciplayer and
-kills itself; S90play runs .rockbox/q2-rockbox, which runs ./rockbox from that
-directory with its output in rockbox.log, then demo again. Q2 Pod V8.8 to 1.9.3
-do the same from Home's Shortcut with /tmp/q2pod-rockbox and ./rockbox.
+RockWheel starts only from Q2 Pod's Library > Apps row (or Home's Shortcut set
+to it). The zip's .rockwheel/q2app says takeover=1, so demo writes
+"rockwheel" to /tmp/q2pod-takeover, stops its watchdog and hciplayer and kills
+itself; S90play runs .rockwheel/q2-rockwheel, which runs ./rockbox from that
+directory with its output in rockbox.log, then demo again.
 
 Bluetooth
 ---------
@@ -261,7 +251,6 @@ Run from the repository root:
     python3 tools/shanlingq2/test_filter.py
     python3 tools/shanlingq2/test_doom.py
     python3 tools/shanlingq2/test_keytone.py
-    python3 tools/shanlingq2/test_keymap.py
     python3 tools/shanlingq2/test_launcher.py
     python3 tools/shanlingq2/test_volume_swap.py
     python3 tools/shanlingq2/test_device_volume.py
@@ -272,13 +261,6 @@ writer polls every 5 ms during playback and every 100 ms while stopped; the
 latter trades up to 100 ms of writer response for fewer idle wakeups. Playback
 startup still primes the PCM synchronously. Battery runtime and reconnect
 behaviour need checks on the Q2 itself.
-
-Doom controls
--------------
-Press both side buttons (Previous + Next) together to open or close the
-in-game menu. The Q2 has no iPod Hold switch. Press Return to cycle up to
-Quit Game, press the wheel centre to select it, then press it again to
-confirm and return to Rockbox.
 
 2.1 device integration refinements
 ----------------------------------
