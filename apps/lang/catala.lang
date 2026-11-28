@@ -12915,13 +12915,13 @@
 </phrase>
 <phrase>
   id: LANG_ABOUT_THEME
-  desc: the theme, in About
+  desc: deprecated
   user: core
   <source>
-    *: "Theme Based On"
+    *: ""
   </source>
   <dest>
-    *: "Tema basat en"
+    *: ""
   </dest>
   <voice>
     *: ""

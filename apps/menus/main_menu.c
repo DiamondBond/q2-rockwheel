@@ -726,8 +726,7 @@ static int show_info(void)
 /* What this iPod holds and is, one line for each, its name and then its value, as on
    a stock iPod. The Rockbox this is built on, from git describe of its upstream. */
 #define ABOUT_ROCKBOX   "4.0+ f3ffe789ef"
-#define ABOUT_THEME     "iClassic Square"
-#define ABOUT_LINES     14
+#define ABOUT_LINES     13
 #define ABOUT_LINE_SIZE 64
 static char about_lines[ABOUT_LINES][ABOUT_LINE_SIZE];
 static int about_count;
@@ -802,7 +801,6 @@ static void about_prepare(void)
 
     about_add("RockWheel", rbversion);
     about_add("Rockbox", ABOUT_ROCKBOX);
-    about_add(str(LANG_ABOUT_THEME), ABOUT_THEME);
 }
 
 static const char *about_get_name(int item, void *data, char *buffer, size_t size)
