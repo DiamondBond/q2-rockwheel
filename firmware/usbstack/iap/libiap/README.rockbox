@@ -22,6 +22,15 @@ yet:
   still being sent is answered after it (iap.c, hid.c)
 - swap_64() and unaligned stores fixed
 - RequestIPodName answers with the name in .rockbox/playername.txt
+- from upstream Rockbox (c9bc89e350, 98b37ff36f, e9ed290550, 8a675862ac,
+  8d431b8d0d, 1dee7a7b36): only the authentication bits of the identify
+  options looked at, a new identification at any time deciding the
+  transaction IDs again, a random authentication challenge
+  (iap_platform_get_random()), BadParameter for an unknown command before
+  authentication, output report ID 0x0F, send_busy cleared after a refused
+  send
+- iap_platform_log_packet(): each packet as it is received whole and as it
+  is sent, for Rockbox's accessory log
 
 libiap-sync.sh refuses to overwrite this directory while it differs from
 upstream at HEAD. To update libiap, port these changes onto the new

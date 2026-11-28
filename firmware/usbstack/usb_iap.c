@@ -337,6 +337,7 @@ static uint8_t         rx_ring[RX_RING_SIZE];
 static volatile size_t rx_head;
 static volatile size_t rx_tail;
 static uint8_t         rx_report[256]; /* usb_core.c's control data, at most */
+static volatile unsigned int rx_dropped; /* reports the full ring had no room for */
 
 static volatile bool sent_pending; /* the HID report sent */
 static volatile bool tick_pending; /* the 100 ms tick came */
@@ -476,6 +477,10 @@ static void worker_step(void) {
     if(worker_gen == 0 || !ctx_ok) {
         rx_tail = rx_head; /* no session to take them */
         return;
+    }
+    if(rx_dropped != 0) {
+        acclog_note("iap usb: %u reports dropped, the worker behind", rx_dropped);
+        rx_dropped = 0;
     }
 
     if(sent_pending) {
@@ -761,6 +766,7 @@ static bool control_request_if_class(struct usb_ctrlrequest* req, uint8_t* reqda
              * answered over iAP */
             if(!rx_push(reqdata, req->wLength)) {
                 ERROR("report dropped len=%u", req->wLength);
+                rx_dropped += 1;
             }
             iap_worker_wake();
             usb_core_control_response(USB_CONTROL_ACK, NULL, 0);

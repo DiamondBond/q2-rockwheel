@@ -1180,7 +1180,8 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
             const uint16_t req_count = swap_16(request->artwork_count);
             const uint16_t count     = req_count > 1 ? 1 : req_count;
             /* response span is not word-aligned: never store through a
-             * uint32_t pointer here (data abort on ARM7TDMI / PP502x) */
+             * uint32_t pointer here, which on the ARM7TDMI writes the
+             * aligned word around the address, over the response */
             uint8_t* offsets = iap_span_alloc(response_span, sizeof(uint32_t) * count);
             check_ret(offsets != NULL, -IAPAckStatus_ECommandFailed);
             memset(offsets, 0, sizeof(uint32_t) * count);
