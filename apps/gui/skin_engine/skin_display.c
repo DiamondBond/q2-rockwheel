@@ -198,17 +198,18 @@ static uint32_t skin_pixels(struct gui_wps *gwps, enum skinnable_screens skin,
                 return 0;
             }
         }
-        for (int y = 0; y < LCD_HEIGHT; y++)
+        /* in one run from its first word, the buffer's rows being one after
+           the other: the Q2's 375 px row is 750 bytes, so every other row
+           starts half a word in, and on its MIPS each of that row's loads
+           was a trap the kernel made good, some 29,000 a refresh */
+        const uint32_t *word = (const uint32_t *)FBADDR(0, 0);
+        for (size_t n = LCD_FBWIDTH * LCD_HEIGHT * sizeof(fb_data) / sizeof(*word);
+             n >= 4; n -= 4, word += 4)
         {
-            const uint32_t *word = (const uint32_t *)FBADDR(0, y);
-            for (size_t n = LCD_WIDTH * sizeof(fb_data) / sizeof(*word);
-                 n >= 4; n -= 4, word += 4)
-            {
-                h = (h ^ word[0]) * 16777619u;
-                h = (h ^ word[1]) * 16777619u;
-                h = (h ^ word[2]) * 16777619u;
-                h = (h ^ word[3]) * 16777619u;
-            }
+            h = (h ^ word[0]) * 16777619u;
+            h = (h ^ word[1]) * 16777619u;
+            h = (h ^ word[2]) * 16777619u;
+            h = (h ^ word[3]) * 16777619u;
         }
         return h;
     }
