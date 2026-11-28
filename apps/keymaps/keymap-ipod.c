@@ -415,7 +415,7 @@ static const struct button_mapping remote_button_context_quickscreen[]  = {
 
 static const struct button_mapping remote_button_context_yesno[]  = {
     { ACTION_YESNO_ACCEPT,          BUTTON_RC_SELECT,                  BUTTON_NONE },
-    /* on release, which the screen under it would take for play/pause */
+    /* on release, as Play acts in the lists */
     { ACTION_NONE,                BUTTON_RC_PLAY,                  BUTTON_NONE },
     { ACTION_STD_CANCEL,          BUTTON_RC_PLAY|BUTTON_REL,       BUTTON_RC_PLAY },
     LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_STD)
