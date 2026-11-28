@@ -320,6 +320,12 @@ static void set_prescaled_volume(void)
 #endif /* AUDIOHW_HAVE_LINEOUT */
 }
 
+#ifndef BOOTLOADER
+/* The volume as last set, and the codec's ceiling (sound_set_volume_ceiling()) */
+static int volume_set;
+static int volume_ceiling = SOUND_VOLUME_NO_CEILING;
+#endif
+
 void sound_set_volume(int value)
 {
     if (!audio_is_initialized)
@@ -337,11 +343,28 @@ void sound_set_volume(int value)
         value = global_settings.volume_limit;
 
     global_status.volume = value;
+    volume_set = value;
+    /* the codec alone under its ceiling, the volume as set */
+    if (value > volume_ceiling)
+        value = volume_ceiling;
 #endif
 
     sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, value);
     set_prescaled_volume();
 }
+
+#ifndef BOOTLOADER
+void sound_set_volume_ceiling(int ceiling)
+{
+    volume_ceiling = ceiling;
+    if (!audio_is_initialized)
+        return;
+    /* the volume as last set, under it now: a mute (iap_set_mute()) stays */
+    const int value = MIN(volume_set, ceiling);
+    sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, value);
+    set_prescaled_volume();
+}
+#endif
 
 void sound_set_eq_makeup(int tenth_db)
 {
