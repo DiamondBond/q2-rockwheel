@@ -757,8 +757,9 @@ sub buildzip {
     if(-e "$temp_dir/rocks/demos/pictureflow.rock") {
         copy("$ROOT/apps/plugins/bitmaps/native/pictureflow_emptyslide.136x136x16.bmp",
              "$temp_dir/rocks/demos/pictureflow_emptyslide.bmp");
-        # Dieter's, its windows' grille, light and dark (make_dieter_theme.py)
-        if ($depth >= 16) {
+        # Dieter's, its windows' grille, light and dark (make_dieter_theme.py);
+        # not the Shanling Q2's, which has Classic alone
+        if ($depth >= 16 && $modelname !~ /shanlingq2/) {
             copy("$ROOT/apps/plugins/bitmaps/native/pictureflow_emptyslide_dieter.136x136x16.bmp",
                  "$temp_dir/rocks/demos/pictureflow_emptyslide_dieter.bmp");
             copy("$ROOT/apps/plugins/bitmaps/native/pictureflow_emptyslide_dieter_dark.136x136x16.bmp",
