@@ -243,12 +243,27 @@ void bootstrap_context(void)
     /*
      * The new thread is now running: GREAT!
      * Now we just invoke its init function....
+     *
+     * First, as load_context does after its swap: the context saved by the
+     * switch here is done with. Left set, a thread that ended without a switch
+     * of its own (thread_exit saves none) had the switch from it save it over
+     * the thread that started it, and that thread, scheduled again, came back
+     * to the dead one at the end of thread_exit_final, for good
      */
+    target_context = NULL;
     thread_entry();
     DEBUGF("thread left\n");
-    free_thread_buf(t);
-    thread_exit();
+    thread_exit(); /* which gives t back (THREAD_EXIT_FREE) */
 }
+
+/* Called by thread_exit_final: the buffer given back however the thread ends.
+ * Only a return to bootstrap_context gave it back, so each thread that called
+ * thread_exit() itself kept its own (RockWheel's album covers start a reader
+ * thread each time there are some to read), and with none left,
+ * alloc_thread_buf gave out one past the array. Unused from here on: the
+ * switch from an exiting thread saves nothing (thread_exit sets running to
+ * NULL) */
+#define THREAD_EXIT_FREE(thread) free_thread_buf((thread)->context.uc)
 
 static inline void set_context(struct ctx *c)
 {

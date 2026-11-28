@@ -1380,6 +1380,9 @@ void thread_exit_final(struct thread_entry *current)
     UNLOCK_THREAD(current);
     corelock_unlock(&current->waiter_cl);
 
+#ifdef THREAD_EXIT_FREE
+    THREAD_EXIT_FREE(current); /* the context its backend keeps for it */
+#endif
     thread_free(current);
 
     switch_thread();
