@@ -791,7 +791,8 @@ static void script_poll(void)
     sim_thread_lock(me);
 #else
     /* sigaltstack threads, configure's choice where it can: the kernel's
-       threads take turns on this one, and have no lock to give up */
+       threads take turns on this one, and have no lock to give up. The
+       kernel's sleep (thread-common.c), not libc's: one tick */
     sleep(1);
 #endif
 }
