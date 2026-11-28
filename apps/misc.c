@@ -72,6 +72,7 @@
 #include "open_plugin.h"
 #include "drive_info.h"
 #include "health_log.h"
+#include "acclog.h"
 #include "free_space.h"
 #include "statusbar-skinned.h"
 
@@ -392,6 +393,7 @@ static void system_flush(void)
     codec_cop_note_counts();
 #endif
     health_flush();
+    acclog_flush();
     call_storage_idle_notifys(true); /*doesnt work on usb and shutdown from ata thread */
 }
 

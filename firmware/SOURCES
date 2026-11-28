@@ -340,6 +340,10 @@ common/vuprintf.c
 common/zip.c
 common/adler32.c
 common/inflate.c
+#if !defined(BOOTLOADER) \
+    && (defined(IPOD_ACCESSORY_PROTOCOL) || defined(USB_ENABLE_IAP))
+common/acclog.c
+#endif
 
 /* Standard library */
 #if (CONFIG_PLATFORM & PLATFORM_NATIVE) || defined(HAVE_ROCKBOX_C_LIBRARY)
