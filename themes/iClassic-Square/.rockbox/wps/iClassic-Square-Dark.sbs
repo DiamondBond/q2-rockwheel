@@ -177,7 +177,7 @@ s%al%?cs<||%?Rp<%Sx(Recording)>|%?tp<%Sx(FM Radio)>|%Sx(Playlist)>
 %Vl(panetext,163,187,154,14,2)%Vf(ebeced)
 # the radio playing, beside another row
 %Vl(radio,163,158,154,24,1)%Vf(ebeced)
-%ac%tf Mhz
+%ac%tf MHz
 %Vl(radio,163,187,154,14,2)%Vf(ebeced)
 %t(6)%s%ac%?Tn<%Tn|%?ty<%ty|%?tt<Tuned|tune>>>;%t(6)%ac%?Tn<%Tn|%?ty<%ty|%?tt<Tuned|tune>>>
 %Vl(radio,163,203,154,14,2)%Vf(ebeced)
