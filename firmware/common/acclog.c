@@ -68,10 +68,16 @@ static unsigned int dropped;      /* records overwritten since the flush */
 static uint32_t dropped_from, dropped_to;
 static unsigned int lost;   /* records that came while a flush wrote */
 static bool flushing;
-/* An accessory sent a packet since the last flush: without one, the notes
-   and the iPod's own packets, as a probe of a dock that turned out empty,
-   are dropped at the flush rather than written */
-static bool spoke;
+/* An accessory sent a packet since the last flush, or was heard
+   (acclog_mark()): without one, the notes and the iPod's own packets, as a
+   probe of a dock that turned out empty, are dropped at the flush rather
+   than written */
+static volatile bool spoke;
+
+void acclog_mark(void)
+{
+    spoke = true;
+}
 
 /* The last record, whose repeats are counted on it: at pos, in the head
    below LOG_HEAD, else in the tail at pos - LOG_HEAD */

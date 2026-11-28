@@ -26,9 +26,9 @@
    iPod answered, kept in a static buffer in RAM and written to
    ROCKBOX_DIR "/accessory.log" only as the computer connects over USB or at
    power off, never while it is in use. Nothing is written unless an
-   accessory sent a packet since the last time: the iPod's own packets and
-   notes alone are dropped then. For someone whose accessory misbehaves to
-   send. */
+   accessory sent a packet since the last time, or was heard
+   (acclog_mark()): the iPod's own packets and notes alone are dropped then.
+   For someone whose accessory misbehaves to send. */
 
 #if !defined(BOOTLOADER) \
     && (defined(IPOD_ACCESSORY_PROTOCOL) || defined(USB_ENABLE_IAP))
@@ -55,6 +55,11 @@ void acclog_packet(int direction, int source, const void *data, size_t len);
    Allocates nothing, touches no file. */
 void acclog_note(const char *fmt, ...) ATTRIBUTE_PRINTF(1, 2);
 
+/* An accessory was heard, though nothing it sent made a packet, as frames
+   with a bad checksum: the next flush writes, as for a packet. From any
+   thread of the CPU or an interrupt handler. */
+void acclog_mark(void);
+
 /* What came since the last time, written if an accessory sent a packet in
    that time, else dropped: from system_flush(), so as USB connects and at
    power off; not during use */
@@ -66,6 +71,9 @@ static inline void acclog_packet(int direction, int source,
     (void)direction; (void)source; (void)data; (void)len;
 }
 #define acclog_note(...) do { } while (0)
+static inline void acclog_mark(void)
+{
+}
 static inline void acclog_flush(void)
 {
 }
