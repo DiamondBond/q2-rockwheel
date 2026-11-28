@@ -1161,6 +1161,12 @@ bool iap_resume_playlist_pending(void)
     if (resume_load_state == RESUME_POSTED ||
         resume_load_state == RESUME_LOADING)
         return true;
+    /* Once the boot is over with the list loaded, or nothing to load, it is
+     * done for this boot, as after a load: a later Updating Library, while
+     * the gate is closed, doesn't hold queries again */
+    if (resume_load_state == RESUME_IDLE && root_menu_playlist_ready()
+        && !resume_playlist_wanted())
+        resume_load_state = RESUME_DONE;
     return resume_load_state == RESUME_IDLE && resume_playlist_maybe_wanted();
 }
 
