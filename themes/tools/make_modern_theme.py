@@ -369,7 +369,7 @@ SBS = """\
 # no title; the pane has the screen's whole height
 %?LW<%VI(wide)%Vd(bar)%Vd(rule){wideline}|%VI(half)%Vd(barh)%Vd(ruleh){halfline}>
 # the pane by the row selected: Settings, Photos, or the music, which Extras has too
-%?LW<|%?LS<%Vd(pane)%Vd(ring)%Vd(about)|{music}|%Vd(pane)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|{music}>>
+%?LW<|%?LS<%Vd(pane)%Vd(ring)%Vd(about)|{music}|%Vd(pane)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(pane)%Vd(radiopane)|{music}>>
 # the cover fills the pane, nothing over it: Finder's 240 px frame, its middle
 # {pane_w} columns. It is drawn from {cover_cut} columns before the pane, which are the
 # menu's and its bar's, drawn after it
@@ -445,7 +445,7 @@ SBS_PHOTO = """\
 %?LW<%VI(wide)%Vd(bar)%Vd(rule){wideline}|%VI(half)%Vd(barh)%Vd(ruleh){halfline}>
 # the pane by the row selected: Settings, Photos, or the music, which Extras
 # has too
-%?LW<|%?LS<%Vd(pane)%Vd(ring)%Vd(about)|{music}|%Vd(pane)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|{music}>>
+%?LW<|%?LS<%Vd(pane)%Vd(ring)%Vd(about)|{music}|%Vd(pane)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(pane)%Vd(radiopane)|{music}>>
 # the music: the song's cover, or the note and under it the library's count
 # or the track. The cover fills the pane, nothing over it, as on the Video: Finder's {cover}
 # px, its middle {pane_w} columns. It is drawn from {cover_cut} columns before the pane,
@@ -968,13 +968,25 @@ def fms(dark):
         radio_vps=radio_vps))
 
 
+
+def radio_pane():
+    """the main menu's pane on the Radio row, in Modern's fonts and colours"""
+    if W == 320:
+        fonts, vps = radio_layout.themed_pane("video", SPLIT, W - SPLIT,
+                                              (6, "53-Inter-Letters.fnt,160"), 3, 5, 4,
+                                              "INK", "SMALL", "PANE")
+    else:
+        fonts, vps = radio_layout.themed_pane("photo", W - PANE, PANE, 1, 3, 2, 3,
+                                              "INK", "SMALL", "PANE")
+    return "\n".join(t for t in (fonts, vps) if t) + "\n"
+
 def main():
     for layout in LAYOUTS:
         use(layout)
         os.makedirs(OUT, exist_ok=True)
         for (name, colours), reflect in zip(COLOURS.items(), REFLECTS):
             colours = dict(colours, REFLECT=reflect)
-            for ext, text in (("sbs", radio_layout.play_glyph_radio(sbs())), ("wps", wps()),
+            for ext, text in (("sbs", radio_layout.play_glyph_radio(sbs()) + radio_pane()), ("wps", wps()),
                               ("fms", fms(name.endswith("-Dark")))):
                 for role, value in colours.items():
                     text = text.replace("(%s)" % role, "(%s)" % value)

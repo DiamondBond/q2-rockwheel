@@ -205,3 +205,42 @@ def card_top(theme, screen):
     s = SCREENS[screen]
     under = {"Modern": (24, 16), "Neo": (21, 16), "Dieter": (21, 17)}[theme]
     return under[0 if screen == "video" else 1] + s["CARD_GAP"] - (1 if screen == "photo" else 0)
+
+
+def themed_pane(screen, pane_x, pane_w, big_font, mhz_font, station_font, text_font,
+                ink, grey, ground, inset=2):
+    """The main menu's pane on the Radio row, as Classic's in the theme's own
+    fonts and colours (role names, which the theme's script fills in): the
+    frequency large, "MHz", the station and its RDS text, each in the middle
+    of its box, which the firmware draws into "radiopane" over the pane's
+    ground, past its edge by inset (apps/radio/radio_skin.c). big_font: a
+    font's number, with (number, file) the line that loads it first.
+    Returns (font lines, viewports)."""
+    fonts = ""
+    if isinstance(big_font, tuple):
+        fonts = "%%Fl(%d,%s)" % big_font
+        big_font = big_font[0]
+    if screen == "video":
+        top, rows = 30, (62, 117, 152, 172)
+        heights = (53, 18, 17, 15)
+    else:
+        top, rows = 20, (46, 70, 108, 125)
+        heights = (20, 15, 15, 15)
+    x, w = pane_x + inset, pane_w - inset
+    vps = [
+        "# Radio selected (with the Radio Remote attached): the frequency, \"MHz\", the",
+        "# station and its text over the pane, which the firmware draws into radiopane",
+        "# (apps/radio/radio_skin.c), each line in the middle of its viewport's box",
+        "%%Vl(radiopane,%d,%d,%d,%d,-)%%Vb(%s)" % (x, top, w, s_h(screen) - top, ground),
+    ]
+    for label, y, h, font, colour in (("panefreq", rows[0], heights[0], big_font, ink),
+                                      ("paneunit", rows[1], heights[1], mhz_font, grey),
+                                      ("panestation", rows[2], heights[2], station_font, ink),
+                                      ("panetext", rows[3], heights[3], text_font, grey)):
+        vps.append("%%Vl(%s,%d,%d,%d,%d,%s)%%Vf(%s)" % (label, x, y, w, h, font, colour))
+    return fonts, "\n".join(vps)
+
+
+def s_h(screen):
+    return SCREENS[screen]["H"]
+

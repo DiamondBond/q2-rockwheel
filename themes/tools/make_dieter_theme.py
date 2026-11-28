@@ -1733,7 +1733,7 @@ SBS = """\
 {images}
 %?LW<%VI(wide){wide}|%VI(half){half}>
 # the pane by the row selected: Settings' disk, Photos' collage, or the music
-%?LW<|%?LS<%Vd(floor)%Vd(ring)%Vd(about)|{music}|%Vd(floor)%?nP<%Vd(collage)%Vd(photocount)|%Vd(grille)%Vd(photocaption)>|{music}>>
+%?LW<|%?LS<%Vd(floor)%Vd(ring)%Vd(about)|{music}|%Vd(floor)%?nP<%Vd(collage)%Vd(photocount)|%Vd(grille)%Vd(photocaption)>|%Vd(floor)%Vd(radiopane)|{music}>>
 # the cover fills the pane, Finder's {cover_size} px frame, its middle {pane_w}
 # columns
 %Cl(0,0,{cover_size},{cover_size},c,c)
@@ -2319,6 +2319,19 @@ def cover_flow_slides():
                     cv, 0, 0)
 
 
+
+def radio_pane():
+    """the main menu's pane on the Radio row, in Dieter's fonts and colours:
+    on its floor, past the wall's shadow"""
+    if L is VIDEO:
+        fonts, vps = radio_layout.themed_pane("video", 160, 160,
+                                              (4, "53-Inter-Letters.fnt,160"), 3, 3, 2,
+                                              "INK", "SECOND", "PANE", inset=4)
+    else:
+        fonts, vps = radio_layout.themed_pane("photo", 110, 110, 1, 2, 3, 2,
+                                              "INK", "SECOND", "PANE", inset=4)
+    return "\n".join(t for t in (fonts, vps) if t) + "\n"
+
 def main():
     header()
     cover_flow_slides()
@@ -2336,7 +2349,7 @@ def main():
             size = small_lamp_size()
             SIZES["Small Lamps"] = (size, size, 1)
             look_pictures(look, p)
-            texts = {"sbs": radio_layout.play_glyph_radio(sbs()), "wps": wps(),
+            texts = {"sbs": radio_layout.play_glyph_radio(sbs()) + radio_pane(), "wps": wps(),
                      "fms": fms(look.endswith("-Dark"))}
             colours = {
                 "INK": hex565(p["INK"]), "SECOND": hex565(p["SECOND"]),
