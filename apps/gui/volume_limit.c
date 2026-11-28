@@ -36,6 +36,7 @@
 #include "ui_theme.h"
 #include "wheel_policy.h"
 #include "wps.h"
+#include "usb.h"
 #include "skin_engine/skin_engine.h"
 #include "menus/exported_menus.h"
 
@@ -45,7 +46,9 @@
    limit. The wheel moves the triangle a step of the limit's (volume_steps,
    5% of the bar each) at a time, Play plays or pauses to listen, Select sets
    it, Menu leaves it as it was. The right end is no limit: there is no Off.
-   No combination lock. */
+   No combination lock. The setting changes only as Select keeps it: until
+   then the limit chosen is heard as a cap on the volume alone, which comes
+   off for whatever writes the volume meanwhile (system_event()). */
 
 #ifdef UI_220X176
 #define TEXT_MARGIN   10
@@ -285,22 +288,72 @@ static void draw(void)
     display->set_viewport(last);
 }
 
-/* The limit at volume_steps[index], at once: the volume heard is its user's,
+/* The limit at volume_steps[index] heard at once: the volume is its user's
    capped by it, so that a lower limit is heard as it is chosen and a higher
-   one brings the volume back up to its user's at the most, never past it */
-static void apply(int index)
+   one brings the volume back up to its user's at the most, never past it.
+   The setting itself stays as it was, which caps the volume as well */
+static void preview(int index)
 {
     /* set meanwhile elsewhere, as by a remote's buttons */
     if (global_status.volume != left_volume)
         user_volume = global_status.volume;
     limit = index;
-    global_settings.volume_limit = volume_steps[index];
-    if (MIN(user_volume, global_settings.volume_limit) != global_status.volume)
+    const int volume = MIN(user_volume, volume_steps[index]);
+    if (volume != global_status.volume)
     {
-        global_status.volume = user_volume;
-        setvol(); /* which the limit caps (sound_set_volume()) */
+        global_status.volume = volume;
+        setvol();
     }
     left_volume = global_status.volume;
+}
+
+/* the volume as its user has it again, as Menu leaves */
+static void restore(void)
+{
+    if (global_status.volume != left_volume)
+        user_volume = global_status.volume;
+    if (global_status.volume != user_volume)
+    {
+        global_status.volume = user_volume;
+        setvol();
+    }
+    left_volume = global_status.volume;
+}
+
+/* A system event, handed on. Those that write the volume (a power-off, a
+   reboot, the sleep's flush, USB) see its user's, the cap taken off for them
+   and put back after, the sound as it is meanwhile: what is written is never
+   a limit being chosen. True if it ends the screen, as USB does */
+static bool system_event(int action)
+{
+    switch (action)
+    {
+        case SYS_POWEROFF:
+        case SYS_REBOOT:
+        case SYS_USB_CONNECTED:
+#ifdef HAVE_IDLE_SLEEP
+        case SYS_SLEEP_FLUSH:
+#endif
+#ifdef HAVE_USB_ASK
+        case SYS_USB_CHARGE_HOST:
+#endif
+            break;
+        default:
+            return default_event_handler(action) == SYS_USB_CONNECTED;
+    }
+    if (global_status.volume != left_volume)
+        user_volume = global_status.volume;
+    const int capped = global_status.volume;
+    global_status.volume = user_volume;
+    if (default_event_handler(action) == SYS_USB_CONNECTED)
+    {
+        /* it ends as by Menu: the sound as the volume is */
+        setvol();
+        left_volume = global_status.volume;
+        return true;
+    }
+    global_status.volume = capped;
+    return false;
 }
 
 /* a step of the wheel, up or down: false if it was at the end already */
@@ -309,7 +362,7 @@ static bool step(int steps)
     const int index = MAX(MIN(limit - steps, VOLUME_STEPS - 1), 0);
     if (index == limit)
         return false;
-    apply(index);
+    preview(index);
     return true;
 }
 
@@ -326,12 +379,10 @@ static int index_of(int volume)
 
 void volume_limit_screen(void)
 {
-    const int old_index = index_of(global_settings.volume_limit);
+    /* a limit of a dB off the table, as an old config.cfg may have, at its
+       step, which it is once one is set here */
+    limit = index_of(global_settings.volume_limit);
     user_volume = left_volume = global_status.volume;
-    limit = old_index;
-    /* a limit of a dB off the table, as an old config.cfg may have, is its
-       step from here on */
-    global_settings.volume_limit = volume_steps[limit];
 
     const bool was_wide = menu_wide();
     if (!was_wide)
@@ -391,27 +442,26 @@ void volume_limit_screen(void)
                 break;
             case ACTION_NONE:
                 /* the volume set meanwhile elsewhere, as by a remote's
-                   buttons: the fill shows it, and it is its user's */
+                   buttons: its user's, capped as chosen, the fill showing it */
                 if (global_status.volume != left_volume)
                 {
-                    user_volume = left_volume = global_status.volume;
+                    preview(limit);
                     dirty = true;
                 }
                 break;
             default:
-                if (default_event_handler(action) == SYS_USB_CONNECTED)
-                    done = true;
+                done = system_event(action);
                 break;
         }
     }
 
     if (!set)
+        restore();
+    else if (volume_steps[limit] != global_settings.volume_limit)
     {
-        /* as it was, and the volume as its user had it */
-        apply(old_index);
-    }
-    else if (limit != old_index)
+        global_settings.volume_limit = volume_steps[limit];
         settings_save();
+    }
     viewportmanager_theme_undo(SCREEN_MAIN, false);
     pop_current_activity();
     if (!was_wide)
