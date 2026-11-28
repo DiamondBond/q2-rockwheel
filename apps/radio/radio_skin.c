@@ -36,6 +36,8 @@
 #include "misc.h"
 #endif
 #include "skin_engine/wps_internals.h"
+#include "skin_engine/skin_display.h"
+#include "string-extra.h"
 #include <string.h>
 #include "lcd.h"
 #include "presets.h"
@@ -333,11 +335,19 @@ static void pane_line(struct screen *display, struct wps_data *data,
         return;
     struct viewport *vp = (struct viewport *)pane;
     const int font = vp->font;
+    char fitted[72];
     int w;
     vp->font = line->vp.font;
     display->getstringsize(text, &w, NULL);
+    if (w > line->vp.width)
+    {
+        /* one wider than its box ended with an ellipsis, not mid-word */
+        skin_fit_with_ellipsis(fitted, strlcpy(fitted, text, sizeof fitted),
+                               sizeof fitted, vp->font, line->vp.width);
+        text = fitted;
+        display->getstringsize(text, &w, NULL);
+    }
     display->set_foreground(line->vp.fg_pattern);
-    /* one wider than its box from the box's start, its end cut off */
     put_ltr(display, vp, line->vp.x - vp->x + MAX(0, (line->vp.width - w) / 2),
             line->vp.y - vp->y, text);
     vp->font = font;
