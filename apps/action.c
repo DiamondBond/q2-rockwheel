@@ -1573,7 +1573,9 @@ int get_action_statuscode(int *button)
         *button = action_last.button;
     }
 
-    if (has_flag(action_last.button, BUTTON_REMOTE))
+    /* any of the remote's buttons: on the iPod BUTTON_REMOTE is a mask of
+       several, which has_flag() would need all of */
+    if (action_last.button & BUTTON_REMOTE)
     {
         ret |= ACTION_REMOTE;
     }
