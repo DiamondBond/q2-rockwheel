@@ -103,6 +103,7 @@ screen_access.c
 gui/icon.c
 gui/list.c
 gui/transition.c
+gui/brightness_strip.c
 gui/line.c
 gui/cover_caution.c
 gui/ui_theme.c

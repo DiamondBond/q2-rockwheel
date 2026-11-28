@@ -43,6 +43,7 @@
 #include "talk.h"
 #include "onplay.h"
 #include "transition.h"
+#include "brightness_strip.h"
 #include "root_menu.h"
 #include "filetypes.h"
 #include "fileop.h"
@@ -1689,10 +1690,12 @@ MENUITEM_FUNCTION_DYNTEXT(wps_cover_colours_item, MENU_EXITAFTERTHISMENU,
 #endif
 
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
+/* back to Now Playing, the brightness strip over it at its foot, as Select
+   and Menu together open it there */
 static int wps_set_brightness(void)
 {
-    do_setting_from_menu(&brightness_item, NULL);
-    return 0;
+    brightness_strip_ask();
+    return GO_TO_WPS;
 }
 
 static char *brightness_item_name(int selected_item, void *data,
@@ -1704,8 +1707,7 @@ static char *brightness_item_name(int selected_item, void *data,
     return buffer;
 }
 
-MENUITEM_FUNCTION_DYNTEXT(wps_brightness_item,
-                          MENU_EXITAFTERTHISMENU|MENU_FUNC_OPENS_SCREEN,
+MENUITEM_FUNCTION_DYNTEXT(wps_brightness_item, MENU_FUNC_CHECK_RETVAL,
                           wps_set_brightness, brightness_item_name,
                           NULL, NULL, NULL, Icon_NOICON);
 #endif
@@ -1760,8 +1762,12 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
            onplaymenu_callback, Icon_Audio,
            /* no rating, bookmarks or cuesheet: the rating is a view of the
               WPS, as on a stock iPod; the configurable items are off by
-              default. Up Next first, a Select away. */
+              default. Up Next first, a Select away; the brightness under
+              it, the screen's own. */
            &wps_view_cur_playlist_item,
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+           &wps_brightness_item,
+#endif
 #ifdef HAVE_TAGCACHE
            &cover_flow_item, &go_to_artist_item, &go_to_album_item,
 #endif
@@ -1780,9 +1786,6 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
            &wps_group_settings,
            /* the two that change with the headphones first */
            &wps_volume_limit_item, &ipod_eq_menu, &wps_sound_check_item,
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-           &wps_brightness_item,
-#endif
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
            &wps_cover_colours_item,
 #endif

@@ -55,6 +55,20 @@ bool skin_photos_panel_put(const fb_data *pixels, int width, int height);
    draw itself (Quick Scroll's key, line.c): NULL if the skin has none such.
    Its data moves with the skin's memory: take it again each time it is drawn */
 const struct bitmap *skin_image(const char *label);
+#if LCD_DEPTH >= 16
+/* The status bar skin's backdrop, the lists', as loaded: the status line's
+   rows at its top; NULL for none */
+const fb_data *skin_status_backdrop(void);
+#endif
+/* Now Playing's volume bar (%pv) drawn as its skin has it from x, y of the
+   screen, width wide, its first rows rows, filled fill columns: its fill
+   picture, then its track, its own picture or Now Playing's backdrop where
+   the bar stands. Narrower than its picture, each half of it is that end of
+   the picture. False, nothing drawn, if Now Playing has none so wide (Dieter's
+   volume is a knob): the brightness strip and slider (brightness_strip.c) */
+bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill);
+/* the rows of that bar, its picture's height; 0 for none so wide */
+int skin_volume_bar_rows(int width);
 
 /* Do a update_type update of the skinned screen */
 void skin_update(enum skinnable_screens skin, enum screen_type screen,

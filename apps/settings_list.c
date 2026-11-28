@@ -1810,6 +1810,9 @@ const struct settings_list settings[] = {
                 DEFAULT_BRIGHTNESS_SETTING, "brightness",UNIT_INT,
                 MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING, 1,
                 NULL, NULL, backlight_set_brightness),
+    /* Select and Menu together: the brightness strip (brightness_strip.h) */
+    OFFON_SETTING(0, brightness_shortcut, LANG_BRIGHTNESS_SHORTCUT, false,
+                  "brightness shortcut", NULL),
 #endif
     OFFON_SETTING(0, dark_theme, LANG_DARK_THEME, false, "dark theme", dark_theme_changed),
     OFFON_SETTING(0, night_mode, LANG_NIGHT_MODE, false, "night mode", night_mode_changed),

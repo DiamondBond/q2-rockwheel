@@ -1212,6 +1212,12 @@ struct user_settings
        (lcd_set_tint()); 0 off, at first, then Low, Medium, High: WARM_* */
     int warm_screen;
 #endif
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    /* Settings > Brightness Shortcut: Select and Menu pressed together open
+       the brightness strip over the screen (brightness_strip.h); off at
+       first */
+    bool brightness_shortcut;
+#endif
 };
 
 /* the times the hint of where Sort By is shows at most (sort_by_hints) */

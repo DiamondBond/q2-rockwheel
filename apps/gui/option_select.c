@@ -36,6 +36,7 @@
 #include "quickscreen.h"
 #include "gui/ui_theme.h"
 #include "night_mode.h"
+#include "brightness_strip.h"
 
 /* HASFLAG compares value to flags returns true if set, false otherwise */
 #define HASFLAG(settings_list, flag) ((settings_list->flags & (flag)) == (flag))
@@ -610,6 +611,12 @@ bool option_screen(const struct settings_list *setting,
     bool allow_wrap = (!HASFLAG(setting, F_NO_WRAP));
     bool cb_on_select_only = HASFLAG(setting, F_CB_ON_SELECT_ONLY);
     bool cb_on_changed = HASFLAG(setting, F_CB_ONLY_IF_CHANGED);
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    /* not a list of its values: the stock slider */
+    if (setting->setting == &global_settings.brightness)
+        return brightness_slider_screen();
+#endif
 
     int var_type = setting->flags&F_T_MASK;
     void (*function)(int) = NULL;

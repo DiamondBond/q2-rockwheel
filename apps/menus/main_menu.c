@@ -918,6 +918,12 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #endif
           &ipod_keyclick_menu);
 
+/* Display's row beside Brightness */
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+MENUITEM_SETTING(brightness_shortcut_item, &global_settings.brightness_shortcut,
+                 NULL);
+#endif
+
 /* About, then sections: the music's settings with the sleep timer, which
    stops it; the screen's; the menus' rows; and the system's at the end:
    General, Car, the clock, the language, Legal, Rebuild Synced Covers,
@@ -945,7 +951,7 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &backlight_timeout,
 #endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
-        &brightness_item,
+        &brightness_item, &brightness_shortcut_item,
 #endif
         &night_row, &appearance_menu,
         &settings_group_menus,

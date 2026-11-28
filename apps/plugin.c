@@ -1015,6 +1015,8 @@ static int plugin_buffer_handle;
 static size_t plugin_buffer_size;
 
 static bool plugin_running;
+/* and is a game, of the games' folder (plugin_load()) */
+static bool plugin_game;
 
 static bool keep_screen;
 
@@ -1033,6 +1035,11 @@ void plugin_load_to_wps_unshown(void)
 bool plugin_is_running(void)
 {
     return plugin_running;
+}
+
+bool plugin_is_game(void)
+{
+    return plugin_running && plugin_game;
 }
 
 /* As many times as the buffer was handed out or a plugin loaded into it: one
@@ -1215,7 +1222,6 @@ int plugin_load(const char* plugin, const void* parameter)
 
     plugin_check_open_close__enter();
 
-#ifdef HAVE_WHEEL_ACCELERATION
     /* a game: one of the games' folder, as Extras > Games opens them. Cover
        Flow, Photos, the text viewers, Credits, the Pitch screen, Extras'
        clock, calendar and stopwatch and the rest are not, and turn as the
@@ -1227,6 +1233,8 @@ int plugin_load(const char* plugin, const void* parameter)
 #endif
     const bool game = !strncmp(game_path, PLUGIN_GAMES_DIR "/",
                                sizeof(PLUGIN_GAMES_DIR "/") - 1);
+    plugin_game = game;
+#ifdef HAVE_WHEEL_ACCELERATION
     /* a game turns the wheel with a button held, as the steps went before
        (wheel_policy.h) */
     const bool press_quiet = button_wheel_is_press_quiet();

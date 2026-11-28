@@ -49,6 +49,7 @@
 #include "viewport.h"
 #endif
 #include "transition.h"
+#include "brightness_strip.h"
 #include "wps.h"
 #include "plugin.h"
 
@@ -1265,6 +1266,62 @@ static inline void remote_volume(action_cur_t *cur)
 #endif
 }
 
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+/* Whether the screen takes a press of this itself: its context, or one it
+   goes on to, has it for an action (not for ACTION_NONE, which says it does
+   nothing there), whatever the button before */
+static bool press_taken(const action_cur_t *cur, int button)
+{
+    int context = cur->context & ~ALLOW_SOFTLOCK;
+    /* a chain goes through a few contexts at most */
+    for (int depth = 0; depth < 8 && context != (int)CONTEXT_STOPSEARCHING; depth++)
+    {
+        const struct button_mapping *items =
+            (context & CONTEXT_PLUGIN) && cur->get_context_map
+            ? cur->get_context_map(context) : get_context_mapping(context);
+        if (!items)
+            return false;
+        int i = 0;
+        for (; items[i].button_code != BUTTON_NONE; i++)
+        {
+            if (items[i].button_code == button)
+                return items[i].action_code != ACTION_NONE;
+        }
+        context = items[i].action_code == ACTION_NONE ? CONTEXT_STD
+                                                      : items[i].action_code;
+    }
+    return false;
+}
+
+/* Select and Menu pressed together, with Settings > Brightness Shortcut on:
+   the brightness strip, as the press of the second. Not in a game, whose
+   buttons are all its own, nor where Select's press or Menu's, or the two
+   together, act at once, as the keyboard's, a yes/no's, the radio's and the
+   clock's do: the first would have acted before the second came. Nor as a
+   list that loads asks whether to stop (the screen isn't there yet), nor
+   while a slide is to come. Elsewhere Select and Menu act as they are let
+   go, and the press of either alone goes on as ever, at once */
+static bool brightness_chord(const action_cur_t *cur)
+{
+    return cur->button == (BUTTON_SELECT | BUTTON_MENU)
+        && global_settings.brightness_shortcut
+        && !asking_abort && !transition_active() && !plugin_is_game()
+        && !press_taken(cur, BUTTON_SELECT) && !press_taken(cur, BUTTON_MENU)
+        && !press_taken(cur, BUTTON_SELECT | BUTTON_MENU);
+}
+
+/* the strip gone, every button up: as if none had been pressed */
+static int brightness_strip_done(action_last_t *last, int ret)
+{
+    last->action = ACTION_NONE;
+    last->button = BUTTON_NONE | BUTTON_REL;
+    last->wait_for_release = false;
+    last->repeated = false;
+    last->tick = current_tick;
+    return no_click(ret);
+}
+#endif
+
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
     send_event(GUI_EVENT_ACTIONUPDATE, NULL);
@@ -1299,11 +1356,23 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     if (dark_return_due(cur->context))
         return no_click(ACTION_TREE_WPS);
 
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    /* Now Playing's menu's Brightness, as Now Playing shows again */
+    if (!asking_abort && !transition_active()
+        && brightness_strip_due((cur->context & ~ALLOW_SOFTLOCK) == CONTEXT_WPS))
+        return brightness_strip_done(last, brightness_strip_run(0));
+#endif
+
     /*if button = none/special; returns immediately*/
     if (action_poll_button(last, cur))
     {
         return no_click(cur->button);
     }
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    if (brightness_chord(cur))
+        return brightness_strip_done(last, brightness_strip_run(cur->button));
+#endif
 
     update_screen_has_lock(last, cur);
 

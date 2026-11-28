@@ -136,6 +136,14 @@ const struct bitmap *skin_image(const char *label)
     return &img->bm;
 }
 
+#if LCD_DEPTH >= 16
+const fb_data *skin_status_backdrop(void)
+{
+    struct wps_data *data = skin_get_gwps(CUSTOM_STATUSBAR, SCREEN_MAIN)->data;
+    return data->wps_loaded ? skin_backdrop_buffer(data->backdrop_id) : NULL;
+}
+#endif
+
 /* update a skinned screen, update_type is WPS_REFRESH_* values.
  * Usually it should only be WPS_REFRESH_NON_STATIC
  * A full update will be done if required (skin_do_full_update() == true)
@@ -1008,6 +1016,240 @@ static bool draw_accent_bar(struct gui_wps *gwps, struct gui_img *img, int x, in
 #else
     (void)gwps; (void)img; (void)x; (void)y; (void)width; (void)height;
     (void)items; (void)max_shown; (void)flags;
+    return false;
+#endif
+}
+
+#if LCD_DEPTH >= 16
+/* Now Playing's volume bar (%pv), where its skin has one: the first in its
+   viewports' lines, conditional ones too, and the viewport it stands in */
+static struct progressbar *volume_bar_in(char *buf, struct skin_element *e)
+{
+    for (; e; e = SKINOFFSETTOPTR(buf, e->next))
+    {
+        if (e->type == TAG)
+        {
+            struct wps_token *token = SKINOFFSETTOPTR(buf, e->data);
+            if (token && token->type == SKIN_TOKEN_VOLUMEBAR)
+                return SKINOFFSETTOPTR(buf, token->value.data);
+        }
+        OFFSETTYPE(struct skin_element *) *kids = SKINOFFSETTOPTR(buf, e->children);
+        for (int i = 0; kids && i < e->children_count; i++)
+        {
+            struct progressbar *pb = volume_bar_in(buf, SKINOFFSETTOPTR(buf, kids[i]));
+            if (pb)
+                return pb;
+        }
+    }
+    return NULL;
+}
+
+static struct progressbar *volume_bar(struct wps_data *data, char *buf,
+                                      struct skin_viewport **svp)
+{
+    for (struct skin_element *vp = SKINOFFSETTOPTR(buf, data->tree); vp;
+         vp = SKINOFFSETTOPTR(buf, vp->next))
+    {
+        OFFSETTYPE(struct skin_element *) *kids = SKINOFFSETTOPTR(buf, vp->children);
+        for (int i = 0; kids && i < vp->children_count; i++)
+        {
+            struct progressbar *pb = volume_bar_in(buf, SKINOFFSETTOPTR(buf, kids[i]));
+            if (pb)
+            {
+                *svp = SKINOFFSETTOPTR(buf, vp->data);
+                return *svp ? pb : NULL;
+            }
+        }
+    }
+    return NULL;
+}
+
+/* a picture's loaded data, NULL for none or one of one colour's bits */
+static const struct bitmap *loaded_bitmap(char *buf, OFFSETTYPE(struct gui_img *) offset)
+{
+    struct gui_img *img = SKINOFFSETTOPTR(buf, offset);
+    if (!img || !img->loaded || img->buflib_handle <= 0 || img->bm.format == FORMAT_MONO)
+        return NULL;
+    img->bm.data = core_get_data(img->buflib_handle);
+    return &img->bm;
+}
+
+/* A bar narrower than its picture: the picture's two ends, each half of the
+   bar, as a shorter bar's track is above. Of the bar's columns from..to,
+   those of each half, in the picture's columns and the bar's */
+struct bar_run { int src, dst, width; };
+static int bar_runs(int pic_width, int width, int from, int to, struct bar_run run[2])
+{
+    const int half = width / 2;
+    int n = 0;
+    if (from < MIN(to, half))
+        run[n++] = (struct bar_run){ from, from, MIN(to, half) - from };
+    from = MAX(from, half);
+    if (from < to)
+        run[n++] = (struct bar_run){ pic_width - (width - from), from, to - from };
+    return n;
+}
+
+/* the bar's parts, if it can be drawn width wide */
+struct volume_bar_parts
+{
+    char *buf;
+    struct progressbar *pb;
+    const struct bitmap *bm, *track;
+    const fb_data *backdrop;
+    int x, y, rows;
+};
+
+static bool volume_bar_parts(struct volume_bar_parts *p, int width)
+{
+    struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    struct skin_viewport *svp;
+    p->buf = data->wps_loaded ? get_skin_buffer(data) : NULL;
+    p->pb = p->buf ? volume_bar(data, p->buf, &svp) : NULL;
+    p->bm = p->pb && !p->pb->nobar ? loaded_bitmap(p->buf, p->pb->image) : NULL;
+    if (!p->bm || p->bm->width < width || width < 2)
+        return false;
+    p->track = loaded_bitmap(p->buf, p->pb->backdrop);
+    if (p->track && p->track->width < width)
+        return false;
+    /* the track in Now Playing's backdrop where its bar stands, as Classic's */
+    p->backdrop = p->track ? NULL : skin_backdrop_buffer(data->backdrop_id);
+    p->x = svp->vp.x + p->pb->x;
+    p->y = svp->vp.y + MAX(p->pb->y, 0);
+    p->rows = p->bm->height;
+    if (p->track)
+        p->rows = MIN(p->rows, p->track->height);
+    else if (!p->backdrop || p->x < 0 || p->x + p->bm->width > LCD_WIDTH
+             || p->y < 0 || p->y + p->rows > LCD_HEIGHT)
+        return false;
+    return true;
+}
+#endif
+
+int skin_volume_bar_rows(int width)
+{
+#if LCD_DEPTH >= 16
+    struct volume_bar_parts p;
+    return volume_bar_parts(&p, width) ? p.rows : 0;
+#else
+    (void)width;
+    return 0;
+#endif
+}
+
+bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill)
+{
+#if LCD_DEPTH >= 16
+    struct volume_bar_parts p;
+    if (!volume_bar_parts(&p, width))
+        return false;
+    char *buf = p.buf;
+    const struct progressbar *pb = p.pb;
+    const struct bitmap *bm = p.bm, *track = p.track;
+    const fb_data *backdrop = p.backdrop;
+    const int bar_x = p.x, bar_y = p.y;
+    rows = MIN(rows, p.rows);
+    fill = MAX(MIN(fill, width), 0);
+
+    struct screen *display = &screens[SCREEN_MAIN];
+    struct viewport *last = display->set_viewport(NULL);
+    const unsigned old_fg = display->get_foreground();
+    struct bar_run run[2];
+    int n;
+
+    /* the track, after the fill */
+    n = bar_runs(track ? track->width : bm->width, width, fill, width, run);
+    for (int i = 0; i < n; i++)
+    {
+        if (!track)
+        {
+            for (int r = 0; r < rows; r++)
+                memcpy(FBADDR(x + run[i].dst, y + r),
+                       backdrop + (bar_y + r) * LCD_WIDTH + bar_x + run[i].src,
+                       run[i].width * sizeof(fb_data));
+            continue;
+        }
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+        /* one colour, its shape in its alpha: in its tone, as the bar's */
+        if (track->alpha_offset > 0)
+        {
+            const fb_data *pixels = (const fb_data *)track->data;
+            const unsigned plain = FB_UNPACK_SCALAR_LCD(
+                pixels[track->height / 2 * track->width + track->width / 2]);
+            const unsigned toned = ui_theme_surface(plain);
+            if (toned != plain)
+            {
+                display->set_foreground(toned);
+                display->set_drawmode(DRMODE_FG);
+                lcd_alpha_bitmap_part(track->data + track->alpha_offset, run[i].src, 0,
+                                      ALIGN_UP(track->width, 2), x + run[i].dst, y,
+                                      run[i].width, rows);
+                display->set_drawmode(DRMODE_SOLID);
+                continue;
+            }
+        }
+#endif
+        display->bmp_part(track, run[i].src, 0, x + run[i].dst, y, run[i].width, rows);
+    }
+
+    /* the fill: in Classic's colour if it takes it, a theme's tone's grey if
+       the picture is of one colour, else as it is */
+    const struct gui_img *img = SKINOFFSETTOPTR(buf, pb->image);
+    const bool accent = img->accent && ui_theme_accent_shown();
+    unsigned flat = 0;
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    if (bm->alpha_offset > 0 && ui_theme_current()->cover_tone)
+    {
+        const fb_data *pixels = (const fb_data *)bm->data;
+        const unsigned plain = FB_UNPACK_SCALAR_LCD(
+            pixels[bm->height / 2 * bm->width + bm->width / 2]);
+        flat = ui_theme_skin_text(plain);
+        if (flat == plain)
+            flat = 0;
+    }
+#endif
+    n = bar_runs(bm->width, width, 0, fill, run);
+    for (int i = 0; i < n; i++)
+    {
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+        if (flat)
+        {
+            display->set_foreground(flat);
+            display->set_drawmode(DRMODE_FG);
+            lcd_alpha_bitmap_part(bm->data + bm->alpha_offset, run[i].src, 0,
+                                  ALIGN_UP(bm->width, 2), x + run[i].dst, y,
+                                  run[i].width, rows);
+            display->set_drawmode(DRMODE_SOLID);
+            continue;
+        }
+#endif
+        display->bmp_part(bm, run[i].src, 0, x + run[i].dst, y, run[i].width, rows);
+        /* Classic's bar, of no alpha: its colours in the framebuffer
+           turned to Classic's colour, a run of one colour at a time */
+        if (accent && bm->alpha_offset == 0)
+        {
+            for (int r = 0; r < rows; r++)
+            {
+                fb_data *px = FBADDR(x + run[i].dst, y + r);
+                fb_data from = 0, to = 0;
+                for (int c = 0; c < run[i].width; c++)
+                {
+                    if (c == 0 || px[c] != from)
+                    {
+                        from = px[c];
+                        to = FB_SCALARPACK(ui_theme_accent(FB_UNPACK_SCALAR_LCD(from),
+                                                           false));
+                    }
+                    px[c] = to;
+                }
+            }
+        }
+    }
+    display->set_foreground(old_fg);
+    display->set_viewport(last);
+    return true;
+#else
+    (void)x; (void)y; (void)width; (void)rows; (void)fill;
     return false;
 #endif
 }

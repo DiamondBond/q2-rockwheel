@@ -193,7 +193,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * too: a plugin takes its words by their numbers, and one built with another
  * list showed other phrases, or read past the end of it. So is the database's
  * count of tags: a tag added moves the numbers of the virtual ones after it. */
-#define PLUGIN_API_REVISION 97
+#define PLUGIN_API_REVISION 98
 #define PLUGIN_API_VERSION ((unsigned short)(0x8000 | ((PLUGIN_API_REVISION * 4099u \
     + sizeof(struct plugin_api) * 3u + sizeof(struct user_settings) * 5u \
     + sizeof(struct mp3entry) * 7u + sizeof(struct gui_synclist) * 11u \
@@ -1283,6 +1283,9 @@ extern unsigned char plugin_end_addr[];
 int plugin_load(const char* plugin, const void* parameter);
 /* while a plugin's code runs, its menus too */
 bool plugin_is_running(void);
+/* and it is a game, one of the games' folder: its buttons all its own, Select
+   and Menu together too (the brightness strip, action.c) */
+bool plugin_is_game(void);
 /* the next plugin_load() leaves the screen as it is until the plugin draws its
    own, as over Now Playing: for one opened at once after Now Playing, which is
    still on the screen, the screen drawn since not shown (root_menu.c's

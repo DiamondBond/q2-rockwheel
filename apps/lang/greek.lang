@@ -23995,3 +23995,37 @@
     radio: "Αφαιρέθηκε από τα αγαπημένα"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_BRIGHTNESS_SHORTCUT
+  desc: in Settings, under Display, the row after Brightness, Off or On: with it on, Select and Menu pressed together open a strip at the foot of any screen whose wheel sets the brightness; short, as Off or On goes beside it on the same row
+  user: core
+  <source>
+    *: none
+    backlight_brightness: "Brightness Shortcut"
+  </source>
+  <dest>
+    *: none
+    backlight_brightness: "Γρήγορο φως"
+  </dest>
+  <voice>
+    *: none
+    backlight_brightness: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_BRIGHTNESS_SHORTCUT
+  desc: the hint in the band under Settings while Brightness Shortcut is selected, in three lines at most: Select and Menu, the iPod buttons, keep their names
+  user: core
+  <source>
+    *: none
+    backlight_brightness: "Press Select and Menu together to set the brightness from any screen."
+  </source>
+  <dest>
+    *: none
+    backlight_brightness: "Πατήστε μαζί Select και Menu για να ρυθμίσετε τη φωτεινότητα από οποιαδήποτε οθόνη."
+  </dest>
+  <voice>
+    *: none
+    backlight_brightness: ""
+  </voice>
+</phrase>

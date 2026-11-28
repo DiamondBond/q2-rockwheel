@@ -221,6 +221,11 @@ void transition_wait(long ticks)
         lcd_hold_updates(ticks);
 }
 
+fb_data *transition_spare(void)
+{
+    return pending || sliding ? NULL : old_pic;
+}
+
 void transition_cancel(void)
 {
     if (!pending)
