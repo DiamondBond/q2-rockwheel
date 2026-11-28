@@ -370,14 +370,15 @@ static bool is_group_row(const struct menu_item_ex *menu, int row)
 }
 
 /* the row of an item, or of the next one shown if it isn't, as Radio when
-   the remote goes: the selection stays where it was, not at the top */
+   the remote goes: the selection stays where it was; with none after it, as
+   Now Playing gone from the main menu's foot, the first row */
 static int find_menu_selection(int selected)
 {
     int i;
     for (i=0; i< current_subitems_count; i++)
         if (current_subitems[i] >= selected)
             return i;
-    return current_subitems_count > 0 ? current_subitems_count - 1 : 0;
+    return 0;
 }
 /* A setting's name on its row. On the iPod photo the two settings of the
    sleep have a shorter one where a language's leaves their values no room
