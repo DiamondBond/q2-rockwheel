@@ -41,6 +41,7 @@
 #include "usb.h"
 #include "skin_engine/skin_engine.h"
 #include "menus/exported_menus.h"
+#include "volume_limit.h"
 
 /* Settings > Volume Limit as a stock 5G has it (the 2.2.0 mockups' sheet 5
    v2): bold text in the middle of the upper half, Now Playing's volume bar
@@ -86,16 +87,6 @@
 #define BODY_ROWS     14
 #define MAX_LINES     6
 
-/* the row: the bar, its speakers, the triangle under it */
-struct row {
-    int x, y, width, rows;
-    bool plain;
-    const struct bitmap *speaker[2];
-    int speaker_x[2], speaker_y[2];
-    int top, bottom;     /* all of it, in the screen's rows */
-    int triangle;        /* the triangle's width, its rows half of it */
-};
-
 static struct viewport vp;
 static int limit;        /* the triangle's place, a step of the limit's: 1 to
                             VOLUME_LIMIT_NONE, the right end (misc.h) */
@@ -110,8 +101,8 @@ static bool classic(void)
 }
 
 /* the row as Now Playing has it: its bar there, its speakers ("v" and "V")
-   at its ends; Classic's wider, Dieter's a plain bar */
-static void make_row(struct row *r)
+   at its ends; Classic's wider, Dieter's a plain bar (volume_limit.h) */
+void volume_limit_row(struct volume_limit_row *r)
 {
     int np_x, np_width;
     memset(r, 0, sizeof(*r));
@@ -157,7 +148,7 @@ static void make_row(struct row *r)
 
 /* the triangle's colour: Classic's blue, or its user's colour, as Settings'
    values have it; another theme's bar's fill's, Dieter's signal */
-static unsigned triangle_colour(const struct row *r)
+static unsigned triangle_colour(const struct volume_limit_row *r)
 {
     unsigned colour;
     if (classic())
@@ -167,11 +158,26 @@ static unsigned triangle_colour(const struct row *r)
     return ui_colour(UI_COLOUR_SIGNAL);
 }
 
+/* the bar, Now Playing's, or a plain one in the theme's colours: Dieter's
+   signal for its fill. In the whole screen's coordinates */
+void volume_limit_bar(const struct volume_limit_row *r, int fill)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    if (r->plain || !skin_volume_bar_draw(r->x, r->y, r->width, r->rows, fill))
+    {
+        display->set_drawmode(DRMODE_SOLID);
+        display->set_foreground(ui_colour(UI_COLOUR_SIGNAL));
+        display->fillrect(r->x, r->y, fill, r->rows);
+        display->set_foreground(ui_colour(UI_COLOUR_RING_TRACK));
+        display->fillrect(r->x + fill, r->y, r->width - fill, r->rows);
+    }
+}
+
 /* the row, made now, over its rows of the screen's width, cleared first:
    its pictures are in the skin's memory, which moves, taken again for it */
-static void draw_row(struct row *r)
+static void draw_row(struct volume_limit_row *r)
 {
-    make_row(r);
+    volume_limit_row(r);
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(&vp);
     display->set_drawmode(DRMODE_SOLID | DRMODE_INVERSEVID);
@@ -185,14 +191,7 @@ static void draw_row(struct row *r)
        most, also from a step above it of the same volume */
     seen_volume = global_status.volume;
     const int share = MIN(skin_volume_share(), limit * 10);
-    const int fill = (share * r->width + 500) / 1000;
-    if (r->plain || !skin_volume_bar_draw(r->x, r->y, r->width, r->rows, fill))
-    {
-        display->set_foreground(ui_colour(UI_COLOUR_SIGNAL));
-        display->fillrect(r->x, r->y, fill, r->rows);
-        display->set_foreground(ui_colour(UI_COLOUR_RING_TRACK));
-        display->fillrect(r->x + fill, r->y, r->width - fill, r->rows);
-    }
+    volume_limit_bar(r, (share * r->width + 500) / 1000);
     for (int i = 0; i < 2; i++)
     {
         const struct bitmap *bm = r->speaker[i];
@@ -216,7 +215,7 @@ static void draw_row(struct row *r)
    display */
 static void update_row(void)
 {
-    struct row r;
+    struct volume_limit_row r;
     draw_row(&r);
     screens[SCREEN_MAIN].update_rect(0, r.top, LCD_WIDTH, r.bottom - r.top);
 }
@@ -264,23 +263,18 @@ static int wrap(const char *text, int width, int font,
     return n;
 }
 
-/* the screen whole: the text, then the row, put on the display at once */
-static void draw(void)
+/* the text in vp, which is set (volume_limit.h): in the middle of the room
+   above the row, a little higher */
+void volume_limit_text(const struct viewport *vp, const char *text,
+                       const struct volume_limit_row *r)
 {
     struct screen *display = &screens[SCREEN_MAIN];
-    struct viewport *last = display->set_viewport(&vp);
-    display->clear_viewport();
-
-    struct row r;
-    make_row(&r);
-    const int font = vp.font;
+    const int font = vp->font;
     const int line_h = font_get(font)->height;
     const char *line[MAX_LINES];
     int len[MAX_LINES];
-    const int n = wrap(str(LANG_VOLUME_LIMIT_PROMPT), vp.width - 2 * TEXT_MARGIN,
-                       font, line, len);
-    /* in the middle of the room above the row, a little higher */
-    const int room = r.top - vp.y;
+    const int n = wrap(text, vp->width - 2 * TEXT_MARGIN, font, line, len);
+    const int room = r->top - vp->y;
     int y = MAX((room - n * line_h) / 2 - TEXT_RAISE, 0);
     display->set_drawmode(DRMODE_FG);
     display->set_foreground(ui_colour(UI_COLOUR_TEXT));
@@ -292,9 +286,21 @@ static void draw(void)
         buf[l] = '\0';
         int w, h;
         font_getstringsize((const unsigned char *)buf, &w, &h, font);
-        display->putsxy((vp.width - w) / 2, y, buf);
+        display->putsxy((vp->width - w) / 2, y, buf);
     }
     display->set_drawmode(DRMODE_SOLID);
+}
+
+/* the screen whole: the text, then the row, put on the display at once */
+static void draw(void)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    struct viewport *last = display->set_viewport(&vp);
+    display->clear_viewport();
+
+    struct volume_limit_row r;
+    volume_limit_row(&r);
+    volume_limit_text(&vp, str(LANG_VOLUME_LIMIT_PROMPT), &r);
     /* made again: the text's drawing may have waited on the disk for its
        glyphs, and the skin's memory moved meanwhile */
     draw_row(&r);

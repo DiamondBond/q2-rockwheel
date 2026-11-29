@@ -55,10 +55,11 @@ void brightness_strip_ask(void);
 /* that asked for and due: on Now Playing (wps); once */
 bool brightness_strip_due(bool wps);
 
-/* Settings > Brightness: the stock slider screen, the bar between the two
-   suns in the middle of the screen, no number. The wheel sets it at once;
-   Select or Menu leaves with it so, held Menu for the main menu. True if
-   USB was connected meanwhile, as option_screen() */
+/* Settings > Brightness: a slider screen laid out as Volume Limit's, its
+   text over the bar in Volume Limit's row, the suns at its speakers' places,
+   no number. The wheel sets it at once; Select or Menu leaves with it so,
+   held Menu for the main menu. True if USB was connected meanwhile, as
+   option_screen() */
 bool brightness_slider_screen(void);
 /* while it shows: Select and Menu together don't open the strip over it */
 bool brightness_slider_shows(void);

@@ -21855,3 +21855,17 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_BRIGHTNESS_PROMPT
+  desc: Settings > Brightness, in bold over the brightness bar as Volume Limit's text is over its bar, in at most three lines: turning the wheel sets the brightness at once, and Select (the centre button) leaves with it set. Name the button Select in Latin letters, as LANG_HINT_BRIGHTNESS_SHORTCUT does
+  user: core
+  <source>
+    *: "Choose a brightness and press Select to continue."
+  </source>
+  <dest>
+    *: "Hautatu distira bat eta sakatu Select jarraitzeko."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>

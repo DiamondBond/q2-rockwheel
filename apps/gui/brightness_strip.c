@@ -41,15 +41,16 @@
 #include "skin_engine/menu_cover.h"
 #include "brightness_strip.h"
 #include "brightness_glyphs.h"
+#include "volume_limit.h"
 
 extern void lcd_alpha_bitmap_part(const unsigned char *src, int src_x,
                                   int src_y, int stride, int x, int y,
                                   int width, int height);
 
-/* The places, as the 2.2.0 mockups have them (sheets 5 v2 and 10): the
-   strip where the mini player is to dock, a hairline over it; the bar in
-   the middle of the screen, Now Playing's own on the Video, as wide as the
-   photo's; the suns so far from it */
+/* The strip's places, as the 2.2.0 mockups have them (sheet 10): where the
+   mini player is to dock, a hairline over it; the bar in the middle, Now
+   Playing's own on the Video, as wide as the photo's; the suns so far from
+   it. The slider screen is laid out as Volume Limit's (slider_draw()) */
 #ifdef UI_220X176
 #define STRIP_ROWS 20
 #define BAR_WIDTH  140
@@ -83,30 +84,31 @@ static bool classic(void)
     return global_settings.ui_theme == UI_THEME_CLASSIC;
 }
 
-/* the bar's fill for a brightness: its share of the most, as the volume's
+/* a bar's fill for the brightness: its share of the most, as the volume's
    bar, so that the least still shows a little */
-static int bar_fill(int value)
+static int bar_fill(int width)
 {
-    return (value * BAR_WIDTH + MAX_BRIGHTNESS_SETTING / 2) / MAX_BRIGHTNESS_SETTING;
+    return (global_settings.brightness * width + MAX_BRIGHTNESS_SETTING / 2)
+           / MAX_BRIGHTNESS_SETTING;
 }
 
-/* the bar's rows: Now Playing's volume bar's, as many as its body on the
-   strip, else the plain one's */
-static int bar_rows(bool strip)
+/* the strip's bar's rows: Now Playing's volume bar's body, or the plain
+   one's */
+static int bar_rows(void)
 {
     const int rows = skin_volume_bar_rows(BAR_WIDTH);
     if (rows <= 0)
         return PLAIN_ROWS;
-    return strip ? MIN(rows, BODY_ROWS) : rows;
+    return MIN(rows, BODY_ROWS);
 }
 
-/* The bar from y, with the brightness's fill: Now Playing's volume bar, or a
-   plain one in the theme's colours, Dieter's signal for its fill. On the
-   strip, Classic's in a hairline, so that its light track holds on the
-   status line's grey */
-static void draw_bar(int y, int rows, bool strip)
+/* The strip's bar from y, with the brightness's fill: Now Playing's volume
+   bar, or a plain one in the theme's colours, Dieter's signal for its fill.
+   Classic's in a hairline, so that its light track holds on the status
+   line's grey */
+static void draw_bar(int y, int rows)
 {
-    const int fill = bar_fill(global_settings.brightness);
+    const int fill = bar_fill(BAR_WIDTH);
     struct screen *display = &screens[SCREEN_MAIN];
     if (!skin_volume_bar_draw(BAR_X, y, BAR_WIDTH, rows, fill))
     {
@@ -117,7 +119,7 @@ static void draw_bar(int y, int rows, bool strip)
         display->fillrect(BAR_X + fill, y, BAR_WIDTH - fill, rows);
         return;
     }
-    if (strip && classic())
+    if (classic())
     {
         display->set_drawmode(DRMODE_SOLID);
         display->set_foreground(global_settings.dark_theme
@@ -150,7 +152,8 @@ static void draw_sun(const unsigned char *alpha, int size, int x, int y)
     lcd_set_drawmode(DRMODE_SOLID);
 }
 
-/* both, beside the bar from y, rows high: in the middle of its height */
+/* both, beside the strip's bar from y, rows high: in the middle of its
+   height */
 static void draw_suns(int y, int rows)
 {
     const int small = BRIGHTNESS_SUN_SMALL, large = BRIGHTNESS_SUN_LARGE;
@@ -200,10 +203,10 @@ static void draw_ground(void)
 static void strip_draw(void)
 {
     const unsigned fg = lcd_get_foreground();
-    const int rows = bar_rows(true);
+    const int rows = bar_rows();
     const int y = STRIP_TOP + (STRIP_ROWS - rows) / 2;
     draw_ground();
-    draw_bar(y, rows, true);
+    draw_bar(y, rows);
     draw_suns(y, rows);
     lcd_set_foreground(fg);
     lcd_set_drawmode(DRMODE_SOLID);
@@ -388,19 +391,53 @@ bool brightness_strip_due(bool wps)
     return true;
 }
 
-/* the slider screen in its viewport under the status line, whole */
+/* The suns on the slider screen, where Volume Limit's speakers stand:
+   beside its bar, the small one's right edge on the left speaker's and the
+   large one's left edge on the right one's, both on the left speaker's
+   middle; where Now Playing has its speaker under the bar (Modern) or none
+   (Dieter's plain bar), under the bar's ends, in the middle of the rows
+   between the bar and the screen's foot */
+static void row_suns(const struct volume_limit_row *r)
+{
+    const int small = BRIGHTNESS_SUN_SMALL, large = BRIGHTNESS_SUN_LARGE;
+    const struct bitmap *left = r->speaker[0];
+    int small_x, large_x, twice_middle;
+    if (!r->plain && left && r->speaker_y[0] < r->y + MIN(r->rows, BODY_ROWS))
+    {
+        const int left_end = r->speaker_x[0] + left->width;
+        small_x = left_end - small;
+        large_x = r->speaker[1] ? r->speaker_x[1] : r->x + r->width + r->x - left_end;
+        twice_middle = 2 * r->speaker_y[0] + left->height;
+    }
+    else
+    {
+        small_x = r->x;
+        large_x = r->x + r->width - large;
+        twice_middle = r->y + r->rows + LCD_HEIGHT;
+    }
+    draw_sun(brightness_sun_small_alpha, small, small_x, (twice_middle - small) / 2);
+    draw_sun(brightness_sun_large_alpha, large, large_x, (twice_middle - large) / 2);
+}
+
+/* The slider screen in its viewport under the status line, whole, laid
+   out as Volume Limit's (the owner, 2026-11-29; volume_limit.h): its text
+   over the row, the bar in Volume Limit's place filled to the brightness,
+   the suns at its speakers' places */
 static void slider_draw(struct viewport *vp)
 {
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(vp);
     display->clear_viewport();
+    struct volume_limit_row r;
+    volume_limit_row(&r);
+    volume_limit_text(vp, str(LANG_BRIGHTNESS_PROMPT), &r);
+    /* made again: the text's drawing may have waited on the disk for its
+       glyphs, and the skin's memory moved meanwhile */
+    volume_limit_row(&r);
     display->set_viewport(NULL);
     const unsigned fg = lcd_get_foreground();
-    const int rows = bar_rows(false);
-    /* a little above the middle, as stock's */
-    const int y = vp->y + (vp->height - rows) * 7 / 16;
-    draw_bar(y, rows, false);
-    draw_suns(y, rows);
+    volume_limit_bar(&r, bar_fill(r.width));
+    row_suns(&r);
     lcd_set_foreground(fg);
     lcd_set_drawmode(DRMODE_SOLID);
     display->set_viewport(vp);
@@ -443,6 +480,9 @@ bool brightness_slider_screen(void)
     push_current_activity(ACTIVITY_OPTIONSELECT);
     sb_set_persistent_title(str(LANG_BRIGHTNESS), Icon_NOICON, SCREEN_MAIN);
     viewportmanager_theme_enable(SCREEN_MAIN, true, &vp);
+    /* the text centred and the bar left to right in every language, as
+       Volume Limit's */
+    vp.flags &= ~VP_FLAG_ALIGNMENT_MASK;
     slider_shows = true;
 
     bool done = false, redraw = true;
