@@ -296,9 +296,10 @@ int list_pinned_row(const struct gui_synclist *list, int start)
 
 /* A group's or a section's name in Classic: the status line's ground
    (approved mockup 8a), its rows over its hairline as its skin's backdrop
-   has them, drawn out to the bar's height less two, between a hairline of
-   the bar's own over and under them (UI_CLASSIC_BAR_LINE); none over it at
-   the list's top, under the status line's hairline or Search's rule. Each
+   has them, drawn out between a hairline of the bar's own over and under
+   them (UI_CLASSIC_BAR_LINE): over the bar's height less two, or less one
+   at the list's top, where none is over it, under the status line's
+   hairline or Search's rule, and the first row is drawn twice. Each
    row from the dither of 8 columns no glyph is over, which the brightness
    strip takes too (brightness_strip.c). In the dark look the dark one's.
    Without that backdrop, or under a status skin or a backdrop not
