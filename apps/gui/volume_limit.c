@@ -23,6 +23,7 @@
 #include "font.h"
 #include "rbunicode.h"
 #include "action.h"
+#include "radio.h"
 #include "audio.h"
 #include "sound.h"
 #include "settings.h"
@@ -409,8 +410,13 @@ void volume_limit_screen(void)
                 done = true;
                 break;
             case ACTION_LIST_PLAYPAUSE:
-                /* to listen while choosing: what is loaded plays or pauses */
-                if (audio_status() & AUDIO_STATUS_PLAY)
+                /* to listen while choosing: what is loaded plays or pauses;
+                   a remote's Play with the radio on, the radio, in place, as
+                   in the lists (list.c) */
+                if ((get_action_statuscode(NULL) & ACTION_REMOTE)
+                    && radio_play_pause())
+                    do_sbs_update_callback(0, NULL);
+                else if (audio_status() & AUDIO_STATUS_PLAY)
                 {
                     wps_do_playpause(false);
                     do_sbs_update_callback(0, NULL);

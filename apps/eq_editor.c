@@ -24,6 +24,7 @@
 #include "font.h"
 #include "button.h"
 #include "action.h"
+#include "radio.h"
 #include "settings.h"
 #include "lang.h"
 #include "language.h"
@@ -990,7 +991,12 @@ int eq_editor(bool sought)
                 break;
             }
             case ACTION_LIST_PLAYPAUSE:
-                if (audio_status() & AUDIO_STATUS_PLAY)
+                /* a remote's Play with the radio on: the radio paused or
+                   played on in place, as in the lists (list.c) */
+                if ((get_action_statuscode(NULL) & ACTION_REMOTE)
+                    && radio_play_pause())
+                    do_sbs_update_callback(0, NULL);
+                else if (audio_status() & AUDIO_STATUS_PLAY)
                 {
                     wps_do_playpause(false);
                     do_sbs_update_callback(0, NULL);
