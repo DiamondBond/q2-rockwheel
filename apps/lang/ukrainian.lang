@@ -23364,7 +23364,7 @@
   </source>
   <dest>
     *: none
-    ipodcolor: "Ємність батареї"
+    ipodcolor: "Батарея"
   </dest>
   <voice>
     *: none
