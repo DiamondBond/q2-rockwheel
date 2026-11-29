@@ -166,6 +166,9 @@ static const struct {
 #ifdef HAVE_CROSSFADE
     { &global_settings.crossfade, LANG_HINT_CROSSFADE },
 #endif
+#ifdef HAVE_PITCHCONTROL
+    { &global_settings.music_pitch, LANG_HINT_MUSIC_PITCH },
+#endif
 #ifdef HAVE_TAGCACHE
     { &global_settings.album_artists, LANG_HINT_ARTISTS_IN_ALBUMS },
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)

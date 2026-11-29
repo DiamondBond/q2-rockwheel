@@ -1018,13 +1018,32 @@ static int32_t getlang_sound_check(int value, int unit)
 static void podcast_speed_changed(int value)
 {
     (void)value;
-    audio_speech_speed_changed(1);
+    audio_rate_changed(1);
 }
 
 static void audiobook_speed_changed(int value)
 {
     (void)value;
-    audio_speech_speed_changed(2);
+    audio_rate_changed(2);
+}
+
+static void music_pitch_changed(int value)
+{
+    (void)value;
+    audio_rate_changed(0);
+}
+
+/* "Normal", "85%" */
+static const char *formatter_music_pitch(char *buffer, size_t buffer_size,
+                                         int val, const char *unit)
+{
+    (void)unit;
+    return music_pitch_name(val, buffer, buffer_size);
+}
+
+static int32_t getlang_music_pitch(int value, int unit)
+{
+    return value == 100 ? LANG_AUDIOBOOK_NORMAL : TALK_ID(value, unit);
 }
 #endif
 
@@ -3147,6 +3166,13 @@ const struct settings_list settings[] = {
                    ID2P(LANG_SPEED_075), ID2P(LANG_AUDIOBOOK_NORMAL),
                    ID2P(LANG_SPEED_125), ID2P(LANG_SPEED_150),
                    ID2P(LANG_SPEED_175), ID2P(LANG_SPEED_200)),
+    /* Settings > Playback > Pitch: music's speed and pitch together, in per
+       cent, chosen in its list with Select (or in Now Playing's view of it,
+       wps.c) and heard at once */
+    INT_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED, music_pitch,
+                LANG_MUSIC_PITCH, 100, "music pitch", UNIT_PERCENT,
+                MUSIC_PITCH_MIN, MUSIC_PITCH_MAX, 1, formatter_music_pitch,
+                getlang_music_pitch, music_pitch_changed),
 #endif
    CUSTOM_SETTING(0, root_menu_customized,
                   LANG_ROCKBOX_TITLE, /* lang string here is never actually used */

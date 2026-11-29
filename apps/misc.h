@@ -320,6 +320,13 @@ int *speech_speed_setting(int kind);
 int speech_speed_count(int kind);
 int speech_speed_percent(int kind, int value);
 const char *speech_speed_name(int percent, bool as_number);
+/* Music's Pitch, speed and pitch together, in per cent from MUSIC_PITCH_MIN
+   to MUSIC_PITCH_MAX (music_pitch); and a value's name: "Normal" for 100,
+   else "85%", in buf */
+#define MUSIC_PITCH_MIN 50
+#define MUSIC_PITCH_MAX 200
+int music_pitch_percent(void);
+const char *music_pitch_name(int percent, char *buf, size_t size);
 #endif
 
 void push_current_activity(enum current_activity screen);

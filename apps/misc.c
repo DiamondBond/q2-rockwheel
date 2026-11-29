@@ -1482,6 +1482,19 @@ const char *speech_speed_name(int percent, bool as_number)
         return str(LANG_AUDIOBOOK_NORMAL);
     return str(names[MAX(0, MIN((percent - 75) / 25, (int)ARRAYLEN(names) - 1))]);
 }
+
+int music_pitch_percent(void)
+{
+    return MAX(MUSIC_PITCH_MIN, MIN(global_settings.music_pitch, MUSIC_PITCH_MAX));
+}
+
+const char *music_pitch_name(int percent, char *buf, size_t size)
+{
+    if (percent == 100)
+        return str(LANG_AUDIOBOOK_NORMAL);
+    snprintf(buf, size, "%d%%", percent);
+    return buf;
+}
 #endif
 
 /* Update DSP's replaygain from global settings */

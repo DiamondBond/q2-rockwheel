@@ -1898,16 +1898,25 @@ static int speech_kind(const struct mp3entry *id3)
 /* the kind of the track the DSP's speed was set for last: the codec's */
 static int speed_kind;
 
-/* Podcasts and audiobooks play at the speeds set for them, the rest at the
-   normal one. Set as the codec starts on a track, or goes back to one, which
-   is where the DSP is in the music. */
-static void set_track_speed(const struct mp3entry *id3)
+/* A kind's rate in the DSP: a podcast's or an audiobook's speed, set for
+   it, by timestretch at its own pitch; music's Pitch (music_pitch), speed
+   and pitch together, by the resampler at timestretch's normal speed */
+static void set_kind_rate(int kind)
 {
-    const int kind = speech_kind(id3);
     const int *speed = speech_speed_setting(kind);
     speed_kind = kind;
     dsp_set_timestretch(speech_speed_percent(kind, speed ? *speed : 0)
                         * PITCH_SPEED_PRECISION);
+    sound_set_pitch((kind ? 100 : music_pitch_percent()) * PITCH_SPEED_PRECISION);
+}
+
+/* Each track at its kind's rate. Set as the codec starts on a track, or goes
+   back to one, which is where the DSP is in the music: the seconds of the
+   track before it still in the PCM buffer play at theirs, gapless or in a
+   crossfade, as they were decoded. */
+static void set_track_speed(const struct mp3entry *id3)
+{
+    set_kind_rate(speech_kind(id3));
 }
 
 static void set_heard_track_speed(void)
@@ -1920,7 +1929,7 @@ static void set_heard_track_speed(void)
 /* Heard at once in a track of that kind: it is decoded again from where it
    plays, between a pause's fade out and in, where a seek alone cuts the sound.
    One being decoded behind another's last seconds takes it from there. */
-void audio_speech_speed_changed(int kind)
+void audio_rate_changed(int kind)
 {
     struct mp3entry *id3 = audio_current_track();
     if (id3 && speech_kind(id3) == kind)
@@ -1935,9 +1944,14 @@ void audio_speech_speed_changed(int kind)
             audio_resume();
     }
     else if (speed_kind == kind)
-        dsp_set_timestretch(speech_speed_percent(kind,
-                                *speech_speed_setting(kind))
-                            * PITCH_SPEED_PRECISION);
+        set_kind_rate(kind);
+}
+
+void audio_music_pitch_apply(void)
+{
+    if ((audio_status() & AUDIO_STATUS_PLAY) && speed_kind == 0
+        && sound_get_pitch() != music_pitch_percent() * PITCH_SPEED_PRECISION)
+        audio_rate_changed(0);
 }
 #endif /* HAVE_PITCHCONTROL */
 

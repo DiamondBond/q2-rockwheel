@@ -1223,6 +1223,14 @@ struct user_settings
        first */
     bool brightness_shortcut;
 #endif
+#ifdef HAVE_PITCHCONTROL
+    /* Settings > Playback > Pitch, and Now Playing's view of it: how fast
+       and how high music plays, speed and pitch together as on a turntable,
+       in per cent, MUSIC_PITCH_MIN to MUSIC_PITCH_MAX (misc.h); 100, Normal,
+       at first. Music only: podcasts and audiobooks play at their speeds
+       (playback.c set_kind_rate()) */
+    int music_pitch;
+#endif
 };
 
 /* the times the hint of where Sort By is shows at most (sort_by_hints) */

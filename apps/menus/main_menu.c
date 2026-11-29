@@ -32,6 +32,7 @@
 #include "menu.h"
 #include "photos_panel.h"
 #include "misc.h"
+#include "playback.h"
 #include "exported_menus.h"
 #include "scrobbler.h"
 #include "tree.h"
@@ -89,6 +90,10 @@ static int reset_settings(void)
     night_mode_boot();
     settings_save();
     settings_apply(true);
+#ifdef HAVE_PITCHCONTROL
+    /* music playing at another Pitch back to Normal at once */
+    audio_music_pitch_apply();
+#endif
     settings_apply_skins();
     language_screen();
     return 0;
@@ -774,11 +779,20 @@ MENUITEM_FUNCTION(main_menu_config_item, 0, ID2P(LANG_MAIN_MENU),
 MAKE_MENU(settings_sound, ID2P(LANG_SOUND_SETTINGS), NULL, Icon_NOICON,
           &ipod_eq_row, &replaygain_type, &volume_limit, &crossfeed, &balance);
 
+#ifdef HAVE_PITCHCONTROL
+/* music's Pitch: its values in a list, the one chosen with Select heard at
+   once; Now Playing's menu has it too, in a view of its own (wps.c) */
+MENUITEM_SETTING(music_pitch_item, &global_settings.music_pitch, NULL);
+#endif
+
 /* the speeds of podcasts and audiobooks not here: Now Playing's speed view
    sets them, on the episode or book that plays (wps.c) */
 MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
 #ifdef HAVE_CROSSFADE
           &crossfade,
+#endif
+#ifdef HAVE_PITCHCONTROL
+          &music_pitch_item,
 #endif
           &resume_rewind,
 #ifdef HAVE_HEADPHONE_DETECTION
