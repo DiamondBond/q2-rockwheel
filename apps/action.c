@@ -1386,7 +1386,8 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     wake_screen_context(cur->context);
 #ifdef HAVE_WHEEL_ACCELERATION
     /* the wheel's steps half as far where they're the volume's, a step of its
-       hundred each: Now Playing's, and the radio's on the station's text;
+       hundred each: Now Playing's, the radio's on the station's text, and a
+       screen that asks for them with action_wheel_fine(), as Volume Limit's;
        elsewhere as ever, in the screens opened from Now Playing too, as each
        takes its actions */
     const int fine_context = cur->context & ~ALLOW_SOFTLOCK;

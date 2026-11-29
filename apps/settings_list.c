@@ -1234,11 +1234,11 @@ static void start_in_callback(int var)
         open_plugin_browse(ID2P(LANG_START_SCREEN));
 }
 
-/* Night Mode's volume, by the share of the volume bar it fills rather than in dB, as
-   Volume Limit's was before its steps of 1%: Off at the top, then 95% down to 5% in
-   steps of 5, each a whole dB of the bar's curve on the codec's scale. The wheel's steps between these are
-   the curve's own (volume_of_step() in misc.c): a value off the curve made a step up
-   quieter. NIGHT_VOLUME_DEFAULT is the 60% one */
+/* The volume by the share of the volume bar it fills rather than in dB, Night Mode's
+   as Volume Limit's was before its steps of 1%: Off at the top, then 95% down to 5%
+   in steps of 5, each a whole dB of the bar's curve on the codec's scale. The bar's
+   own steps between these are the curve's (volume_of_step() in misc.c): a value off
+   the curve made a step up quieter. NIGHT_VOLUME_DEFAULT is the 60% one */
 #ifdef HAVE_WM8975
 /* the WM8975's scale of -74 to 0 dB (iPod Photo/Color), the curve as the target's
    fixed point has it */
@@ -1258,7 +1258,7 @@ const int volume_steps[VOLUME_STEPS] = {
 #endif
 
 /* Volume limiter: "volume limit: -8,73", its volume in dB and its step of the
-   volume bar (volume_limit_step), which several steps' volume is near the top.
+   volume bar (volume_limit_step), as several steps near the top share one dB.
    A firmware before them reads the dB */
 static void volume_limit_load_from_cfg(void* var, char*value)
 {
@@ -1867,7 +1867,7 @@ const struct settings_list settings[] = {
                    ID2P(LANG_WARM_HIGH)),
 #endif
     OFFON_SETTING(0, night_limit, LANG_NIGHT_LIMIT, true, "night limit", night_action_changed),
-    /* by the volume bar, as the limit is, without its Off */
+    /* by the volume bar's table of 5% (volume_steps), without its Off */
     TABLE_SETTING_LIST(F_NO_WRAP, night_volume, LANG_NIGHT_VOLUME, NIGHT_VOLUME_DEFAULT,
                        "night volume",
                        NULL, UNIT_INT, formatter_volume_step, NULL, NULL,

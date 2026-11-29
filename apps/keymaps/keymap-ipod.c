@@ -316,10 +316,11 @@ static const struct button_mapping button_context_usb_hid_mode_mouse[] = {
  *****************************************************************************/
 
 /* A remote's playback buttons control the music from any list, on release,
-   as the iPod's own do (button_context_standard), and a held one does
-   nothing there: its seek is Now Playing's. Its volume buttons set the
-   volume on any screen (action.c). Up, Down and Select, of a remote that
-   has them, move and choose. */
+   as the iPod's own do (button_context_standard), but for Play, which only
+   plays and pauses, the radio too while it is on, and never starts a row
+   (tree.c); a held one does nothing there: its seek is Now Playing's. Its
+   volume buttons set the volume on any screen (action.c). Up, Down and
+   Select, of a remote that has them, move and choose. */
 static const struct button_mapping remote_button_context_standard[]  = {
     { ACTION_STD_PREV,          BUTTON_RC_UP,                 BUTTON_NONE },
     { ACTION_STD_PREVREPEAT,    BUTTON_RC_UP|BUTTON_REPEAT,   BUTTON_NONE },

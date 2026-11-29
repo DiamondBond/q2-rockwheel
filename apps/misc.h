@@ -345,8 +345,11 @@ enum current_activity get_current_activity(void);
  */
 void format_sound_value(char *buf, size_t buf_sz, int snd, int val);
 
-/* Night Mode's volume by the share of the volume bar: Off (the top), then 95% to
-   5% in steps of 5 (settings_list.c) */
+/* The volume by the share of the volume bar: Off (the top), then 95% to 5% in
+   steps of 5 (settings_list.c). Night Mode's volume goes by it; the bar's own
+   steps at multiples of 5 have its volumes (volume_of_step()), and it reads a
+   limit of a config.cfg's dB alone and the %nv token's percentage of a volume
+   set elsewhere */
 #define VOLUME_STEPS 20
 extern const int volume_steps[VOLUME_STEPS];
 /* the step nearest vol, in dB */

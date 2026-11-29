@@ -1234,7 +1234,8 @@ struct user_settings
     /* Volume Limit's step of the volume bar, as chosen: 1 to 99, or
        VOLUME_LIMIT_NONE (misc.h) for none. volume_limit is its volume, which
        steps near the top share; a limit whose volume isn't its step's, as
-       Night Mode's, is at the step of that volume (volume_limit_step()) */
+       Night Mode's, is at the table's step nearest that volume
+       (volume_limit_step()) */
     int volume_limit_step;
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     /* the step of the limit Night Mode puts back, with night_old_limit */
