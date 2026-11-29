@@ -1284,13 +1284,19 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
                     replace = moved_on(song, moved, sizeof(moved));
                     drop = !replace && gone(song);
                     /* a relative line from the root too, as lp_song_path()
-                       takes it there: its path made in moved */
+                       takes it there: its path made in moved. Not if the
+                       folder has the line's file, one the database hasn't:
+                       the line is that one, as lp_song_path() keeps it;
+                       looked for only where the root's would act, in the
+                       dircache on the iPod */
                     if (!replace && !drop
                         && root_path(line, m3u, moved, sizeof(moved)))
                     {
                         drop = gone(moved);
                         replace = !drop
                                   && moved_on(moved, moved, sizeof(moved));
+                        if ((drop || replace) && file_exists(song))
+                            drop = replace = false;
                     }
                 }
             }
