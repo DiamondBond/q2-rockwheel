@@ -26,6 +26,9 @@
 #include "wps.h"
 #include "playback.h"
 #include "string-extra.h"
+#ifdef HAVE_TAGCACHE
+#include "library_playlists.h"
+#endif
 
 /*
  * This macro is meant to be used inside an IAP mode message handler.
@@ -184,8 +187,14 @@ static bool play_playlist(unsigned long index)
      * playlist_start() then starts the new one. */
     audio_stop();
 
+#ifdef HAVE_TAGCACHE
+    /* one put there by hand with its songs as Playlists has them */
+    if (!lp_playlist_create(dir, file) || playlist_amount() == 0)
+        return false;
+#else
     if (playlist_create(dir, file) == -1 || playlist_amount() == 0)
         return false;
+#endif
     if (global_settings.playlist_shuffle)
         playlist_shuffle(current_tick, -1);
     playlist_start(0, 0, 0);

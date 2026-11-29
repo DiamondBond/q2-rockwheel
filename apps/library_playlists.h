@@ -107,6 +107,17 @@ bool lp_playlist_dir(const char *file, char *dir, size_t size);
    up). NULL if it can't be one */
 const char *lp_song_path(const char *line, const char *dir, bool m3u,
                          char *buf, size_t size, long *idx);
+/* A playlist's songs into the music playing, as playlist_insert_playlist()
+   (Play Next, Play Last), with its lines as Playlists takes them: through
+   lp_song_path(), a Mac's "._" lines left out. That function itself without
+   the database in memory. progress: the count shown and a press stopping
+   it, on the UI's thread only. 0, or -1 */
+int lp_insert_playlist(const char *file, int position, bool queue,
+                       bool progress);
+/* The music made of a playlist's file name in dir, as playlist_create(), for
+   the dock on its thread: one put there by hand with its songs as Playlists
+   takes them (lp_insert_playlist()), the import's from its file as it is. */
+bool lp_playlist_create(const char *dir, const char *name);
 
 /* each of the library's playlists without an index of the database as it is,
    one made, and its file in the order shown: before the menu, on Updating

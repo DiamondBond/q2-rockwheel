@@ -219,10 +219,12 @@ static void op_playlist_insert_selected(int position, bool queue)
     else if ((selected_file.attr & FILE_ATTR_MASK) == FILE_ATTR_M3U)
     {
 #ifdef HAVE_TAGCACHE
-        /* a smart one as its screen has it */
+        /* a smart one as its screen has it; its songs as Playlists has them */
         lp_sync(selected_file.path);
-#endif
+        lp_insert_playlist(selected_file.path, position, queue, true);
+#else
         playlist_insert_playlist(NULL, selected_file.path, position, queue);
+#endif
     }
     else if (selected_file.attr & ATTR_DIRECTORY)
     {

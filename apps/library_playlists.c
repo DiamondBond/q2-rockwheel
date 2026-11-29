@@ -196,8 +196,9 @@ bool lp_same_file(const char *a, const char *b)
    /Volumes/<its name>, as a Mac has the iPod mounted; an .m3u's are in the
    codepage of the settings. A line of a Mac's "._" file is passed over
    before this (playlist_line_appledouble()). NULL if it can't be one. On
-   the UI's thread, and the database's for the smart playlists after an
-   import (run_rules()): either stack has room for the root's MAX_PATH */
+   the UI's thread, the dock's (lp_playlist_create()), and the database's
+   for the smart playlists after an import (run_rules()): each stack has
+   room for the root's MAX_PATH */
 const char *lp_song_path(const char *line, const char *dir, bool m3u,
                          char *buf, size_t size, long *idx)
 {
@@ -2691,6 +2692,74 @@ static bool lp_load(void)
     lp.pool_used = used;
     lp.pool_size = pool_size;
     return true;
+}
+
+int lp_insert_playlist(const char *file, int position, bool queue,
+                       bool progress)
+{
+    if (!database_in_ram())
+        return playlist_insert_playlist(NULL, file, position, queue);
+    char dir[MAX_PATH];
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
+    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    if (fd < 0)
+        return -1;
+    int result = -1;
+    struct playlist_insert_context context;
+    cpu_boost(true);
+    if (playlist_insert_context_create(NULL, &context, position, queue,
+                                       progress) >= 0)
+    {
+        /* on the caller's stack: the dock's thread has no plugin buffer */
+        char block[2 * MAX_PATH];
+        struct line_reader lines;
+        line_reader_init(&lines, fd, block, sizeof(block));
+        result = 0;
+        while (result == 0 && line_read(&lines))
+        {
+            if (lines.failed)
+            {
+                result = -1;
+                break;
+            }
+            char *line;
+            size_t len;
+            while ((line = line_next(&lines, &len)))
+            {
+                /* the lines of songs, as lp_index_build() counts them */
+                if (!len || line[0] == '#' || playlist_line_appledouble(line))
+                    continue;
+                char resolved[MAX_PATH];
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), NULL);
+                if (song && playlist_insert_context_add(&context, song) < 0)
+                {
+                    result = -1;
+                    break;
+                }
+            }
+            /* a press stops it, as Rockbox's own insert, on the UI's thread */
+            if (progress && action_userabort(TIMEOUT_NOBLOCK))
+                break;
+            yield();
+        }
+    }
+    playlist_insert_context_release(&context);
+    cpu_boost(false);
+    close(fd);
+    return result;
+}
+
+bool lp_playlist_create(const char *dir, const char *name)
+{
+    char file[MAX_PATH];
+    if (database_in_ram()
+        && path_append(file, dir, name, sizeof(file)) < sizeof(file)
+        && !itunesdb_own_playlist(file))
+        return playlist_create(NULL, NULL) >= 0
+               && lp_insert_playlist(file, PLAYLIST_INSERT_LAST, false,
+                                     false) >= 0;
+    return playlist_create(dir, name) >= 0;
 }
 
 /* The copy of a playlist made on the iPod to play from: each line of a song
