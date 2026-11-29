@@ -32,7 +32,6 @@
 #include "menu.h"
 #include "photos_panel.h"
 #include "misc.h"
-#include "playback.h"
 #include "exported_menus.h"
 #include "scrobbler.h"
 #include "tree.h"
@@ -90,10 +89,6 @@ static int reset_settings(void)
     night_mode_boot();
     settings_save();
     settings_apply(true);
-#ifdef HAVE_PITCHCONTROL
-    /* music playing at another Pitch back to Normal at once */
-    audio_music_pitch_apply();
-#endif
     settings_apply_skins();
     language_screen();
     return 0;

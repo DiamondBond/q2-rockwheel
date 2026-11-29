@@ -118,9 +118,6 @@ void set_albumart_mode(int setting);
 /* A podcast's (kind 1) or an audiobook's (kind 2) speed setting has changed,
    or music's (kind 0) Pitch: heard at once in a track of that kind */
 void audio_rate_changed(int kind);
-/* music playing at another Pitch than the setting's, as after Reset
-   Settings: at the setting's, heard at once */
-void audio_music_pitch_apply(void);
 #endif
 
 size_t audio_get_filebuflen(void);

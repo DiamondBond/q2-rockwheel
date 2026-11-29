@@ -1946,13 +1946,6 @@ void audio_rate_changed(int kind)
     else if (speed_kind == kind)
         set_kind_rate(kind);
 }
-
-void audio_music_pitch_apply(void)
-{
-    if ((audio_status() & AUDIO_STATUS_PLAY) && speed_kind == 0
-        && sound_get_pitch() != music_pitch_percent() * PITCH_SPEED_PRECISION)
-        audio_rate_changed(0);
-}
 #endif /* HAVE_PITCHCONTROL */
 
 /* Start the codec for the current track scheduled to be decoded */
