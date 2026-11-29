@@ -21673,3 +21673,59 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_USB_CONNECTED
+  desc: in bold under the orange disc of Classic's screen while a computer has the iPod's disk to sync, as on a stock iPod classic: the iPod is connected to the computer. One or two short words
+  user: core
+  <source>
+    *: "Connected"
+  </source>
+  <dest>
+    *: "Tilsluttet"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_EJECT_FIRST
+  desc: the line under LANG_USB_CONNECTED on Classic's screen while a computer has the iPod's disk: eject the iPod on the computer (Finder, iTunes) before unplugging its cable. One line across the iPod photo's screen: keep it short
+  user: core
+  <source>
+    *: "Eject before disconnecting."
+  </source>
+  <dest>
+    *: "Skub ud før frakobling."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_OK_TO_DISCONNECT_TITLE
+  desc: in bold under the orange disc of Classic's screen once the computer has ejected the iPod and its cable may be unplugged, as on a stock iPod classic; in title case where the language has one (LANG_USB_OK_TO_DISCONNECT is the other themes' sentence). Short
+  user: core
+  <source>
+    *: "OK to Disconnect"
+  </source>
+  <dest>
+    *: "OK at afbryde"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONNECT_TO_POWER
+  desc: in bold low on Classic's screen of an empty battery as the iPod turns itself off, as on a stock iPod classic: plug the iPod into a charger or a computer. One line, short
+  user: core
+  <source>
+    *: "Connect to Power"
+  </source>
+  <dest>
+    *: "Tilslut strøm"
+  </dest>
+  <voice>
+    *: "Tilslut strøm"
+  </voice>
+</phrase>
