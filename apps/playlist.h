@@ -130,12 +130,13 @@ ssize_t playlist_resolve_path(char *dest, size_t size, const char *line,
                               const char *dir);
 /* A line of a playlist file naming a Mac's AppleDouble file, its last part
    "._": Finder writes one beside each song it copies, and a playlist made
-   from a folder lists them too. No song: Playlists, the copy it plays, Play
-   Next and Play Last and On-The-Go pass over it as over a comment, never a
-   row, nor counted, nor played, and leave it in a file made by hand as it
-   is. An import's own playlist, written anew, leaves it out as it does its
-   comments; a playlist played from the file browser or a dock, by Rockbox's
-   own loader, still has it */
+   from a folder lists them too. No song: Playlists, the copy it plays,
+   On-The-Go, and with the database in memory Play Next and Play Last, pass
+   over it as over a comment, never a row, nor counted, nor played, and
+   leave it in a file made by hand as it is. An import's own playlist,
+   written anew, leaves it out as it does its comments; Rockbox's own loader
+   still plays it: from the file browser or a dock, and Play Next and Play
+   Last without the database in memory */
 static inline bool playlist_line_appledouble(const char *line)
 {
     const char *name = line;
