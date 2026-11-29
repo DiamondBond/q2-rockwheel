@@ -377,11 +377,11 @@ extern void list_unload_fonts(void);
    group's name under it (Search). NULL for none */
 extern void list_pin_groups(const struct gui_synclist *list);
 /* All Songs' sections (tree.c): this list, and no other from then on, keeps
-   the name of the section of its top row in that row's place, over its last
-   row too, until the next section's name reaches the top and takes the place
-   whole. section_of gives the row of the name of a row's section at once, -1
-   for none. In Classic the names are on the status line's ground. NULL for
-   none */
+   the name of the section of its top row in that row's place, as
+   list_pin_groups() does: none over a section's last row, the next
+   section's name under it. section_of gives the row of the name of a row's
+   section at once, -1 for none. In Classic the names are on the status
+   line's ground. NULL for none */
 typedef int list_section_of(int row, void *data);
 extern void list_pin_sections(const struct gui_synclist *list,
                               list_section_of *section_of);
@@ -390,8 +390,8 @@ extern void list_unpin_sections(const struct gui_synclist *list);
 /* the row whose name is drawn in the place of the list's top row, start, of
    the main screen: its group's or its section's, as the list pins them; -1
    for none, as where that row is a name itself or is selected, the top one
-   of a page with paginated scrolling, and for a group's last row, whose
-   next group's name is under it (list_pin_groups()), not a section's */
+   of a page with paginated scrolling, and for a group's or a section's last
+   row, whose next name is under it */
 extern int list_pinned_row(const struct gui_synclist *list, int start);
 /* Up Next's: this list, and no other from then on, has its groups' names as
    light headings, the name alone in the group's font and the theme's colour
