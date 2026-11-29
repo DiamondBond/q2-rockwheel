@@ -204,7 +204,10 @@ struct dircache_walk
 {
     struct dircache_file top;  /* the folder the walk is of */
     struct dircache_file dir;  /* the folder in it walked now */
-    struct dircache_file file; /* the file given last, none at a folder's start */
+    struct dircache_file file; /* the file given last, none at a folder's
+                                  start */
+    unsigned int left;         /* entries it may still go over, all calls'
+                                  together: lists that go round end it */
     bool done;
 };
 
@@ -214,7 +217,8 @@ int dircache_walk_start(struct dircache_walk *walkp, const char *path);
 /* The walk's next file: its name, decoded as a search compares it, into
    name, its folder's into dirname, both of size bytes, and its reference
    into dcfrefp. 1 for one, 0 at the end, < 0 if the cache changed where it
-   was, which ends it */
+   was, or the walk went over as many entries as the cache had at its start,
+   as lists that go round would have it: either ends it */
 int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
                        size_t size, struct dircache_fileref *dcfrefp);
 

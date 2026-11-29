@@ -10540,6 +10540,9 @@ static void synced_walk(void)
     char dirname[MAX_PATH], name[MAX_PATH], dirpath[MAX_PATH];
     int dir = 0;
     uint64_t dir_hash = 0;
+    /* to the walk's end, a change of the cache, or the walk's own bound,
+       which lists that go round meet: the songs not given a file are looked
+       for one by one after it, as before */
     for (long n = 0; ; n++)
     {
         if (!(n & 63) && check_event_queue())

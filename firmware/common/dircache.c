@@ -3061,9 +3061,10 @@ bool dircache_fileref_names(const struct dircache_fileref *dcfrefp,
         while (sep > 0 && rest[sep - 1] != PATH_SEPCH)
             sep--;
         const size_t complen = end - sep;
-        if (sep == 0 || !complen
-            || (rest[sep] == '.' && (complen == 1
-                                     || (complen == 2 && rest[sep + 1] == '.'))))
+        const bool dots = rest[sep] == '.'
+                          && (complen == 1
+                              || (complen == 2 && rest[sep + 1] == '.'));
+        if (sep == 0 || !complen || dots)
             goto out;
         entry_name_decoded(name, ce);
         if (strncasecmp(rest + sep, name, complen) || name[complen] != '\0')
@@ -3093,6 +3094,7 @@ int dircache_walk_start(struct dircache_walk *walkp, const char *path)
     dircache_dcfile_init(&walkp->top);
     dircache_dcfile_init(&walkp->dir);
     dircache_dcfile_init(&walkp->file);
+    walkp->left = 0;
     walkp->done = false;
     if (dircache_search(DCS_CACHED_PATH | DCS_UPDATE_FILEREF, &ref, path) < 3)
         return 0;
@@ -3101,6 +3103,8 @@ int dircache_walk_start(struct dircache_walk *walkp, const char *path)
     struct dircache_entry *ce = get_entry(ref.dcfile.idx);
     const bool folder = ce && (ce->attr & ATTR_DIRECTORY)
                         && check_file_serialnum(&ref.dcfile) == 0;
+    /* the whole walk's: each entry once at most, whatever the lists say */
+    walkp->left = dircache.numentries + 1;
     dircache_unlock();
     if (!folder)
         return 0;
@@ -3116,8 +3120,9 @@ static int next_folder(int idx, unsigned int *left)
     while (idx > 0)
     {
         struct dircache_entry *ce = get_entry(idx);
-        if (!(*left)-- || !ce)
+        if (!*left || !ce)
             return -1;
+        (*left)--;
         if ((ce->attr & ATTR_DIRECTORY) && ce->serialnum)
             return idx;
         idx = ce->next;
@@ -3141,7 +3146,6 @@ int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
         goto out;
     }
 
-    unsigned int left = dircache.numentries + 1;
     struct dircache_entry *ce;
     int file;
     if (walkp->dir.idx > 0)
@@ -3170,7 +3174,8 @@ int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
     else
     {
         /* the first folder's first */
-        const int dir = next_folder(get_entry(walkp->top.idx)->down, &left);
+        const int dir = next_folder(get_entry(walkp->top.idx)->down,
+                                    &walkp->left);
         if (dir <= 0)
         {
             walkp->done = true;
@@ -3188,12 +3193,13 @@ int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
         while (file > 0)
         {
             ce = get_entry(file);
-            if (!left-- || !ce)
+            if (!walkp->left || !ce)
             {
                 walkp->done = true;
                 rc = -4;
                 goto out;
             }
+            walkp->left--;
             if (!(ce->attr & ATTR_DIRECTORY) && ce->serialnum)
                 break;
             file = ce->next;
@@ -3201,7 +3207,8 @@ int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
         if (file > 0)
             break;
         /* or the next folder's first */
-        const int dir = next_folder(get_entry(walkp->dir.idx)->next, &left);
+        const int dir = next_folder(get_entry(walkp->dir.idx)->next,
+                                    &walkp->left);
         if (dir <= 0)
         {
             walkp->done = true;
