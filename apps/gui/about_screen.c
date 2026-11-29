@@ -26,9 +26,11 @@
       Photos.
    2. Music: Songs, Albums, Artists, Photos, Battery, On Battery, Last Sync.
    3. iPod: Version, Rockbox, Serial, Model, Capacity, Format.
-   Everything is read as the screen opens, as the list before it did, and
-   the sizes by kind were counted at Updating Library (disk_use.c), not
-   now. Nothing is allocated, so it opens while music plays. */
+   Everything is read as the screen opens, as the list before it did, but
+   Battery and On Battery, read at each draw of the second card, which
+   follows them while it shows; the sizes by kind were counted at Updating
+   Library (disk_use.c), not now. Nothing is allocated, so it opens while
+   music plays. */
 
 #include "config.h"
 #include <stdio.h>
@@ -71,23 +73,25 @@
 
 /* the mockup's places on the Video; the iPod photo's in its proportions,
    the legend in one column of four, as two of its 104 px were too narrow
-   for "38.2 GB" */
+   for "38.2 GB", its lines 16 px apart: the height of Unifont, which draws
+   the alphabets the theme's Inter lacks, as Hindi's, whose lines touched
+   at 14 */
 #ifdef UI_220X176
 #define BAND_H          24
 #define BAR_X           10
-#define BAR_DY          6   /* the bar under the band */
+#define BAR_DY          5   /* the bar under the band */
 #define BAR_H           16
-#define LEGEND_DY       5   /* the legend under the bar */
-#define LEGEND_PITCH    14
+#define LEGEND_DY       4   /* the legend under the bar */
+#define LEGEND_PITCH    16
 #define LEGEND_COLUMNS  1
 #define SWATCH          10
 #define SWATCH_R        2
 #define SWATCH_GAP      5   /* from a swatch to its name */
-#define ROWS_DY         3   /* the first card's rows under the legend */
+#define ROWS_DY         2   /* the first card's rows under the legend */
 #define LIST_DY         2   /* the other cards' rows under the band */
 #define DOT             5
 #define DOT_PITCH       10
-#define DOTS_UP         9   /* the dots' top from the screen's foot */
+#define DOTS_UP         8   /* the dots' top from the screen's foot */
 #else
 #define BAND_H          39
 #define BAR_X           16
@@ -438,8 +442,8 @@ static int add_number(struct row *rows, int n, int lang, int number)
     return add_row(rows, n, str(lang), value);
 }
 
-/* rows of a name and its value, from top, as many as fit above bottom:
-   in the list's font and rows, closer where seven would not fit */
+/* rows of a name and its value, all n from top: in the list's font and
+   row height, closer where they wouldn't all fit above bottom */
 static void draw_rows(const struct row *rows, int n, int top, int bottom)
 {
     if (n <= 0)

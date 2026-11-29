@@ -361,11 +361,11 @@ void usb_set_skip_first_drive(bool skip);
 /* read the iPod's description, which mass storage gives a computer as
  * Apple's firmware does; false when the disk has none */
 bool usb_storage_load_ipod_xml(void);
-#if defined(IPOD_VIDEO) || defined(IPOD_COLOR)
+#if (defined(IPOD_VIDEO) || defined(IPOD_COLOR)) && !defined(SIMULATOR)
 /* A text in Apple's SysCfg in the flash, by its tag as Apple names it:
  * "SrNm" the serial number, "Mod#" the model number. Its printable
  * characters up to the first other or a space, into text of size; false
- * when the flash has none */
+ * when the flash has none. None in the simulator, which has no flash */
 bool usb_storage_ipod_syscfg_text(const char *tag, char *text, size_t size);
 #endif
 #ifdef IPOD_COLOR
