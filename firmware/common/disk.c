@@ -602,8 +602,9 @@ void volume_recalc_free(IF_MV_NONVOID(int volume))
 
 #ifndef BOOTLOADER
 /* A step of fat_recount_free(), on the writer's lock for that step alone, a
-   read of the FAT: the file system goes on between steps, the count kept
-   right meanwhile by fat.c, and a writer waits for one read at the most */
+   part of the FAT read: the file system goes on between steps, the count
+   kept right meanwhile by fat.c, and a writer waits for one part's reads at
+   the most */
 int volume_recount_free(IF_MV(int volume,) void *buf, unsigned long size,
                         struct fat_recount *r)
 {

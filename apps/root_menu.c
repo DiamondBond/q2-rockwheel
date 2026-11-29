@@ -2263,10 +2263,10 @@ static bool library_playlists_go_on(void)
    left, nothing new shown. USB or a switch off come meanwhile stop it and are
    answered after it: a count stopped for USB goes on after that session, the
    parts of the FAT the computer wrote added to it; one stopped as music
-   started goes on from where it stopped. Before the library's check, whose room goes by that count, and
-   not under an import, whose writes would wait for each of its reads. True
-   if it answered USB, whose session checked the library after it, or left
-   it pending. */
+   started goes on from where it stopped. Before the library's check, whose
+   room goes by that count, and not under an import, whose writes would wait
+   for each of its reads. True if it answered USB, whose session checked the
+   library after it, or left it pending. */
 bool library_free_recount(void)
 {
     library_busy++;

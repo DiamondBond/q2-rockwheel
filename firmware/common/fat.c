@@ -948,11 +948,15 @@ static void forget_seek_marks(void)
    copy of the FAT (fat_disk_written(), from storage_write_sectors(), which
    every writer goes through), and the mount after keeps them if the volume
    is laid out as they were made for (parts_mounted()). Else they all go
-   stale, for a whole count. On the writer's lock of the file system, as the
-   changes of the FAT are, but for the writes while armed, which only the
-   USB storage driver's threads make. */
+   stale, for a whole count. A step of the count holds the file system's
+   writer lock (volume_recount_free()), so no change of the FAT comes during
+   it: those come under its reader lock (write(), ftruncate()) or its writer
+   lock, each with the cache's lock, which the parts' own moves are made
+   under. The unmount and the mount hold the writer lock too; the writes
+   while armed are the USB storage driver's, the volume unmounted. */
 #define RECOUNT_PARTS       256
-#define RECOUNT_SHIFT_MIN   8   /* 256 sectors: one read of RECOUNT_MAX_SECTORS */
+/* 256 sectors: one read of RECOUNT_MAX_SECTORS */
+#define RECOUNT_SHIFT_MIN   8
 
 /* what the parts are made for: the volume as its mount read it */
 struct parts_layout
