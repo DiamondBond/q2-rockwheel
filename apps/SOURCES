@@ -112,6 +112,7 @@ gui/bitmap/list.c
 gui/bitmap/list-skinned.c
 gui/option_select.c
 gui/volume_limit.c
+gui/about_screen.c
 #ifdef HAVE_PITCHCONTROL
 gui/pitchscreen.c
 #endif

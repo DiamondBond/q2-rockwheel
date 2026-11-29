@@ -1,0 +1,829 @@
+/***************************************************************************
+ *             __________               __   ___.
+ *   Open      \______   \ ____   ____ |  | _\_ |__   _______  ___
+ *   Source     |       _//  _ \_/ ___\|  |/ /| __ \ /  _ \  \/  /
+ *   Jukebox    |    |   (  <_> )  \___|    < | \_\ (  <_> > <  <
+ *   Firmware   |____|_  /\____/ \___  >__|_ \|___  /\____/__/\_ \
+ *                     \/            \/     \/    \/            \/
+ *
+ * This program is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU General Public License
+ * as published by the Free Software Foundation; either version 2
+ * of the License, or (at your option) any later version.
+ *
+ * This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+ * KIND, either express or implied.
+ *
+ ****************************************************************************/
+
+/* About as a stock 5G has it (the 2.2.0 mockups' sheet 4, 4A): three cards
+   under a band with a title, three dots at the foot telling which. Select
+   goes to the next, from the last to the first; the wheel does nothing, as
+   Apple's guides say only "press the Center button to cycle through the
+   screens"; Menu leaves.
+   1. The iPod's name; its capacity bar, the used space by kind (Audio,
+      Photos, Other) and the free, with a legend of their sizes; Songs and
+      Photos.
+   2. Music: Songs, Albums, Artists, Photos, Battery, On Battery, Last Sync.
+   3. iPod: Version, Rockbox, Serial, Model, Capacity, Format.
+   Everything is read as the screen opens, as the list before it did, and
+   the sizes by kind were counted at Updating Library (disk_use.c), not
+   now. Nothing is allocated, so it opens while music plays. */
+
+#include "config.h"
+#include <stdio.h>
+#include <string.h>
+#include "string-extra.h"
+#include <time.h>
+#include "system.h"
+#include "kernel.h"
+#include "lcd.h"
+#include "font.h"
+#include "action.h"
+#include "audio.h"
+#include "settings.h"
+#include "lang.h"
+#include "language.h"
+#include "misc.h"
+#include "menu.h"
+#include "power.h"
+#include "powermgmt.h"
+#include "version.h"
+#include "mv.h"
+#include "screen_access.h"
+#include "viewport.h"
+#include "statusbar-skinned.h"
+#include "line.h"
+#include "list.h"
+#include "ui_theme.h"
+#include "wps.h"
+#include "usb.h"
+#ifdef HAVE_TAGCACHE
+#include "tagcache.h"
+#include "itunesdb.h"
+#endif
+#include "photos_panel.h"
+#include "disk_use.h"
+#include "about_screen.h"
+
+/* The Rockbox this is built on, from git describe of its upstream */
+#define ABOUT_ROCKBOX   "4.0+ f3ffe789ef"
+
+/* the mockup's places on the Video; the iPod photo's in its proportions,
+   the legend in one column of four, as two of its 104 px were too narrow
+   for "38.2 GB" */
+#ifdef UI_220X176
+#define BAND_H          24
+#define BAR_X           10
+#define BAR_DY          6   /* the bar under the band */
+#define BAR_H           16
+#define LEGEND_DY       5   /* the legend under the bar */
+#define LEGEND_PITCH    14
+#define LEGEND_COLUMNS  1
+#define SWATCH          10
+#define SWATCH_R        2
+#define SWATCH_GAP      5   /* from a swatch to its name */
+#define ROWS_DY         3   /* the first card's rows under the legend */
+#define LIST_DY         2   /* the other cards' rows under the band */
+#define DOT             5
+#define DOT_PITCH       10
+#define DOTS_UP         9   /* the dots' top from the screen's foot */
+#else
+#define BAND_H          39
+#define BAR_X           16
+#define BAR_DY          12
+#define BAR_H           22
+#define LEGEND_DY       10
+#define LEGEND_PITCH    22
+#define LEGEND_COLUMNS  2
+#define SWATCH          12
+#define SWATCH_R        3
+#define SWATCH_GAP      6
+#define ROWS_DY         8
+#define LIST_DY         4
+#define DOT             6
+#define DOT_PITCH       12
+#define DOTS_UP         14
+#endif
+#define COLUMN_GAP      12  /* between the legend's columns */
+#define ROWS_FOOT_GAP   3   /* the least between the last row and the dots */
+#define CARDS           3
+#define MAX_ROWS        7
+#define GLOSS_PCT       35  /* Classic's bar: white over its top part */
+/* a kind's colour as near as this to the theme's accent in hue, in
+   degrees, the kind takes another */
+#define HUE_NEAR        40
+
+static struct viewport vp;
+static bool rtl;
+
+/* what the cards show, read as the screen opens */
+static struct {
+    char name[64];
+    int songs, albums, artists, photos;
+    sector_t size_kib, free_kib;
+    bool kinds;               /* audio and photos counted */
+    uint64_t audio, photo_bytes;
+    bool synced;
+    struct tm sync;
+    char serial[20], model[20];
+} about;
+
+/** colours **/
+
+static unsigned rgb(int r, int g, int b)
+{
+    return LCD_RGBPACK(r, g, b);
+}
+
+/* a moved pct percent of the way to b */
+static unsigned mix(unsigned a, unsigned b, int pct)
+{
+    const int r = RGB_UNPACK_RED(a), g = RGB_UNPACK_GREEN(a),
+              bl = RGB_UNPACK_BLUE(a);
+    return LCD_RGBPACK(r + ((int)RGB_UNPACK_RED(b) - r) * pct / 100,
+                       g + ((int)RGB_UNPACK_GREEN(b) - g) * pct / 100,
+                       bl + ((int)RGB_UNPACK_BLUE(b) - bl) * pct / 100);
+}
+
+/* the hue of a colour in degrees, -1 for a grey */
+static int hue_of(unsigned c)
+{
+    const int r = RGB_UNPACK_RED(c), g = RGB_UNPACK_GREEN(c),
+              b = RGB_UNPACK_BLUE(c);
+    const int hi = MAX(r, MAX(g, b)), d = hi - MIN(r, MIN(g, b));
+    if (d < 24 || d * 4 < hi)
+        return -1;
+    const int h = hi == r ? 60 * (g - b) / d
+                : hi == g ? 120 + 60 * (b - r) / d
+                          : 240 + 60 * (r - g) / d;
+    return (h + 360) % 360;
+}
+
+static bool hues_near(unsigned a, unsigned b)
+{
+    const int ha = hue_of(a), hb = hue_of(b);
+    if (ha < 0 || hb < 0)
+        return false;
+    const int d = ha > hb ? ha - hb : hb - ha;
+    return MIN(d, 360 - d) < HUE_NEAR;
+}
+
+static bool classic(void)
+{
+    return global_settings.ui_theme == UI_THEME_CLASSIC;
+}
+
+static bool dark(void)
+{
+    return global_settings.dark_theme;
+}
+
+/* The theme's colour for what is chosen, as the EQ's editor takes it: its
+   selection's, the darker end of Classic's gradient (the user's Classic
+   Colour, or its blue), the tone's in Neo, Modern's red; Dieter's signal
+   colour, which its selected row's name has */
+static unsigned accent(void)
+{
+    return ui_metric(UI_METRIC_SELECTION_SIGNAL) ? ui_colour(UI_COLOUR_SIGNAL)
+                                                 : ui_colour(UI_COLOUR_SELECTOR_END);
+}
+
+/* a kind's colours, from its top row to its foot: Classic's a glossy
+   gradient, the others' flat */
+struct kind {
+    int lang;
+    uint64_t bytes;
+    unsigned top, foot;
+};
+
+enum { KIND_AUDIO, KIND_PHOTOS, KIND_OTHER, KIND_FREE, KINDS };
+
+/* Audio in the accent, Photos in the battery's green, Other amber, Free the
+   progress bar's grey, the mockup's (the owner's 4A). A green or amber as
+   near as HUE_NEAR to the accent, as a green Classic Colour or Dieter's
+   orange signal, gives way: Photos to Classic's blue, Other to a grey */
+static void kind_colours(struct kind *k)
+{
+    const unsigned accent_now = accent();
+    const unsigned ground = ui_colour(UI_COLOUR_GROUND);
+    const unsigned value = ui_colour(UI_COLOUR_VALUE);
+    if (classic())
+    {
+        k[KIND_AUDIO].top = mix(ui_colour(UI_COLOUR_SELECTOR_START), LCD_WHITE, 35);
+        k[KIND_AUDIO].foot = accent_now;
+        k[KIND_PHOTOS].top = rgb(0xa8, 0xec, 0x6a);
+        k[KIND_PHOTOS].foot = rgb(0x3e, 0xa4, 0x14);
+        k[KIND_OTHER].top = rgb(0xff, 0xcf, 0x6a);
+        k[KIND_OTHER].foot = rgb(0xe0, 0x8a, 0x12);
+        k[KIND_FREE].top = dark() ? rgb(0x3a, 0x3d, 0x44) : rgb(0xf4, 0xf6, 0xf8);
+        k[KIND_FREE].foot = dark() ? rgb(0x26, 0x28, 0x2d) : rgb(0xd3, 0xd9, 0xdf);
+    }
+    else
+    {
+        k[KIND_AUDIO].top = k[KIND_AUDIO].foot = accent_now;
+        k[KIND_PHOTOS].top = k[KIND_PHOTOS].foot = rgb(0x73, 0xc8, 0x3f);
+        k[KIND_OTHER].top = k[KIND_OTHER].foot = rgb(0xef, 0xac, 0x3e);
+        k[KIND_FREE].top = k[KIND_FREE].foot = mix(ground, value, 25);
+    }
+    if (hues_near(accent_now, mix(k[KIND_PHOTOS].top, k[KIND_PHOTOS].foot, 50)))
+    {
+        k[KIND_PHOTOS].top = classic() ? rgb(0x8f, 0xc0, 0xff) : rgb(0x4a, 0x8e, 0xf0);
+        k[KIND_PHOTOS].foot = classic() ? rgb(0x2f, 0x74, 0xda) : rgb(0x4a, 0x8e, 0xf0);
+    }
+    if (hues_near(accent_now, mix(k[KIND_OTHER].top, k[KIND_OTHER].foot, 50)))
+    {
+        k[KIND_OTHER].top = classic() ? mix(ground, value, 30) : mix(ground, value, 55);
+        k[KIND_OTHER].foot = classic() ? mix(ground, value, 75) : k[KIND_OTHER].top;
+    }
+}
+
+/* Classic's edge round the bar and the swatches; none in the others */
+static unsigned rim_colour(void)
+{
+    return dark() ? rgb(0x5a, 0x5e, 0x66) : rgb(0x8a, 0x93, 0x9c);
+}
+
+/** pixels, in the screen's coordinates **/
+
+static unsigned get_px(int x, int y)
+{
+    return FB_UNPACK_SCALAR_LCD(*FBADDR(x, y));
+}
+
+static void put_px(int x, int y, unsigned c)
+{
+    *FBADDR(x, y) = FB_SCALARPACK(c);
+}
+
+/* under moved a sixteenths of the way to over */
+static unsigned blend(unsigned under, unsigned over, int a)
+{
+    if (a >= 16)
+        return over;
+    if (a <= 0)
+        return under;
+    return mix(under, over, a * 100 / 16);
+}
+
+/* How much of the pixel at px, py, from a rectangle's top left, is inside
+   it: w by h, its corners rounded to r8 eighths of a pixel; in sixteenths,
+   by 4x4 points of the pixel */
+static int cover(int px, int py, int w, int h, int r8)
+{
+    if (px < 0 || py < 0 || px >= w || py >= h)
+        return 0;
+    const int w8 = 8 * w, h8 = 8 * h;
+    r8 = MIN(r8, 4 * MIN(w, h)); /* half the shorter side at most */
+    /* its straight parts, between the corners */
+    if ((8 * px >= r8 && 8 * (px + 1) <= w8 - r8)
+        || (8 * py >= r8 && 8 * (py + 1) <= h8 - r8))
+        return 16;
+    int n = 0;
+    for (int k = 0; k < 16; k++)
+    {
+        const int sx = 8 * px + 2 * (k & 3) + 1;
+        const int sy = 8 * py + 2 * (k >> 2) + 1;
+        const int dx = sx - MAX(r8, MIN(sx, w8 - r8));
+        const int dy = sy - MAX(r8, MIN(sy, h8 - r8));
+        n += dx * dx + dy * dy <= r8 * r8;
+    }
+    return n;
+}
+
+/* the colour of a shape's pixel, by its column and row in it */
+typedef unsigned (*shape_fill)(int px, int py, const void *data);
+
+/* A rounded shape at x, y over what the screen shows: filled, its edges
+   blended in; with rim, a line of a pixel round it in that colour; with
+   gloss, white over its top part, as Classic's bar */
+static void draw_shape(int x, int y, int w, int h, int r8, shape_fill fill,
+                       const void *data, bool rim, bool gloss)
+{
+    const unsigned rim_c = rim_colour();
+    const int gloss_h = h * 42 / 100 - 2;
+    for (int py = 0; py < h; py++)
+    {
+        for (int px = 0; px < w; px++)
+        {
+            const int a = cover(px, py, w, h, r8);
+            if (!a || x + px < 0 || y + py < 0 || x + px >= LCD_WIDTH
+                || y + py >= LCD_HEIGHT)
+                continue;
+            unsigned c = blend(get_px(x + px, y + py), fill(px, py, data), a);
+            if (rim)
+                c = blend(c, rim_c, a - cover(px - 1, py - 1, w - 2, h - 2,
+                                              MAX(r8 - 8, 0)));
+            if (gloss && py < gloss_h + 2)
+                c = blend(c, LCD_WHITE,
+                          cover(px - 2, py - 2, w - 4, gloss_h, 2 * h)
+                          * GLOSS_PCT / 100);
+            put_px(x + px, y + py, c);
+        }
+    }
+}
+
+/* a kind's gradient, for a swatch */
+static unsigned swatch_fill(int px, int py, const void *data)
+{
+    (void)px;
+    const struct kind *k = data;
+    return mix(k->top, k->foot, py * 100 / (SWATCH - 1));
+}
+
+/* the bar's kinds by column, where each ends, and each one's colour by
+   row, made once rather than at every pixel */
+struct bar {
+    int n;
+    int end[KINDS];
+    int w;
+    unsigned colour[KINDS][BAR_H];
+};
+
+static unsigned bar_fill(int px, int py, const void *data)
+{
+    const struct bar *b = data;
+    const int column = rtl ? b->w - 1 - px : px; /* from the right in RTL */
+    int i = 0;
+    while (i < b->n - 1 && column >= b->end[i])
+        i++;
+    return b->colour[i][py];
+}
+
+static unsigned dot_colour;
+static unsigned dot_fill(int px, int py, const void *data)
+{
+    (void)px; (void)py; (void)data;
+    return dot_colour;
+}
+
+/** text **/
+
+static int font_of(enum ui_font role)
+{
+    const int font = font_find(ui_font_file(role));
+    return font >= 0 ? font : screens[SCREEN_MAIN].getuifont();
+}
+
+static int text_width(int font, const char *s)
+{
+    int w, h;
+    font_getstringsize((const unsigned char *)s, &w, &h, font);
+    return w;
+}
+
+/* a place x from the viewport's start, of something w wide, as the screen
+   has it: mirrored in a language written from the right */
+static int place(int x, int w)
+{
+    return vp.x + (rtl ? vp.width - x - w : x);
+}
+
+/* the text's cell from x (from the viewport's start), y (the screen's) */
+static void text(int font, int x, int y, const char *s, unsigned colour)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    vp.font = font;
+    display->set_drawmode(DRMODE_FG);
+    display->set_foreground(colour);
+    display->putsxy(place(x, text_width(font, s)) - vp.x, y - vp.y, s);
+    display->set_drawmode(DRMODE_SOLID);
+}
+
+/* "38.2 GB": in units of 1000, as the Mac shows the same disk; tenths
+   under 100 GB, MB under 1 GB */
+static void size_text(char *buf, size_t size, uint64_t bytes)
+{
+    const uint64_t tenths = (bytes + 50000000) / 100000000;
+    if (bytes >= 1000000000 && tenths >= 1000)
+        snprintf(buf, size, str(LANG_ABOUT_GB), (int)((tenths + 5) / 10));
+    else if (bytes >= 1000000000 || (bytes + 500000) / 1000000 >= 1000)
+        snprintf(buf, size, str(LANG_ABOUT_GB_TENTHS), (int)(tenths / 10),
+                 (int)(tenths % 10));
+    else
+        snprintf(buf, size, str(LANG_ABOUT_MB), (int)((bytes + 500000) / 1000000));
+}
+
+/* the disk's size as the list had it: whole GB, cut, MB under 1 GB */
+static void capacity_text(char *buf, size_t size, uint64_t bytes)
+{
+    if (bytes >= 1000000000)
+        snprintf(buf, size, str(LANG_ABOUT_GB), (int)(bytes / 1000000000));
+    else
+        snprintf(buf, size, str(LANG_ABOUT_MB), (int)(bytes / 1000000));
+}
+
+/** the cards **/
+
+struct row {
+    const char *name;
+    char value[40];
+};
+
+static int add_row(struct row *rows, int n, const char *name, const char *value)
+{
+    if (n >= MAX_ROWS)
+        return n;
+    rows[n].name = name;
+    strlcpy(rows[n].value, value, sizeof(rows[n].value));
+    return n + 1;
+}
+
+static int add_number(struct row *rows, int n, int lang, int number)
+{
+    char value[16];
+    if (number < 0)
+        return n; /* not known, as the list left it out */
+    snprintf(value, sizeof(value), "%d", number);
+    return add_row(rows, n, str(lang), value);
+}
+
+/* rows of a name and its value, from top, as many as fit above bottom:
+   in the list's font and rows, closer where seven would not fit */
+static void draw_rows(const struct row *rows, int n, int top, int bottom)
+{
+    if (n <= 0)
+        return;
+    const int name_font = font_of(UI_FONT_LIST);
+    const int value_font = font_of(UI_FONT_MENU_VALUE);
+    const struct font *nf = font_get(name_font), *vf = font_get(value_font);
+    const int name_h = nf->height;
+    const int row_h = ui_metric(UI_METRIC_ROW_HEIGHT) > 0
+                      ? ui_metric(UI_METRIC_ROW_HEIGHT) : name_h;
+    const int pitch = MIN(row_h, (bottom - top) / n);
+    const int inset = ui_metric(UI_METRIC_TEXT_INSET);
+    const int margin = ui_metric(UI_METRIC_VALUE_MARGIN);
+    const int gap = ui_metric(UI_METRIC_VALUE_GAP);
+    const unsigned text_c = ui_colour(UI_COLOUR_TEXT);
+    const unsigned value_c = ui_colour(UI_COLOUR_VALUE);
+    for (int i = 0; i < n; i++)
+    {
+        const int y = top + i * pitch + (pitch - name_h) / 2
+                      + ui_metric(UI_METRIC_ROW_TEXT_DY);
+        /* the value whole, the name cut short before it */
+        const int value_w = text_width(value_font, rows[i].value);
+        const int value_x = vp.width - margin - value_w;
+        char fitted[MAX_PATH];
+        const char *name = line_fit(rows[i].name, name_font,
+                                    value_x - gap - inset, fitted,
+                                    sizeof(fitted));
+        if (name)
+            text(name_font, inset, y, name, text_c);
+        text(value_font, value_x, y + nf->ascent - vf->ascent,
+             rows[i].value, value_c);
+    }
+}
+
+/* the band at the top with the card's title in its middle: Classic's a
+   gradient as its status line's with a hairline at its foot, the others'
+   their groups' bar */
+static int draw_band(const char *title)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    const int y0 = vp.y;
+    display->set_drawmode(DRMODE_SOLID);
+    if (classic())
+    {
+        const unsigned top = dark() ? rgb(0x2a, 0x2c, 0x31) : rgb(0xf7, 0xf9, 0xfb);
+        const unsigned end = dark() ? rgb(0x1d, 0x1e, 0x22) : rgb(0xdf, 0xe4, 0xe9);
+        for (int i = 0; i < BAND_H - 1; i++)
+        {
+            display->set_foreground(mix(top, end, i * 100 / (BAND_H - 2)));
+            display->hline(0, vp.width - 1, i);
+        }
+        display->set_foreground(dark() ? rgb(0x3a, 0x3d, 0x44) : rgb(0xb9, 0xc0, 0xc7));
+    }
+    else
+    {
+        display->set_foreground(ui_colour(UI_COLOUR_GROUP_BAR));
+        display->fillrect(0, 0, vp.width, BAND_H - 1);
+        display->set_foreground(ui_colour(UI_COLOUR_GROUP_RULE));
+    }
+    display->hline(0, vp.width - 1, BAND_H - 1);
+
+    const int font = font_of(UI_FONT_LIST);
+    const int inset = ui_metric(UI_METRIC_TEXT_INSET);
+    char fitted[MAX_PATH];
+    const char *s = line_fit(title, font, vp.width - 2 * inset, fitted,
+                             sizeof(fitted));
+    if (s)
+    {
+        const int w = text_width(font, s);
+        text(font, (vp.width - w) / 2, y0 + (BAND_H - (int)font_get(font)->height) / 2,
+             s, ui_colour(UI_COLOUR_TEXT));
+    }
+    return y0 + BAND_H;
+}
+
+/* the first card's bar and legend under the band, and the foot of the
+   legend */
+static int draw_capacity(int y)
+{
+    struct kind k[KINDS];
+    int n = 0;
+    const uint64_t size = (uint64_t)about.size_kib * 1024;
+    const uint64_t free_bytes = (uint64_t)about.free_kib * 1024;
+    const uint64_t used = size > free_bytes ? size - free_bytes : 0;
+    kind_colours(k);
+    if (about.kinds)
+    {
+        k[KIND_AUDIO].lang = LANG_ABOUT_AUDIO;
+        k[KIND_AUDIO].bytes = MIN(about.audio, used);
+        k[KIND_PHOTOS].lang = LANG_ABOUT_PHOTOS;
+        k[KIND_PHOTOS].bytes = MIN(about.photo_bytes, used - k[KIND_AUDIO].bytes);
+        k[KIND_OTHER].lang = LANG_ABOUT_OTHER;
+        k[KIND_OTHER].bytes = used - k[KIND_AUDIO].bytes - k[KIND_PHOTOS].bytes;
+        k[KIND_FREE].lang = LANG_ABOUT_FREE;
+        k[KIND_FREE].bytes = free_bytes;
+        n = KINDS;
+    }
+    else
+    {
+        /* not counted yet, as after USB until Updating Library: the used
+           space whole, in the accent */
+        k[0].lang = LANG_ABOUT_USED;
+        k[0].bytes = used;
+        k[1] = k[KIND_FREE];
+        k[1].lang = LANG_ABOUT_FREE;
+        k[1].bytes = free_bytes;
+        n = 2;
+    }
+
+    /* the bar, each kind as wide as its share, at least 2 columns where it
+       has any, which the last, the free space, gives */
+    struct bar b = { .n = n, .w = vp.width - 2 * BAR_X };
+    for (int i = 0; i < n; i++)
+        for (int row = 0; row < BAR_H; row++)
+            b.colour[i][row] = mix(k[i].top, k[i].foot, row * 100 / (BAR_H - 1));
+    int x = 0;
+    for (int i = 0; i < n - 1; i++)
+    {
+        int w = size ? (int)((k[i].bytes * b.w + size / 2) / size) : 0;
+        if (k[i].bytes && w < 2)
+            w = 2;
+        x = MIN(x + w, b.w);
+        b.end[i] = x;
+    }
+    b.end[n - 1] = b.w;
+    const int bar_y = y + BAR_DY;
+    draw_shape(vp.x + BAR_X, bar_y, b.w, BAR_H, 4 * BAR_H, bar_fill, &b,
+               classic(), classic());
+
+    /* the legend: a swatch, the kind's name and its size, in columns */
+    const int font = font_of(UI_FONT_LEAD);
+    const struct font *pf = font_get(font);
+    /* the two of the used space whole and the free in a column, Used's
+       word longer than the kinds' in some languages */
+    const int columns = n == KINDS ? LEGEND_COLUMNS : 1;
+    const int column_w = (b.w + COLUMN_GAP) / columns;
+    const int legend_y = bar_y + BAR_H + LEGEND_DY;
+    const unsigned text_c = ui_colour(UI_COLOUR_TEXT);
+    const unsigned value_c = ui_colour(UI_COLOUR_VALUE);
+    for (int i = 0; i < n; i++)
+    {
+        const int cx = BAR_X + (i % columns) * column_w;
+        const int ty = legend_y + (i / columns) * LEGEND_PITCH;
+        const int right = cx + column_w - COLUMN_GAP; /* the sizes' end */
+        /* the swatch's foot a row under the baseline, as the mockup's */
+        draw_shape(place(cx, SWATCH), ty + pf->ascent + 2 - SWATCH, SWATCH,
+                   SWATCH, 8 * SWATCH_R, swatch_fill, &k[i], classic(), false);
+        char value[24], fitted[MAX_PATH];
+        size_text(value, sizeof(value), k[i].bytes);
+        const int value_w = text_width(font, value);
+        const int name_x = cx + SWATCH + SWATCH_GAP;
+        const char *name = line_fit(str(k[i].lang), font,
+                                    right - value_w - SWATCH_GAP - name_x,
+                                    fitted, sizeof(fitted));
+        if (name)
+            text(font, name_x, ty, name, text_c);
+        text(font, right - value_w, ty, value, value_c);
+    }
+    return legend_y + (n + columns - 1) / columns * LEGEND_PITCH;
+}
+
+static int dots_top(void)
+{
+    return vp.y + vp.height - DOTS_UP;
+}
+
+static void draw_dots(int card)
+{
+    const int y = dots_top();
+    const int x0 = (vp.width - (CARDS - 1) * DOT_PITCH - DOT) / 2;
+    unsigned on, off;
+    if (classic())
+    {
+        on = dark() ? rgb(0xe0, 0xe2, 0xe6) : rgb(0x4a, 0x50, 0x56);
+        off = dark() ? rgb(0x4a, 0x4e, 0x56) : rgb(0xc3, 0xc9, 0xcf);
+    }
+    else
+    {
+        on = ui_colour(UI_COLOUR_VALUE);
+        off = mix(ui_colour(UI_COLOUR_GROUND), on, 30);
+    }
+    for (int i = 0; i < CARDS; i++)
+    {
+        dot_colour = i == card ? on : off;
+        draw_shape(place(x0 + i * DOT_PITCH, DOT), y, DOT, DOT, 4 * DOT,
+                   dot_fill, NULL, false, false);
+    }
+}
+
+static void draw(int card)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    struct viewport *last = display->set_viewport(&vp);
+    display->clear_viewport();
+
+    struct row rows[MAX_ROWS];
+    int n = 0;
+    char value[40];
+    const int foot = dots_top() - ROWS_FOOT_GAP;
+    switch (card)
+    {
+        case 0:
+        {
+            const int y = draw_capacity(draw_band(about.name));
+            n = add_number(rows, n, LANG_SONGS, about.songs);
+            n = add_number(rows, n, LANG_PHOTOS, about.photos);
+            draw_rows(rows, n, y + ROWS_DY, foot);
+            break;
+        }
+        case 1:
+        {
+            const int y = draw_band(str(LANG_MUSIC));
+            n = add_number(rows, n, LANG_SONGS, about.songs);
+            n = add_number(rows, n, LANG_ALBUMS, about.albums);
+            n = add_number(rows, n, LANG_ARTISTS, about.artists);
+            n = add_number(rows, n, LANG_PHOTOS, about.photos);
+            if (battery_level() >= 0)
+            {
+                snprintf(value, sizeof(value), "%d %%", battery_level());
+                n = add_row(rows, n, str(LANG_BATTERY_MENU), value);
+            }
+            if (!charger_inserted())
+            {
+                update_runtime();
+                snprintf(value, sizeof(value), "%d:%02d",
+                         global_status.runtime / 3600,
+                         global_status.runtime / 60 % 60);
+                n = add_row(rows, n, str(LANG_ABOUT_ON_BATTERY), value);
+            }
+            if (about.synced)
+            {
+                format_date_text(value, sizeof(value), DATE_DAY_MONTH_YEAR,
+                                 about.sync.tm_year + 1900,
+                                 about.sync.tm_mon + 1, about.sync.tm_mday);
+                n = add_row(rows, n, str(LANG_ABOUT_LAST_SYNC), value);
+            }
+            draw_rows(rows, n, y + LIST_DY, foot);
+            break;
+        }
+        default:
+        {
+            const int y = draw_band("iPod");
+            n = add_row(rows, n, str(LANG_ABOUT_VERSION), rbversion);
+            n = add_row(rows, n, "Rockbox", ABOUT_ROCKBOX);
+            if (about.serial[0])
+                n = add_row(rows, n, str(LANG_ABOUT_SERIAL), about.serial);
+            if (about.model[0])
+                n = add_row(rows, n, str(LANG_ABOUT_MODEL), about.model);
+            capacity_text(value, sizeof(value),
+                          (uint64_t)about.size_kib * 1024);
+            n = add_row(rows, n, str(LANG_ABOUT_CAPACITY), value);
+            /* the iPod's disk is FAT32, which a stock iPod calls so */
+            n = add_row(rows, n, str(LANG_ABOUT_FORMAT), "Windows");
+            draw_rows(rows, n, y + LIST_DY, foot);
+            break;
+        }
+    }
+    draw_dots(card);
+    display->set_viewport(&vp);
+    display->update_viewport();
+    display->set_viewport(last);
+}
+
+static void read_about(void)
+{
+    memset(&about, 0, sizeof(about));
+#ifdef HAVE_TAGCACHE
+    strlcpy(about.name, itunesdb_device_name(), sizeof(about.name));
+    about.songs = tagcache_get_song_count();
+    about.albums = tagcache_get_tag_count(tag_album);
+    about.artists = tagcache_get_tag_count(tag_artist);
+    about.synced = itunesdb_sync_date(&about.sync);
+#else
+    strlcpy(about.name, "iPod", sizeof(about.name));
+    about.songs = about.albums = about.artists = -1;
+#endif
+    about.photos = photos_count();
+    volume_size(IF_MV(0,) &about.size_kib, &about.free_kib);
+    about.kinds = disk_use_get(&about.audio, &about.photo_bytes);
+#if defined(USB_IPOD_IDENTITY) && !defined(SIMULATOR) \
+    && (defined(IPOD_VIDEO) || defined(IPOD_COLOR))
+    usb_storage_ipod_syscfg_text("SrNm", about.serial, sizeof(about.serial));
+    usb_storage_ipod_syscfg_text("Mod#", about.model, sizeof(about.model));
+#elif defined(SIMULATOR)
+    /* no flash: an iPod's of their lengths, for the card's look */
+    strlcpy(about.serial, "XX6123ABCDE", sizeof(about.serial));
+    strlcpy(about.model, "MA448", sizeof(about.model));
+#endif
+}
+
+/* the wheel clicks for nothing, as it does nothing */
+static bool click(int action, void *data)
+{
+    (void)data;
+    switch (action)
+    {
+        case ACTION_STD_NEXT:
+        case ACTION_STD_NEXTREPEAT:
+        case ACTION_STD_PREV:
+        case ACTION_STD_PREVREPEAT:
+            return false;
+        default:
+            return true;
+    }
+}
+
+/* what the second card shows that changes while it's open */
+static int battery_seen(void)
+{
+    update_runtime();
+    return battery_level() * 2 + charger_inserted()
+           + (int)(global_status.runtime / 60) * 512;
+}
+
+bool about_screen(void)
+{
+    read_about();
+    rtl = lang_is_rtl();
+    const bool was_wide = menu_wide();
+    if (!was_wide)
+        menu_set_wide(true);
+    sb_set_persistent_title(str(LANG_ABOUT), Icon_NOICON, SCREEN_MAIN);
+    viewportmanager_theme_enable(SCREEN_MAIN, true, &vp);
+    /* every place set here, mirrored by place() right to left */
+    vp.flags &= ~VP_FLAG_ALIGNMENT_MASK;
+
+    int card = 0;
+    int seen = battery_seen();
+    bool done = false, usb = false, redraw = true;
+    while (!done)
+    {
+        if (redraw)
+        {
+            draw(card);
+            redraw = false;
+        }
+        keyclick_set_callback(click, NULL);
+        const int action = get_action(CONTEXT_TREE | ALLOW_SOFTLOCK, HZ / 2);
+        /* the music's previous and next, as in a list */
+        if (gui_list_skip_track(action))
+            continue;
+        switch (action)
+        {
+            case ACTION_STD_OK:
+                card = (card + 1) % CARDS;
+                redraw = true;
+                break;
+            case ACTION_STD_CANCEL:
+                done = true;
+                break;
+            case ACTION_STD_MENU:
+                menu_request_root();
+                done = true;
+                break;
+            case ACTION_LIST_PLAYPAUSE:
+                if (audio_status() & AUDIO_STATUS_PLAY)
+                {
+                    wps_do_playpause(false);
+                    do_sbs_update_callback(0, NULL);
+                }
+                break;
+            case ACTION_REDRAW:
+                redraw = true;
+                break;
+            case ACTION_NONE:
+                /* the battery's level, its time on it, a charger */
+                if (card == 1 && battery_seen() != seen)
+                    redraw = true;
+                seen = battery_seen();
+                break;
+            case ACTION_STD_NEXT:
+            case ACTION_STD_NEXTREPEAT:
+            case ACTION_STD_PREV:
+            case ACTION_STD_PREVREPEAT:
+                break;
+            default:
+                if (default_event_handler(action) == SYS_USB_CONNECTED)
+                    done = usb = true;
+                break;
+        }
+    }
+
+    viewportmanager_theme_undo(SCREEN_MAIN, false);
+    if (!was_wide)
+        menu_set_wide(false);
+    return usb;
+}

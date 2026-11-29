@@ -13417,13 +13417,13 @@
 </phrase>
 <phrase>
   id: LANG_ABOUT_AVAILABLE
-  desc: how much of the disk is free, in About
+  desc: deprecated
   user: core
   <source>
-    *: "Available"
+    *: ""
   </source>
   <dest>
-    *: "ว่าง"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -20579,5 +20579,131 @@
   </dest>
   <voice>
     *: "เชื่อมต่อแหล่งจ่ายไฟ"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_AUDIO
+  desc: About's first card: the space the audio files take, a kind in the capacity bar's legend beside its colour, its size after it. Short: on the iPod photo the name and the size share about 180 px
+  user: core
+  <source>
+    *: "Audio"
+  </source>
+  <dest>
+    *: "เสียง"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_PHOTOS
+  desc: About's first card: the space the photos Finder syncs take, a kind in the capacity bar's legend. Short: on the Video the name and the size share about 115 px; Photos' own word (LANG_PHOTOS) where it fits
+  user: core
+  <source>
+    *: "Photos"
+  </source>
+  <dest>
+    *: "รูปภาพ"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_OTHER
+  desc: About's first card: the used space that is neither audio nor photos, a kind in the capacity bar's legend. Short
+  user: core
+  <source>
+    *: "Other"
+  </source>
+  <dest>
+    *: "อื่นๆ"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_FREE
+  desc: About's first card: the free space, a kind in the capacity bar's legend. Short
+  user: core
+  <source>
+    *: "Free"
+  </source>
+  <dest>
+    *: "ว่าง"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_VERSION
+  desc: About's third card: RockWheel's version, its number after it
+  user: core
+  <source>
+    *: "Version"
+  </source>
+  <dest>
+    *: "เวอร์ชัน"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_SERIAL
+  desc: About's third card: the iPod's serial number, as on its back, after it in a row. Short: the number takes most of the row
+  user: core
+  <source>
+    *: "Serial"
+  </source>
+  <dest>
+    *: "หมายเลขซีเรียล"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_MODEL
+  desc: About's third card: the iPod's model number, as MA448, after it in a row
+  user: core
+  <source>
+    *: "Model"
+  </source>
+  <dest>
+    *: "รุ่น"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_FORMAT
+  desc: About's third card: how the iPod's disk is formatted, Windows after it, as on a stock iPod
+  user: core
+  <source>
+    *: "Format"
+  </source>
+  <dest>
+    *: "รูปแบบ"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_GB_TENTHS
+  desc: a size of 1 to 100 GB with its tenths in About's legend, as 38.2 GB: the whole GB, the language's decimal mark, the tenth, and LANG_ABOUT_GB's unit
+  user: core
+  <source>
+    *: "%d.%d GB"
+  </source>
+  <dest>
+    *: "%d.%d GB"
+  </dest>
+  <voice>
+    *: ""
   </voice>
 </phrase>

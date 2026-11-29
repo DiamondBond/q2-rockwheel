@@ -60,6 +60,7 @@
 #include "viewport.h"
 #include "core_alloc.h"
 #include "file.h"
+#include "about_screen.h"
 
 static const struct browse_folder_info config = {ROCKBOX_DIR, SHOW_CFG};
 static int show_info(void);
@@ -723,106 +724,10 @@ static int show_info(void)
 }
 
 
-/* What this iPod holds and is, one line for each, its name and then its value, as on
-   a stock iPod. The Rockbox this is built on, from git describe of its upstream. */
-#define ABOUT_ROCKBOX   "4.0+ f3ffe789ef"
-#define ABOUT_LINES     13
-#define ABOUT_LINE_SIZE 64
-static char about_lines[ABOUT_LINES][ABOUT_LINE_SIZE];
-static int about_count;
-
-static void about_add(const char *name, const char *value)
-{
-    if (about_count < ABOUT_LINES)
-        snprintf(about_lines[about_count++], ABOUT_LINE_SIZE, "%s\t%s", name, value);
-}
-
-static void about_add_number(int lang_id, int number)
-{
-    char value[16];
-    if (number < 0)
-        return;
-    snprintf(value, sizeof(value), "%d", number);
-    about_add(str(lang_id), value);
-}
-
-/* In units of 1000, as the Mac shows the same disk */
-static void about_add_size(int lang_id, sector_t kib)
-{
-    char value[16];
-    const uint64_t bytes = (uint64_t)kib * 1024;
-    if (bytes >= 1000000000)
-        snprintf(value, sizeof(value), str(LANG_ABOUT_GB), (int)(bytes / 1000000000));
-    else
-        snprintf(value, sizeof(value), str(LANG_ABOUT_MB), (int)(bytes / 1000000));
-    about_add(str(lang_id), value);
-}
-
-static void about_prepare(void)
-{
-    char value[48];
-    about_count = 0;
-
-    const char *device = itunesdb_device_name();
-    if (device && device[0])
-        strlcpy(about_lines[about_count++], device, ABOUT_LINE_SIZE);
-
-    about_add_number(LANG_SONGS, tagcache_get_song_count());
-    about_add_number(LANG_ALBUMS, tagcache_get_tag_count(tag_album));
-    about_add_number(LANG_ARTISTS, tagcache_get_tag_count(tag_artist));
-    about_add_number(LANG_PHOTOS, photos_count());
-
-    sector_t size = 0, free = 0;
-    volume_size(IF_MV(0,) &size, &free);
-    about_add_size(LANG_ABOUT_CAPACITY, size);
-    about_add_size(LANG_ABOUT_USED, size - free);
-    about_add_size(LANG_ABOUT_AVAILABLE, free);
-
-    if (battery_level() >= 0)
-    {
-        snprintf(value, sizeof(value), "%d %%", battery_level());
-        about_add(str(LANG_BATTERY_MENU), value);
-    }
-    if (!charger_inserted())
-    {
-        update_runtime();
-        snprintf(value, sizeof(value), "%d:%02d", global_status.runtime / 3600,
-                 global_status.runtime / 60 % 60);
-        about_add(str(LANG_ABOUT_ON_BATTERY), value);
-    }
-
-    struct tm tm;
-    if (itunesdb_sync_date(&tm))
-    {
-        format_date_text(value, sizeof(value), DATE_DAY_MONTH_YEAR,
-                         tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-        about_add(str(LANG_ABOUT_LAST_SYNC), value);
-    }
-
-    about_add("RockWheel", rbversion);
-    about_add("Rockbox", ABOUT_ROCKBOX);
-}
-
-static const char *about_get_name(int item, void *data, char *buffer, size_t size)
-{
-    (void)data; (void)buffer; (void)size;
-    return about_lines[item];
-}
-
-static int about_action(int action, struct gui_synclist *lists)
-{
-    lists->callback_draw_item = menu_draw_value_line;
-    return action == ACTION_STD_OK ? ACTION_NONE : action;
-}
-
+/* What this iPod holds and is, on three cards as a stock 5G's */
 static int show_about(void)
 {
-    struct simplelist_info info;
-    about_prepare();
-    simplelist_info_init(&info, str(LANG_ABOUT), about_count, NULL);
-    info.get_name = about_get_name;
-    info.action_callback = about_action;
-    return simplelist_show_list(&info) ? 1 : 0;
+    return about_screen() ? 1 : 0;
 }
 
 MENUITEM_FUNCTION(show_info_item, 0, ID2P(LANG_ABOUT),
