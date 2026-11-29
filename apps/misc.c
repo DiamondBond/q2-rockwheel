@@ -74,6 +74,7 @@
 #include "health_log.h"
 #include "acclog.h"
 #include "free_space.h"
+#include "disk_use.h"
 #include "statusbar-skinned.h"
 #include "gui/classic_power.h"
 
@@ -799,6 +800,7 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 callback(parameter);
             health_note_free();
             free_space_usb_connected();
+            disk_use_usb_connected();
             system_flush();
 #ifdef BOOTFILE
 #if !defined(USB_NONE) && !defined(USB_HANDLED_BY_OF)
@@ -815,6 +817,8 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             system_restore();
             /* the computer may have left FSInfo's count of free clusters off */
             free_space_usb_ended();
+            /* and may have added or removed songs and photos */
+            disk_use_usb_ended();
 #ifdef HAVE_TAGCACHE
             /* After a sync, the new songs before anything else, as after a
                boot: at once, as a browser stays open after USB, and from

@@ -84,6 +84,9 @@
 #include "settings.h"
 #include "dir.h"
 #include "pathfuncs.h"
+#ifndef __PCTOOL__
+#include "disk_use.h"
+#endif
 #include "debug.h"
 #include "dircache.h"
 #include "errno.h"
@@ -10175,6 +10178,9 @@ bool tagcache_delete_track(int idx_id, char *path, size_t size)
          /* nor the track playing, by its path too */
          && !((audio_status() & AUDIO_STATUS_PLAY) && id3
               && itunesdb_path_hash(id3->path) == itunesdb_path_hash(path));
+    /* its size, for About's count of the audio (disk_use.c) */
+    if (ok)
+        disk_use_removing(path);
     /* removed now or gone already; a remove() that failed after its
        directory entry went has it gone too */
     ok = ok && (file_gone(path)
@@ -10182,6 +10188,7 @@ bool tagcache_delete_track(int idx_id, char *path, size_t size)
                     && (remove(path) == 0 || file_gone(path))));
     if (ok)
     {
+        disk_use_removed();
         /* and the Mac's "._" file beside it, as a playlist's Delete takes
            it: nothing lists it */
         const char *base = strrchr(path, '/');

@@ -91,6 +91,7 @@
 #include "backlight.h"
 #include "icons.h"
 #include "free_space.h"
+#include "disk_use.h"
 #ifdef HAVE_TAGCACHE
 #include "music_search.h"
 #include "album_years.h"
@@ -2748,6 +2749,11 @@ static void library_update_screen(const char *words)
        meanwhile held, as by the playlists' indexing above, for what follows */
     if (phase == TAGCACHE_IMPORT_NONE && !held_event)
         free_space_recount(library_playlists_go_on);
+    /* About's audio and photos, if they're owed (disk_use.c): after the
+       library's check, which waits for the dircache built again after USB,
+       so that the walk of the folders reads it in memory */
+    if (phase == TAGCACHE_IMPORT_NONE && !held_event)
+        disk_use_count(library_playlists_go_on);
     /* The list to resume, read again after all that may have written a
        playlist's file, while this or the boot's logo shows and the disk
        spins: Resume Playback then starts at once. For the main menu, which

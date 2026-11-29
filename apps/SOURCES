@@ -56,6 +56,7 @@ drive_info.c
 #if (CONFIG_PLATFORM & PLATFORM_NATIVE)
 free_space.c
 #endif
+disk_use.c
 open_plugin.c
 onplay.c
 playlist.c
