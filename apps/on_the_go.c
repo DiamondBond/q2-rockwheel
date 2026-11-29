@@ -123,7 +123,7 @@ bool playlist_file_append_playlist(const char *target, const char *playlist)
         size_t len;
         while ((line = line_next(&lines, &len)))
         {
-            if (len && line[0] != '#')
+            if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 const size_t whole = (line[0] == '/' ? 0 : dirlen) + len;
                 if (whole < MAX_PATH)

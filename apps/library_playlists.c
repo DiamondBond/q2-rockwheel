@@ -77,8 +77,9 @@
 #define LP_PLAYING_FROM LP_DIR "/playing.txt"
 #define LP_MAGIC   0x504c4958   /* "PLIX" */
 /* 4: with what its header shows; 5: a compilation one album in its collage,
-   and its header not made marked so. An older one is made again */
-#define LP_VERSION 5
+   and its header not made marked so; 6: relative lines from the root too,
+   a Mac's "._" lines not counted. An older one is made again */
+#define LP_VERSION 6
 
 struct lp_head {
     uint32_t magic, version;
@@ -193,10 +194,10 @@ bool lp_same_file(const char *a, const char *b)
    root, as other tools do: a relative line that is no song of the database
    from the folder is the root's path if it's one from there. Or under
    /Volumes/<its name>, as a Mac has the iPod mounted; an .m3u's are in the
-   codepage of the settings. A Mac's "._" file is no song from either
-   (tagcache.c hidden_path()). NULL if it can't be one. On the UI's thread,
-   and the database's for the smart playlists after an import (run_rules()):
-   either stack has room for the root's MAX_PATH */
+   codepage of the settings. A line of a Mac's "._" file is passed over
+   before this (playlist_line_appledouble()). NULL if it can't be one. On
+   the UI's thread, and the database's for the smart playlists after an
+   import (run_rules()): either stack has room for the root's MAX_PATH */
 static const char *song_path(const char *line, const char *dir, bool m3u,
                              char *buf, size_t size, long *idx)
 {
@@ -653,7 +654,7 @@ void lp_index_appended(const char *file, long old_size)
         size_t len;
         while ((line = line_next(&lines, &len)))
         {
-            if (len && line[0] != '#')
+            if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 char resolved[MAX_PATH];
                 long idx;
@@ -767,8 +768,9 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
                     state->sort = strtoul(line + sort_len, NULL, 10);
             }
             /* the lines of songs, as the playlist counts them: those after
-               max not counted, which stay in the file as they are */
-            else if (len)
+               max not counted, which stay in the file as they are; none of a
+               Mac's "._" file, as a comment */
+            else if (len && !playlist_line_appledouble(line))
             {
                 if (count >= max)
                 {
@@ -870,8 +872,10 @@ static void out_line(struct fw *out, const char *line, size_t n)
 }
 
 /* The songs of a file the database hasn't, as of a format it doesn't take,
-   after those written: kept as they were rather than lost. How many. A
-   file that can't be read whole fails the write: it would lose the rest. */
+   after those written: kept as they were rather than lost. Not its
+   comments, as its head is written anew, nor a Mac's "._" file's line,
+   which is none of its songs. How many. A file that can't be read whole
+   fails the write: it would lose the rest. */
 static uint32_t keep_unmatched(const char *file, struct fw *out)
 {
     const int fd = open_utf8(file, O_RDONLY);
@@ -914,6 +918,7 @@ static uint32_t keep_unmatched(const char *file, struct fw *out)
                 have--;
             line[have] = '\0';
             if (have && line[0] != '#' && !too_long
+                && !playlist_line_appledouble(line)
                 && tagcache_find_entry(line) < 0)
             {
                 out_line(out, line, have);
@@ -1239,7 +1244,7 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
             const char *text = line;
             char moved[MAX_PATH];
             bool drop = false, replace = false;
-            if (len && line[0] != '#')
+            if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 char resolved[MAX_PATH];
                 long idx;
@@ -2729,7 +2734,7 @@ static const char *make_copy(const char *file)
         while ((line = line_next(&lines, &len)))
         {
             /* the lines of songs, as lp_index_build() counts them */
-            if (len && line[0] != '#')
+            if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 char resolved[MAX_PATH];
                 const char *song = song_path(line, dir, m3u, resolved,
@@ -3148,7 +3153,8 @@ static bool lp_remove(int song)
         size_t len;
         while ((line = line_next(&lines, &len)))
         {
-            const bool is_song = len && line[0] != '#';
+            const bool is_song = len && line[0] != '#'
+                                 && !playlist_line_appledouble(line);
             const bool gone = is_song && songs_seen++ == line_no;
             if (!gone)
             {
