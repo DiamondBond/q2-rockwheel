@@ -384,6 +384,8 @@ extern void list_pin_groups(const struct gui_synclist *list);
 typedef int list_section_of(int row, void *data);
 extern void list_pin_sections(const struct gui_synclist *list,
                               list_section_of *section_of);
+/* the list initialised again, as on the stack, has none (gui_synclist_init()) */
+extern void list_unpin_sections(const struct gui_synclist *list);
 /* the row whose name is drawn in the place of the list's top row, start, of
    the main screen: its group's or its section's, as the list pins them; -1
    for none, as where that row is a name itself or is selected, the top one

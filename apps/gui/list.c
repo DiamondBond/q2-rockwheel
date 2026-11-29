@@ -206,9 +206,11 @@ void gui_synclist_init(struct gui_synclist * gui_list,
     int selected_size, struct viewport list_parent[NB_SCREENS]
     )
 {
-    /* another list in its place, as on the stack: its groups as they are */
+    /* another list in its place, as on the stack: its groups as they are,
+       and none pinned as sections until its owner pins them again */
     if (light_groups == gui_list)
         light_groups = NULL;
+    list_unpin_sections(gui_list);
     gui_list->callback_get_item_icon = NULL;
     gui_list->callback_has_children = NULL;
     gui_list->callback_is_group = NULL;

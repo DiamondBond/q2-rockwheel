@@ -267,6 +267,12 @@ void list_pin_sections(const struct gui_synclist *list,
     pinned_section_of = section_of;
 }
 
+void list_unpin_sections(const struct gui_synclist *list)
+{
+    if (pinned_sections == list)
+        list_pin_sections(NULL, NULL);
+}
+
 int list_pinned_row(const struct gui_synclist *list, int start)
 {
     if ((list != pinned_groups && list != pinned_sections)
@@ -978,7 +984,8 @@ void list_draw(struct screen *display, struct gui_synclist *list)
        pinned there */
     const bool light = screen == SCREEN_MAIN && list_groups_light(list);
     /* Classic's sections' names on the status line's ground (8a) */
-    const bool classic_sections = list == pinned_sections && screen == SCREEN_MAIN
+    const bool classic_sections = list == pinned_sections && list->callback_is_group
+                                  && screen == SCREEN_MAIN
                                   && global_settings.ui_theme == UI_THEME_CLASSIC;
 
     for (int row = MAX(start, list->block_rows); row < end && row < list->nb_items; row++)
