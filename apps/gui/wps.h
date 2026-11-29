@@ -35,7 +35,8 @@ enum wps_display_mode
     WPS_MODE_ALBUMART,   /* full screen album art */
     WPS_MODE_LYRICS,     /* the wheel scrolls the lyrics */
     WPS_MODE_RATING,     /* the wheel sets the rating */
-    WPS_MODE_SPEED,      /* the wheel sets a podcast's or an audiobook's speed */
+    WPS_MODE_SPEED,      /* the wheel sets a podcast's or an audiobook's speed,
+                            or music's Pitch, opened from the menu */
     WPS_MODE_COUNT
 };
 
@@ -70,6 +71,12 @@ bool wps_wheel_is_volume(void);
 /* the lyrics or the speeds drawn again in the view of them, from the skin,
    after it drew their viewport afresh */
 void wps_view_redraw(void);
+#ifdef HAVE_PITCHCONTROL
+/* Now Playing's menu: back in Now Playing, Pitch's view opens, if music
+   plays in a skin with a place for it (wps_pitch_view_available()) */
+void wps_pitch_view_ask(void);
+bool wps_pitch_view_available(void);
+#endif
 
 /* in milliseconds */
 #define DEFAULT_SKIP_THRESH          3000l

@@ -72,6 +72,7 @@
 #include "pathfuncs.h"
 #include "shortcuts.h"
 #include "misc.h"
+#include "wps.h"
 #ifdef HAVE_DISK_STORAGE
 #include "storage.h"
 #endif
@@ -1721,6 +1722,41 @@ MENUITEM_FUNCTION_DYNTEXT(wps_sound_check_item, MENU_EXITAFTERTHISMENU,
                           cycle_sound_check, sound_check_item_name,
                           NULL, NULL, NULL, Icon_NOICON);
 
+#ifdef HAVE_PITCHCONTROL
+/* Pitch, of music: back to Now Playing, its view of it open there (wps.c),
+   as Brightness opens its strip */
+static int wps_open_pitch(void)
+{
+    wps_pitch_view_ask();
+    return GO_TO_WPS;
+}
+
+static char *pitch_item_name(int selected_item, void *data,
+                             char *buffer, size_t buffer_len)
+{
+    (void)selected_item; (void)data;
+    char value[8];
+    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_MUSIC_PITCH),
+             music_pitch_name(music_pitch_percent(), value, sizeof(value)));
+    return buffer;
+}
+
+/* while music plays, in a skin with a place for the view: a podcast's or an
+   audiobook's speed is the track's view Select goes to */
+static int pitch_item_callback(int action, const struct menu_item_ex *this_item,
+                               struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && !wps_pitch_view_available())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+
+MENUITEM_FUNCTION_DYNTEXT(wps_pitch_item, MENU_FUNC_CHECK_RETVAL,
+                          wps_open_pitch, pitch_item_name,
+                          NULL, NULL, pitch_item_callback, Icon_NOICON);
+#endif
+
 MENUITEM_GROUP(wps_group_playback, ID2P(LANG_PLAYBACK));
 MENUITEM_GROUP(wps_group_settings, ID2P(LANG_SETTINGS));
 
@@ -1786,6 +1822,11 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
            &wps_group_settings,
            /* the two that change with the headphones first */
            &wps_volume_limit_item, &ipod_eq_menu, &wps_sound_check_item,
+#ifdef HAVE_PITCHCONTROL
+           /* music's, not one of the rows Settings > Now Playing Menu shows
+              or not */
+           &wps_pitch_item,
+#endif
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
            &wps_cover_colours_item,
 #endif
