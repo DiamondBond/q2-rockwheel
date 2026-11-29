@@ -1903,7 +1903,8 @@ WPS = """\
 %?mw<%?mv(2.0)<{volume}|{bar}%Vd(times)>|{scrub}%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics){bar}|%Vd(rating)|%Vd(speed)>
 # The track's details beside the cover, one block in the middle of its
 # height, as Neo's (make_neo_theme.py): s<lines><rating><format>, e<lines>,
-# b<lines><speed>
+# b<lines><speed>; a song's place with Pitch's mark or without it,
+# s<lines><rating><format>p or n; a song's speed view is its Pitch's
 {block}
 %?mw<{show_modes}|{show_modes}|||{show_modes}|{show_modes}>
 %?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|%?C<%Vd(art)|%Vd(noart)>>
@@ -2135,6 +2136,19 @@ def wps():
                         (by_rating(2 * i, lit % i, "%%xd(ld%d,1)" % i)
                          if suffix == "l" else by_rating_rtl(i, lit % i, "%%xd(ld%d,1)" % i))
                         for i in range(5)))
+            elif what == "count" and label.startswith("s"):
+                # a song's Pitch where it isn't Normal (%kp, "85%"), in the
+                # signal colour at the place's end, the place narrower then:
+                # s<lines><rating><format>p, and ...n without it. The orange's
+                # (MARK_SIGNAL) the firmware gives the one set
+                font, colour, text = line[what]
+                mark_w = max(fsm.width("%d%%" % pc) for pc in range(50, 201))
+                vp = "%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)"
+                block_vps += [vp % (label + "n", col, y, col_w, rows, font, colour), text,
+                              vp % (label + "p", col, y, col_w - mark_w - 6, rows, font,
+                                    colour), text,
+                              vp % (label + "p", col + col_w - mark_w, y, mark_w, rows, font,
+                                    "MARK_SIGNAL"), "%ar%?kp<%kp|>"]
             else:
                 font, colour, text = line[what]
                 block_vps += ["%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)" % (label, col, y, col_w, rows,
@@ -2143,7 +2157,13 @@ def wps():
     def choose(view):
         def song(n):
             def rating(fmt):
-                on, off = ("%%Vd(s%d%d%d)" % (n, r, fmt) for r in (1, 0))
+                def shown(r):
+                    # Pitch's view hides its mark (%kp): the place whole there
+                    if view == "speed":
+                        return "%%Vd(s%d%d%d)%%Vd(s%d%d%dn)" % ((n, r, fmt) * 2)
+                    return ("%%Vd(s%d%d%d)%%?kp<%%Vd(s%d%d%dp)|%%Vd(s%d%d%dn)>"
+                            % ((n, r, fmt) * 3))
+                on, off = (shown(r) for r in (1, 0))
                 lamps_vp = "s%d1%d" % (n, fmt)
                 on += "%%?Sr<%%Vd(%sq)|%%Vd(%sl)>" % (lamps_vp, lamps_vp)
                 if view == "rating":
@@ -2160,7 +2180,8 @@ def wps():
             if L["TITLE_LINES"] == 1:
                 return kind(1)
             return "%%?nW(title)<%s|%s>" % (kind(2), kind(1))
-        return "%%?kk<%s|%s|%s>" % ("" if view == "speed" else by_title(song),
+        # a song's speed view is its Pitch's
+        return "%%?kk<%s|%s|%s>" % (by_title(song),
                                      by_title(lambda n: "%%Vd(e%d)" % n), by_title(book))
     block = "%%?if(%%mw, <, 3)<%s|%%?mw<||||%s|%s>>" % (choose("normal"), choose("rating"),
                                                        choose("speed"))
@@ -2357,6 +2378,7 @@ def main():
                 "GROUND": hex565(p["GROUND"]),
                 "COVER_SHADOW": hex565(mix(p["G_FOOT"], (0, 0, 0), 9)),
                 "RING_GROUND": ring_ground(p),
+                "MARK_SIGNAL": hex565(rgb(SIGNALS[0][2 if p["DARK"] else 1])),
             }
             colours["FLOOR"] = "%02X%02X%02X" % floor(p)
             for i, c in enumerate(wall(p)):

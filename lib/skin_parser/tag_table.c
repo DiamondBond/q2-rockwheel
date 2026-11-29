@@ -215,6 +215,9 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_TRACK_DATE,            "kd", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_TRACK_TIME_LEFT,       "kl", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_TRACK_SPEED,           "ks", "", SKIN_REFRESH_DYNAMIC),
+    /* music's Pitch where it isn't Normal, "85%", for a song; nothing in its
+       own view, which shows it */
+    TAG(SKIN_TOKEN_TRACK_PITCH,           "kp", "", SKIN_REFRESH_DYNAMIC),
     /* the chapter's name, "Chapter 2" and how many there are: texts; drawn
        again with the progress bar */
     TAG(SKIN_TOKEN_CHAPTER_NAME,          "kc", "", SKIN_REFRESH_PLAYER_PROGRESS),

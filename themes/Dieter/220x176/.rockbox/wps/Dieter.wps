@@ -17,8 +17,9 @@
 %?mw<%?mv(2.0)<%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>%Vd(volume)|%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>%Vd(times)>|%Vd(lip)%?mp<%Vd(scp)|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>|%Vd(scp)|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>>%Vd(times)%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics)%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>|%Vd(rating)|%Vd(speed)>
 # The track's details beside the cover, one block in the middle of its
 # height, as Neo's (make_neo_theme.py): s<lines><rating><format>, e<lines>,
-# b<lines><speed>
-%?if(%mw, <, 3)<%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%?Sr<%Vd(s111q)|%Vd(s111l)>|%?rr<%Vd(s101)|%Vd(s111)%?Sr<%Vd(s111q)|%Vd(s111l)>>|%Vd(s101)>|%?St(now playing rating)<%Vd(s110)%?Sr<%Vd(s110q)|%Vd(s110l)>|%?rr<%Vd(s100)|%Vd(s110)%?Sr<%Vd(s110q)|%Vd(s110l)>>|%Vd(s100)>>|%Vd(e1)|%?ks<%Vd(b11)|%Vd(b10)>>|%?mw<||||%?kk<%?St(now playing format)<%Vd(s101)|%Vd(s100)>|%Vd(e1)|%?ks<%Vd(b11)|%Vd(b10)>>|%?kk<|%Vd(e1)|%Vd(b10)>>>
+# b<lines><speed>; a song's place with Pitch's mark or without it,
+# s<lines><rating><format>p or n; a song's speed view is its Pitch's
+%?if(%mw, <, 3)<%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%?kp<%Vd(s111p)|%Vd(s111n)>%?Sr<%Vd(s111q)|%Vd(s111l)>|%?rr<%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>|%Vd(s111)%?kp<%Vd(s111p)|%Vd(s111n)>%?Sr<%Vd(s111q)|%Vd(s111l)>>|%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>>|%?St(now playing rating)<%Vd(s110)%?kp<%Vd(s110p)|%Vd(s110n)>%?Sr<%Vd(s110q)|%Vd(s110l)>|%?rr<%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>|%Vd(s110)%?kp<%Vd(s110p)|%Vd(s110n)>%?Sr<%Vd(s110q)|%Vd(s110l)>>|%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>>>|%Vd(e1)|%?ks<%Vd(b11)|%Vd(b10)>>|%?mw<||||%?kk<%?St(now playing format)<%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>|%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>>|%Vd(e1)|%?ks<%Vd(b11)|%Vd(b10)>>|%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%Vd(s111n)%?Sr<%Vd(s111q)|%Vd(s111l)>|%?rr<%Vd(s101)%Vd(s101n)|%Vd(s111)%Vd(s111n)%?Sr<%Vd(s111q)|%Vd(s111l)>>|%Vd(s101)%Vd(s101n)>|%?St(now playing rating)<%Vd(s110)%Vd(s110n)%?Sr<%Vd(s110q)|%Vd(s110l)>|%?rr<%Vd(s100)%Vd(s100n)|%Vd(s110)%Vd(s110n)%?Sr<%Vd(s110q)|%Vd(s110l)>>|%Vd(s100)%Vd(s100n)>>|%Vd(e1)|%Vd(b10)>>>
 %?mw<%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)|||%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)>
 %?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|%?C<%Vd(art)|%Vd(noart)>>
 %?St(battery percentage)<%Vd(pnpclock)%?nN<%Vd(pnptitle1)|%Vd(pnptitle0)>%Vd(bat)%?nN<%Vd(ppct)%?if(%bl, <, 10)<%Vd(pmoon1)%Vd(pplayn11)|%?if(%bl, <, 100)<%Vd(pmoon2)%Vd(pplayn12)|%Vd(pmoon)%Vd(pplayn1)>>|%Vd(ppct)%?if(%bl, <, 10)<%Vd(pplayn01)|%?if(%bl, <, 100)<%Vd(pplayn02)|%Vd(pplayn0)>>>|%Vd(npclock)%Vd(nptitle)%Vd(bat)%?nN<%Vd(moon)%Vd(playn1)|%Vd(playn0)>>
@@ -100,16 +101,24 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s100,108,78,108,14,3)%Vf(6B6963)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s100,108,95,108,14,4)%Vf(6B6963)
+%Vl(s100n,108,95,108,14,4)%Vf(6B6963)
 %al%pp %Sx(of) %pe
+%Vl(s100p,108,95,70,14,4)%Vf(6B6963)
+%al%pp %Sx(of) %pe
+%Vl(s100p,184,95,32,14,4)%Vf(E75921)
+%ar%?kp<%kp|>
 %Vl(s101,108,39,108,15,2)%Vf(211C18)
 %s%al%?it<%it|%fn>
 %Vl(s101,108,56,108,14,3)%Vf(211C18)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s101,108,70,108,14,3)%Vf(6B6963)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s101,108,87,108,14,4)%Vf(6B6963)
+%Vl(s101n,108,87,108,14,4)%Vf(6B6963)
 %al%pp %Sx(of) %pe
+%Vl(s101p,108,87,70,14,4)%Vf(6B6963)
+%al%pp %Sx(of) %pe
+%Vl(s101p,184,87,32,14,4)%Vf(E75921)
+%ar%?kp<%kp|>
 %Vl(s101,108,103,108,14,4)%Vf(6B6963)
 %fB
 %Vl(s110,108,41,108,15,2)%Vf(211C18)
@@ -118,8 +127,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s110,108,72,108,14,3)%Vf(6B6963)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s110,108,89,108,14,4)%Vf(6B6963)
+%Vl(s110n,108,89,108,14,4)%Vf(6B6963)
 %al%pp %Sx(of) %pe
+%Vl(s110p,108,89,70,14,4)%Vf(6B6963)
+%al%pp %Sx(of) %pe
+%Vl(s110p,184,89,32,14,4)%Vf(E75921)
+%ar%?kp<%kp|>
 %Vl(s110l,105,104,43,11,-)
 %?if(%rr, >, 1)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 3)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 7)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 9)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
 %Vl(s110q,173,104,43,11,-)
@@ -130,8 +143,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s111,108,64,108,14,3)%Vf(6B6963)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s111,108,81,108,14,4)%Vf(6B6963)
+%Vl(s111n,108,81,108,14,4)%Vf(6B6963)
 %al%pp %Sx(of) %pe
+%Vl(s111p,108,81,70,14,4)%Vf(6B6963)
+%al%pp %Sx(of) %pe
+%Vl(s111p,184,81,32,14,4)%Vf(E75921)
+%ar%?kp<%kp|>
 %Vl(s111l,105,96,43,11,-)
 %?if(%rr, >, 1)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 3)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 7)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 9)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
 %Vl(s111q,173,96,43,11,-)

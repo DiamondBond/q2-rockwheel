@@ -528,7 +528,9 @@ WPS = """\
 # a book's author, chapter, place and speed. Skins place nothing by what is
 # shown, so each of these has its viewports, named by what it holds:
 # s<stars><format>, e, b<speed>. The rating view leaves the small stars out,
-# the speed view a book's speed: neither moves as it is set
+# the speed view a book's speed: neither moves as it is set. A song's place
+# has Pitch's mark beside it (s<stars><format>p) or not (s<stars><format>n);
+# its speed view is its Pitch's
 {block}
 # repeat and shuffle under the status bar's right end, repeat at the margin
 %?mw<{show_modes}|{show_modes}|||{show_modes}|{show_modes}>
@@ -759,6 +761,16 @@ def detail_block(parts):
 # apps/gui/skin_engine/skin_display.c), two spaces apart: the one the cut
 # leaves and the speed's own. With no speed, the time left has the whole width.
 LEFT = "%nx%al%kl%ar%?ks< %ks|>"
+# A song's Pitch where it isn't Normal (%kp, "85%"), in the accent at the
+# right end of its place's line, the place narrower then: s<stars><format>p,
+# and s<stars><format>n without it
+MARK = "%ar%?kp<%kp|>"
+MARK_GAP = 6
+
+
+def mark_width(font):
+    """the widest of Pitch's marks, 50% to 200%"""
+    return max(fnt_width.width(font, "%d%%" % p) for p in range(50, 201))
 
 
 CLOCK = "%al%?cf<%cH:%cM|%cl:%cM>"
@@ -852,6 +864,15 @@ def wps():
                 block_vps += ["%%Vl(%s,%d,%d,%d,%d,-)" % (label, COL - STAR_SHIFT, y,
                                                           col_w + 2 * STAR_SHIFT, rows),
                               "%%?Sr<%%?rr<%s>|%%?rr<%s>>" % ("|".join(r_rtl), "|".join(r))]
+            elif what == "count" and label.startswith("s"):
+                font, colour, text = line[what]
+                mark_w = mark_width(WPS_FONTS[font - 2])
+                vp = "%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)"
+                block_vps += [vp % (label + "n", COL, y, col_w, rows, font, colour), text,
+                              vp % (label + "p", COL, y, col_w - mark_w - MARK_GAP, rows,
+                                    font, colour), text,
+                              vp % (label + "p", COL + col_w - mark_w, y, mark_w, rows, font,
+                                    "ACCENTTEXT"), MARK]
             else:
                 font, colour, text = line[what]
                 block_vps += ["%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)" % (
@@ -860,15 +881,20 @@ def wps():
     def choose(view):
         """the block's viewports by the track and the settings, in a view"""
         def stars(format_on):
-            on, off = ("%%Vd(s%d%d)" % (s, format_on) for s in (1, 0))
+            def shown(s):
+                # Pitch's view hides its mark (%kp): the place whole there
+                if view == "speed":
+                    return "%%Vd(s%d%d)%%Vd(s%d%dn)" % ((s, format_on) * 2)
+                return "%%Vd(s%d%d)%%?kp<%%Vd(s%d%dp)|%%Vd(s%d%dn)>" % ((s, format_on) * 3)
+            on, off = (shown(s) for s in (1, 0))
             if view == "rating":
                 return off
             # Rating: Always, Only Rated (%rr: none, then by half stars), Never
             return "%%?St(now playing rating)<%s|%%?rr<%s|%s>|%s>" % (on, off, on, off)
         song = "%%?St(now playing format)<%s|%s>" % (stars(1), stars(0))
         book = "%Vd(b0)" if view == "speed" else "%?ks<%Vd(b1)|%Vd(b0)>"
-        # a song has no speed view
-        return "%%?kk<%s|%%Vd(e)|%s>" % ("" if view == "speed" else song, book)
+        # a song's speed view is its Pitch's
+        return "%%?kk<%s|%%Vd(e)|%s>" % (song, book)
     # one choice for the normal view and the scrubber (%mw: 1, 2), as a skin
     # keeps each written: the tree is in memory while the theme is
     block = "%%?if(%%mw, <, 3)<%s|%%?mw<||||%s|%s>>" % (choose("normal"), choose("rating"),

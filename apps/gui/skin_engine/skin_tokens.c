@@ -626,6 +626,16 @@ const char *get_id3_token(struct wps_token *token, struct mp3entry *id3,
 #endif
             return NULL;
         }
+        case SKIN_TOKEN_TRACK_PITCH:
+        {
+#ifdef HAVE_PITCHCONTROL
+            const int percent = music_pitch_percent();
+            if (percent != 100 && !tagcache_id3_kind(id3)
+                && get_wps_state()->display_mode != WPS_MODE_SPEED)
+                return music_pitch_name(percent, buf, buf_size);
+#endif
+            return NULL;
+        }
 #endif
         /* Nothing for a track without chapters, as any but the one playing.
            Texts: a number in *intval would pick a conditional's branch. */

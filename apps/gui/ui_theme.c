@@ -1885,6 +1885,16 @@ static void tone_use(const struct tone_made *made)
 
 unsigned ui_theme_skin_text(unsigned colour)
 {
+    /* the theme's colour where a skin's text is in it, as Pitch's mark in
+       Now Playing: Classic's blue in Classic's colour, Dieter's orange in
+       its signal colour */
+#ifdef HAVE_ACCENT
+    if (accent)
+        colour = ui_theme_accent(colour, false);
+#endif
+    if (global_settings.ui_theme == UI_THEME_DIETER
+        && colour == signal_of(UI_SIGNAL_DEFAULT, global_settings.dark_theme))
+        return ui_theme_signal();
 #ifdef HAVE_COVER_TONE
     if (tone && tone != &tone_filled)
     {

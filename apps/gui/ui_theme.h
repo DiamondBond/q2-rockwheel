@@ -402,7 +402,9 @@ int ui_theme_cover_colours(int mode);
    (the disk's ring, a bar's fill; UI_COLOUR_NOTE_TOP) and the look's
    UI_COLOUR_ACCENT (Now Playing's artist) are names for the tone's colours
    of them, else as given. A skin's text that is to stay grey has a grey of
-   its own (the clock: make_neo_theme.py's CLOCK) */
+   its own (the clock: make_neo_theme.py's CLOCK). Classic's blue is in
+   Classic's colour, and Dieter's orange, its signal colour as the skins
+   have it, in the one set (Pitch's mark, %kp) */
 unsigned ui_theme_skin_text(unsigned colour);
 /* A surface's colour (a ground, a fill, a hairline) as it is now: in the
    tone of a theme that has one, else as given */

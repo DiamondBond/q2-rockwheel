@@ -81,8 +81,10 @@ use(VIDEO)
 # the radio's LCD (radio_layout.py's CLASSIC): its inks, light and pale in standby, and
 # the needle's pale one
 RADIO = {"3C3F33": "E4ECBF", "B4BB8E": "4C5238", "C9A08C": "5E3A30"}
+# Classic's blue (Pitch's mark, make_classic_np.py), the lighter one of its
+# selection on the dark ground
 TEXT = {"000000": "F2F2F6", "666666": "B4B6BA", "888888": "8E9094", "8a8d8a": "8E9094",
-        "767676": "8E9094", **RADIO}
+        "767676": "8E9094", "2969D6": "5A9AEF", **RADIO}
 BACK = {"FFFFFF": "121214", **RADIO}
 
 
