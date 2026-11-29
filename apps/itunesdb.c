@@ -1214,12 +1214,11 @@ static void metadata_end(void)
     meta.pool_size = meta.pool_used;
 }
 
-/* the record of the file at path, NULL for none */
-static const struct meta_record *find_record(const char *path)
+/* the record of the file of this path hash, NULL for none */
+static const struct meta_record *find_record(uint64_t hash)
 {
     if (meta.count == 0)
         return NULL;
-    const uint64_t hash = itunesdb_path_hash(path);
     int lo = 0, hi = meta.count - 1;
     while (lo <= hi)
     {
@@ -1236,16 +1235,16 @@ static const struct meta_record *find_record(const char *path)
     return NULL;
 }
 
-bool itunesdb_has_record(const char *path)
+bool itunesdb_has_record(uint64_t hash)
 {
-    return find_record(path) != NULL;
+    return find_record(hash) != NULL;
 }
 
-bool itunesdb_get_metadata(const char *path, struct mp3entry *id3,
+bool itunesdb_get_metadata(uint64_t hash, struct mp3entry *id3,
                            struct tagcache_runtime *rt, long *date,
                            long *added)
 {
-    const struct meta_record *r = find_record(path);
+    const struct meta_record *r = find_record(hash);
     if (!r)
         return false;
 
@@ -11351,11 +11350,10 @@ bool itunesdb_moved_to(uint64_t old_hash, char *path, size_t size)
     return found;
 }
 
-int itunesdb_same_song(const char *path)
+int itunesdb_same_song(uint64_t hash)
 {
     if (meta.songs_handle <= 0)
         return -1;
-    const uint64_t hash = itunesdb_path_hash(path);
     const uint64_t *h = core_get_data(meta.songs_handle);
     if (known_hash(h + meta.songs_same, meta.songs_other, hash))
         return 0;

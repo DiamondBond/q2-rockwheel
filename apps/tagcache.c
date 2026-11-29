@@ -556,9 +556,9 @@ _Static_assert(TAG_COUNT_ALL <= 64, "a tag past the masks: make them wider");
 static inline bool restoring(void) { return false; }
 static inline bool restore_load(void) { return true; }
 static inline void restore_free(void) {}
-static inline void restore_apply(const char *path, struct temp_file_entry *e)
+static inline void restore_apply(uint64_t hash, struct temp_file_entry *e)
 {
-    (void)path; (void)e;
+    (void)hash; (void)e;
 }
 static inline void restore_numbers(struct master_header *mh) { (void)mh; }
 #endif
@@ -1250,13 +1250,12 @@ static long find_hash(const struct path_name *names, long count, uint64_t hash)
     return -1;
 }
 
-/* the entry of the file at path, or -1 */
-static long find_path_name(int handle, long count, const char *path,
+/* the entry of the file of this path hash, or -1 */
+static long find_path_hash(int handle, long count, uint64_t hash,
                            uint32_t *mtime)
 {
     if (handle <= 0)
         return -1;
-    uint64_t hash = itunesdb_path_hash(path);
     struct path_name *names = core_get_data_pinned(handle);
     long found = -1;
     const long at = find_hash(names, count, hash);
@@ -1268,6 +1267,15 @@ static long find_path_name(int handle, long count, const char *path,
     }
     core_put_data_pinned(names);
     return found;
+}
+
+/* the entry of the file at path, or -1 */
+static long find_path_name(int handle, long count, const char *path,
+                           uint32_t *mtime)
+{
+    if (handle <= 0)
+        return -1;
+    return find_path_hash(handle, count, itunesdb_path_hash(path), mtime);
 }
 
 /* the changes to places, plays and marks since boot */
@@ -1748,8 +1756,9 @@ static uint8_t *ram_kinds_byte(long idx_id)
 
 #if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
 /* find the ramcache entry corresponding to the file indicated by
- * filename and dc (it's corresponding dircache id). */
-static long find_entry_ram(const char *filename)
+ * filename and dc (it's corresponding dircache id); hash, its path's
+ * (itunesdb_path_hash()) if the caller has it, else NULL */
+static long find_entry_ram_hash(const char *filename, const uint64_t *hash)
 {
     static long last_pos = 0;
     struct dircache_fileref dcfref;
@@ -1762,8 +1771,9 @@ static long find_entry_ram(const char *filename)
 #ifndef __PCTOOL__
     if (ram_names_handle > 0)
     {
-        long idx_id = find_path_name(ram_names_handle, ram_names_count,
-                                     filename, NULL);
+        long idx_id = find_path_hash(ram_names_handle, ram_names_count,
+                                     hash ? *hash : itunesdb_path_hash(filename),
+                                     NULL);
         if (idx_id >= 0 && idx_id < current_tcmh.tch.entry_count
             && !(tcramcache.hdr->indices[idx_id].flag & FLAG_DELETED))
             return idx_id;
@@ -1808,6 +1818,11 @@ static long find_entry_ram(const char *filename)
     }
 
     return -1;
+}
+
+static long find_entry_ram(const char *filename)
+{
+    return find_entry_ram_hash(filename, NULL);
 }
 #endif /* defined (HAVE_TC_RAMCACHE) && defined (HAVE_DIRCACHE) */
 
@@ -4026,9 +4041,10 @@ static void free_build_names(void)
     build_masterfd = -1;
 }
 
-/* the index of the database's entry for the file at path, or -1, and its
-   time when *timed */
-static long find_known_file(const char *path, uint32_t *mtime, bool *timed)
+/* the index of the database's entry for the file at path, whose hash is
+   this, or -1, and its time when *timed */
+static long find_known_file(const char *path, uint64_t hash, uint32_t *mtime,
+                            bool *timed)
 {
     *timed = false;
     if (build_names_in_ram)
@@ -4036,7 +4052,7 @@ static long find_known_file(const char *path, uint32_t *mtime, bool *timed)
     if (build_names_handle <= 0)
         return filenametag_fd >= 0 ? find_entry_disk(path, false) : -1;
     *timed = build_names_timed;
-    return find_path_name(build_names_handle, build_names_count, path, mtime);
+    return find_path_hash(build_names_handle, build_names_count, hash, mtime);
 }
 #endif /* !__PCTOOL__ */
 
@@ -4324,11 +4340,10 @@ static void restore_free(void)
 
 /* Finder songs' counts and ratings too: the import after sets them, from what
    Finder hasn't had of them */
-static void restore_apply(const char *path, struct temp_file_entry *entry)
+static void restore_apply(uint64_t hash, struct temp_file_entry *entry)
 {
     if (restore_handle <= 0)
         return;
-    const uint64_t hash = itunesdb_path_hash(path);
     struct restore_entry *table = core_get_data_pinned(restore_handle);
     struct restore_entry old;
     long lo = 0, hi = restore_count - 1, found = -1;
@@ -4535,7 +4550,7 @@ static bool entry_string(const struct index_entry *idx, int tag, char *buf,
    the entry's, in memory or on the disk. id3 is the scan's room for them. A
    string that can't be read differs: the song is added again with them, its
    statistics kept (carry_numbers()). */
-static bool NO_INLINE retag_differs(int idx_id, int masterfd, const char *path,
+static bool NO_INLINE retag_differs(int idx_id, int masterfd, uint64_t hash,
                                     struct mp3entry *id3)
 {
     /* a string as long as there are, with its file's padding */
@@ -4544,7 +4559,7 @@ static bool NO_INLINE retag_differs(int idx_id, int masterfd, const char *path,
     struct tagcache_runtime rt;
     long date, added;
     if (!get_index(masterfd, idx_id, &idx, true)
-        || !itunesdb_get_metadata(path, id3, &rt, &date, &added))
+        || !itunesdb_get_metadata(hash, id3, &rt, &date, &added))
         return false;
     const bool has_artist = id3->artist && id3->artist[0];
     const char *albumartist = id3->albumartist;
@@ -4797,10 +4812,9 @@ static void scan_guard_boot(void)
 
 /* Before a file's tags are read in the scan: false if the file is left out;
    else its reading marked until scan_guard_end() */
-static bool scan_guard_begin(const char *path, int afmt, off_t size,
+static bool scan_guard_begin(uint64_t hash, int afmt, off_t size,
                              unsigned long mtime)
 {
-    const uint64_t hash = itunesdb_path_hash(path);
     struct scan_mark m = {
         .magic = SCAN_MARK_MAGIC,
         .file = { { hash, hash >> 32 }, size, mtime },
@@ -4860,7 +4874,7 @@ static void compilation_read(int idx_id, const char *path, int afmt,
             count_outside();
         import_done++;
     }
-    if (!scan_guard_begin(path, afmt, size, mtime))
+    if (!scan_guard_begin(itunesdb_path_hash(path), afmt, size, mtime))
         return;
     const bool got = get_metadata_afmt(id3, -1, path, afmt,
                                        METADATA_EXCLUDE_ID3_PATH);
@@ -4930,9 +4944,14 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     if (import_phase == TAGCACHE_IMPORT_SCANNING)
         import_done++;
 
+#ifndef __PCTOOL__
+    /* by which each table below finds it */
+    const uint64_t hash = itunesdb_path_hash(path);
+#endif
+
     /* Check if the file is already cached. */
 #if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-    idx_id = find_entry_ram(path);
+    idx_id = find_entry_ram_hash(path, &hash);
 #endif
 
     /* Be sure the entry doesn't exist. */
@@ -4940,7 +4959,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     bool timed = false;
 #ifndef __PCTOOL__
     if (idx_id < 0)
-        idx_id = find_known_file(path, &known_mtime, &timed);
+        idx_id = find_known_file(path, hash, &known_mtime, &timed);
     int masterfd = build_masterfd;
 #else
     if (filenametag_fd >= 0 && idx_id < 0)
@@ -4979,8 +4998,8 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
             /* but to its tags in iTunesDB, as another program than Finder
                makes, which a stock iPod shows: added again with them if
                the database's differ */
-            if (!itunesdb_has_record(path)
-                || !retag_differs(idx_id, masterfd, path, &id3))
+            if (!itunesdb_has_record(hash)
+                || !retag_differs(idx_id, masterfd, hash, &id3))
 #endif
             {
 #ifndef __PCTOOL__
@@ -5045,11 +5064,11 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
 #ifndef __PCTOOL__
     /* what iTunesDB says of a file Finder added, as a stock iPod has it */
     struct tagcache_runtime itdb_rt = { 0 };
-    ret = itunesdb_get_metadata(path, &id3, &itdb_rt, &date, &added);
+    ret = itunesdb_get_metadata(hash, &id3, &itdb_rt, &date, &added);
     finder = ret;
     if (!ret)
     {
-        if (!scan_guard_begin(path, afmt, size, mtime))
+        if (!scan_guard_begin(hash, afmt, size, mtime))
             return;
         ret = get_metadata_afmt(&id3, -1, path, afmt, metadata_flags);
         scan_guard_end();
@@ -5102,9 +5121,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     entry.tag_offset[tag_rating] = itdb_rt.rating;
     if (itdb_rt.playcount || itdb_rt.rating)
         entry.flag |= FLAG_DIRTYNUM;
-#endif
-    restore_apply(path, &entry);
-#ifndef __PCTOOL__
+    restore_apply(hash, &entry);
     /* never the record's counts for a song the database has: its own, with
        the plays and the rating the computer hasn't had yet. Only if it's the
        same song: by iTunesDB's dbid for a Finder song the last sync had
@@ -5112,7 +5129,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
        rule for the same path); another song there starts as new */
     if (idx_id >= 0)
     {
-        const int same = itunesdb_synced_path(path) ? itunesdb_same_song(path)
+        const int same = itunesdb_synced_path(path) ? itunesdb_same_song(hash)
                                                     : -1;
         if (same > 0
             || (same < 0 && known_numbers.tag_seek[tag_length]
