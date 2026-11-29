@@ -26,8 +26,10 @@
    All of it is drawn here into the frame buffer from classic_charge_art.h
    (themes/tools/make_classic_charge.py) but the bolt and the plug, its only
    masks: nothing is allocated, as these screens show while music plays,
-   and nothing is read from the disk, which the computer may have or the
-   battery can't take. A reflection reads back the rows just drawn. The
+   and the art reads nothing from the disk. Their text may read a glyph
+   missing from a font's cache, but for the USB session, whose callers read
+   each one in before the computer takes the disk, and Connect to Power,
+   which reads none. A reflection reads back the rows just drawn. The
    triangle's, the "!"'s and the disc's edges are anti-aliased by their
    distance from a pixel's middle, the caps' and the terminal's corners by
    sampled tables. */
@@ -40,12 +42,12 @@
 #include "system.h"
 #include "lcd.h"
 #include "font.h"
-#include "bidi.h"
 #include "lang.h"
 #include "language.h"
 #include "settings.h"
 #include "viewport.h"
 #include "ui_theme.h"
+#include "usb_screen.h"
 #include "classic_power.h"
 #include "classic_charge_art.h"
 
@@ -713,24 +715,10 @@ void classic_usb_icon_redraw(int level)
     lcd_update_rect(CC_ICON_X, 0, CC_ICON_W + CC_ICON_TW, CC_BAR_H);
 }
 
-/* each glyph of the text as drawn, in the fonts that draw it: Arabic's
-   joined forms, a fallback font's */
-static void letters(const char *s, int font)
-{
-    struct font *pf = font_get(font);
-    const ucschar_t *ucs = bidi_l2v(s, 1);
-    const int form = font_han_form(ucs);
-    for (; *ucs; ucs++)
-    {
-        ucschar_t glyph;
-        font_get_width(font_for_char(pf, *ucs, form, &glyph), glyph);
-    }
-}
-
 void classic_power_prime(void)
 {
     if (global_settings.ui_theme == UI_THEME_CLASSIC)
-        letters(str(LANG_CONNECT_TO_POWER), FONT_UI);
+        ipod_usb_cache_letters(str(LANG_CONNECT_TO_POWER), FONT_UI);
 }
 
 bool classic_power_empty_screen(void)
@@ -748,7 +736,7 @@ bool classic_power_empty_screen(void)
     font_set_cache_only(true);
     const char *words = str(LANG_CONNECT_TO_POWER);
     const unsigned int missed = font_cache_misses();
-    letters(words, FONT_UI);
+    ipod_usb_cache_letters(words, FONT_UI);
     const bool all = font_cache_misses() == missed;
     const int top = CC_POWER_MID - font_get(FONT_UI)->height / 2;
     ground(0, 0, 0, LCD_WIDTH, LCD_HEIGHT);

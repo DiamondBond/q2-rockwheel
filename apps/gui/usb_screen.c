@@ -195,7 +195,7 @@ static bool ipod_usb_ejected_now(void)
 /* While files can still be read: what's measured stays in the font's cache */
 /* The fonts' files are closed during USB, so what's shown has to be in their caches by
    then. Arabic is drawn with other letters than its text has, in their joined forms. */
-static void ipod_usb_cache_letters(const char *text, int font)
+void ipod_usb_cache_letters(const char *text, int font)
 {
     struct font *pf = font_get(font);
     const ucschar_t *ucs = bidi_l2v(text, 1);
@@ -620,7 +620,6 @@ static void ipod_usb_prepare(void)
    disconnecting."; once ejected its arrow and "OK to Disconnect" */
 static void classic_usb_draw_screen(void)
 {
-    ipod_usb_charging = charging_state();
     classic_usb_fill = classic_usb_icon_fill(classic_usb_level());
     classic_usb_draw(classic_usb_name, classic_bar_font(), classic_usb_name_x,
                      classic_usb_level(), ipod_usb_ejected,
@@ -1109,8 +1108,9 @@ static void charge_draw_dieter(struct screen *screen)
     charge_draw_words(screen, LCD_HEIGHT * 72 / 100 + words_h / 2, ui_colour(UI_COLOUR_TEXT));
 }
 
-/* Classic's again where its look has changed: whole, or the battery alone
-   where only its green has */
+/* The screen again where its look has changed: any theme's whole on a
+   change of charging; Classic's whole too on a change of the disk's safe
+   level, or its battery alone where only its green has changed */
 static void charge_update(struct viewport *parent)
 {
     if (charging_state() != charge_charging

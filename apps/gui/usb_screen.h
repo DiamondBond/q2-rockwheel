@@ -29,6 +29,11 @@ extern void gui_usb_screen_run(bool early_usb, intptr_t seqnum);
 #endif
 
 #include "usb.h"
+#ifdef USB_IPOD_IDENTITY
+/* Each glyph of the text as drawn (Arabic's joined forms, a fallback
+   font's) read into the fonts' caches, while their files may be read */
+void ipod_usb_cache_letters(const char *text, int font);
+#endif
 #ifdef HAVE_USB_ASK
 /* SYS_USB_CHARGE_HOST, and the main menu's loop: a computer that has the
    iPod in charge-only (usb_charge_host()) gets its screen once a connection,

@@ -23,8 +23,10 @@
 
 #ifdef USB_IPOD_IDENTITY
 /* Classic's charging, USB and low-battery screens in the iPod classic's
-   form (classic_power.c). Each draws into the whole screen's viewport,
-   which the caller has set, and doesn't update the display, but the last. */
+   form (classic_power.c). The draws and redraws below draw into the whole
+   screen's viewport, which the caller has set; the draws leave the display
+   to the caller, the redraws update their rectangles. Connect to Power
+   sets its own viewport and updates the display. */
 
 /* The charging screen: the bar with its title, the battery green to the
    level (0..100) with the bolt while charging, or whole with the plug; low,
@@ -44,7 +46,7 @@ void classic_charge_redraw(int level);
    ejected, the bold line head and the line sub under it, or none */
 void classic_usb_draw(const char *name, int name_font, int name_x, int level, bool ejected,
                       const char *head, int head_font, const char *sub, int sub_font);
-/* the bar's battery's left column, and the first past its frame */
+/* the bar's battery's left column */
 int classic_usb_icon_left(void);
 /* how much of the bar's battery a level fills, in columns */
 int classic_usb_icon_fill(int level);
