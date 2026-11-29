@@ -58,6 +58,7 @@
 #include "skin_engine/menu_cover.h"
 #include "panic.h"
 #include "on_the_go.h"
+#include "radio.h"
 #ifdef HAVE_TAGCACHE
 #include "ipod_playlists.h"
 #include "album_header.h"
@@ -1009,6 +1010,9 @@ static const struct plugin_api rockbox_api = {
     root_menu_cover_flow_left,
 #endif
     buf_hold_fill,
+#if CONFIG_TUNER
+    radio_play_pause,
+#endif
 };
 
 static int plugin_buffer_handle;

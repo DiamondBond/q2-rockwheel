@@ -8061,6 +8061,12 @@ static int pictureflow_main(void)
 #ifdef BUTTON_RC_PLAY
         case PF_REMOTE_PLAY:
         {
+#if CONFIG_TUNER
+            /* a remote's Play with the radio on: the radio paused or played
+               on, as in the lists, rather than the music in Now Playing */
+            if (rb->radio_play_pause())
+                break;
+#endif
             /* a remote's Play: the music paused or played on, for good as
                Cover Flow quits; stopped, to Now Playing, which plays it on
                from where it was, as Play in a list does, if it has a song */

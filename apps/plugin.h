@@ -1242,6 +1242,11 @@ struct plugin_api {
 #endif
     /* the music's buffer not filled ahead as a plugin opens (buffering.h) */
     void (*buf_hold_fill)(long ticks);
+#if CONFIG_TUNER
+    /* the radio on: paused or played on, false with it off (radio.h), as a
+       remote's Play does it in Cover Flow */
+    bool (*radio_play_pause)(void);
+#endif
 };
 
 /* plugin header */

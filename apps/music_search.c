@@ -51,6 +51,7 @@
 #include "splash.h"
 #include "album_years.h"
 #include "list_covers.h"
+#include "radio.h"
 
 /* The screen: the query, the row of letters under it and what matches under
    that, in groups as Music has them. The wheel goes along the letters and
@@ -3084,9 +3085,11 @@ int music_search_screen(void *param)
                 break;
             case ACTION_LIST_PLAYPAUSE:
             {
-                /* a remote's Play only plays and pauses, as with nothing
-                   found (tree.c) */
+                /* a remote's Play only plays and pauses: the radio, if it's
+                   on, or what is loaded, as with nothing found (tree.c) */
                 const bool remote = get_action_statuscode(NULL) & ACTION_REMOTE;
+                if (remote && radio_play_pause())
+                    break;
                 if (search_waits && !remote)
                 {
                     run_search(false);
@@ -3247,10 +3250,12 @@ int music_search_name(const char *title, char *buf, size_t size,
                 name_delete();
                 break;
             case ACTION_LIST_PLAYPAUSE:
-                /* a remote's Play only plays and pauses (tree.c) */
+                /* a remote's Play only plays and pauses: the radio, if it's
+                   on, or what is loaded (tree.c) */
                 if (!(get_action_statuscode(NULL) & ACTION_REMOTE))
                     done = name_ready();
-                else if (audio_status() & AUDIO_STATUS_PLAY)
+                else if (!radio_play_pause()
+                         && (audio_status() & AUDIO_STATUS_PLAY))
                     wps_do_playpause(false);
                 break;
             case ACTION_STD_CANCEL:

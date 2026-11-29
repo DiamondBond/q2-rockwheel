@@ -46,6 +46,7 @@
 #include "wps.h"
 #include "chapters.h"
 #include "wheel_policy.h"
+#include "radio.h"
 
 /* The minimum number of pending button events in queue before starting
  * to limit list drawing interval.
@@ -1200,6 +1201,15 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
             return true;
 #endif
         case ACTION_LIST_PLAYPAUSE:
+            /* a remote's Play with the radio on, which audio_status() doesn't
+               show: the radio paused or played on in place, not another
+               screen opened; the iPod's own Play as before */
+            if ((get_action_statuscode(NULL) & ACTION_REMOTE)
+                && radio_play_pause())
+            {
+                do_sbs_update_callback(0, NULL);
+                return true;
+            }
             if (!(audio_status() & AUDIO_STATUS_PLAY))
             {
                 /* nothing to pause, let the caller resume in the WPS */

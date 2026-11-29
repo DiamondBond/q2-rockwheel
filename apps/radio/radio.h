@@ -40,6 +40,10 @@ void radio_screen(void);
 void radio_start(void);
 void radio_pause(void);
 void radio_stop(void);
+/* the radio on, playing or paused: paused or played on in place, as its
+   screen's Play does, for a remote's Play on another screen; false with the
+   radio off */
+bool radio_play_pause(void);
 bool radio_hardware_present(void);
 bool in_radio_screen(void);
 bool radio_is_stereo(void);
@@ -92,6 +96,8 @@ enum fms_exiting {
 int fms_do_button_loop(bool update_screen);
 void fms_fix_displays(enum fms_exiting toggle_state);
 
+#else
+static inline bool radio_play_pause(void) { return false; }
 #endif /* CONFIG_TUNER */
 
 #endif /* RADIO_H */

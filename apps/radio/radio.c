@@ -212,6 +212,18 @@ void radio_pause(void)
     radio_status = FMRADIO_PAUSED;
 } /* radio_pause */
 
+bool radio_play_pause(void)
+{
+    if (radio_status == FMRADIO_OFF)
+        return false;
+    /* no search runs away from the radio's screen: it ends as that closes */
+    if (radio_status == FMRADIO_PLAYING)
+        radio_pause();
+    else
+        radio_start();
+    return true;
+}
+
 static void radio_off(void)
 {
     tuner_set(RADIO_MUTE, 1);
