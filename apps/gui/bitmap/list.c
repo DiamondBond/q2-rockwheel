@@ -299,7 +299,7 @@ int list_pinned_row(const struct gui_synclist *list, int start)
    to the bar's height and its hairline under them; each row from the dither
    of 8 columns no glyph is over, which the brightness strip takes too
    (brightness_strip.c). In the dark look the dark one's. Without that
-   backdrop the group bars' grey */
+   backdrop UI_COLOUR_GROUP_BAR's grey */
 void list_group_ground(struct screen *display, int y, int width, int height)
 {
 #if LCD_DEPTH >= 16
@@ -1177,11 +1177,12 @@ void list_draw(struct screen *display, struct gui_synclist *list)
             style |= STYLE_CHEVRON;
 #ifdef HAVE_LCD_COLOR
         /* a section's name in Classic: on the status line's ground, drawn
-           under it below, in the list's text colour, its second line too */
+           under it below, in the list's text colour, its second line too;
+           the loaded look's, as the ground is (menu_draw_value_line()) */
         if (section_name)
         {
             style = STYLE_NONE | STYLE_COLORED;
-            linedes.text_color = ui_colour(UI_COLOUR_TEXT);
+            linedes.text_color = global_settings.fg_color;
         }
 #endif
         linedes.style = style;

@@ -319,7 +319,7 @@ static int kept_songs_by;
 /* or songs album by album, each album's by disc and track, with their
    numbers: the digits of the largest, 0 for a list without them */
 static int entries_tracks;
-/* the grey bars among its songs, as Settings' groups: an album's discs, All
+/* the group bars among its songs, as Settings' groups: an album's discs, All
    Songs' albums (struct song_group); 0 for a list without them */
 static int entries_groups;
 /* and they're All Songs' albums: sections, whose names the list keeps over
