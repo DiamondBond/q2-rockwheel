@@ -526,17 +526,17 @@ int iap_abs_byte_to_volume(unsigned char level)
 
 /* Mute or unmute on behalf of an accessory. Thread context only.
  *
- * sound_set_volume() also stores the value in global_status.volume, so
- * put the user's volume back after muting, or unmuting would restore the
- * mute level.
+ * The codec goes silent by a flag of its own (sound_set_volume_muted()),
+ * the volume as set kept, so that unmuting plays it again and a volume of
+ * 0% isn't taken for a mute. The volume kept is noted: one changed on the
+ * player lifts the mute (below, where iap_unmute_pending is).
  */
 void iap_set_mute(bool mute)
 {
     if (mute)
     {
         iap_mute_volume = global_status.volume;
-        sound_set_volume(sound_min(SOUND_VOLUME));
-        global_status.volume = iap_mute_volume;
+        sound_set_volume_muted(true);
     }
     else
     {

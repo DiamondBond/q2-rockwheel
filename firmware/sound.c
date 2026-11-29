@@ -321,16 +321,19 @@ static void set_prescaled_volume(void)
 }
 
 #ifndef BOOTLOADER
-/* The volume as last set, and the one heard instead (sound_set_volume_heard()) */
+/* The volume as last set, the one heard instead (sound_set_volume_heard()),
+   and an accessory's mute (sound_set_volume_muted()) */
 static int volume_set;
 static int volume_heard = SOUND_VOLUME_AS_SET;
+static bool volume_muted;
 
-/* the codec's: the one heard instead, if there is one, unless the volume as
-   set is the least, as an accessory's mute sets it */
+/* the codec's: silent while muted; else the one heard instead, if there is
+   one, or the volume as set, the least of the bar's too */
 static int codec_volume(void)
 {
-    return volume_heard != SOUND_VOLUME_AS_SET
-           && volume_set > sound_min(SOUND_VOLUME) ? volume_heard : volume_set;
+    if (volume_muted)
+        return sound_min(SOUND_VOLUME);
+    return volume_heard != SOUND_VOLUME_AS_SET ? volume_heard : volume_set;
 }
 #endif
 
@@ -352,6 +355,9 @@ void sound_set_volume(int value)
 
     global_status.volume = value;
     volume_set = value;
+    /* a volume set lifts an accessory's mute, as the codec took it before the
+       mute had a flag of its own */
+    volume_muted = false;
     /* the codec alone at the one heard instead, the volume as set */
     value = codec_volume();
 #endif
@@ -361,6 +367,15 @@ void sound_set_volume(int value)
 }
 
 #ifndef BOOTLOADER
+void sound_set_volume_muted(bool muted)
+{
+    volume_muted = muted;
+    if (!audio_is_initialized)
+        return;
+    sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, codec_volume());
+    set_prescaled_volume();
+}
+
 void sound_set_volume_heard(int value)
 {
     if (value != SOUND_VOLUME_AS_SET)
