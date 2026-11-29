@@ -24961,7 +24961,7 @@
 </phrase>
 <phrase>
   id: LANG_WARM_LOW
-  desc: a value of Night Mode's Warm Screen: slightly warmer colours
+  desc: a value of Warm Screen, in Settings > Display and in the Night Mode screen: slightly warmer colours
   user: core
   <source>
     *: "Low"
@@ -24975,7 +24975,7 @@
 </phrase>
 <phrase>
   id: LANG_WARM_MEDIUM
-  desc: a value of Night Mode's Warm Screen: warmer colours
+  desc: a value of Warm Screen, in Settings > Display and in the Night Mode screen: warmer colours
   user: core
   <source>
     *: "Medium"
@@ -24989,7 +24989,7 @@
 </phrase>
 <phrase>
   id: LANG_WARM_HIGH
-  desc: a value of Night Mode's Warm Screen: the warmest colours, the least blue
+  desc: a value of Warm Screen, in Settings > Display and in the Night Mode screen: the warmest colours, the least blue
   user: core
   <source>
     *: "High"
@@ -25394,7 +25394,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_WARM_SCREEN
-  desc: the hint under the Night Mode screen while Warm Screen is selected, in three lines at most: the whole screen gets warmer, less blue colours while Night Mode is on, with its name as translated (LANG_NIGHT_MODE)
+  desc: the hint under the Night Mode screen while Warm Screen is selected, in three lines at most: the whole screen gets warmer, less blue colours while Night Mode is on, with its name as translated (LANG_NIGHT_MODE). Its Off leaves Settings > Display's Warm Screen in effect, which this hint needn't say
   user: core
   <source>
     *: "Tints the screen warmer while Night Mode is on."
