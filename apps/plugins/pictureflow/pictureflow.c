@@ -8588,9 +8588,219 @@ static uint32_t image_stamp_time(const char *path, uint32_t *mtime)
     return stamp;
 }
 
-static uint32_t image_stamp(const char *path)
+/** The looks for a folder's image made once for its songs. Within a making
+    nothing changes in the music's folders nor in .rockbox/albumart: USB and
+    switching off end it first (covers_stop()), and it writes only the
+    covers' own files. A look by path walks each folder on the way from its
+    first entry, and a song without a picture took 21 such looks. So the
+    core's search of a song's folder and its parent, for songs of the same
+    folder, album and artist, the PNGs beside them, and an image's size and
+    stamp are kept, the last of each: the songs come in the database's order,
+    a folder's together. A song's own name is still looked for, as the search
+    does last. Forgotten as a making starts. **/
+
+static struct {
+    bool kept, found;           /* found: by the folder's names */
+    bool album_none, artist_none;
+    size_t dir_len;
+    char dir[MAX_PATH];
+    char album[TAGCACHE_BUFSZ], artist[TAGCACHE_BUFSZ];
+    char image[MAX_PATH];
+} folder_look;
+
+static struct {
+    bool kept;
+    int found;                  /* of folder_png()'s names, -1 for none */
+    size_t dir_len;
+    char dir[MAX_PATH];
+} png_look;
+
+static struct {
+    bool kept, size_kept, stamp_kept;
+    off_t size;
+    uint32_t stamp, mtime;
+    char path[MAX_PATH];
+} image_look;
+
+static void folder_looks_forget(void)
 {
-    return image_stamp_time(path, NULL);
+    folder_look.kept = false;
+    png_look.kept = false;
+    image_look.kept = false;
+}
+
+/* The image search_albumart_files() takes by the song's own name, its last
+   look (with ":" as the size, as here): the name without its extension and
+   each of the core's extensions, a long one passed over. With look, the
+   first that is there into image; else whether image is one of those names,
+   which only the song's own look gives. */
+static bool song_name_image(const char *track, char *image, size_t size,
+                            bool look)
+{
+    static const char * const exts[] = { "jpeg", "jpg", "bmp" };
+    char path[MAX_PATH + 11];
+    rb->strip_extension(path, sizeof(path) - 4, track);
+    rb->strcat(path, ".");
+    const size_t len = rb->strlen(path);
+    for (unsigned i = 0; i < ARRAYLEN(exts); i++)
+    {
+        if (rb->strlen(exts[i]) + len > MAX_PATH)
+            continue;
+        rb->strcpy(path + len, exts[i]);
+        if (!look)
+        {
+            if (!rb->strcmp(image, path))
+                return true;
+        }
+        else if (rb->file_exists(path))
+        {
+            rb->strlcpy(image, path, size);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool look_string_same(bool none, const char *kept, const char *s)
+{
+    return s ? !none && !rb->strcmp(kept, s) : none;
+}
+
+/* search_albumart_files(tags, ":", image, size), by the last folder's */
+static bool folder_image(const struct mp3entry *tags, char *image, size_t size)
+{
+    const char *track = tags->path;
+    const char *slash = rb->strrchr(track, '/');
+    /* the artist the search goes by */
+    const char *artist = tags->albumartist ? tags->albumartist : tags->artist;
+    const size_t dir_len = slash ? (size_t)(slash - track) + 1 : 0;
+    const bool keyed = slash && dir_len < sizeof(folder_look.dir)
+        && (!tags->album
+            || rb->strlen(tags->album) < sizeof(folder_look.album))
+        && (!artist || rb->strlen(artist) < sizeof(folder_look.artist));
+    if (keyed && folder_look.kept && folder_look.dir_len == dir_len
+        && !rb->memcmp(folder_look.dir, track, dir_len)
+        && look_string_same(folder_look.album_none, folder_look.album,
+                            tags->album)
+        && look_string_same(folder_look.artist_none, folder_look.artist,
+                            artist))
+    {
+        if (folder_look.found)
+        {
+            rb->strlcpy(image, folder_look.image, size);
+            return true;
+        }
+        return song_name_image(track, image, size, true);
+    }
+    const bool found = search_albumart_files(tags, ":", image, size);
+    folder_look.kept = false;
+    /* none at all, or one the folder's names gave: not one of the song's
+       own names, which can be those too and say nothing of the folder's */
+    if (!keyed || (found && (rb->strlen(image) + 1 >= size
+                             || rb->strlen(image) >= sizeof(folder_look.image)
+                             || song_name_image(track, image, 0, false))))
+        return found;
+    folder_look.kept = true;
+    folder_look.found = found;
+    folder_look.dir_len = dir_len;
+    rb->memcpy(folder_look.dir, track, dir_len);
+    folder_look.album_none = !tags->album;
+    rb->strlcpy(folder_look.album, tags->album ? tags->album : "",
+                sizeof(folder_look.album));
+    folder_look.artist_none = !artist;
+    rb->strlcpy(folder_look.artist, artist ? artist : "",
+                sizeof(folder_look.artist));
+    if (found)
+        rb->strlcpy(folder_look.image, image, sizeof(folder_look.image));
+    return found;
+}
+
+/* folder_png(), by the last folder's */
+static bool folder_png_image(const char *path, char *image, size_t size)
+{
+    static const char * const names[] = { "cover.png", "folder.png" };
+    const char *slash = rb->strrchr(path, '/');
+    if (!slash)
+        return false;
+    const size_t dir_len = slash - path;
+    if (png_look.kept && png_look.dir_len == dir_len
+        && !rb->memcmp(png_look.dir, path, dir_len))
+    {
+        if (png_look.found < 0)
+            return false;
+        rb->snprintf(image, size, "%.*s/%s", (int)dir_len, path,
+                     names[png_look.found]);
+        return true;
+    }
+    const bool found = folder_png(path, image, size);
+    png_look.kept = dir_len < sizeof(png_look.dir);
+    if (png_look.kept)
+    {
+        png_look.dir_len = dir_len;
+        rb->memcpy(png_look.dir, path, dir_len);
+        png_look.found = -1;
+        for (unsigned i = 0; found && i < ARRAYLEN(names); i++)
+        {
+            const char *name = rb->strrchr(image, '/');
+            if (name && !rb->strcmp(name + 1, names[i]))
+                png_look.found = i;
+        }
+        /* a name cut short by size: looked at again */
+        if (found && png_look.found < 0)
+            png_look.kept = false;
+    }
+    return found;
+}
+
+/* the last image's, kept: false for another, which takes its place */
+static bool image_look_at(const char *path)
+{
+    if (image_look.kept && !rb->strcmp(image_look.path, path))
+        return true;
+    image_look.kept = rb->strlen(path) < sizeof(image_look.path);
+    image_look.size_kept = image_look.stamp_kept = false;
+    if (image_look.kept)
+        rb->strcpy(image_look.path, path);
+    return false;
+}
+
+/* image_stamp_time(), by the last image's */
+static uint32_t image_stamp_kept(const char *path, uint32_t *mtime)
+{
+    if (image_look_at(path) && image_look.stamp_kept)
+    {
+        if (mtime)
+            *mtime = image_look.mtime;
+        return image_look.stamp;
+    }
+    uint32_t t;
+    const uint32_t stamp = image_stamp_time(path, &t);
+    if (mtime)
+        *mtime = t;
+    if (image_look.kept)
+    {
+        image_look.stamp = stamp;
+        image_look.mtime = t;
+        image_look.stamp_kept = true;
+    }
+    return stamp;
+}
+
+/* the size of the image file at path, 0 for none, by the last image's */
+static off_t image_size_kept(const char *path)
+{
+    if (image_look_at(path) && image_look.size_kept)
+        return image_look.size;
+    const int fd = rb->open(path, O_RDONLY);
+    const off_t size = fd >= 0 ? rb->ffilesize(fd) : 0;
+    if (fd >= 0)
+        rb->close(fd);
+    if (image_look.kept)
+    {
+        image_look.size = size;
+        image_look.size_kept = true;
+    }
+    return size;
 }
 
 /** Covers the core's decoder can't read, a PNG or a progressive JPEG, aren't
@@ -8754,9 +8964,9 @@ static uint32_t folder_source(int32_t track, const char *path)
             tags.artist = artist;
         rb->tagcache_search_finish(&tcs);
     }
-    if (search_albumart_files(&tags, ":", image, sizeof(image))
-        || folder_png(path, image, sizeof(image)))
-        return image_stamp(image);
+    if (folder_image(&tags, image, sizeof(image))
+        || folder_png_image(path, image, sizeof(image)))
+        return image_stamp_kept(image, NULL);
     return 0;
 }
 
@@ -9035,14 +9245,11 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         }
     }
     /* the folder's image, the core's search's */
-    if (search_albumart_files(tags, ":", image, sizeof(image)))
+    if (folder_image(tags, image, sizeof(image)))
     {
-        const int fd = rb->open(image, O_RDONLY);
-        const off_t size = fd >= 0 ? rb->ffilesize(fd) : 0;
-        if (fd >= 0)
-            rb->close(fd);
+        const off_t size = image_size_kept(image);
         uint32_t image_mtime;
-        const uint32_t stamp = image_stamp_time(image, &image_mtime);
+        const uint32_t stamp = image_stamp_kept(image, &image_mtime);
         made = size > 0 ? song_picture(&song, image, 0, size, stamp,
                                        image_mtime, NULL, decode, buf,
                                        buf_size)
@@ -9053,16 +9260,13 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
             reason = picture_kind(image, 0);
     }
     /* a PNG beside it, which the search passes over: only the computer's */
-    else if (!reason && folder_png(path, image, sizeof(image)))
+    else if (!reason && folder_png_image(path, image, sizeof(image)))
     {
         uint32_t image_mtime;
-        const uint32_t stamp = image_stamp_time(image, &image_mtime);
+        const uint32_t stamp = image_stamp_kept(image, &image_mtime);
         if (rb->itunesdb_inbox_offered())
         {
-            const int fd = rb->open(image, O_RDONLY);
-            const off_t size = fd >= 0 ? rb->ffilesize(fd) : 0;
-            if (fd >= 0)
-                rb->close(fd);
+            const off_t size = image_size_kept(image);
             made = size > 0 ? song_picture(&song, image, 0, size, stamp,
                                            image_mtime, NULL, false, buf,
                                            buf_size)
@@ -9252,6 +9456,7 @@ static void prepare_covers(void)
     covers_time.started = *rb->current_tick;
     bool whole = true, held = false;
     covers_unshown = 0;
+    folder_looks_forget();
 
     /* the songs: those to make, in the room after the albums' starts, which
        their names' order there is done with */
