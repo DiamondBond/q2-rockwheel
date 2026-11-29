@@ -2153,6 +2153,20 @@ void ui_theme_to_settings(bool dark)
 #endif
 }
 
+bool ui_theme_status_own(void)
+{
+    const struct user_settings *const s = &global_settings;
+    const struct ui_theme *const theme = ui_theme_current();
+    for (int dark = 0; dark < 2; dark++)
+    {
+        const struct ui_theme_look *const look = &theme->look[dark];
+        if (!strcmp(s->sbs_file, look->skin)
+            && !strcmp(s->backdrop_file, look->backdrop))
+            return true;
+    }
+    return false;
+}
+
 bool ui_theme_in_settings(void)
 {
     const struct user_settings *const s = &global_settings;

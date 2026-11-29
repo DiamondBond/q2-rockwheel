@@ -501,5 +501,8 @@ void ui_theme_to_settings(bool dark);
 /* whether the skins and the list's font the settings name are the theme's,
    of either look */
 bool ui_theme_in_settings(void);
+/* whether the status line is the theme's own: the status skin and the
+   backdrop of one of its looks, not one picked in the file browser */
+bool ui_theme_status_own(void);
 
 #endif /* _UI_THEME_H_ */

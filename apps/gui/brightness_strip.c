@@ -162,12 +162,14 @@ static void draw_suns(int y, int rows)
 
 /* The strip's ground, from the row over it, its hairline, to the foot. In
    Classic the status line's own, as its skin's backdrop has it, drawn out
-   to the strip's height, its hairline on top. In another theme, and without
-   that backdrop, the theme's band grey (a group's bar, UI_COLOUR_GROUP_BAR)
-   under a hairline a little toward the text's colour */
+   to the strip's height, its hairline on top. In another theme, without
+   that backdrop, or under a status skin or a backdrop not Classic's own
+   (one picked in the file browser), the theme's band grey (a group's bar,
+   UI_COLOUR_GROUP_BAR) under a hairline a little toward the text's colour */
 static void draw_ground(void)
 {
-    const fb_data *backdrop = classic() ? skin_status_backdrop() : NULL;
+    const fb_data *backdrop = classic() && ui_theme_status_own() ?
+                              skin_status_backdrop() : NULL;
     const int status = UI_CLASSIC_STATUS_ROWS;
     if (backdrop)
     {

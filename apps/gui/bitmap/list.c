@@ -299,13 +299,15 @@ int list_pinned_row(const struct gui_synclist *list, int start)
    to the bar's height and its hairline under them; each row from the dither
    of 8 columns no glyph is over, which the brightness strip takes too
    (brightness_strip.c). In the dark look the dark one's. Without that
-   backdrop UI_COLOUR_GROUP_BAR's grey */
+   backdrop, or under a status skin or a backdrop not Classic's own (one
+   picked in the file browser), whose ground the name's colour may not
+   suit, UI_COLOUR_GROUP_BAR's grey */
 void list_group_ground(struct screen *display, int y, int width, int height)
 {
 #if LCD_DEPTH >= 16
     const fb_data *backdrop = skin_status_backdrop();
     const int status = UI_CLASSIC_STATUS_ROWS;
-    if (backdrop && height > 2 && width <= LCD_WIDTH)
+    if (backdrop && height > 2 && width <= LCD_WIDTH && ui_theme_status_own())
     {
         static fb_data line[LCD_WIDTH];
         const int phase = (*display->current_viewport)->x;
