@@ -26,9 +26,14 @@
 
 /* In-place sorts by a 64-bit key, for the import's tables of path hashes:
    an American flag sort by the key's bytes from the highest, runs of
-   RADIX_SMALL or fewer by insertion. Hashes spread evenly, so 14,000 of
-   them take two passes and short runs where qsort() calls its comparison
-   about 195,000 times.
+   RADIX_SMALL or fewer by insertion. A byte that all of a run's keys have,
+   as the high bytes of an entry's number or a place, is passed over with a
+   count, without taking a level. Hashes spread evenly, so 14,000 of them
+   take two passes and short runs where qsort() calls its comparison about
+   195,000 times; numbers below n take a count for each byte above their
+   own and two passes. Only keys alike in every byte its three levels
+   looked at, as many equal ones, end in a long run sorted by insertion,
+   which costs as many steps as the run is out of order.
 
    With no two keys equal the order is the only one, qsort()'s too. Equal
    keys come in no particular order, and qsort()'s, which isn't stable,
@@ -39,8 +44,8 @@
    RADIX_SORT(NAME, TYPE, KEY, YIELD) makes NAME(TYPE *a, size_t n) and
    NAME_distinct(const TYPE *a, size_t n), KEY(e) being an element's key,
    an expression of the element e, and YIELD() what is done after each of
-   the top byte's runs, as qsort_yielding() lets the UI run meanwhile. The
-   recursion goes RADIX_DEPTH bytes deep at most, 2 KB of stack each;
+   the first level's runs, as qsort_yielding() lets the UI run meanwhile.
+   The recursion goes RADIX_DEPTH levels deep at most, 2 KB of stack each;
    deeper, as for many equal keys, a run is sorted by insertion. */
 #define RADIX_SMALL 24
 #define RADIX_DEPTH 3
@@ -65,9 +70,17 @@ static void __attribute__((unused))                                         \
 NAME##_level(TYPE *a, size_t n, int shift, int depth)                       \
 {                                                                           \
     uint32_t head[256], tail[256];                                          \
-    memset(tail, 0, sizeof(tail));                                          \
-    for (size_t i = 0; i < n; i++)                                          \
-        tail[(KEY(a[i]) >> shift) & 0xff]++;                                \
+    for (;;)                                                                \
+    {                                                                       \
+        memset(tail, 0, sizeof(tail));                                      \
+        for (size_t i = 0; i < n; i++)                                      \
+            tail[(KEY(a[i]) >> shift) & 0xff]++;                            \
+        /* a byte they all have: the next, this level not spent on it, */ \
+        /* as for the high bytes of an entry's number */                  \
+        if (shift == 0 || tail[(KEY(a[0]) >> shift) & 0xff] != n)          \
+            break;                                                          \
+        shift -= 8;                                                         \
+    }                                                                       \
     uint32_t at = 0;                                                        \
     for (int b = 0; b < 256; b++)                                           \
     {                                                                       \
