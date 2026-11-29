@@ -118,6 +118,9 @@ void set_albumart_mode(int setting);
 /* A podcast's (kind 1) or an audiobook's (kind 2) speed setting has changed,
    or music's (kind 0) Pitch: heard at once in a track of that kind */
 void audio_rate_changed(int kind);
+/* 0 for music, 1 for a podcast, 2 for an audiobook: a track's kind as
+   playback plays it, the screen's too; the track heard's worked out once */
+int audio_track_kind(const struct mp3entry *id3);
 #endif
 
 size_t audio_get_filebuflen(void);

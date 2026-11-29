@@ -617,10 +617,14 @@ static void draw_lyrics(void)
         lyrics_draw(&screens[SCREEN_MAIN], vp);
 }
 
-/* the track's kind as iTunesDB has it: 0 music, 1 podcast, 2 audiobook */
+/* the track's kind as iTunesDB has it: 0 music, 1 podcast, 2 audiobook; as
+   playback plays it, so that a podcast it plays at its speed never has
+   Pitch's mark, row or view */
 static int track_kind(const struct mp3entry *id3)
 {
-#ifdef HAVE_TAGCACHE
+#ifdef HAVE_PITCHCONTROL
+    return audio_track_kind(id3);
+#elif defined(HAVE_TAGCACHE)
     return id3 ? tagcache_id3_kind(id3) : 0;
 #else
     (void)id3;

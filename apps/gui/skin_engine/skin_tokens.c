@@ -629,8 +629,9 @@ const char *get_id3_token(struct wps_token *token, struct mp3entry *id3,
         case SKIN_TOKEN_TRACK_PITCH:
         {
 #ifdef HAVE_PITCHCONTROL
+            /* the kind as playback has it, as Pitch's view's */
             const int percent = music_pitch_percent();
-            if (percent != 100 && !tagcache_id3_kind(id3)
+            if (percent != 100 && !audio_track_kind(id3)
                 && get_wps_state()->display_mode != WPS_MODE_SPEED)
                 return music_pitch_name(percent, buf, buf_size);
 #endif

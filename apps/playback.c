@@ -520,10 +520,19 @@ struct mp3entry* get_temp_mp3entry(struct mp3entry *free)
 }
 
 /* Copy an mp3entry into one of the mp3 entries */
+#ifdef HAVE_PITCHCONTROL
+/* audio_track_kind() of the track PLAYING_ID3 holds, -1 until it's asked */
+static int heard_kind = -1;
+#endif
+
 static void id3_write(enum audio_id3_types id3_num,
                       const struct mp3entry *id3_src)
 {
     struct mp3entry *dest_id3 = id3_get(id3_num);
+#ifdef HAVE_PITCHCONTROL
+    if (id3_num == PLAYING_ID3)
+        heard_kind = -1;
+#endif
 
     if (id3_src)
         copy_mp3entry(dest_id3, id3_src);
@@ -1898,6 +1907,37 @@ static int speech_kind(const struct mp3entry *id3)
 /* the kind of the track the DSP's speed was set for last: the codec's */
 static int speed_kind;
 
+/* The kinds the codec's last tracks were played as, by their paths'
+   itunesdb_path_hash(): the screen's for them (audio_track_kind()), which
+   the database alone could tell otherwise while its copy in memory isn't
+   ready. More than one, as the codec can be tracks ahead of the one heard. */
+static struct {
+    uint64_t hash;
+    int kind;
+} played_kinds[4];
+static unsigned played_kinds_last; /* the latest's place */
+
+int audio_track_kind(const struct mp3entry *id3)
+{
+    if (!id3)
+        return 0;
+    const bool heard = id3 == id3_get(PLAYING_ID3);
+    if (heard && heard_kind >= 0)
+        return heard_kind;
+    const uint64_t hash = itunesdb_path_hash(id3->path);
+    int kind = -1;
+    for (unsigned i = 0; i < ARRAYLEN(played_kinds) && kind < 0; i++)
+    {
+        if (played_kinds[i].hash == hash)
+            kind = played_kinds[i].kind;
+    }
+    if (kind < 0)
+        kind = speech_kind(id3);
+    if (heard)
+        heard_kind = kind;
+    return kind;
+}
+
 /* A kind's rate in the DSP: a podcast's or an audiobook's speed, set for
    it, by timestretch at its own pitch; music's Pitch (music_pitch), speed
    and pitch together, by the resampler at timestretch's normal speed */
@@ -1916,7 +1956,15 @@ static void set_kind_rate(int kind)
    crossfade, as they were decoded. */
 static void set_track_speed(const struct mp3entry *id3)
 {
-    set_kind_rate(speech_kind(id3));
+    const int kind = speech_kind(id3);
+    const uint64_t hash = itunesdb_path_hash(id3->path);
+    /* the same track again, as the codec goes back to it, in its own place */
+    if (played_kinds[played_kinds_last].hash != hash)
+        played_kinds_last = (played_kinds_last + 1) % ARRAYLEN(played_kinds);
+    played_kinds[played_kinds_last].hash = hash;
+    played_kinds[played_kinds_last].kind = kind;
+    heard_kind = -1;
+    set_kind_rate(kind);
 }
 
 static void set_heard_track_speed(void)
@@ -1928,7 +1976,9 @@ static void set_heard_track_speed(void)
 
 /* Heard at once in a track of that kind: it is decoded again from where it
    plays, between a pause's fade out and in, where a seek alone cuts the sound.
-   One being decoded behind another's last seconds takes it from there. */
+   One being decoded behind another's last seconds takes it from there: its
+   first seconds, decoded before, keep the old rate, music's Pitch as a
+   podcast's speed. */
 void audio_rate_changed(int kind)
 {
     struct mp3entry *id3 = audio_current_track();
