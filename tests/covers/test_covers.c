@@ -77,6 +77,115 @@ static void test_sums(void)
     CHECK(covers_adler32(COVERS_ADLER32_INIT, data, sizeof(data)) != adler);
 }
 
+/* The sums a byte at a time, as covers_table.c took them before it took
+   words: every sum on the iPod and in the computer's covers is of these */
+static uint32_t byte_crc32(uint32_t crc, const unsigned char *p, size_t size)
+{
+    static uint32_t table[256];
+    if (!table[1])
+    {
+        for (uint32_t n = 0; n < 256; n++)
+        {
+            uint32_t c = n;
+            for (int k = 0; k < 8; k++)
+                c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+            table[n] = c;
+        }
+    }
+    crc = ~crc;
+    while (size--)
+        crc = table[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+    return ~crc;
+}
+
+static uint32_t byte_adler32(uint32_t adler, const unsigned char *p,
+                             size_t size)
+{
+    uint32_t a = adler & 0xffff, b = adler >> 16;
+    while (size > 0)
+    {
+        size_t n = size < 5552 ? size : 5552;
+        size -= n;
+        while (n--)
+        {
+            a += *p++;
+            b += a;
+        }
+        a %= 65521u;
+        b %= 65521u;
+    }
+    return b << 16 | a;
+}
+
+/* both the same as a byte at a time, at every place in a word, from any
+   value they go on from (a part's, or one no sum gives) */
+static unsigned sums_checked;
+static void check_sums_as_bytes(const unsigned char *p, size_t size,
+                                uint32_t crc, uint32_t adler)
+{
+    CHECK_EQ(covers_crc32(crc, p, size), byte_crc32(crc, p, size));
+    CHECK_EQ(covers_adler32(adler, p, size), byte_adler32(adler, p, size));
+    sums_checked++;
+}
+
+static void test_sums_as_bytes(void)
+{
+    enum { BIG = 5 << 20 };
+    unsigned char *buf = malloc(BIG + 16);
+    CHECK(buf != NULL);
+    if (!buf)
+        return;
+    for (size_t i = 0; i < BIG + 16; i++)
+        buf[i] = rnd() >> 7;
+    /* every length to 4096 at each of 8 places, from the start values and
+       from others, a part's and any */
+    for (size_t len = 0; len <= 4096; len++)
+    {
+        for (size_t at = 0; at < 8; at++)
+        {
+            check_sums_as_bytes(buf + at, len, COVERS_CRC32_INIT,
+                                COVERS_ADLER32_INIT);
+            check_sums_as_bytes(buf + at, len, rnd() ^ rnd() << 16,
+                                rnd() ^ rnd() << 16);
+        }
+    }
+    /* each length around Adler's modulo, and large ones, as a picture's or
+       a part of its read (256 KB) */
+    static const size_t sizes[] = {
+        5551, 5552, 5553, 11103, 11104, 11105, 65535, 65536, 65537,
+        262143, 262144, 262147, 1000003, BIG
+    };
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); i++)
+    {
+        for (size_t at = 0; at < 4; at++)
+            check_sums_as_bytes(buf + at, sizes[i], rnd() ^ rnd() << 16,
+                                rnd() ^ rnd() << 16);
+    }
+    /* the bytes that make the sums grow fastest, from the largest values a
+       sum has, and from larger ones, which wrap the same way */
+    memset(buf, 0xff, BIG + 16);
+    for (size_t at = 0; at < 4; at++)
+    {
+        check_sums_as_bytes(buf + at, 1 << 20, 0xffffffffu, 0xfff0fff0u);
+        check_sums_as_bytes(buf + at, 1 << 20, 0xffffffffu, 0xffffffffu);
+        check_sums_as_bytes(buf + at, 5552 * 3 + 1, 0, 0xffffffffu);
+    }
+    /* zeros, and random lengths and places once more */
+    memset(buf, 0, BIG + 16);
+    check_sums_as_bytes(buf + 1, 70001, COVERS_CRC32_INIT,
+                        COVERS_ADLER32_INIT);
+    for (size_t i = 0; i < BIG + 16; i++)
+        buf[i] = rnd() >> 3;
+    for (int i = 0; i < 500; i++)
+    {
+        const size_t len = rnd() % 300000, at = rnd() % 16;
+        check_sums_as_bytes(buf + at, len, rnd() ^ rnd() << 16,
+                            rnd() ^ rnd() << 16);
+    }
+    free(buf);
+    printf("sums as a byte at a time: %u buffers\n", sums_checked);
+}
+
 static void test_file_check(void)
 {
     const uint32_t base = covers_file_check(4000000, 1234, 56789);
@@ -568,6 +677,7 @@ int main(void)
 {
     check_time_limit(30);
     test_sums();
+    test_sums_as_bytes();
     test_file_check();
     test_song_find();
     test_pictures();
