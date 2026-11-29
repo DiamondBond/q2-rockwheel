@@ -2630,9 +2630,11 @@ static int volume_of_step(int step, int count)
             return volume_steps[i];
     }
     long vol = from_normalized_volume_fixed(step, min, max, count);
-    /* to the nearest unit of the codec's */
+    /* to the nearest unit of the codec's, a unit under the top at most: a
+       step under the top is quieter than it. 99% was the top's 0 dB, and a
+       limit there limited nothing */
     vol = ((vol + ((long)unit << (NVOL_FRACBITS - 1))) >> NVOL_FRACBITS) / unit * unit;
-    return MAX(min, MIN(vol, max));
+    return MAX(min, MIN(vol, max - unit));
 }
 
 /* the limit's step of the bar, its percentage's, as steps of the same volume
