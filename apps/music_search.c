@@ -2826,8 +2826,10 @@ static int show_group(int g)
         if (covers && list_covers_poll())
             redraw = true;
         /* Play on any row, one found each: through the list as Select,
-           which takes Quick Scroll's letter off */
+           which takes Quick Scroll's letter off. Not a remote's Play, which
+           only plays and pauses (tree.c) */
         const bool play = action == ACTION_LIST_PLAYPAUSE
+                          && !(get_action_statuscode(NULL) & ACTION_REMOTE)
                           && gui_synclist_get_sel_pos(&list) >= 0;
         if (play)
             action = ACTION_STD_OK;
@@ -2984,11 +2986,13 @@ int music_search_screen(void *param)
         if (in_results)
         {
             /* Play on a row that plays: through the list as Select. Not the
-               song playing, where it pauses and goes on, as in Music's lists */
+               song playing, where it pauses and goes on, as in Music's lists,
+               nor a remote's Play, which only plays and pauses (tree.c) */
             int play_index;
             const int play_group = row_group(gui_synclist_get_sel_pos(&lists),
                                              &play_index);
             const bool play = action == ACTION_LIST_PLAYPAUSE
+                && !(get_action_statuscode(NULL) & ACTION_REMOTE)
                 && result_plays(play_group, play_index)
                 && !(play_group == GROUP_SONGS
                      && results[group_first[GROUP_SONGS] + play_index].idx_id + 1
@@ -3079,12 +3083,16 @@ int music_search_screen(void *param)
                 delete_char();
                 break;
             case ACTION_LIST_PLAYPAUSE:
-                if (search_waits)
+            {
+                /* a remote's Play only plays and pauses, as with nothing
+                   found (tree.c) */
+                const bool remote = get_action_statuscode(NULL) & ACTION_REMOTE;
+                if (search_waits && !remote)
                 {
                     run_search(false);
                     redraw = true;
                 }
-                if (row_count() > 0)
+                if (row_count() > 0 && !remote)
                 {
                     go_down();
                     redraw = true;
@@ -3092,6 +3100,7 @@ int music_search_screen(void *param)
                 else if (audio_status() & AUDIO_STATUS_PLAY)
                     wps_do_playpause(false);
                 break;
+            }
             case ACTION_STD_CANCEL:
                 transition_begin(TRANSITION_BACK);
                 ret = GO_TO_DBBROWSER;
@@ -3238,7 +3247,11 @@ int music_search_name(const char *title, char *buf, size_t size,
                 name_delete();
                 break;
             case ACTION_LIST_PLAYPAUSE:
-                done = name_ready();
+                /* a remote's Play only plays and pauses (tree.c) */
+                if (!(get_action_statuscode(NULL) & ACTION_REMOTE))
+                    done = name_ready();
+                else if (audio_status() & AUDIO_STATUS_PLAY)
+                    wps_do_playpause(false);
                 break;
             case ACTION_STD_CANCEL:
             case ACTION_STD_MENU:

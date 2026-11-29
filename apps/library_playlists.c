@@ -3405,9 +3405,11 @@ int lp_view(const char *file, int *selection)
             redraw = true;
         if (lp.header && album_header_cover_came())
             redraw = true;
+        /* a remote's Play only plays and pauses, as tree.c has it */
+        const bool remote = get_action_statuscode(NULL) & ACTION_REMOTE;
         /* Play on a song plays it, as Select, as on a stock iPod; on the one
            playing from here it pauses and goes on, as in any list */
-        if (action == ACTION_LIST_PLAYPAUSE && lp.count > 0
+        if (action == ACTION_LIST_PLAYPAUSE && !remote && lp.count > 0
             && is_song_row(gui_synclist_get_sel_pos(&list))
             && !(playing_from(lp.file) && gui_synclist_song_playing()
                  == (long)lp.songs[song_of(gui_synclist_get_sel_pos(&list))].idx + 1))
@@ -3496,7 +3498,9 @@ int lp_view(const char *file, int *selection)
                 ret = PLAYLIST_VIEWER_CANCEL;
                 break;
             case ACTION_TREE_WPS:
-                if (audio_status())
+                /* Play with the music stopped, which the list leaves here: a
+                   remote's resumes it in Now Playing, as in any other list */
+                if (audio_status() || remote)
                     ret = PLAYLIST_VIEWER_OK;
                 break;
             case ACTION_TREE_STOP:

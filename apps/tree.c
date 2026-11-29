@@ -1821,8 +1821,12 @@ static int dirbrowse(void)
 #ifdef HAVE_TAGCACHE
         /* Play on a row that plays: as Select there, a row of songs played
            rather than opened. Through the list first, which takes Quick
-           Scroll's letter off as for Select */
-        const bool play_row = button == ACTION_LIST_PLAYPAUSE && tree_row_plays();
+           Scroll's letter off as for Select. Not a remote's Play, which only
+           plays and pauses: it's pressed without looking, and a row it
+           started would replace the queue */
+        const bool play_row = button == ACTION_LIST_PLAYPAUSE
+                              && !(get_action_statuscode(NULL) & ACTION_REMOTE)
+                              && tree_row_plays();
         if (play_row)
             button = ACTION_STD_OK;
 #endif

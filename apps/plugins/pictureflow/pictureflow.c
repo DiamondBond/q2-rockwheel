@@ -68,6 +68,7 @@ static fb_data *lcd_fb;
 #define PF_SORTING_PREV (LAST_ACTION_PLACEHOLDER + 4)
 #define PF_ALBUM_FIRST (LAST_ACTION_PLACEHOLDER + 5)
 #define PF_ALBUM_LAST (LAST_ACTION_PLACEHOLDER + 6)
+#define PF_REMOTE_PLAY (LAST_ACTION_PLACEHOLDER + 7)
 
 #if defined(HAVE_SCROLLWHEEL) || CONFIG_KEYPAD == IRIVER_H10_PAD || \
     CONFIG_KEYPAD == MPIO_HD300_PAD
@@ -176,6 +177,11 @@ const struct button_mapping pf_context_buttons[] =
     {PF_CONTEXT,      BUTTON_SELECT|BUTTON_REPEAT, BUTTON_SELECT},
     {ACTION_NONE,     BUTTON_SELECT|BUTTON_MENU,  BUTTON_NONE},
     {ACTION_NONE,     BUTTON_SELECT|BUTTON_PLAY,  BUTTON_NONE},
+#ifdef BUTTON_RC_PLAY
+    /* a remote's Play only plays and pauses, as in the lists (tree.c); its
+       other buttons go on to the lists' map */
+    {PF_REMOTE_PLAY,  BUTTON_RC_PLAY|BUTTON_REL,  BUTTON_RC_PLAY},
+#endif
 #else
     {PF_SORTING_NEXT, BUTTON_SELECT|BUTTON_MENU,  BUTTON_NONE},
     {PF_SORTING_PREV, BUTTON_SELECT|BUTTON_PLAY,  BUTTON_NONE},
@@ -1345,7 +1351,8 @@ const struct custom_format format_transposed = {
 
 static const struct button_mapping* get_context_map(int context)
 {
-    context &= ~CONTEXT_LOCKED;
+    /* a remote's buttons come with CONTEXT_REMOTE, the same maps for them */
+    context &= ~(CONTEXT_LOCKED | CONTEXT_REMOTE);
     return pf_contexts[context & ~CONTEXT_PLUGIN];
 }
 
@@ -6598,6 +6605,10 @@ static bool play_whole_album;
    loads */
 static bool open_tracks_at_start;
 
+/* the music paused as Cover Flow opened (coverflow_pause), to play on as it
+   quits; not once a remote's Play played or paused it meanwhile */
+static bool paused_music;
+
 /* the track there as it was left, from the history (back_sel), unless the
    album's own is playing: that one */
 static int back_sel = -1;
@@ -8047,6 +8058,24 @@ static int pictureflow_main(void)
                 || rb->file_exists(PLAYLIST_CONTROL_FILE))
                 return PLUGIN_GOTO_WPS;
             break;
+#ifdef BUTTON_RC_PLAY
+        case PF_REMOTE_PLAY:
+        {
+            /* a remote's Play: the music paused or played on, for good as
+               Cover Flow quits; stopped, to Now Playing, which plays it on
+               from where it was, as Play in a list does, if it has a song */
+            const int status = rb->audio_status();
+            if (status & AUDIO_STATUS_PAUSE)
+                rb->audio_resume();
+            else if (status & AUDIO_STATUS_PLAY)
+                rb->audio_pause();
+            else if (rb->global_status->resume_index != -1
+                     || rb->file_exists(PLAYLIST_CONTROL_FILE))
+                return PLUGIN_GOTO_WPS;
+            paused_music = false;
+            break;
+        }
+#endif
 #endif
         case PF_WPS:
             return PLUGIN_GOTO_WPS;
@@ -9453,7 +9482,7 @@ enum plugin_status plugin_start(const void *parameter)
     const char *file = parameter;
     bool file_id3 = (parameter && (((char *) parameter)[0] == '/'));
 #ifdef ITUNESDB_HAVE_ART
-    bool paused_music = false;
+    paused_music = false;
     /* opened again from the history, by Menu: as it was left, the music as
        it is (ITUNESDB_COVER_FLOW_BACK, its state after it, state_left()) */
     const bool back = parameter
