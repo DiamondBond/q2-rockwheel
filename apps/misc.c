@@ -75,6 +75,7 @@
 #include "acclog.h"
 #include "free_space.h"
 #include "statusbar-skinned.h"
+#include "gui/classic_power.h"
 
 #include "debug.h"
 
@@ -504,6 +505,13 @@ static bool clean_shutdown(enum shutdown_type sd_type,
         else
         {
             msg_id = LANG_WARNING_BATTERY_EMPTY;
+#ifdef USB_IPOD_IDENTITY
+            /* Classic's: the iPod classic's Connect to Power, its words
+               spoken too */
+            if (classic_power_empty_screen())
+                msg_id = LANG_CONNECT_TO_POWER;
+            else
+#endif
             splashf(0, "%s %s", str(LANG_WARNING_BATTERY_EMPTY),
                                 str(LANG_SHUTTINGDOWN));
         }

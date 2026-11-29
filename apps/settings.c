@@ -35,6 +35,7 @@
 #include "sound.h"
 #include "settings.h"
 #include "hang_text.h"
+#include "gui/classic_power.h"
 #ifdef HAVE_COMPOSITE_VIDEO_OUT
 #include "videoout.h"
 #endif
@@ -1246,6 +1247,9 @@ void settings_apply(bool read_disk)
         /* the HANG screen's in the language and font just loaded: a .cfg's
            language loads no skins, and doesn't come to settings_apply_skins() */
         hang_text_render();
+        /* and Classic's Connect to Power's words, drawn when the disk may
+           no longer be read */
+        classic_power_prime();
 
 #ifdef HAVE_LCD_COLOR
         CHART(">read_color_theme_file");

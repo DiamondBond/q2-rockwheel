@@ -122,8 +122,7 @@ Changes from the originals:
 The extra bitmaps are drawn by the scripts in `tools/`, which are run again
 after a change, in this order:
 
-- `make_assets.py`, `make_usb_screen.py`, `make_about_panel.py`: bitmaps of
-  their own.
+- `make_assets.py`, `make_about_panel.py`: bitmaps of their own.
 - `make_menu_icons.py`: the backdrops' placeholder note and its reflection, and
   the original theme's battery out of their status bar, where the skins draw one.
 - `make_classic_header.py`: the Video's status line 24 px high, as a stock 5G's,

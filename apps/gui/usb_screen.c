@@ -46,16 +46,15 @@
 #include "skin_engine/cover_palette.h"
 
 #ifdef USB_IPOD_IDENTITY
-#include "bitmaps/nodisconnect.h"
-#include "bitmaps/usbok.h"
-#include "bitmaps/usbbattery.h"
 #include "power.h"
+#include "powermgmt.h"
 #include "itunesdb.h"
 #include "transition.h"
 #include "string-extra.h"
 #include "gui/ui_theme.h"
 #include "skin_engine/skin_display.h"
 #include "line.h"
+#include "classic_power.h"
 #else
 #include "bitmaps/usblogo.h"
 #endif
@@ -153,39 +152,6 @@ static void handle_usb_events(struct viewport *title)
 #ifdef USB_IPOD_IDENTITY
 /* The screen of a stock iPod in this mode. It's all drawn here and not by the
    theme, which has the screen split in two, and can't read its files by then. */
-#define IPOD_USB_SIGN_X     ((LCD_WIDTH - BMPWIDTH_nodisconnect) / 2)
-#ifdef UI_220X176
-/* The iPod photo's: the title bar is Classic's status bar there, its battery
-   where the skin has it, and the sign as large as on the iPod Video, as the
-   theme's glyphs are; the sign and the words are a block in the middle of
-   the rows under the bar */
-#define IPOD_USB_SIGN_Y     34
-#define IPOD_USB_TEXT_Y     149 /* the middle of it */
-#define IPOD_USB_BATTERY_X  191
-#define IPOD_USB_BATTERY_Y  3
-#else
-#define IPOD_USB_SIGN_Y     71
-#define IPOD_USB_TEXT_Y     186 /* the middle of it */
-#define IPOD_USB_BATTERY_X  288
-#define IPOD_USB_BATTERY_Y  6
-#endif
-#define IPOD_USB_BATTERY_H  (BMPHEIGHT_usbbattery / 2)
-
-/* Colours of the title bar, for each row */
-static const unsigned long ipod_usb_title_bar[] = {
-#ifdef UI_220X176
-    /* Classic's 220x176 skin's (iClassic_bg.bmp, its 16 rows), the last of
-       them its dark line */
-    0xf6f6ff, 0xedf6ff, 0xeef4fb, 0xe6eff6, 0xe6edf4, 0xe5e9ed, 0xe1e7ef, 0xdfe5ec,
-    0xd5dce1, 0xd4d9dd, 0xcfd7df, 0xcdd4d9, 0xc5cfd5, 0xc4ccd2, 0xd1d5d8, 0x6c737b,
-#else
-    0xe6e7e5, 0xe4e5e3, 0xe2e3e3, 0xdfe1e3, 0xdde1e4, 0xdadfe2, 0xd7dce0, 0xd4dade,
-    0xd5dde0, 0xd5dde0, 0xd4dcdf, 0xd2dadd, 0xced7da, 0xc7d1d5, 0xc3ced4, 0xc4d0d7,
-    0xc2cfd8, 0xbbc9d4, 0xb6c4d0, 0xb3c2cf, 0xb1c1cd, 0xacbcc7, 0xa7b7c0, 0x8d9b9e,
-#endif
-};
-#define IPOD_USB_TITLE_H ((int)ARRAYLEN(ipod_usb_title_bar))
-
 static const char *ipod_usb_name = "iPod";
 static bool ipod_usb_charging;
 static bool ipod_usb_ejected;
@@ -225,72 +191,6 @@ static bool ipod_usb_ejected_now(void)
 #else
 #define ipod_usb_ejected_now() ipod_usb_is_ejected()
 #endif
-
-/* In the dark theme, as themes/tools/make_dark_theme.py does for the others: the title
-   bar stays a gradient in dark grey */
-static inline int ipod_usb_dark_tone(int channel)
-{
-    return MAX(MIN(34 + (channel - 196) * 3 / 10, 255), 0);
-}
-
-static inline unsigned ipod_usb_colour(unsigned long rgb)
-{
-    const int r = (rgb >> 16) & 0xff, g = (rgb >> 8) & 0xff, b = rgb & 0xff;
-    if (global_settings.dark_theme)
-        return LCD_RGBPACK(ipod_usb_dark_tone(r), ipod_usb_dark_tone(g), ipod_usb_dark_tone(b));
-    return LCD_RGBPACK(r, g, b);
-}
-
-/* A pixel of the battery on the title bar: its dark parts turn light, and colours stay */
-static fb_data ipod_usb_dark_battery(fb_data pixel)
-{
-    const unsigned v = FB_UNPACK_SCALAR_LCD(pixel);
-    const int r = RGB_UNPACK_RED(v), g = RGB_UNPACK_GREEN(v), b = RGB_UNPACK_BLUE(v);
-    const int hi = MAX(MAX(r, g), b), lo = MIN(MIN(r, g), b), sum = hi + lo;
-    const int luma = (54 * r + 183 * g + 19 * b) >> 8;
-
-    if (pixel == FB_SCALARPACK(TRANSPARENT_COLOR) || (hi - lo > 25
-        && (hi - lo) * 1000 / (sum > 255 ? 510 - sum : sum) > 400))
-        return pixel;
-    if (luma >= 191)
-        return FB_SCALARPACK(LCD_RGBPACK(ipod_usb_dark_tone(r), ipod_usb_dark_tone(g),
-                                         ipod_usb_dark_tone(b)));
-    const int alpha = MIN((191 - luma) * 256 / 121, 256), back = ipod_usb_dark_tone(191);
-    const int level = back + (242 - back) * alpha / 256;
-    return FB_SCALARPACK(LCD_RGBPACK(level, level, level));
-}
-
-/* A pixel of the sign, which is drawn on white with a soft shadow */
-static fb_data ipod_usb_dark_sign(fb_data pixel)
-{
-    const unsigned v = FB_UNPACK_SCALAR_LCD(pixel);
-    const int r = RGB_UNPACK_RED(v), g = RGB_UNPACK_GREEN(v), b = RGB_UNPACK_BLUE(v);
-    const int lo = MIN(MIN(r, g), b);
-    const int t = MAX(MIN((lo - 140) * 256 / 115, 256), 0);
-    return FB_SCALARPACK(LCD_RGBPACK(r + (THEME_DARK_BG_R - r) * t / 256,
-                                     g + (THEME_DARK_BG_G - g) * t / 256,
-                                     b + (THEME_DARK_BG_B - b) * t / 256));
-}
-
-/* A bitmap of this screen, line by line through one of those */
-static void ipod_usb_dark_bitmap(struct screen *screen, const fb_data *data, int width,
-                                 int src_y, int x, int y, int height, bool transparent,
-                                 fb_data (*map)(fb_data))
-{
-    static fb_data line[100];
-    for (int i = 0; i < height && width <= (int)ARRAYLEN(line); i++)
-    {
-        const fb_data *row = data + (src_y + i) * width;
-        for (int k = 0; k < width; k++)
-            line[k] = map(row[k]);
-        if (transparent)
-            screen->transparent_bitmap_part(line, 0, 0, STRIDE(screen->screen_type, width, 1),
-                                            x, y + i, width, 1);
-        else
-            screen->bitmap_part(line, 0, 0, STRIDE(screen->screen_type, width, 1),
-                                x, y + i, width, 1);
-    }
-}
 
 /* While files can still be read: what's measured stays in the font's cache */
 /* The fonts' files are closed during USB, so what's shown has to be in their caches by
@@ -628,21 +528,54 @@ static void theme_usb_draw(struct screen *screen)
         neo_usb_draw(screen);
 }
 
+/* Classic's, in the iPod classic's form (classic_power.c): the bar's
+   font is its status bar's, which its skin loads, the UI's without it; the
+   line under the bold one in the theme's values' font, which the lists
+   load, the bold one's without it */
+#define CLASSIC_USB_MARGIN 6 /* the name's from the bar's left, and before its battery */
+
+static int classic_bar_font(void)
+{
+    const int font = font_find(FONT_DIR "/14-Inter-Bold.fnt");
+    return font >= 0 ? font : FONT_UI;
+}
+
+static int classic_sub_font(void)
+{
+    const int font = font_find(ui_font_file(UI_FONT_VALUE));
+    return font >= 0 ? font : IPOD_USB_WORDS_FONT;
+}
+
+/* the battery's level for the bar's battery */
+static int classic_usb_level(void)
+{
+    return MAX(0, battery_level());
+}
+
 /* Classic's name: whole letters of it and an ellipsis where it is wider than
    the room left of the battery, as Neo's and Modern's, fitted now for the
-   cache; where it fits, as it is */
+   cache; in the middle where that is clear of the battery */
 static char classic_usb_name[64];
+static int classic_usb_name_x, classic_usb_fill;
 
 static void classic_usb_prepare(void)
 {
-    const int room = IPOD_USB_BATTERY_X - 4 - 6;
+    const int font = classic_bar_font();
+    const int right = classic_usb_icon_left() - CLASSIC_USB_MARGIN;
     int width;
     strmemccpy(classic_usb_name, ipod_usb_name, sizeof(classic_usb_name));
-    font_getstringsize(classic_usb_name, &width, NULL, FONT_UI);
-    if (width > room)
+    font_getstringsize(classic_usb_name, &width, NULL, font);
+    if (width > right - CLASSIC_USB_MARGIN)
+    {
         skin_fit_with_ellipsis(classic_usb_name, strlen(classic_usb_name),
-                               sizeof(classic_usb_name), FONT_UI, room);
-    ipod_usb_cache_letters(classic_usb_name, FONT_UI);
+                               sizeof(classic_usb_name), font, right - CLASSIC_USB_MARGIN);
+        font_getstringsize(classic_usb_name, &width, NULL, font);
+    }
+    classic_usb_name_x = LCD_WIDTH / 2 - width / 2;
+    if (classic_usb_name_x + width > right)
+        classic_usb_name_x = CLASSIC_USB_MARGIN;
+    ipod_usb_cache_letters(classic_usb_name, font);
+    ipod_usb_cache_letters(str(LANG_USB_EJECT_FIRST), classic_sub_font());
 }
 
 static void ipod_usb_prepare(void)
@@ -650,15 +583,17 @@ static void ipod_usb_prepare(void)
 #ifdef HAVE_TAGCACHE
     ipod_usb_name = itunesdb_device_name();
 #endif
+    /* the bold words of the theme's screen: Classic's own */
+    const bool classic = !theme_usb_look();
+    const int busy = classic ? LANG_USB_CONNECTED : LANG_USB_DO_NOT_DISCONNECT;
+    const int done = classic ? LANG_USB_OK_TO_DISCONNECT_TITLE : LANG_USB_OK_TO_DISCONNECT;
     font_getstringsize(ipod_usb_name, NULL, NULL, FONT_UI);
-    font_getstringsize(str(LANG_USB_DO_NOT_DISCONNECT), NULL, NULL, FONT_UI);
-    font_getstringsize(str(LANG_USB_OK_TO_DISCONNECT), NULL, NULL, FONT_UI);
-    ipod_usb_cache_letters(str(LANG_USB_DO_NOT_DISCONNECT), FONT_UI);
-    ipod_usb_cache_letters(str(LANG_USB_OK_TO_DISCONNECT), FONT_UI);
+    ipod_usb_cache_letters(str(busy), FONT_UI);
+    ipod_usb_cache_letters(str(done), FONT_UI);
 #ifdef UI_220X176
     int widest, width;
-    font_getstringsize(str(LANG_USB_DO_NOT_DISCONNECT), &widest, NULL, FONT_UI);
-    font_getstringsize(str(LANG_USB_OK_TO_DISCONNECT), &width, NULL, FONT_UI);
+    font_getstringsize(str(busy), &widest, NULL, FONT_UI);
+    font_getstringsize(str(done), &width, NULL, FONT_UI);
     ipod_usb_words_font = FONT_UI;
     if (MAX(widest, width) > IPOD_USB_WORDS_ROOM)
     {
@@ -666,8 +601,8 @@ static void ipod_usb_prepare(void)
         if (small >= 0)
         {
             ipod_usb_words_font = small;
-            ipod_usb_cache_letters(str(LANG_USB_DO_NOT_DISCONNECT), small);
-            ipod_usb_cache_letters(str(LANG_USB_OK_TO_DISCONNECT), small);
+            ipod_usb_cache_letters(str(busy), small);
+            ipod_usb_cache_letters(str(done), small);
         }
     }
 #endif
@@ -681,34 +616,17 @@ static void ipod_usb_prepare(void)
         classic_usb_prepare();
 }
 
-/* The two frames of the bitmap: charging, and on power but not charging */
-static void ipod_usb_draw_battery(struct screen *screen)
+/* the disc with the connector, "Connected" and "Eject before
+   disconnecting."; once ejected its arrow and "OK to Disconnect" */
+static void classic_usb_draw_screen(void)
 {
     ipod_usb_charging = charging_state();
-
-    for (int y = IPOD_USB_BATTERY_Y;
-         y < IPOD_USB_BATTERY_Y + IPOD_USB_BATTERY_H; y++)
-    {
-        screen->set_foreground(ipod_usb_colour(ipod_usb_title_bar[y]));
-        screen->hline(IPOD_USB_BATTERY_X,
-                      IPOD_USB_BATTERY_X + BMPWIDTH_usbbattery - 1, y);
-    }
-
-    if (global_settings.dark_theme)
-    {
-        ipod_usb_dark_bitmap(screen, (const fb_data *)bm_usbbattery.data, BMPWIDTH_usbbattery,
-                             ipod_usb_charging ? 0 : IPOD_USB_BATTERY_H,
-                             IPOD_USB_BATTERY_X, IPOD_USB_BATTERY_Y, IPOD_USB_BATTERY_H,
-                             true, ipod_usb_dark_battery);
-        return;
-    }
-    screen->transparent_bitmap_part((const fb_data *)bm_usbbattery.data, 0,
-                                    ipod_usb_charging ? 0 : IPOD_USB_BATTERY_H,
-                                    STRIDE(screen->screen_type,
-                                           BMPWIDTH_usbbattery,
-                                           BMPHEIGHT_usbbattery),
-                                    IPOD_USB_BATTERY_X, IPOD_USB_BATTERY_Y,
-                                    BMPWIDTH_usbbattery, IPOD_USB_BATTERY_H);
+    classic_usb_fill = classic_usb_icon_fill(classic_usb_level());
+    classic_usb_draw(classic_usb_name, classic_bar_font(), classic_usb_name_x,
+                     classic_usb_level(), ipod_usb_ejected,
+                     str(ipod_usb_ejected ? LANG_USB_OK_TO_DISCONNECT_TITLE : LANG_USB_CONNECTED),
+                     IPOD_USB_WORDS_FONT,
+                     ipod_usb_ejected ? NULL : str(LANG_USB_EJECT_FIRST), classic_sub_font());
 }
 
 static void ipod_usb_draw(struct screen *screen, struct viewport *parent)
@@ -719,64 +637,13 @@ static void ipod_usb_draw(struct screen *screen, struct viewport *parent)
     ipod_usb_ejected = ipod_usb_ejected_now();
     screen->backlight_on();
     screen->set_drawmode(DRMODE_SOLID);
-
     if (theme_usb_look())
-    {
         theme_usb_draw(screen);
-        screen->update();
-        screen->set_viewport(last_vp);
-        return;
-    }
-
-    for (int y = 0; y < IPOD_USB_TITLE_H; y++)
-    {
-        screen->set_foreground(ipod_usb_colour(ipod_usb_title_bar[y]));
-        screen->hline(0, LCD_WIDTH - 1, y);
-    }
-    const bool dark = global_settings.dark_theme;
-    screen->set_foreground(dark ? LCD_RGBPACK(THEME_DARK_BG_R, THEME_DARK_BG_G, THEME_DARK_BG_B)
-                                : LCD_WHITE);
-    screen->fillrect(0, IPOD_USB_TITLE_H, LCD_WIDTH,
-                     LCD_HEIGHT - IPOD_USB_TITLE_H);
-
-    const struct bitmap *const sign = ipod_usb_ejected ? &bm_usbok : &bm_nodisconnect;
-    if (dark)
-        ipod_usb_dark_bitmap(screen, (const fb_data *)sign->data, sign->width, 0,
-                             IPOD_USB_SIGN_X, IPOD_USB_SIGN_Y, sign->height, false,
-                             ipod_usb_dark_sign);
-    else
-        screen->bmp(sign, IPOD_USB_SIGN_X, IPOD_USB_SIGN_Y);
-    ipod_usb_draw_battery(screen);
-
-    /* The letters blend with what's under them, here the title bar */
-    screen->setfont(FONT_UI);
-    screen->set_foreground(dark ? LCD_RGBPACK(0xf2, 0xf2, 0xf6) : LCD_BLACK);
-    screen->set_drawmode(DRMODE_FG);
-    /* in the middle if it's clear of the battery, and otherwise from the left */
-    int name_width, name_height;
-    screen->getstringsize(classic_usb_name, &name_width, &name_height);
-    if (name_width <= 2 * (IPOD_USB_BATTERY_X - 4) - LCD_WIDTH)
-    {
-        ipod_usb_draw_centred(screen, classic_usb_name, IPOD_USB_TITLE_H / 2);
-    }
     else
     {
-        struct viewport title_vp = *parent;
-        title_vp.width = IPOD_USB_BATTERY_X - 4;
-        screen->set_viewport(&title_vp);
-        screen->set_drawmode(DRMODE_FG);
-        screen->putsxy(6, IPOD_USB_TITLE_H / 2 - name_height / 2, classic_usb_name);
-        screen->set_viewport(parent);
+        classic_usb_draw_screen();
+        screen->setfont(FONT_UI);
     }
-#ifdef UI_220X176
-    screen->setfont(ipod_usb_words_font);
-#endif
-    ipod_usb_draw_centred(screen, str(ipod_usb_ejected ?
-                                      LANG_USB_OK_TO_DISCONNECT :
-                                      LANG_USB_DO_NOT_DISCONNECT),
-                          IPOD_USB_TEXT_Y);
-    screen->set_drawmode(DRMODE_SOLID);
-
     screen->update();
     screen->set_viewport(last_vp);
 }
@@ -791,24 +658,22 @@ static void ipod_usb_update(void)
         return;
     }
 
-    if (charging_state() == ipod_usb_charging)
-        return;
-    if (theme_usb_look())
+    struct viewport *last_vp = screen->set_viewport(ipod_usb_parent);
+    if (!theme_usb_look())
     {
-        /* all of it, a few fills, and as Classic's battery without the
-           backlight coming on */
-        struct viewport *last_vp = screen->set_viewport(ipod_usb_parent);
+        /* the bar's battery alone, as its level shows another column */
+        if (classic_usb_icon_fill(classic_usb_level()) != classic_usb_fill)
+        {
+            classic_usb_fill = classic_usb_icon_fill(classic_usb_level());
+            classic_usb_icon_redraw(classic_usb_level());
+        }
+    }
+    else if (charging_state() != ipod_usb_charging)
+    {
+        /* all of it, a few fills, without the backlight coming on */
         theme_usb_draw(screen);
         screen->update();
-        screen->set_viewport(last_vp);
-        return;
     }
-
-    struct viewport *last_vp = screen->set_viewport(ipod_usb_parent);
-    screen->set_drawmode(DRMODE_SOLID);
-    ipod_usb_draw_battery(screen);
-    screen->update_rect(IPOD_USB_BATTERY_X, IPOD_USB_BATTERY_Y,
-                        BMPWIDTH_usbbattery, IPOD_USB_BATTERY_H);
     screen->set_viewport(last_vp);
 }
 #endif /* USB_IPOD_IDENTITY */
@@ -1050,35 +915,28 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
 }
 
 #ifdef HAVE_USB_ASK
-/* The charging screen, as a stock 5G's (mockup sheet 3 v2, "3S"): the state
-   in the middle of the title bar and no icons, a big battery in the middle,
-   green whole, a black bolt while charging or a plug once charged, and no
-   words but Charge Only's line, in "Do not disconnect."'s row. Shown after an
-   eject the cable still in, in Charge Only, and after Ask Every Time's
-   question answered Charge Only, or not at all. Each theme draws it in its
-   USB screen's frame: Classic's battery glossy over a soft shadow, the
-   others' flat in their own colours. Any button, or the cable out, goes to
-   the main menu. */
-#define CHARGE_RGB(v) LCD_RGBPACK((v) >> 16, ((v) >> 8) & 0xff, (v) & 0xff)
-#ifdef UI_220X176
-/* the body's top left in Classic: as the Video's, a little right of the
-   middle and above it, on the iPod photo's screen */
-#define CHARGE_CLASSIC_X 75
-#define CHARGE_CLASSIC_Y 71
-#else
-/* stock's, measured on the 5G guide's screenshots */
-#define CHARGE_CLASSIC_X 110
-#define CHARGE_CLASSIC_Y 97
-#endif
+/* The charging screen: the state in the middle of the bar and no icons, a
+   big battery in the middle, a bolt while charging or a plug once charged,
+   and no words but Charge Only's line. Shown after an eject the cable still
+   in, in Charge Only, and after Ask Every Time's question answered Charge
+   Only, or not at all. Classic's in the iPod classic's form, its green to
+   the battery's level (classic_power.c); the other themes' as a stock 5G's
+   (mockup sheet 3 v2, "3S"), green whole and flat in their own colours, in
+   their USB screen's frame. Any button, or the cable out, goes to the main
+   menu. */
 #define CHARGE_TERMINAL_Y ((CHARGE_BODY_H - CHARGE_TERMINAL_H + 3) / 2)
 
 static unsigned int charge_shown;  /* usb_charge_host()'s number shown last */
 static bool charge_up;             /* the question or its screen up */
 static int charge_words;           /* the line under the battery, -1 none */
 static bool charge_charging;       /* as drawn: a bolt, or a plug */
+static bool charge_low;            /* Classic's: below the disk's safe level */
+static int charge_fill;            /* Classic's: its green's end */
 
-/* A row of the body, its edge or its shine: the ends from their mask, the
-   middle at the row's one alpha */
+static void charge_draw(struct viewport *parent);
+
+/* A row of the body: its ends from their mask, the middle at the row's one
+   alpha */
 static void charge_capped_row(const unsigned char *caps, const unsigned char *mid,
                               int row, int x0, int y0)
 {
@@ -1094,38 +952,19 @@ static void charge_capped_row(const unsigned char *caps, const unsigned char *mi
     lcd_alpha_bitmap_part(middle, 0, 0, w, x0 + CHARGE_CAP_W, y0 + row, w, 1);
 }
 
-/* The battery, the body's top left at x0, y0: Classic's glossy, with the
-   colours of its own battery glyph; flat, body and terminal in a colour
-   each. The sign black. */
-static void charge_battery(struct screen *screen, int x0, int y0, bool glossy,
+/* The battery, the body's top left at x0, y0, flat: body and terminal in a
+   colour each. The sign black. */
+static void charge_battery(struct screen *screen, int x0, int y0,
                            unsigned body, unsigned terminal)
 {
     const int tx = x0 + CHARGE_BODY_W - 2, ty = y0 + CHARGE_TERMINAL_Y;
     screen->set_drawmode(DRMODE_FG);
-    if (glossy)
-    {
-        screen->set_foreground(LCD_BLACK);
-        lcd_alpha_bitmap_part(charge_shadow_alpha, 0, 0, CHARGE_SHADOW_W,
-                              x0 + 3, y0 + CHARGE_BODY_H, CHARGE_SHADOW_W,
-                              CHARGE_SHADOW_H);
-    }
-    for (int row = 0; row < CHARGE_TERMINAL_H; row++)
-    {
-        screen->set_foreground(glossy ? CHARGE_RGB(charge_terminal_rgb[row]) : terminal);
-        lcd_alpha_bitmap_part(charge_terminal_alpha, 0, row, CHARGE_TERMINAL_W,
-                              tx, ty + row, CHARGE_TERMINAL_W, 1);
-    }
+    screen->set_foreground(terminal);
+    lcd_alpha_bitmap_part(charge_terminal_alpha, 0, 0, CHARGE_TERMINAL_W,
+                          tx, ty, CHARGE_TERMINAL_W, CHARGE_TERMINAL_H);
+    screen->set_foreground(body);
     for (int row = 0; row < CHARGE_BODY_H; row++)
-    {
-        screen->set_foreground(glossy ? CHARGE_RGB(charge_body_rgb[row]) : body);
         charge_capped_row(charge_body_caps_alpha, charge_body_mid, row, x0, y0);
-        if (!glossy)
-            continue;
-        screen->set_foreground(CHARGE_RGB(charge_rim_rgb[row]));
-        charge_capped_row(charge_rim_caps_alpha, charge_rim_mid, row, x0, y0);
-        screen->set_foreground(LCD_WHITE);
-        charge_capped_row(charge_gloss_caps_alpha, charge_gloss_mid, row, x0, y0);
-    }
     screen->set_foreground(LCD_BLACK);
     if (charge_charging)
         lcd_alpha_bitmap_part(charge_bolt_alpha, 0, 0, CHARGE_BOLT_W,
@@ -1141,11 +980,11 @@ static void charge_battery(struct screen *screen, int x0, int y0, bool glossy,
 }
 
 /* the battery with its middle at cx, cy, as the theme's sign has it */
-static void charge_battery_at(struct screen *screen, int cx, int cy, bool glossy,
+static void charge_battery_at(struct screen *screen, int cx, int cy,
                               unsigned body, unsigned terminal)
 {
     charge_battery(screen, cx - CHARGE_BODY_W / 2, cy - CHARGE_BODY_H / 2,
-                   glossy, body, terminal);
+                   body, terminal);
 }
 
 static const char *charge_title(void)
@@ -1165,25 +1004,23 @@ static void charge_draw_words(struct screen *screen, int middle, unsigned colour
     screen->set_drawmode(DRMODE_SOLID);
 }
 
+/* the battery's level, 0..100 */
+static int charge_level(void)
+{
+    return MAX(0, battery_level());
+}
+
+/* Classic's: on a battery below the disk's safe level the red sliver and
+   the warning triangle, under "Charging" */
 static void charge_draw_classic(struct screen *screen)
 {
-    const bool dark = global_settings.dark_theme;
-    screen->set_drawmode(DRMODE_SOLID);
-    for (int y = 0; y < IPOD_USB_TITLE_H; y++)
-    {
-        screen->set_foreground(ipod_usb_colour(ipod_usb_title_bar[y]));
-        screen->hline(0, LCD_WIDTH - 1, y);
-    }
-    screen->set_foreground(dark ? LCD_RGBPACK(THEME_DARK_BG_R, THEME_DARK_BG_G, THEME_DARK_BG_B)
-                                : LCD_WHITE);
-    screen->fillrect(0, IPOD_USB_TITLE_H, LCD_WIDTH, LCD_HEIGHT - IPOD_USB_TITLE_H);
-    const unsigned ink = dark ? LCD_RGBPACK(0xf2, 0xf2, 0xf6) : LCD_BLACK;
-    screen->set_drawmode(DRMODE_FG);
-    screen->set_foreground(ink);
-    screen->setfont(FONT_UI);
-    ipod_usb_draw_centred(screen, charge_title(), IPOD_USB_TITLE_H / 2);
-    charge_battery(screen, CHARGE_CLASSIC_X, CHARGE_CLASSIC_Y, true, 0, 0);
-    charge_draw_words(screen, IPOD_USB_TEXT_Y, ink);
+    (void)screen;
+    charge_low = !battery_level_safe();
+    charge_fill = classic_charge_fill(charge_level());
+    classic_charge_draw(str(charge_charging || charge_low ? LANG_CHARGE_SCREEN_CHARGING
+                                                          : LANG_CHARGE_SCREEN_CHARGED),
+                        classic_bar_font(), charge_charging, charge_level(), charge_low,
+                        charge_words < 0 ? NULL : str(charge_words), IPOD_USB_WORDS_FONT);
 }
 
 static void charge_draw_neo(struct screen *screen)
@@ -1200,7 +1037,7 @@ static void charge_draw_neo(struct screen *screen)
     screen->putsxy(NEO_USB_MARGIN, NEO_USB_NAME_Y, charge_title());
     /* Neo has no green of its own: Modern's, a switch's that is on; the
        terminal in its battery glyph's grey */
-    charge_battery_at(screen, LCD_WIDTH / 2, NEO_USB_SIGN_Y + NEO_USB_USB_H / 2, false,
+    charge_battery_at(screen, LCD_WIDTH / 2, NEO_USB_SIGN_Y + NEO_USB_USB_H / 2,
                       LCD_RGBPACK(0x34, 0xc7, 0x59), ui_colour(UI_COLOUR_VALUE));
     charge_draw_words(screen, NEO_USB_TEXT_Y, ui_colour(UI_COLOUR_TEXT));
 }
@@ -1231,7 +1068,7 @@ static void charge_draw_modern(struct screen *screen)
     const int sign_y = MODERN_USB_STATUS + 1 - MODERN_USB_USB_Y
         + (ground - (MODERN_USB_USB_H + MODERN_USB_TEXT_GAP + ascent)) / 2;
     charge_battery_at(screen, LCD_WIDTH / 2, sign_y + MODERN_USB_USB_Y + MODERN_USB_USB_H / 2,
-                      false, look->colour[UI_COLOUR_SWITCH_ON], look->colour[UI_COLOUR_QUIET]);
+                      look->colour[UI_COLOUR_SWITCH_ON], look->colour[UI_COLOUR_QUIET]);
     if (charge_words >= 0)
     {
         const char *const words = str(charge_words);
@@ -1264,12 +1101,32 @@ static void charge_draw_dieter(struct screen *screen)
     screen->getstringsize(charge_title(), &width, &height);
     screen->putsxy((LCD_WIDTH - width) / 2, (DIETER_STATUS - height) / 2, charge_title());
     /* its signal colour in a warm grey terminal, as its knobs are */
-    charge_battery_at(screen, LCD_WIDTH / 2, LCD_HEIGHT * 44 / 100, false,
+    charge_battery_at(screen, LCD_WIDTH / 2, LCD_HEIGHT * 44 / 100,
                       ui_colour(UI_COLOUR_SIGNAL), ui_colour(UI_COLOUR_VALUE));
     screen->setfont(IPOD_USB_WORDS_FONT);
     int words_h;
     screen->getstringsize("H", NULL, &words_h);
     charge_draw_words(screen, LCD_HEIGHT * 72 / 100 + words_h / 2, ui_colour(UI_COLOUR_TEXT));
+}
+
+/* Classic's again where its look has changed: whole, or the battery alone
+   where only its green has */
+static void charge_update(struct viewport *parent)
+{
+    if (charging_state() != charge_charging
+        || (!theme_usb_look() && !battery_level_safe() != charge_low))
+    {
+        charge_draw(parent);
+        return;
+    }
+    if (theme_usb_look() || !charge_charging || charge_low
+        || classic_charge_fill(charge_level()) == charge_fill)
+        return;
+    struct screen *screen = &screens[SCREEN_MAIN];
+    struct viewport *last_vp = screen->set_viewport(parent);
+    charge_fill = classic_charge_fill(charge_level());
+    classic_charge_redraw(charge_level());
+    screen->set_viewport(last_vp);
 }
 
 static void charge_draw(struct viewport *parent)
@@ -1290,7 +1147,8 @@ static void charge_draw(struct viewport *parent)
     screen->set_viewport(last_vp);
 }
 
-/* 3S, with the words given or none (-1), until a button or the cable out */
+/* The charging screen, with the words given or none (-1), until a button or
+   the cable out */
 static void charge_screen_run(int words)
 {
     struct viewport parent[NB_SCREENS];
@@ -1325,6 +1183,12 @@ static void charge_screen_run(int words)
         }
     }
 #endif
+    if (!theme_usb_look())
+    {
+        /* Classic's bar's states, which change while it shows */
+        ipod_usb_cache_letters(str(LANG_CHARGE_SCREEN_CHARGING), classic_bar_font());
+        ipod_usb_cache_letters(str(LANG_CHARGE_SCREEN_CHARGED), classic_bar_font());
+    }
     charge_draw(&parent[SCREEN_MAIN]);
     /* the buttons themselves, as the USB screen reads them: get_action()
        would have the theme draw its status bar over this one */
@@ -1347,8 +1211,7 @@ static void charge_screen_run(int words)
 #endif
                 )
             break;
-        if (charging_state() != charge_charging)
-            charge_draw(&parent[SCREEN_MAIN]);
+        charge_update(&parent[SCREEN_MAIN]);
     }
     /* its release and repeats aren't the menu's. A connection with the
        button still held, which is Sync's, is answered at once: the USB
