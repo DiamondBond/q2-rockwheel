@@ -335,18 +335,20 @@ static void neo_usb_draw(struct screen *screen)
 /* the iPod photo's: its 220x176 skin's bar, and the Video's glyphs as they
    are, as everywhere in the theme there */
 #define MODERN_USB_STATUS  16  /* the bar's rows; the hairline is the next */
-#define MODERN_USB_MARGIN  9
+#define MODERN_USB_MARGIN  6   /* the name's left, as the skin's clock */
+#define MODERN_USB_END     6   /* the battery's right end from the screen's */
 #define MODERN_USB_NAME_Y  1
 #define MODERN_USB_BATTERY_Y 3
 #else
 #define MODERN_USB_STATUS  29  /* the bar's rows; the hairline is the next */
-#define MODERN_USB_MARGIN  12
+#define MODERN_USB_MARGIN  8   /* the name's left, as the skin's clock */
+#define MODERN_USB_END     8   /* the battery's right end from the screen's */
 #define MODERN_USB_NAME_Y  8
 #define MODERN_USB_BATTERY_Y 10
 #endif
 #define MODERN_USB_GAP     6   /* between the name and the battery */
 #define MODERN_USB_TEXT_GAP 16 /* from the sign's foot to the words' cell */
-#define MODERN_USB_BATTERY_X (LCD_WIDTH - MODERN_USB_MARGIN - MODERN_USB_BATTERY_FRAME_W)
+#define MODERN_USB_BATTERY_X (LCD_WIDTH - MODERN_USB_END - MODERN_USB_BATTERY_FRAME_W)
 
 static char modern_usb_name[64];
 static int modern_usb_font, modern_usb_name_x;

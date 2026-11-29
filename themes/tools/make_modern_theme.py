@@ -68,7 +68,12 @@ VIDEO = dict(
     W=320, H=240,
     OUT=os.path.join(HERE, "..", "Modern", ".rockbox", "wps"),
     STATUS=30,              # the status bar's rows, the last its hairline: to the lists' top
-    MARGIN=12,              # the sides'
+    # the status bar's sides, as a list's rows have theirs (owner,
+    # 2026-11-29): the clock's ink, a column into its cell, on the column
+    # where the rows' text ink starts (9 here, 7 on the iPod photo); the
+    # battery's right end so far from the bar's, its nub on the column where
+    # the rows' chevrons end (the bar's width less 9, or less 7)
+    MARGIN=8, END=8,
     NP_MARGIN=12,           # and Now Playing's
     # to the screen's foot, whole rows of either kind: seven of 30, or six of
     # the 35 a row of two lines has (apps/gui/ui_theme.c)
@@ -119,7 +124,7 @@ VIDEO = dict(
 PHOTO = dict(
     W=220, H=176,
     OUT=os.path.join(HERE, "..", "Modern", "220x176", ".rockbox", "wps"),
-    STATUS=16, MARGIN=9,
+    STATUS=16, MARGIN=6, END=6,
     LIST_TOP=16, LIST_ROWS=160,
     SPLIT=None,
     TEXT_Y=1, GLYPH_Y=3,
@@ -186,10 +191,10 @@ def battery():
 
 def glyphs_x(right=None):
     """the bar's glyphs' left columns: the battery, play or pause or the
-    padlock, Night Mode's moon; from the screen's margin if no right end is
-    given"""
+    padlock, Night Mode's moon; from END before the screen's edge if no right
+    end is given"""
     if right is None:
-        right = W - MARGIN
+        right = W - END
     bat_x = right - SIZES["Battery"][0]
     play_x = bat_x - GLYPH_GAPS[0] - SIZES["Playing_Status"][0]
     moon_x = play_x - GLYPH_GAPS[1] - SIZES["Night"][0]
@@ -221,7 +226,7 @@ def pct_glyphs_x(font, right=None, narrow=False):
     the moon or Hold's padlock the level's: 110 px have no room for the clock
     and all three"""
     if right is None:
-        right = W - MARGIN
+        right = W - END
     bat_x = right - SIZES["Battery"][0]
     pct_x = bat_x - PCT_GAP - fnt_width.width(font, "100%")
     if narrow:
@@ -650,9 +655,9 @@ def sbs():
     long_vps = long_vps + "\n" + plong_vps
     vps = vps + "\n" + pvps
     if SPLIT is None:
-        # the menu's bar: its glyphs end 8 px before the pane, as on the Video
-        vpsh, showh = status(PANE - 8, "h")
-        pvpsh, pshowh = pct_status(SBS_FONTS[0], PANE - 8, "h", narrow=True, clock=True)
+        # the menu's bar: its glyphs end END before the pane, as on the Video
+        vpsh, showh = status(PANE - END, "h")
+        pvpsh, pshowh = pct_status(SBS_FONTS[0], PANE - END, "h", narrow=True, clock=True)
         vpsh = vpsh + "\n" + pvpsh
         menu = "%?if(%Li, =, 33)<%Vd(clock)|"
         wideline = battery_line(menu + ptitle + ">" + pshow, menu + title + ">" + show)
@@ -693,9 +698,9 @@ def sbs():
                     photos_x=PANE + (pane_w - photos[0]) // 2, photos_y=photos_y,
                     photos_w=photos[0], photos_h=photos[1],
                     nophotos_y=photos_y + photos[1] + 12)
-    # the menu's bar: its glyphs end 8 px before the pane
-    vpsh, showh = status(SPLIT - 8, "h")
-    pvpsh, pshowh = pct_status(SBS_FONTS[0], SPLIT - 8, "h", clock=True)
+    # the menu's bar: its glyphs end END before the pane
+    vpsh, showh = status(SPLIT - END, "h")
+    pvpsh, pshowh = pct_status(SBS_FONTS[0], SPLIT - END, "h", clock=True)
     vpsh = vpsh + "\n" + pvpsh
     wideline = battery_line(ptitle + pshow, title + show)
     halfline = battery_line(pshowh, "%Vd(clock)" + showh)

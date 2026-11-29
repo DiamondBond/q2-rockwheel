@@ -130,9 +130,11 @@ Its main parameters, at the top of the script:
   `apps/gui/ui_theme.c`: change both together.
 - `REFLECT_LIGHT` and `REFLECT_DARK`: the reflection's rows and its strength
   at the top, out of 256, for `%Cr`.
-- The layout: `STATUS` (the status bar's rows), `MARGIN`, `LIST_TOP` and
-  `LIST_ROWS` (the lists' area), `SPLIT` (the main menu's width), `COVER_TOP`
-  and `COVER` (Now Playing's cover), `REFLECTION`, `COL` (the details' column),
+- The layout: `STATUS` (the status bar's rows), `MARGIN` and `END` (the
+  status bar's sides: its clock's ink where the rows' text ink starts, its
+  battery's nub where the rows' chevrons end), `LIST_TOP` and `LIST_ROWS`
+  (the lists' area), `SPLIT` (the main menu's width), `COVER_TOP` and `COVER`
+  (Now Playing's cover), `REFLECTION`, `COL` (the details' column),
   `TITLE_ROWS`, `ARTIST_ROWS`, `SMALL_ROWS` and the gaps of the details block,
   `BAR_Y`, `TIMES_Y` and `MODES_Y`.
 
