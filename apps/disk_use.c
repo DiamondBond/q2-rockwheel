@@ -21,9 +21,10 @@
      its exclusions: none of the Mac's own names (is_macos_name(): the "._"
      files beside songs, .Trashes, .Spotlight-V100...) nor in /.rockbox,
      though other names with a dot first are music as any; none in
-     Windows's Recycle Bin, in iPod_Control but Finder's Music, or outside
-     it in a folder a database.ignore leaves out, which Finder's songs, of
-     iTunesDB, aren't; and none of the names Rockbox plays that are as
+     Windows's Recycle Bin, in iPod_Control but Finder's Music, or in a
+     folder a database.ignore leaves out, as the scan looks for it: not in
+     Finder's folders below /iPod_Control/Music, which take what it and the
+     folders above it say; and none of the names Rockbox plays that are as
      often a video or a disk image (.wmv, .asf, .rm, .rmvb, .iso). Videos
      Rockbox doesn't play, as .m4v and .mov, aren't Audio either.
      An .mp4 in Finder's folder is taken for a video, as Finder copies the
@@ -289,11 +290,11 @@ static void walk(int depth, enum place place, bool counted)
     if (depth == 0)
         cluster[0] = dir_get_info(dir, NULL).firstcluster;
     /* database.ignore leaves this folder's files out, and those of the
-       folders in it, which a database.unignore takes in again; not in
-       Finder's folder, whose songs iTunesDB gives the database */
-    if (place == IN_FINDER)
-        counted = true;
-    else if (place == ANYWHERE)
+       folders in it, which a database.unignore takes in again. Looked for
+       as the database's scan does: in /iPod_Control and /iPod_Control/Music
+       too, not in the folders of Finder's below them, which inherit it */
+    if (place == ANYWHERE || place == IN_IPOD_CONTROL
+        || (place == IN_FINDER && depth == 2))
     {
         const bool ignore = has_file(len, "database.ignore");
         if (ignore != has_file(len, "database.unignore"))
