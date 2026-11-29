@@ -4208,6 +4208,7 @@ static struct {
     uint32_t *by_hash;
     struct played *now;
     int count;
+    int at;                      /* in by_hash, of walk_played() */
 } pc;
 
 static int cmp_state_hash(const void *a, const void *b)
@@ -4220,30 +4221,52 @@ static int cmp_state_hash(const void *a, const void *b)
 #define KEY_STATE_HASH(e) (pc.state[e].hash)
 RADIX_SORT(sort_state_hash, uint32_t, KEY_STATE_HASH, sort_yield)
 
-static int read_played(const char *path, struct tagcache_runtime *rt,
-                       void *data)
+static void played_put(uint32_t i, const struct tagcache_runtime *rt)
 {
-    (void)data;
-    uint64_t hash = itunesdb_path_hash(path);
+    pc.now[i].playcount = rt->playcount;
+    pc.now[i].lastplayed = rt->lastplayed;
+    pc.now[i].rating = MIN(rt->rating, 10);
+    pc.now[i].found = true;
+}
+
+/* the state's entry of the hash, -1 for none */
+static int find_state(uint64_t hash)
+{
     int lo = 0, hi = pc.count - 1;
     while (lo <= hi)
     {
         int mid = (lo + hi) / 2;
         uint32_t i = pc.by_hash[mid];
         if (pc.state[i].hash == hash)
-        {
-            pc.now[i].playcount = rt->playcount;
-            pc.now[i].lastplayed = rt->lastplayed;
-            pc.now[i].rating = MIN(rt->rating, 10);
-            pc.now[i].found = true;
-            break;
-        }
+            return i;
         if (pc.state[i].hash < hash)
             lo = mid + 1;
         else
             hi = mid - 1;
     }
+    return -1;
+}
+
+static int read_played(const char *path, struct tagcache_runtime *rt,
+                       void *data)
+{
+    (void)data;
+    const int i = find_state(itunesdb_path_hash(path));
+    if (i >= 0)
+        played_put(i, rt);
     return 0; /* only reading */
+}
+
+/* tagcache_runtime_by_hash()'s, the hashes rising: the state's met as they
+   come */
+static void walk_played(uint64_t hash, const struct tagcache_runtime *rt,
+                        void *data)
+{
+    (void)data;
+    while (pc.at < pc.count && pc.state[pc.by_hash[pc.at]].hash < hash)
+        pc.at++;
+    if (pc.at < pc.count && pc.state[pc.by_hash[pc.at]].hash == hash)
+        played_put(pc.by_hash[pc.at], rt);
 }
 
 /* the tracks of a state file, and what the database has of each */
@@ -4274,12 +4297,21 @@ static bool pc_load(const char *file, uint32_t count)
         pc.by_hash[i] = i;
     /* a path twice: by qsort() from their order, as before */
     sort_state_hash(pc.by_hash, pc.count);
-    if (!sort_state_hash_distinct(pc.by_hash, pc.count))
+    const bool distinct = sort_state_hash_distinct(pc.by_hash, pc.count);
+    if (!distinct)
     {
         for (int i = 0; i < pc.count; i++)
             pc.by_hash[i] = i;
         qsort(pc.by_hash, pc.count, sizeof(uint32_t), cmp_state_hash);
     }
+    /* Both in the order of the hashes, the database's from its table of
+       names in memory: matched in one walk, no path read or hashed. Not
+       with a hash twice, whose binary search finds one by where it is, nor
+       with the empty path's, which an entry without a path gives the pass */
+    pc.at = 0;
+    if (distinct && find_state(itunesdb_path_hash("")) < 0
+        && tagcache_runtime_by_hash(walk_played, NULL))
+        return true;
     return tagcache_update_runtime(read_played, NULL);
 }
 

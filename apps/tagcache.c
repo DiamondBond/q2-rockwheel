@@ -8999,6 +8999,67 @@ bool tagcache_update_runtime(int (*update)(const char *filename,
     return !failed;
 }
 
+bool tagcache_runtime_by_hash(void (*seen)(uint64_t hash,
+                                           const struct tagcache_runtime *rt,
+                                           void *data),
+                              void *data)
+{
+#ifdef HAVE_TC_RAMCACHE
+    /* every entry's path in memory, as tagcache_update_runtime() reads
+       them, and the names whole and of the database as it is */
+    if (!ram_paths_all() || ram_names_handle <= 0)
+        return false;
+    /* and the files that pass opens, which fail it as they would there */
+    struct tagcache_search tcs;
+    if (!tagcache_search(&tcs, tag_filename))
+        return false;
+    struct master_header myhdr;
+    const int masterfd = open_master_fd(&myhdr, true);
+    if (masterfd < 0)
+    {
+        tagcache_search_finish(&tcs);
+        return false;
+    }
+    const struct path_name *names = core_get_data_pinned(ram_names_handle);
+    bool distinct = true;
+    for (long k = 1; k < ram_names_count && distinct; k++)
+        distinct = names[k].hash != names[k - 1].hash;
+    for (long k = 0; distinct && k < ram_names_count; k++)
+    {
+        const long i = names[k].idx_id;
+        if (import_phase == TAGCACHE_IMPORT_COUNTS)
+        {
+            import_done = k;
+            import_total = ram_names_count;
+        }
+        /* as get_index() takes it from memory */
+        if (i < 0 || i >= myhdr.tch.entry_count
+            || i >= current_tcmh.tch.entry_count
+            || (tcramcache.hdr->indices[i].flag & FLAG_DELETED))
+            continue;
+        const struct index_entry *idx = &tcramcache.hdr->indices[i];
+        const struct tagcache_runtime rt = {
+            idx->tag_seek[tag_playcount], idx->tag_seek[tag_rating],
+            idx->tag_seek[tag_lastplayed], idx->tag_seek[tag_playtime],
+            idx->tag_seek[tag_commitid], idx->tag_seek[tag_lastelapsed],
+            idx->tag_seek[tag_lastoffset], idx->tag_seek[tag_dateadded],
+            idx->tag_seek[tag_date], idx->tag_seek[tag_year]
+        };
+        seen(names[k].hash, &rt, data);
+        if ((k & 255) == 0)
+            do_timed_yield();
+    }
+    core_put_data_pinned((void *)names);
+    close(masterfd);
+    tagcache_search_finish(&tcs);
+    return distinct;
+#else
+    (void)seen;
+    (void)data;
+    return false;
+#endif
+}
+
 void tagcache_raise_commitid(void)
 {
     current_tcmh.commitid++;

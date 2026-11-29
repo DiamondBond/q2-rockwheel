@@ -295,6 +295,16 @@ bool tagcache_update_runtime(int (*update)(const char *filename,
                                            struct tagcache_runtime *rt,
                                            void *data),
                              void *data);
+/* Reading only, as tagcache_update_runtime() whose update() returns 0:
+   seen() with the path hash (itunesdb_path_hash()) and runtime values of
+   every entry, in the order of the hashes, from the table of names in
+   memory, no path read or hashed. False, nothing seen, unless the database
+   and all its paths are in memory and no two names have a hash: the caller
+   then makes the pass above. */
+bool tagcache_runtime_by_hash(void (*seen)(uint64_t hash,
+                                           const struct tagcache_runtime *rt,
+                                           void *data),
+                              void *data);
 /* As a commit for what's made from the database: for a pass above that was
    cut short before it could say what it had changed */
 void tagcache_raise_commitid(void);
