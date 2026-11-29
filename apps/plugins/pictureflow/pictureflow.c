@@ -8596,8 +8596,8 @@ static uint32_t image_stamp_time(const char *path, uint32_t *mtime)
     core's search of a song's folder and its parent, for songs of the same
     folder, album and artist, the PNGs beside them, and an image's size and
     stamp are kept, the last of each: the songs come in the database's order,
-    a folder's together. A song's own name is still looked for, as the search
-    does last. Forgotten as a making starts. **/
+    as a rule a folder's together. A song's own name is still looked for, as
+    the search does last. Forgotten as a making starts. **/
 
 static struct {
     bool kept, found;           /* found: by the folder's names */
@@ -8633,7 +8633,7 @@ static void folder_looks_forget(void)
    look (with ":" as the size, as here): the name without its extension and
    each of the core's extensions, a long one passed over. With look, the
    first that is there into image; else whether image is one of those names,
-   which only the song's own look gives. */
+   which the folder's names can be too. */
 static bool song_name_image(const char *track, char *image, size_t size,
                             bool look)
 {
@@ -8764,7 +8764,8 @@ static bool image_look_at(const char *path)
     return false;
 }
 
-/* image_stamp_time(), by the last image's */
+/* image_stamp_time(), by the last image's, kept only when it found the
+   image: a listing that failed is made again for the next song */
 static uint32_t image_stamp_kept(const char *path, uint32_t *mtime)
 {
     if (image_look_at(path) && image_look.stamp_kept)
@@ -8777,7 +8778,7 @@ static uint32_t image_stamp_kept(const char *path, uint32_t *mtime)
     const uint32_t stamp = image_stamp_time(path, &t);
     if (mtime)
         *mtime = t;
-    if (image_look.kept)
+    if (image_look.kept && stamp)
     {
         image_look.stamp = stamp;
         image_look.mtime = t;
@@ -8786,7 +8787,9 @@ static uint32_t image_stamp_kept(const char *path, uint32_t *mtime)
     return stamp;
 }
 
-/* the size of the image file at path, 0 for none, by the last image's */
+/* the size of the image file at path, 0 for none, by the last image's, kept
+   only when it opened and isn't empty: an open that failed is tried again
+   for the next song */
 static off_t image_size_kept(const char *path)
 {
     if (image_look_at(path) && image_look.size_kept)
@@ -8795,7 +8798,7 @@ static off_t image_size_kept(const char *path)
     const off_t size = fd >= 0 ? rb->ffilesize(fd) : 0;
     if (fd >= 0)
         rb->close(fd);
-    if (image_look.kept)
+    if (image_look.kept && size > 0)
     {
         image_look.size = size;
         image_look.size_kept = true;
