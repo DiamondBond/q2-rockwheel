@@ -120,7 +120,7 @@ static bool memory_short;
 #define PLAYLISTS_FILE  ITUNESDB_PLAYLISTS_LIST
 
 /* the folder where Finder keeps the music */
-#define MUSIC_DIR       "/iPod_Control/Music"
+#define MUSIC_DIR       ITUNESDB_MUSIC_DIR
 
 /* media types, which a track can have more than one of */
 #define MEDIA_PODCAST   0x04
@@ -448,6 +448,12 @@ uint64_t itunesdb_path_hash_in(const char *dir, const char *name)
     const uint64_t hash = path_hash_on(0xcbf29ce484222325ull, strip_volume(dir),
                                        &last);
     return path_hash_on(path_hash_on(hash, "/", &last), name, &last);
+}
+
+uint64_t itunesdb_path_hash_name(uint64_t dir_hash, const char *name)
+{
+    unsigned char last = '/'; /* the separator that dir_hash ends with */
+    return path_hash_on(dir_hash, name, &last);
 }
 
 /* the size and time of a file of a folder, as the disk has them */

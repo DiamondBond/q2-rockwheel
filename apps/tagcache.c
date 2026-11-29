@@ -1230,6 +1230,23 @@ static int cmp_path_name(const void *a, const void *b)
 }
 
 
+/* where the hash is among count names, or -1 */
+static long find_hash(const struct path_name *names, long count, uint64_t hash)
+{
+    long lo = 0, hi = count - 1;
+    while (lo <= hi)
+    {
+        long mid = (lo + hi) / 2;
+        if (names[mid].hash == hash)
+            return mid;
+        else if (names[mid].hash < hash)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return -1;
+}
+
 /* the entry of the file at path, or -1 */
 static long find_path_name(int handle, long count, const char *path,
                            uint32_t *mtime)
@@ -1238,21 +1255,13 @@ static long find_path_name(int handle, long count, const char *path,
         return -1;
     uint64_t hash = itunesdb_path_hash(path);
     struct path_name *names = core_get_data_pinned(handle);
-    long found = -1, lo = 0, hi = count - 1;
-    while (lo <= hi)
+    long found = -1;
+    const long at = find_hash(names, count, hash);
+    if (at >= 0)
     {
-        long mid = (lo + hi) / 2;
-        if (names[mid].hash == hash)
-        {
-            found = names[mid].idx_id;
-            if (mtime)
-                *mtime = names[mid].mtime;
-            break;
-        }
-        else if (names[mid].hash < hash)
-            lo = mid + 1;
-        else
-            hi = mid - 1;
+        found = names[at].idx_id;
+        if (mtime)
+            *mtime = names[at].mtime;
     }
     core_put_data_pinned(names);
     return found;
@@ -10222,11 +10231,18 @@ static struct dircache_hint check_hint;
    deleted there by hand, or by a program that leaves iTunesDB as it was: it
    stayed listed and didn't play. Looked for in the dircache alone, which no
    disk is read for, and removed only when the cache knows its folder whole
-   and says so for sure. 0 kept, 2 removed. */
+   and says so for sure. One whose reference, as the walk of Finder's folder
+   gave it (synced_walk()), names its path as a search would find it is
+   there, with nothing looked for. 0 kept, 2 removed. */
 static int check_synced_file(long idx_id, const char *path)
 {
 #ifdef HAVE_DIRCACHE
     struct index_entry *idx = &tcramcache.hdr->indices[idx_id];
+    if (dircache_fileref_names(&tcrc_dcfrefs[idx_id], path))
+    {
+        idx->flag |= FLAG_DIRCACHE;
+        return 0;
+    }
     const int rc = dircache_search_next(DCS_CACHED_PATH | DCS_UPDATE_FILEREF,
                                         &tcrc_dcfrefs[idx_id], path,
                                         &check_hint);
@@ -10489,6 +10505,75 @@ wend_finished:
 }
 
 #if !defined(__PCTOOL__) && !defined(PLUGIN)
+#if defined(HAVE_DIRCACHE) && defined(HAVE_TC_RAMCACHE)
+/* Finder's files given to their entries by one walk of its folder in the
+   dircache, before each entry is looked at (check_synced_file()): 22,835
+   songs each looked for by its path took 2.55 s on the iPod, a search going
+   over its folder's entries for each. A file whose path hashes as an entry's
+   path (itunesdb_path_hash()) has its reference put in the entry, if it's
+   one the check looks at; the look takes it as found only if the reference
+   names the entry's path as a search would, and looks for any other as
+   before. With the paths in memory and their table whole, as for the look
+   itself, else none is given. */
+static void synced_walk(void)
+{
+    if (!ram_paths_all() || ram_names_handle <= 0 || ram_names_overflow
+        || tcramcache.handle <= 0 || !tc_stat.ramcache)
+        return;
+    /* on the first volume, by its name, as the entries' paths have it */
+#ifdef HAVE_MULTIVOLUME
+    char top[VOL_MAX_LEN + sizeof(ITUNESDB_MUSIC_DIR) + 1];
+    strcpy(top + make_volume_root(0, top), ITUNESDB_MUSIC_DIR);
+#else
+    const char *top = ITUNESDB_MUSIC_DIR;
+#endif
+    struct dircache_walk walk;
+    if (dircache_walk_start(&walk, top) <= 0)
+        return;
+
+    tcrc_buffer_lock();
+    const char *base = core_get_data_pinned(ram_paths_handle);
+    const uint32_t *offsets = (const uint32_t *)base;
+    const char *pool = (const char *)(offsets + ram_paths_count);
+    const struct path_name *names = core_get_data_pinned(ram_names_handle);
+    const long count = MIN(current_tcmh.tch.entry_count, ram_paths_count);
+    char dirname[MAX_PATH], name[MAX_PATH], dirpath[MAX_PATH];
+    int dir = 0;
+    uint64_t dir_hash = 0;
+    for (long n = 0; ; n++)
+    {
+        if (!(n & 63) && check_event_queue())
+            break;
+        do_timed_yield();
+        struct dircache_fileref ref;
+        if (dircache_walk_next(&walk, dirname, name, sizeof(name), &ref) <= 0)
+            break;
+        if (walk.dir.idx != dir)
+        {
+            dir = walk.dir.idx;
+            snprintf(dirpath, sizeof(dirpath), ITUNESDB_MUSIC_DIR "/%s",
+                     dirname);
+            dir_hash = itunesdb_path_hash_in(dirpath, "");
+        }
+        const long at = find_hash(names, ram_names_count,
+                                  itunesdb_path_hash_name(dir_hash, name));
+        if (at < 0)
+            continue;
+        /* as ram_check_file_refs() and check_file_ref() pick them */
+        const long i = names[at].idx_id;
+        if (i < 0 || i >= count || !offsets[i]
+            || (tcramcache.hdr->indices[i].flag & FLAG_DELETED)
+            || (i < ram_kinds_count && (ram_kinds()[i] & RAM_KIND_OUTSIDE))
+            || !itunesdb_synced_path(pool + offsets[i] - 1))
+            continue;
+        tcrc_dcfrefs[i] = ref;
+    }
+    core_put_data_pinned((void *)names);
+    core_put_data_pinned((void *)base);
+    tcrc_buffer_unlock();
+}
+#endif
+
 /* Updating Library's look for the files of Finder's folder, which iTunesDB
    lists whether they're there or not (check_synced_file()). Only with no
    import due: an import, after a sync, gives a song Finder moved the numbers
@@ -10520,6 +10605,9 @@ static void check_synced_files(void)
     const bool skips = check_skips_synced, outside = scan_outside;
     check_skips_synced = scan_outside = false;
     check_synced_only = true;
+#if defined(HAVE_DIRCACHE) && defined(HAVE_TC_RAMCACHE)
+    synced_walk();
+#endif
     check_deleted_file_refs(true);
     check_synced_only = false;
     check_skips_synced = skips;

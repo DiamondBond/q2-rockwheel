@@ -194,6 +194,29 @@ struct dircache_hint
 void dircache_hint_init(struct dircache_hint *hintp);
 int dircache_search_next(unsigned int flags, struct dircache_fileref *dcfrefp,
                          const char *path, struct dircache_hint *hintp);
+bool dircache_fileref_names(const struct dircache_fileref *dcfrefp,
+                            const char *path);
+
+/* A walk of the files of a folder's folders, the cache's alone, in the
+   order the cache keeps them: one look at each, where a search of each
+   file's path went over its folder's entries again (dircache.c) */
+struct dircache_walk
+{
+    struct dircache_file top;  /* the folder the walk is of */
+    struct dircache_file dir;  /* the folder in it walked now */
+    struct dircache_file file; /* the file given last, none at a folder's start */
+    bool done;
+};
+
+/* 1 with the walk ready at the folder of path, if the cache has it there,
+   else 0 */
+int dircache_walk_start(struct dircache_walk *walkp, const char *path);
+/* The walk's next file: its name, decoded as a search compares it, into
+   name, its folder's into dirname, both of size bytes, and its reference
+   into dcfrefp. 1 for one, 0 at the end, < 0 if the cache changed where it
+   was, which ends it */
+int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
+                       size_t size, struct dircache_fileref *dcfrefp);
 
 
 /** Debug screen/info stuff **/

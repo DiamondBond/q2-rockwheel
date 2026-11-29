@@ -49,6 +49,8 @@ void itunesdb_device_name_refresh(void);
 /* when Finder last wrote the database */
 struct tm;
 bool itunesdb_sync_date(struct tm *tm);
+/* Finder's folder of the music, and a path in it */
+#define ITUNESDB_MUSIC_DIR "/iPod_Control/Music"
 bool itunesdb_synced_path(const char *path);
 
 /* Brings the ratings and play counts in line with what
@@ -123,6 +125,8 @@ struct itunesdb_id_pair {   /* as the file has them */
 uint64_t itunesdb_path_hash(const char *path);
 /* and of name in the folder dir, as of "<dir>/<name>", without making it */
 uint64_t itunesdb_path_hash_in(const char *dir, const char *name);
+/* the same from itunesdb_path_hash_in(dir, ""), for each name of a folder */
+uint64_t itunesdb_path_hash_name(uint64_t dir_hash, const char *name);
 
 /* What iTunesDB says a track does differently, as the stock firmware
    plays it */
