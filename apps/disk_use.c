@@ -18,14 +18,22 @@
 
 /* What About's capacity bar divides the used space by.
    - Audio: the files the database's scan would take by their names, with
-     its exclusions: none in a hidden folder (.rockbox, a Mac's .Trashes,
-     the "._" files beside songs), in Windows's Recycle Bin, in iPod_Control
-     but Finder's Music, or in a folder its database.ignore leaves out; and
-     none of the names Rockbox plays that are as often a video or a disk
-     image (.wmv, .asf, .rm, .rmvb, .iso). An .mp4 in Finder's folder is a
-     video: Finder copies AAC music as .m4a, .m4b or .m4p; elsewhere it is
-     music put there for Rockbox to play. Videos Rockbox doesn't play, as
-     .m4v and .mov, aren't Audio either.
+     its exclusions: none of the Mac's own names (is_macos_name(): the "._"
+     files beside songs, .Trashes, .Spotlight-V100...) nor in /.rockbox,
+     though other names with a dot first are music as any; none in
+     Windows's Recycle Bin, in iPod_Control but Finder's Music, or outside
+     it in a folder a database.ignore leaves out, which Finder's songs, of
+     iTunesDB, aren't; and none of the names Rockbox plays that are as
+     often a video or a disk image (.wmv, .asf, .rm, .rmvb, .iso). Videos
+     Rockbox doesn't play, as .m4v and .mov, aren't Audio either.
+     An .mp4 in Finder's folder is taken for a video, as Finder copies the
+     AAC music it makes as .m4a, .m4b or .m4p, and an .mp4 it copies as it
+     was is more often a film than a song; elsewhere it is music put there
+     for Rockbox to play. iTunesDB's media type would tell them apart for
+     certain, but only after the next sync's import had kept the videos'
+     paths for the walk to look each up in, which an import of today
+     doesn't: the rule may take an .mp4 of sound alone in Finder's folder
+     for Other.
    - Photos: every file in /Photos, where Finder syncs the photos, their
      database and thumbnails.
    The rest of the used space is Other, and the free space is the file
@@ -213,6 +221,14 @@ static void now_and_then(void)
     next_look = current_tick + HZ / 20;
 }
 
+/* What the database's scan passes over, files and folders: "." and "..",
+   the Mac's own names, and RockWheel's own folder at the root */
+static bool passed_over(int depth, const char *name)
+{
+    return is_dotdir_name(name) || is_macos_name(name)
+           || (depth == 0 && !strcasecmp(name, ROCKBOX_DIR + 1));
+}
+
 /* Windows's Recycle Bin at the root, as the database's scan has it:
    $RECYCLE.BIN, or RECYCLED in capitals */
 static bool windows_bin(const char *name)
@@ -273,8 +289,11 @@ static void walk(int depth, enum place place, bool counted)
     if (depth == 0)
         cluster[0] = dir_get_info(dir, NULL).firstcluster;
     /* database.ignore leaves this folder's files out, and those of the
-       folders in it, which a database.unignore takes in again */
-    if (place == ANYWHERE || place == IN_FINDER)
+       folders in it, which a database.unignore takes in again; not in
+       Finder's folder, whose songs iTunesDB gives the database */
+    if (place == IN_FINDER)
+        counted = true;
+    else if (place == ANYWHERE)
     {
         const bool ignore = has_file(len, "database.ignore");
         if (ignore != has_file(len, "database.unignore"))
@@ -286,9 +305,8 @@ static void walk(int depth, enum place place, bool counted)
         const char *name = entry->d_name;
         const struct dirinfo info = dir_get_info(dir, entry);
         now_and_then();
-        /* ".", "..", hidden folders and the Mac's "._" files beside the
-           songs, and another volume's mount point: Other */
-        if (name[0] == '.'
+        /* as the database's scan, and another volume's mount point */
+        if (passed_over(depth, name)
             || (info.attribute & (ATTR_VOLUME | ATTR_VOLUME_ID | ATTR_LINK)))
             continue;
         if (info.attribute & ATTR_DIRECTORY)
@@ -378,12 +396,12 @@ static bool counted_as_audio(const char *path)
         const char *end = name;
         while (*end && *end != '/')
             end++;
-        if (*name == '.')
+        char folder[MAX_PATH];
+        strmemccpy(folder, name, MIN((size_t)(end - name) + 1, sizeof(folder)));
+        if (passed_over(depth, folder))
             return false;
         if (!*end)
             break; /* the file's own name */
-        char folder[MAX_PATH];
-        strmemccpy(folder, name, MIN((size_t)(end - name) + 1, sizeof(folder)));
         if (depth >= MAX_DEPTH || (depth == 0 && windows_bin(folder)))
             return false;
         place = place_of(place, depth, folder);

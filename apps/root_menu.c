@@ -2284,16 +2284,26 @@ bool library_free_recount(void)
    library's check doesn't run, whose Updating Library makes it: the dircache
    waited for first, built again after USB, so that the walk reads it in
    memory; nothing new shown, as for the free space. USB or a switch off
-   come meanwhile stop it, and are answered after it */
+   come meanwhile, as during the walk, stop it and are answered after it.
+   The wait reads the events every twentieth of a second, as the walk does,
+   and not dircache_wait(), which answered nothing, nor fed the hang
+   catcher, for as long as the build took */
 static void library_use_count(void)
 {
     if (!disk_use_due())
         return;
     library_busy++;
 #ifdef HAVE_DIRCACHE
-    dircache_wait();
+    struct dircache_info info;
+    dircache_get_info(&info);
+    while (info.status == DIRCACHE_SCANNING && library_playlists_go_on())
+    {
+        sleep(HZ / 20);
+        dircache_get_info(&info);
+    }
 #endif
-    disk_use_count(library_playlists_go_on);
+    if (!held_event)
+        disk_use_count(library_playlists_go_on);
     library_busy--;
     if (held_event)
     {
