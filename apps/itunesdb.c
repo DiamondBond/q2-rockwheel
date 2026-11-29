@@ -1525,6 +1525,12 @@ int itunesdb_read_notes(const char *path, char *buf, size_t size)
 static off_t read_track(off_t pos, off_t end, struct track *track)
 {
     char path[MAX_PATH];
+    /* the whole record in the cache at once, its strings and the notes and
+       tags read after it (notes_put(), add_metadata()) with it: read from
+       its start, rather than again for a part past the cache's end and back
+       for one before its start */
+    if (end - pos <= CACHE_SIZE - READ_ALIGN)
+        db_get(pos, end - pos);
     const unsigned char *p = db_record(pos, "mhit", 12);
     memset(track, 0, sizeof(*track));
     track->pos = pos;
