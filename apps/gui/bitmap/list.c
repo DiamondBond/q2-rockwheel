@@ -295,13 +295,15 @@ int list_pinned_row(const struct gui_synclist *list, int start)
 }
 
 /* A group's or a section's name in Classic: the status line's ground
-   (approved mockup 8a), its rows as its skin's backdrop has them drawn out
-   to the bar's height and its hairline under them; each row from the dither
-   of 8 columns no glyph is over, which the brightness strip takes too
-   (brightness_strip.c). In the dark look the dark one's. Without that
-   backdrop, or under a status skin or a backdrop not Classic's own (one
-   picked in the file browser), whose ground the name's colour may not
-   suit, UI_COLOUR_GROUP_BAR's grey */
+   (approved mockup 8a), its rows over its hairline as its skin's backdrop
+   has them, drawn out to the bar's height less two, between a hairline of
+   the bar's own over and under them (UI_CLASSIC_BAR_LINE); none over it at
+   the list's top, under the status line's hairline or Search's rule. Each
+   row from the dither of 8 columns no glyph is over, which the brightness
+   strip takes too (brightness_strip.c). In the dark look the dark one's.
+   Without that backdrop, or under a status skin or a backdrop not
+   Classic's own (one picked in the file browser), whose ground the name's
+   colour may not suit, UI_COLOUR_GROUP_BAR's grey */
 void list_group_ground(struct screen *display, int y, int width, int height)
 {
 #if LCD_DEPTH >= 16
@@ -311,13 +313,26 @@ void list_group_ground(struct screen *display, int y, int width, int height)
     {
         static fb_data line[LCD_WIDTH];
         const int phase = (*display->current_viewport)->x;
+        const bool top_line = y > 0;
+        const fb_data edge = FB_SCALARPACK(global_settings.dark_theme
+                                           ? UI_CLASSIC_BAR_LINE_DARK
+                                           : UI_CLASSIC_BAR_LINE);
         for (int i = 0; i < height; i++)
         {
-            const int r = i == height - 1 ? status - 1
-                          : MIN(status - 2, i * (status - 1) / (height - 1));
-            const fb_data *src = backdrop + r * LCD_WIDTH + 100;
-            for (int x = 0; x < 8; x++)
-                line[x] = src[(phase + x) & 7];
+            if ((i == 0 && top_line) || i == height - 1)
+            {
+                for (int x = 0; x < 8; x++)
+                    line[x] = edge;
+            }
+            else
+            {
+                /* its first and last rows as the status line's */
+                const int r = height > 3
+                              ? MAX(i - 1, 0) * (status - 2) / (height - 3) : 0;
+                const fb_data *src = backdrop + r * LCD_WIDTH + 100;
+                for (int x = 0; x < 8; x++)
+                    line[x] = src[(phase + x) & 7];
+            }
             /* the 8 repeated by doubling copies: each step of the wheel
                draws this for every name shown */
             for (int n = 8; n < width; n *= 2)

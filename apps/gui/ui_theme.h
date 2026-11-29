@@ -75,6 +75,12 @@ enum { UI_THEME_CLASSIC, UI_THEME_MODERN, UI_THEME_NEO, UI_THEME_DIETER, UI_THEM
 #else
 #define UI_CLASSIC_STATUS_ROWS   24
 #endif
+/* the hairline over and under a group's or a section's bar on the status
+   line's ground (list_group_ground()), by look: lighter than the status
+   line's own, which read too dark between rows, and over the bar too, whose
+   light top didn't part it from a white row (the owner, 2026-11-29) */
+#define UI_CLASSIC_BAR_LINE      LCD_RGBPACK(180, 188, 196)
+#define UI_CLASSIC_BAR_LINE_DARK LCD_RGBPACK(64, 68, 74)
 
 enum ui_colour {
     UI_COLOUR_TEXT,
