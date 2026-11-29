@@ -284,6 +284,8 @@ int list_pinned_row(const struct gui_synclist *list, int start)
         return -1;
     if (list == pinned_sections)
         return pinned_section_of(start, list->data);
+    /* a group's, Search's, not over the group's last row, the next group's
+       name under it */
     if (start + 1 < list->nb_items && list->callback_is_group(start + 1, list->data))
         return -1;
     int pinned = start - 1;
@@ -294,9 +296,10 @@ int list_pinned_row(const struct gui_synclist *list, int start)
 
 /* A section's name in Classic: the status line's ground (approved mockup
    8a), its rows as its skin's backdrop has them drawn out to the row's
-   height, from a dither of 8 columns no glyph is over, and its hairline
-   under them, as the brightness strip does it (brightness_strip.c); in the
-   dark look the dark one's. Without that backdrop the group bars' grey */
+   height and its hairline under them; each row from the dither of 8
+   columns no glyph is over, which the brightness strip takes too
+   (brightness_strip.c). In the dark look the dark one's. Without that
+   backdrop the group bars' grey */
 static void section_ground(struct screen *display, int y, int width, int height)
 {
 #if LCD_DEPTH >= 16
@@ -975,10 +978,11 @@ void list_draw(struct screen *display, struct gui_synclist *list)
 
     /* A list that pins its groups' or its sections' names: where the top row
        is a row of a group whose name has gone up past the screen, that name
-       is drawn there in the row's place, so the group one is in is always
-       named (list_pinned_row()). The list stays of whole rows: the name
-       takes the row's place whole, and the next one takes it from it as
-       whole, with nothing moved */
+       is drawn there in the row's place (list_pinned_row()). A section's is
+       over its last row too, so the section one is in is always named; a
+       group's, Search's, isn't, the next group's name under that row. The
+       list stays of whole rows: the name takes the row's place whole, and
+       the next one takes it from it as whole, with nothing moved */
     const int pinned = screen == SCREEN_MAIN ? list_pinned_row(list, start) : -1;
     /* Up Next's light groups' names (list_light_groups()), drawn here; none
        pinned there */

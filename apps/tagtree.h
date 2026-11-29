@@ -181,11 +181,11 @@ const char *tagtree_entry_lead(struct tree_context *c, int row, char *buf,
    album artist, as Albums has them with Artists in Albums, and with their
    covers, with Covers in Lists (list_covers.h) in any list of albums: the
    list made last has them. A row's second line written to buf, or NULL for a
-   row of one line, as All Songs' outside Classic; and its album by its number in the table
-   of years (album_years.h), whose cover it shows: -1 for the note, as
-   Unknown Album, -2 for a row without a cover, as a song in All Songs, whose
-   rows are of two lines in Classic (approved mockup 8i): a song's second
-   line its length */
+   row of one line, as All Songs' outside Classic; and its album by its
+   number in the table of years (album_years.h), whose cover it shows: -1 for
+   the note, as Unknown Album, -2 for a row without a cover, as a song in All
+   Songs, whose rows are of two lines in Classic (approved mockup 8i): a
+   song's second line its length */
 bool tagtree_rows_two_lines(struct tree_context *c);
 /* what the list says when it has no rows, "No Composers": a phrase, or NULL */
 const unsigned char *tagtree_empty_text(struct tree_context *c);

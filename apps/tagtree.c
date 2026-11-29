@@ -10267,7 +10267,8 @@ const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
 
 /* A section's second line (approved mockup 8i), as the list was made: its
    year, its disc and how many songs it has, those it has, as "2017 · Disc 1
-   · 12 songs", as an album's header counts them: its rows, to the next bar */
+   · 12 songs": the section's rows, to the next bar, the artist's songs of
+   that album or disc */
 const char *tagtree_group_subline(struct tree_context *c, int group, char *buf,
                                   size_t size)
 {
