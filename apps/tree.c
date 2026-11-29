@@ -475,12 +475,15 @@ static const char *tree_get_value(int selected_item, void *data, char *buf,
 }
 
 /* an album's year and album artist under its name, in a list of albums in
-   two lines */
+   two lines; a section's year and songs under its album, in All Songs */
 static const char *tree_get_subline(int selected_item, void *data, char *buf,
                                     size_t size)
 {
     struct tree_context *local_tc = (struct tree_context *)data;
-    return tree_is_group(selected_item, NULL) ? NULL
+    const int group = group_of(selected_item);
+    if (group >= 0)
+        return tagtree_group_subline(local_tc, group, buf, size);
+    return selected_item < album_rows ? NULL
            : tagtree_entry_subline(local_tc, index_of(selected_item), buf, size);
 }
 
@@ -491,10 +494,21 @@ static const char *tree_get_subline(int selected_item, void *data, char *buf,
 static int tree_get_cover(int selected_item, void *data, const fb_data **pixels)
 {
     struct tree_context *local_tc = (struct tree_context *)data;
-    if (tree_is_group(selected_item, NULL))
+    int albums[ALL_SONGS_LOOKS];
+    /* a section's in All Songs: its album's, a year's singles' collage,
+       the note for the songs without an album */
+    const int group = group_of(selected_item);
+    if (group >= 0)
+    {
+        const int n = tagtree_group_albums(local_tc, group, albums,
+                                           ALL_SONGS_LOOKS);
+        return n < 0 ? LIST_COVER_NONE
+               : n == 1 ? list_covers_get(albums[0], pixels)
+               : list_covers_collage(albums, n, pixels);
+    }
+    if (selected_item < album_rows)
         return LIST_COVER_NONE;
     const int row = index_of(selected_item);
-    int albums[ALL_SONGS_LOOKS];
     const int n = tagtree_all_songs_albums(local_tc, row, albums, ALL_SONGS_LOOKS);
     if (n >= 0)
         return list_covers_collage(albums, n, pixels);
@@ -522,9 +536,15 @@ static void tree_covers_before_draw(struct gui_synclist *list)
         const bool forward = k < far ? down : !down;
         const int d = k < far ? k : k - far;
         const int row = forward ? start + shown + d : start - 1 - d;
-        if (row < 0 || row >= list->nb_items || tree_is_group(row, NULL))
+        if (row < 0 || row >= list->nb_items || row < album_rows)
             continue;
-        const int album = tagtree_entry_album(&tc, index_of(row));
+        /* a section's name's in All Songs, its album's or its first single's */
+        int album = -1;
+        const int group = group_of(row);
+        if (group < 0)
+            album = tagtree_entry_album(&tc, index_of(row));
+        else if (tagtree_group_albums(&tc, group, &album, 1) < 1)
+            album = -1;
         if (album >= 0)
             list_covers_ahead(album);
     }

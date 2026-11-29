@@ -181,9 +181,11 @@ const char *tagtree_entry_lead(struct tree_context *c, int row, char *buf,
    album artist, as Albums has them with Artists in Albums, and with their
    covers, with Covers in Lists (list_covers.h) in any list of albums: the
    list made last has them. A row's second line written to buf, or NULL for a
-   row of one line, as All Songs; and its album by its number in the table
+   row of one line, as All Songs' outside Classic; and its album by its number in the table
    of years (album_years.h), whose cover it shows: -1 for the note, as
-   Unknown Album, -2 for a row without a cover, as All Songs */
+   Unknown Album, -2 for a row without a cover, as a song in All Songs, whose
+   rows are of two lines in Classic (approved mockup 8i): a song's second
+   line its length */
 bool tagtree_rows_two_lines(struct tree_context *c);
 /* what the list says when it has no rows, "No Composers": a phrase, or NULL */
 const unsigned char *tagtree_empty_text(struct tree_context *c);
@@ -230,8 +232,15 @@ int tagtree_group_at(struct tree_context *c, int group);
 const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
                                size_t size);
 /* All Songs' albums by album, its bars as sections: their names pinned over
-   the list (list_pin_sections()) */
+   the list (list_pin_sections()). In two lines, a section's name is its album
+   alone, and its second line, its year, disc and songs, "2009 · 4 songs",
+   written to buf; NULL for a list of one line. The albums of its cover,
+   at most max: one, a year's singles' first ones for a collage, none for the
+   songs without an album; -1 for a list without its sections' covers */
 bool tagtree_sections(struct tree_context *c);
+const char *tagtree_group_subline(struct tree_context *c, int group, char *buf,
+                                  size_t size);
+int tagtree_group_albums(struct tree_context *c, int group, int *albums, int max);
 /* The list made last as an album's screen shows it, under a header with its
    cover, name, album artist, year and songs (album_header.c): the songs of
    one album, all of them, in the order of its discs and tracks, and music.

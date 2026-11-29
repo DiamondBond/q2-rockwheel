@@ -379,7 +379,8 @@ extern void list_pin_groups(const struct gui_synclist *list);
    the name of the section of its top row in that row's place, over its last
    row too, until the next section's name reaches the top and takes the place
    whole. section_of gives the row of the name of a row's section at once, -1
-   for none. NULL for none */
+   for none. In Classic the names are on the status line's ground. NULL for
+   none */
 typedef int list_section_of(int row, void *data);
 extern void list_pin_sections(const struct gui_synclist *list,
                               list_section_of *section_of);

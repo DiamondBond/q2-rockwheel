@@ -322,7 +322,9 @@ static int entries_tracks;
    Songs' albums (struct song_group); 0 for a list without them */
 static int entries_groups;
 /* and they're All Songs' albums: sections, whose names the list keeps over
-   it (list_pin_sections()) */
+   it (list_pin_sections()); in Classic each name a row of two lines with its
+   cover, and every song's row too, its length under its title
+   (sections_two_lines()) */
 static bool entries_sections;
 /* the list's row of the songs without its tag, by its seek, as a tag may have
    the text that row shows: -1 if none, and in a list of songs, whose seeks are
@@ -9187,10 +9189,18 @@ const unsigned char *tagtree_empty_text(struct tree_context *c)
     }
 }
 
+/* All Songs' sections in rows of two lines (approved mockup 8i): Classic's
+   alone, as the theme is now; the other themes keep their own flat bars
+   over rows of one line */
+static bool sections_two_lines(void)
+{
+    return entries_sections && global_settings.ui_theme == UI_THEME_CLASSIC;
+}
+
 bool tagtree_rows_two_lines(struct tree_context *c)
 {
     /* of the list made last, which Music's own menu isn't */
-    return c->currtable != TABLE_ROOT && entries_two_lines;
+    return c->currtable != TABLE_ROOT && (entries_two_lines || sections_two_lines());
 }
 
 bool tagtree_sections(struct tree_context *c)
@@ -9955,6 +9965,16 @@ const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
     const struct tagentry *entry = tagtree_get_entry(c, row);
     if (!entry)
         return NULL;
+    /* in All Songs' sections a song's length, as the database's memory has
+       it, or nothing, its title in line with the others' */
+    if (entries_sections)
+    {
+        const long length = tagcache_sort_key(entry->extraseek, tag_length);
+        buf[0] = '\0';
+        if (length > 0)
+            format_time(buf, size, length);
+        return buf;
+    }
     if (entries_episodes)
         return entry->newtable == TABLE_PLAYTRACK ?
                episode_subline(entry->extraseek, buf, size) : NULL;
@@ -10026,7 +10046,8 @@ int tagtree_entry_album(struct tree_context *c, int row)
         || row >= c->filesindir)
         return -2;
     const struct tagentry *entry = tagtree_get_entry(c, row);
-    if (!entry)
+    /* All Songs' songs in sections: their sections' names have the covers */
+    if (!entry || entries_sections)
         return -2;
     /* Songs by name or by year: its rows keep no album, found as each is
        drawn, from memory */
@@ -10186,34 +10207,111 @@ int tagtree_group_at(struct tree_context *c, int group)
     return song_groups(c)[-1 - group].row;
 }
 
-/* A bar's text, from what was kept for it as the list was made: its year,
-   its album or what it's of instead, and its disc, those it has, as
-   "2017 · Tides & Tungsten · Disc 1" */
-const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
-                               size_t size)
+/* the texts of a bar joined, those it has, as "2017 · Disc 1" */
+static const char *join_parts(const char *const *parts, int n, char *buf,
+                              size_t size)
 {
-    const struct song_group *bar = &song_groups(c)[-1 - group];
-    const char *names = core_get_data(c->cache.name_buffer_handle);
-    char year[12] = "", disc[32] = "";
-    if (bar->year > 0)
-        itoa_buf(year, sizeof(year), bar->year);
-    if (bar->disc > 0)
-        snprintf(disc, sizeof(disc), str(LANG_DISC_NUMBER), (int)bar->disc);
-    const char *album = bar->album >= 0 ? &names[bar->album] : "";
-    if (bar->album == GROUP_SINGLES)
-        album = str(LANG_SINGLES);
-    else if (bar->album == GROUP_UNKNOWN)
-        album = untagged_name(tag_album);
-    const char *parts[] = { year, album, disc };
     size_t len = 0;
     buf[0] = '\0';
-    for (size_t i = 0; i < ARRAYLEN(parts) && len < size; i++)
+    for (int i = 0; i < n && len < size; i++)
     {
         if (parts[i][0])
             len += snprintf(&buf[len], size - len, "%s%s",
                             len ? " \xc2\xb7 " : "", parts[i]); /* U+00B7 */
     }
     return buf;
+}
+
+/* a bar's album, or what it's of instead */
+static const char *group_album(struct tree_context *c,
+                               const struct song_group *bar)
+{
+    const char *names = core_get_data(c->cache.name_buffer_handle);
+    if (bar->album == GROUP_SINGLES)
+        return str(LANG_SINGLES);
+    if (bar->album == GROUP_UNKNOWN)
+        return untagged_name(tag_album);
+    return bar->album >= 0 ? &names[bar->album] : "";
+}
+
+/* the list's row after a bar's songs: the next bar's, or the list's end */
+static int group_end(struct tree_context *c, int group)
+{
+    return group + 1 < entries_groups ? song_groups(c)[-2 - group].row
+                                      : c->filesindir;
+}
+
+/* A bar's text, from what was kept for it as the list was made: its year,
+   its album or what it's of instead, and its disc, those it has, as
+   "2017 · Tides & Tungsten · Disc 1". A section's of two lines
+   (sections_two_lines()) its album alone, the rest under it
+   (tagtree_group_subline()) */
+const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
+                               size_t size)
+{
+    const struct song_group *bar = &song_groups(c)[-1 - group];
+    const char *album = group_album(c, bar);
+    if (sections_two_lines())
+    {
+        strlcpy(buf, album, size);
+        return buf;
+    }
+    char year[12] = "", disc[32] = "";
+    if (bar->year > 0)
+        itoa_buf(year, sizeof(year), bar->year);
+    if (bar->disc > 0)
+        snprintf(disc, sizeof(disc), str(LANG_DISC_NUMBER), (int)bar->disc);
+    const char *parts[] = { year, album, disc };
+    return join_parts(parts, ARRAYLEN(parts), buf, size);
+}
+
+/* A section's second line (approved mockup 8i), as the list was made: its
+   year, its disc and how many songs it has, those it has, as "2017 · Disc 1
+   · 12 songs", as an album's header counts them: its rows, to the next bar */
+const char *tagtree_group_subline(struct tree_context *c, int group, char *buf,
+                                  size_t size)
+{
+    if (!sections_two_lines() || group < 0 || group >= entries_groups)
+        return NULL;
+    const struct song_group *bar = &song_groups(c)[-1 - group];
+    const int songs = group_end(c, group) - bar->row;
+    char year[12] = "", disc[32] = "", count[32];
+    if (bar->year > 0)
+        itoa_buf(year, sizeof(year), bar->year);
+    if (bar->disc > 0)
+        snprintf(disc, sizeof(disc), str(LANG_DISC_NUMBER), (int)bar->disc);
+    snprintf(count, sizeof(count), plural_str(songs, LANG_ALBUM_SONGS_ONE,
+                                              LANG_ALBUM_SONGS_FEW,
+                                              LANG_ALBUM_SONGS_MANY), songs);
+    const char *parts[] = { year, disc, count };
+    return join_parts(parts, ARRAYLEN(parts), buf, size);
+}
+
+/* The albums of a section's cover, at most max (album_years.h): its album's,
+   by its first song; a year's singles' first ones, for a collage as All
+   Songs' row has; none for the songs without an album, which have the
+   note. -1 for a list without the sections' covers */
+int tagtree_group_albums(struct tree_context *c, int group, int *albums, int max)
+{
+    if (!tagtree_rows_covers(c) || !entries_sections || group < 0
+        || group >= entries_groups)
+        return -1;
+    const struct song_group *bar = &song_groups(c)[-1 - group];
+    if (bar->album == GROUP_UNKNOWN)
+        return 0;
+    const int end = group_end(c, group);
+    const int most = bar->album == GROUP_SINGLES ? max : MIN(max, 1);
+    int n = 0;
+    for (int row = bar->row; row < end && n < most; row++)
+    {
+        const struct tagentry *entry = tagtree_get_entry(c, row);
+        const int no = entry ? tagtree_song_album(entry->extraseek) : -1;
+        if (no >= 0)
+            albums[n++] = no;
+        else if (bar->album != GROUP_SINGLES)
+            break;
+    }
+    return n;
 }
 
 bool tagtree_album(struct tree_context *c, struct tagtree_album *album)

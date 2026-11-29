@@ -1468,7 +1468,11 @@ void line_draw_lead(struct screen *display, int font, int shift, int x, int y,
     const int height = line->height == -1 ? display->getcharheight() : line->height;
     struct viewport *vp = *display->current_viewport;
     const int name_font = vp->font;
-    y += height/2 - display->getcharheight()/2 + shift;
+    /* by the name it's before; in the name's part of a row of two lines, as
+       a song's number in Classic's All Songs, the name's text moved in it
+       too (text_dy), which a row of one line leaves out */
+    y += height/2 - display->getcharheight()/2 + shift
+         + (line->row_height > 0 ? line->text_dy : 0);
     const unsigned fg = display->get_foreground();
 #ifdef HAVE_LCD_COLOR
     if (coloured(line, STYLE_COLORED|STYLE_COLORBAR|STYLE_GRADIENT))

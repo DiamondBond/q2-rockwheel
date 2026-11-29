@@ -286,6 +286,43 @@ int list_pinned_row(const struct gui_synclist *list, int start)
     return pinned;
 }
 
+/* A section's name in Classic: the status line's ground (approved mockup
+   8a), its rows as its skin's backdrop has them drawn out to the row's
+   height, from a dither of 8 columns no glyph is over, and its hairline
+   under them, as the brightness strip does it (brightness_strip.c); in the
+   dark look the dark one's. Without that backdrop the group bars' grey */
+static void section_ground(struct screen *display, int y, int width, int height)
+{
+#if LCD_DEPTH >= 16
+    const fb_data *backdrop = skin_status_backdrop();
+    const int status = UI_CLASSIC_STATUS_ROWS;
+    if (backdrop && height > 2 && width <= LCD_WIDTH)
+    {
+        static fb_data line[LCD_WIDTH];
+        const int phase = (*display->current_viewport)->x;
+        for (int i = 0; i < height; i++)
+        {
+            const int r = i == height - 1 ? status - 1
+                          : MIN(status - 2, i * (status - 1) / (height - 1));
+            const fb_data *src = backdrop + r * LCD_WIDTH + 100;
+            for (int x = 0; x < 8; x++)
+                line[x] = src[(phase + x) & 7];
+            /* the 8 repeated by doubling copies: each step of the wheel
+               draws this for every name shown */
+            for (int n = 8; n < width; n *= 2)
+                memcpy(&line[n], line, MIN(n, width - n) * sizeof(*line));
+            display->bitmap_part(line, 0, 0, LCD_WIDTH, 0, y + i, width, 1);
+        }
+        return;
+    }
+#endif
+    const unsigned fg = display->get_foreground();
+    display->set_drawmode(DRMODE_SOLID);
+    display->set_foreground(LIST_GROUP_BAR_COLOUR);
+    display->fillrect(0, y, width, height);
+    display->set_foreground(fg);
+}
+
 /* The band of hints under a list of settings: the hint of the row selected,
    in three lines at most. 14 px in two lines was too small to read at a
    glance, and 17 px hardly larger. */
@@ -940,11 +977,16 @@ void list_draw(struct screen *display, struct gui_synclist *list)
     /* Up Next's light groups' names (list_light_groups()), drawn here; none
        pinned there */
     const bool light = screen == SCREEN_MAIN && list_groups_light(list);
+    /* Classic's sections' names on the status line's ground (8a) */
+    const bool classic_sections = list == pinned_sections && screen == SCREEN_MAIN
+                                  && global_settings.ui_theme == UI_THEME_CLASSIC;
 
     for (int row = MAX(start, list->block_rows); row < end && row < list->nb_items; row++)
     {
         i = row == start && pinned >= 0 ? pinned : row;
         const bool light_group = light && list->callback_is_group(i, list->data);
+        const bool section_name = classic_sections
+                                  && list->callback_is_group(i, list->data);
         /* do the text */
         enum themable_icons icon;
         unsigned const char *s;
@@ -1123,6 +1165,15 @@ void list_draw(struct screen *display, struct gui_synclist *list)
             && list->callback_has_children
             && list->callback_has_children(i, list->data))
             style |= STYLE_CHEVRON;
+#ifdef HAVE_LCD_COLOR
+        /* a section's name in Classic: on the status line's ground, drawn
+           under it below, in the list's text colour, its second line too */
+        if (section_name)
+        {
+            style = STYLE_NONE | STYLE_COLORED;
+            linedes.text_color = ui_colour(UI_COLOUR_TEXT);
+        }
+#endif
         linedes.style = style;
         /* of two lines, only the selected row's name: it's drawn in its part
            alone (line.c); none under Quick Scroll's letter */
@@ -1146,6 +1197,8 @@ void list_draw(struct screen *display, struct gui_synclist *list)
         list_info.icon = icon;
         list_info.dsp_text = entry_name;
         list_info.item_offset = item_offset;
+        if (section_name)
+            section_ground(display, list_info.y, list_text_vp->width, row_h);
 
         /* A row of two lines: the second line's part, its background or the
            selection's gradient there; the name's part over it, whose speaker
@@ -1184,6 +1237,9 @@ void list_draw(struct screen *display, struct gui_synclist *list)
         }
         if (light_group)
             draw_light_group(&list_info);
+        else if (section_name)
+            /* its text alone, not a group's bar */
+            _default_listdraw_fn(&list_info);
         else
             callback_draw_item(&list_info);
         if (band)
