@@ -114,10 +114,6 @@ const char *lp_song_path(const char *line, const char *dir, bool m3u,
    it, on the UI's thread only. 0, or -1 */
 int lp_insert_playlist(const char *file, int position, bool queue,
                        bool progress);
-/* The music made of a playlist's file name in dir, as playlist_create(), for
-   the dock on its thread: one put there by hand with its songs as Playlists
-   takes them (lp_insert_playlist()), the import's from its file as it is. */
-bool lp_playlist_create(const char *dir, const char *name);
 
 /* each of the library's playlists without an index of the database as it is,
    one made, and its file in the order shown: before the menu, on Updating
