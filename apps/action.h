@@ -407,9 +407,11 @@ long action_last_tick(void);
 int action_last_action(void);
 /* the UI's thread waits in get_action() for a button: it draws nothing */
 bool action_waiting(void);
-/* the wheel's steps half as far, a step of the volume's hundred each, until
-   false: for a screen whose wheel is the volume's, as Now Playing's is */
-void action_wheel_fine(bool fine);
+/* a screen whose wheel is the volume's, as Now Playing's is, until false:
+   the wheel's steps half as far, a step of the volume's hundred each, and a
+   remote's volume buttons its own, as ACTION_SETTINGS_INC and _DEC (with
+   _INCREPEAT and _DECREPEAT), rather than the volume's */
+void action_volume_screen(bool on);
 
 /* call this if you need to check for ACTION_STD_CANCEL only (i.e user abort! */
 bool action_userabort(int timeout);

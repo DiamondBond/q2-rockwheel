@@ -1249,9 +1249,19 @@ static bool sim_splash_poll(void)
 }
 #endif
 
+/* a screen whose wheel is the volume's, as Volume Limit's
+   (action_volume_screen()) */
+static bool volume_screen = false;
+
+void action_volume_screen(bool on)
+{
+    volume_screen = on;
+}
+
 /* A remote's volume buttons set the volume on any screen whose map has no
    use for them: Now Playing's, the radio's and the quick screen's have. Two
-   of the hundred steps a press or a repeat, as in Now Playing. */
+   of the hundred steps a press or a repeat, as in Now Playing. On a screen
+   whose wheel is the volume's, its own, as ACTION_SETTINGS_INC and _DEC */
 static inline void remote_volume(action_cur_t *cur)
 {
 #if defined(BUTTON_RC_VOL_UP) && defined(BUTTON_RC_VOL_DOWN)
@@ -1259,6 +1269,14 @@ static inline void remote_volume(action_cur_t *cur)
     if (cur->action != ACTION_UNKNOWN
         || (button != BUTTON_RC_VOL_UP && button != BUTTON_RC_VOL_DOWN))
         return;
+    if (volume_screen)
+    {
+        const bool repeat = cur->button & BUTTON_REPEAT;
+        cur->action = button == BUTTON_RC_VOL_UP
+            ? (repeat ? ACTION_SETTINGS_INCREPEAT : ACTION_SETTINGS_INC)
+            : (repeat ? ACTION_SETTINGS_DECREPEAT : ACTION_SETTINGS_DEC);
+        return;
+    }
     adjust_volume(button == BUTTON_RC_VOL_UP ? 2 : -2);
     cur->action = ACTION_NONE;
 #else
@@ -1353,19 +1371,6 @@ static int brightness_strip(action_last_t *last, action_cur_t *cur, int held)
 #endif
 
 
-#ifdef HAVE_WHEEL_ACCELERATION
-/* a screen whose wheel is the volume's too, as Volume Limit's */
-static bool wheel_fine_asked = false;
-#endif
-
-void action_wheel_fine(bool fine)
-{
-#ifdef HAVE_WHEEL_ACCELERATION
-    wheel_fine_asked = fine;
-#else
-    (void)fine;
-#endif
-}
 
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
@@ -1387,7 +1392,8 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
 #ifdef HAVE_WHEEL_ACCELERATION
     /* the wheel's steps half as far where they're the volume's, a step of its
        hundred each: Now Playing's, the radio's on the station's text, and a
-       screen that asks for them with action_wheel_fine(), as Volume Limit's;
+       screen that asks for them with action_volume_screen(), as Volume
+       Limit's;
        elsewhere as ever, in the screens opened from Now Playing too, as each
        takes its actions */
     const int fine_context = cur->context & ~ALLOW_SOFTLOCK;
@@ -1396,7 +1402,7 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
                        || (fine_context == CONTEXT_FM
                            && radio_get_view() == RADIO_VIEW_RDS)
 #endif
-                       || wheel_fine_asked) && !plugin_is_running());
+                       || volume_screen) && !plugin_is_running());
 #endif
 
     if (dark_return_due(cur->context))

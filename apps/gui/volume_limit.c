@@ -378,8 +378,9 @@ void volume_limit_screen(void)
 {
     limit = volume_place();
     moved = false;
-    /* the wheel's steps half as far, as in Now Playing */
-    action_wheel_fine(true);
+    /* the wheel's steps half as far, as in Now Playing, and a remote's
+       volume buttons this screen's */
+    action_volume_screen(true);
 
     const bool was_wide = menu_wide();
     if (!was_wide)
@@ -420,6 +421,16 @@ void volume_limit_screen(void)
             case ACTION_STD_PREV:
             case ACTION_STD_PREVREPEAT:
                 dirty |= step(-wheel_steps());
+                break;
+            /* a remote's volume buttons: the triangle, heard at once, two of
+               the hundred steps a press as they set the volume elsewhere */
+            case ACTION_SETTINGS_INC:
+            case ACTION_SETTINGS_INCREPEAT:
+                dirty |= step(2);
+                break;
+            case ACTION_SETTINGS_DEC:
+            case ACTION_SETTINGS_DECREPEAT:
+                dirty |= step(-2);
                 break;
             case ACTION_STD_OK:
                 set = done = true;
@@ -485,7 +496,7 @@ void volume_limit_screen(void)
         setvol();
     }
     sound_set_volume_heard(SOUND_VOLUME_AS_SET);
-    action_wheel_fine(false);
+    action_volume_screen(false);
     viewportmanager_theme_undo(SCREEN_MAIN, false);
     pop_current_activity();
     if (!was_wide)
