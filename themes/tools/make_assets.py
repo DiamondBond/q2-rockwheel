@@ -139,19 +139,12 @@ def make_mask(folder, w, h):
               [[(255, 255, 255)] * w for _ in range(h)])
 
 
-# The grey down the left part of the stars' ground (x 58..147), row by row:
-# the album art's reflection as the backdrop had it at x=30 when Stars.bmp
-# was drawn (97b6aba738). Since b3f388bea1 the backdrop is white there, so
-# it can't be sampled any more; this keeps the committed Stars.bmp as it is.
-STARS_FADE = (240, 241, 242, 242, 242, 243, 244, 244, 245, 246, 246, 246,
-              248, 247, 248, 248, 249, 249, 250, 251, 252, 253, 253, 254)
-
-
 def iclassic():
-    # trough at x 58..261, y 206..229: STARS_FADE in its left part, white
-    # elsewhere
-    plain = [[(STARS_FADE[y],) * 3 if 58 + x <= 147 else (255, 255, 255)
-              for x in range(204)] for y in range(24)]
+    # trough at x 58..261, y 206..229: white, as the backdrop beside it. Its
+    # left part had the grey of the album art's reflection the backdrop had
+    # when Stars.bmp was first drawn (97b6aba738), gone from it since
+    # b3f388bea1
+    plain = [[(255, 255, 255)] * 204 for _ in range(24)]
     make_stars(ICLASSIC, plain, 11.5)
     # the blue part of the 23px bar is its top 14 rows
     make_knob(ICLASSIC, 23, 7, 5.5, 7)
