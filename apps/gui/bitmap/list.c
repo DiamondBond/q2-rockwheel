@@ -314,9 +314,12 @@ void list_group_ground(struct screen *display, int y, int width, int height)
         static fb_data line[LCD_WIDTH];
         const int phase = (*display->current_viewport)->x;
         const bool top_line = y > 0;
-        const fb_data edge = FB_SCALARPACK(global_settings.dark_theme
-                                           ? UI_CLASSIC_BAR_LINE_DARK
-                                           : UI_CLASSIC_BAR_LINE);
+        /* by the look loaded, as the ground is: its ground colour, set with
+           the skins, which Night Mode's schedule loads after it sets the
+           dark look (as the name's colour, menu.c) */
+        const bool dark = RGB_UNPACK_GREEN(global_settings.bg_color) < 128;
+        const fb_data edge = FB_SCALARPACK(dark ? UI_CLASSIC_BAR_LINE_DARK
+                                                : UI_CLASSIC_BAR_LINE);
         for (int i = 0; i < height; i++)
         {
             if ((i == 0 && top_line) || i == height - 1)
