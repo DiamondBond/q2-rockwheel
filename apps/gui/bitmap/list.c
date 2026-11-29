@@ -294,13 +294,13 @@ int list_pinned_row(const struct gui_synclist *list, int start)
     return pinned;
 }
 
-/* A section's name in Classic: the status line's ground (approved mockup
-   8a), its rows as its skin's backdrop has them drawn out to the row's
-   height and its hairline under them; each row from the dither of 8
-   columns no glyph is over, which the brightness strip takes too
+/* A group's or a section's name in Classic: the status line's ground
+   (approved mockup 8a), its rows as its skin's backdrop has them drawn out
+   to the bar's height and its hairline under them; each row from the dither
+   of 8 columns no glyph is over, which the brightness strip takes too
    (brightness_strip.c). In the dark look the dark one's. Without that
    backdrop the group bars' grey */
-static void section_ground(struct screen *display, int y, int width, int height)
+void list_group_ground(struct screen *display, int y, int width, int height)
 {
 #if LCD_DEPTH >= 16
     const fb_data *backdrop = skin_status_backdrop();
@@ -1208,7 +1208,7 @@ void list_draw(struct screen *display, struct gui_synclist *list)
         list_info.dsp_text = entry_name;
         list_info.item_offset = item_offset;
         if (section_name)
-            section_ground(display, list_info.y, list_text_vp->width, row_h);
+            list_group_ground(display, list_info.y, list_text_vp->width, row_h);
 
         /* A row of two lines: the second line's part, its background or the
            selection's gradient there; the name's part over it, whose speaker

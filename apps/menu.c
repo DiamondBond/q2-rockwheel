@@ -971,6 +971,14 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
             display->set_foreground(old_fg);
             return;
         }
+        /* Classic's bar on the status line's ground (approved mockup 8a), as
+           All Songs' sections have it, the name in the list's text colour */
+        if (group_style == 1 && display->screen_type == SCREEN_MAIN)
+        {
+            list_group_ground(display, bar_y, info->vp->width, linedes.height);
+            linedes.style = STYLE_NONE | STYLE_COLORED;
+            linedes.text_color = ui_colour(UI_COLOUR_TEXT);
+        }
 #endif
         display->put_line(info->x, bar_y, &linedes, "$*s$*t", info->item_indent,
                           info->item_offset, text);

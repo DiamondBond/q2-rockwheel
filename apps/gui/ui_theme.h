@@ -201,9 +201,10 @@ enum ui_metric {
     UI_METRIC_ROW_RIGHT_GAP,
     UI_METRIC_SCROLLBAR_CAPSULE, /* 0 the theme's scrollbar, else a capsule's width in the gutter */
     /* a group's name: 0 small and low in its row; 1 on a bar, as a row's
-       name is; 2 a band as high as the row with a hairline over and under
-       it, the name in the group's font in its middle; 3 no bar, the name
-       in the group's font and the theme's accent, low in its row */
+       name is, of the status line's ground (8a, list_group_ground()) in the
+       list's text colour; 2 a band as high as the row with a hairline over
+       and under it, the name in the group's font in its middle; 3 no bar,
+       the name in the group's font and the theme's accent, low in its row */
     UI_METRIC_GROUP_BAR,
     UI_METRIC_LEAD_COLUMN,    /* the least width of the column of numbers before names, 0 for none */
     UI_METRIC_SUBLINE_INK,    /* a second line starts where its name's ink does, not its cell */

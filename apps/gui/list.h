@@ -387,6 +387,10 @@ extern void list_pin_sections(const struct gui_synclist *list,
                               list_section_of *section_of);
 /* the list initialised again, as on the stack, has none (gui_synclist_init()) */
 extern void list_unpin_sections(const struct gui_synclist *list);
+/* the ground of a group's or a section's name in Classic, the status line's
+   (8a): height rows from y, width columns from the current viewport's left */
+extern void list_group_ground(struct screen *display, int y, int width,
+                              int height);
 /* the row whose name is drawn in the place of the list's top row, start, of
    the main screen: its group's or its section's, as the list pins them; -1
    for none, as where that row is a name itself or is selected, the top one
