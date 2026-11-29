@@ -216,6 +216,7 @@ static const struct {
 #endif
 #ifdef HAVE_LCD_TINT
     { &global_settings.warm_screen, LANG_HINT_WARM_SCREEN },
+    { &global_settings.display_warm_screen, LANG_HINT_DISPLAY_WARM_SCREEN },
 #endif
 };
 
@@ -320,9 +321,10 @@ static bool setting_changes_in_place(const struct settings_list *setting)
                            && setting->setting != &global_settings.usb_mode
 #endif
 #ifdef HAVE_LCD_TINT
-                           /* nor Warm Screen, whose four strengths are seen
-                              in its list as it passes them */
+                           /* nor either Warm Screen, whose four strengths
+                              are seen in its list as it passes them */
                            && setting->setting != &global_settings.warm_screen
+                           && setting->setting != &global_settings.display_warm_screen
 #endif
                            ));
 }

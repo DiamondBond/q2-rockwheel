@@ -20883,7 +20883,7 @@
 </phrase>
 <phrase>
   id: LANG_WARM_SCREEN
-  desc: in the Night Mode screen: warmer colours, less blue, on the whole screen while it is on; Off or how strong
+  desc: in Settings > Display, and in the Night Mode screen: warmer colours, less blue, on the whole screen, all the time or while Night Mode is on; Off or how strong
   user: core
   <source>
     *: "Warm Screen"
@@ -21561,6 +21561,20 @@
   </source>
   <dest>
     *: "Pumili ng liwanag at pindutin ang Select para magpatuloy."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_DISPLAY_WARM_SCREEN
+  desc: the hint under Settings > Display's rows while Warm Screen is selected, in three lines at most: the whole screen gets warmer, less blue colours all the time, day and night (Night Mode has a Warm Screen of its own)
+  user: core
+  <source>
+    *: "Tints the screen warmer, less blue, all the time."
+  </source>
+  <dest>
+    *: "Ginagawang mas mainit at hindi gaanong asul ang kulay ng screen, palagi."
   </dest>
   <voice>
     *: ""

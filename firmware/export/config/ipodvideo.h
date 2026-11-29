@@ -60,8 +60,8 @@
 #define LCD_PIXELFORMAT RGB565 /* rgb565 */
 
 #ifndef BOOTLOADER
-/* Night Mode's Warm Screen: the pixels warmed on their way to the display
-   (lcd_set_tint()) */
+/* Warm Screen, Display's and Night Mode's: the pixels warmed on their way to
+   the display (lcd_set_tint()) */
 #define HAVE_LCD_TINT
 #endif
 

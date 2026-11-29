@@ -1214,7 +1214,8 @@ struct user_settings
 #endif
 #ifdef HAVE_LCD_TINT
     /* Night Mode's Warm Screen: while it is on, the screen warmer, less blue
-       (lcd_set_tint()); 0 off, at first, then Low, Medium, High: WARM_* */
+       (lcd_set_tint()); 0 off, at first, then Low, Medium, High: WARM_*.
+       Off, Settings > Display's display_warm_screen is in effect */
     int warm_screen;
 #endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
@@ -1240,6 +1241,12 @@ struct user_settings
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     /* the step of the limit Night Mode puts back, with night_old_limit */
     int night_old_limit_step;
+#endif
+#ifdef HAVE_LCD_TINT
+    /* Settings > Display > Warm Screen: the screen warmer all the time, in
+       warm_screen's WARM_* values; Off at first. Night Mode's warm_screen is
+       in effect instead while the mode is on and it isn't Off (night_mode.c) */
+    int display_warm_screen;
 #endif
 };
 

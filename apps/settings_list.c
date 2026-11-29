@@ -1867,6 +1867,14 @@ const struct settings_list settings[] = {
     OFFON_SETTING(0, brightness_shortcut, LANG_BRIGHTNESS_SHORTCUT, false,
                   "brightness shortcut", NULL),
 #endif
+#ifdef HAVE_LCD_TINT
+    /* Settings > Display's, all the time, from its list; Night Mode's own
+       below is in effect over it while the mode is on and it isn't Off */
+    CHOICE_SETTING(F_BANFROMQS, display_warm_screen, LANG_WARM_SCREEN, WARM_OFF,
+                   "warm screen", "off,low,medium,high", display_warm_screen_changed,
+                   WARM_LEVELS, ID2P(LANG_OFF), ID2P(LANG_WARM_LOW),
+                   ID2P(LANG_WARM_MEDIUM), ID2P(LANG_WARM_HIGH)),
+#endif
     OFFON_SETTING(0, dark_theme, LANG_DARK_THEME, false, "dark theme", dark_theme_changed),
     OFFON_SETTING(0, night_mode, LANG_NIGHT_MODE, false, "night mode", night_mode_changed),
     OFFON_SETTING(0, night_dark, LANG_DARK_THEME, true, "night dark theme",

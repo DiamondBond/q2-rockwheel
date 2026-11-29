@@ -194,11 +194,19 @@ static void warm_screen_set(int level, bool now)
         lcd_update();
 }
 
-/* as the mode says */
+/* The strength in effect: Night Mode's own while the mode is on and it isn't
+   Off, Settings > Display's otherwise */
+static int warm_screen_level(int night_level, int display_level)
+{
+    return global_settings.night_mode && night_level != WARM_OFF ? night_level
+                                                                 : display_level;
+}
+
+/* as the settings say */
 static void warm_screen_apply(bool now)
 {
-    warm_screen_set(global_settings.night_mode ? global_settings.warm_screen
-                                               : WARM_OFF, now);
+    warm_screen_set(warm_screen_level(global_settings.warm_screen,
+                                      global_settings.display_warm_screen), now);
 }
 #else
 #define warm_screen_apply(now) do { } while (0)
@@ -504,12 +512,22 @@ void night_brightness_changed(int value)
 
 #ifdef HAVE_LCD_TINT
 /* From its list, as the cursor passes each value: seen at once while the mode
-   is on, and put back by Menu; while it's off, the screen stays as it is, as
-   with Dim Screen. Tried out with the mode off, it would flash on and off */
+   is on, Off as Display's strength, and put back by Menu; while it's off, the
+   screen stays as it is, as with Dim Screen. Tried out with the mode off, it
+   would flash on and off */
 void warm_screen_changed(int value)
 {
     if (settings_loaded)
-        warm_screen_set(global_settings.night_mode ? value : WARM_OFF, true);
+        warm_screen_set(warm_screen_level(value, global_settings.display_warm_screen),
+                        true);
+}
+
+/* Display's, from its list as well: seen at once but while Night Mode's own
+   strength is in effect, which the screen keeps, for the same reason */
+void display_warm_screen_changed(int value)
+{
+    if (settings_loaded)
+        warm_screen_set(warm_screen_level(global_settings.warm_screen, value), true);
 }
 #endif
 

@@ -299,7 +299,7 @@ extern void lcd_send_rect(int x, int y, int width, int height, bool last,
 #if LCD_PIXELFORMAT != RGB565
 #error HAVE_LCD_TINT is written for RGB565
 #endif
-/* A warmer screen (Night Mode's Warm Screen): each pixel's green and blue
+/* A warmer screen (either Warm Screen): each pixel's green and blue
    scaled by green/256 and blue/256 as it goes to the display, its red as it
    is; 256 and 256 for none. The framebuffer stays as drawn, so the main
    core's next update goes out whole, once, for no part of the screen to

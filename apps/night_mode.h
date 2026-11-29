@@ -54,9 +54,11 @@ void night_mode_changed(bool on);
 void night_action_changed(bool on);
 void night_brightness_changed(int value);
 #ifdef HAVE_LCD_TINT
-/* Warm Screen's values (warm_screen) */
+/* Warm Screen's values: Night Mode's (warm_screen) and Settings > Display's
+   (display_warm_screen) */
 enum { WARM_OFF, WARM_LOW, WARM_MEDIUM, WARM_HIGH, WARM_LEVELS };
 void warm_screen_changed(int value);
+void display_warm_screen_changed(int value);
 #endif
 void night_schedule_changed(bool on);
 const char *night_time_format(char *buffer, size_t buffer_size, int value,
