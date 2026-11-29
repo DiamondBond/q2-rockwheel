@@ -198,8 +198,8 @@ bool lp_same_file(const char *a, const char *b)
    before this (playlist_line_appledouble()). NULL if it can't be one. On
    the UI's thread, and the database's for the smart playlists after an
    import (run_rules()): either stack has room for the root's MAX_PATH */
-static const char *song_path(const char *line, const char *dir, bool m3u,
-                             char *buf, size_t size, long *idx)
+const char *lp_song_path(const char *line, const char *dir, bool m3u,
+                         char *buf, size_t size, long *idx)
 {
     /* into buf, which resolving takes a copy of first */
     if (m3u)
@@ -251,7 +251,7 @@ static const char *song_path(const char *line, const char *dir, bool m3u,
 
 /* a playlist's folder, which its relative lines are of, and whether it's an
    .m3u, in the codepage */
-static bool playlist_dir(const char *file, char *dir, size_t size)
+bool lp_playlist_dir(const char *file, char *dir, size_t size)
 {
     strmemccpy(dir, file, size);
     char *name = strrchr(dir, '/');
@@ -623,7 +623,7 @@ void lp_index_appended(const char *file, long old_size)
         if (!playing)
             return;
     }
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
     int fd = open(file, O_RDONLY);
     if (fd < 0 || lseek(fd, old_size, SEEK_SET) != old_size)
     {
@@ -658,8 +658,8 @@ void lp_index_appended(const char *file, long old_size)
             {
                 char resolved[MAX_PATH];
                 long idx;
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved), &idx);
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), &idx);
                 if (ifd >= 0)
                 {
                     if (idx >= 0)
@@ -741,7 +741,7 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
     if (!database_in_ram() || size < MAX_PATH * 2)
         return -1;
     char dir[MAX_PATH];
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
     const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
     if (fd < 0)
         return -1;
@@ -779,7 +779,7 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
                 }
                 char resolved[MAX_PATH];
                 long idx;
-                song_path(line, dir, m3u, resolved, sizeof(resolved), &idx);
+                lp_song_path(line, dir, m3u, resolved, sizeof(resolved), &idx);
                 if (idx >= 0)
                 {
                     songs[count].idx = idx;
@@ -1210,7 +1210,7 @@ static bool playing_straight_from(const char *file)
 static bool clean_playlist(const char *file, char *buf, size_t size)
 {
     char dir[MAX_PATH];
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
     const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
     if (fd < 0 || size < 2 * MAX_PATH)
     {
@@ -1248,8 +1248,8 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
             {
                 char resolved[MAX_PATH];
                 long idx;
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved), &idx);
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), &idx);
                 if (song && idx < 0)
                 {
                     /* where a sync moved it, and on, if a later one moved it
@@ -2710,7 +2710,7 @@ static const char *make_copy(const char *file)
     char *in = lp.pool + lp.pool_used;
     char *out = in + in_size;
     const size_t out_size = room - in_size;
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
     const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
     if (fd < 0)
         return NULL;
@@ -2737,8 +2737,8 @@ static const char *make_copy(const char *file)
             if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 char resolved[MAX_PATH];
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved), NULL);
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), NULL);
                 if (!song)
                     song = line;
                 const size_t slen = strlen(song);
@@ -3107,7 +3107,7 @@ static bool lp_remove(int song)
         return false;
     const uint32_t line_no = lp.songs[song].line;
     char dir[MAX_PATH], out_path[MAX_PATH], song_file[MAX_PATH];
-    const bool m3u = playlist_dir(lp.file, dir, sizeof(dir));
+    const bool m3u = lp_playlist_dir(lp.file, dir, sizeof(dir));
     strmemccpy(out_path, lp.file, sizeof(out_path));
     bool convert = false;
     if (m3u)

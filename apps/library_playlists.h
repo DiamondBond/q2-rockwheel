@@ -97,6 +97,16 @@ void lp_index_forget(const char *file);
 void lp_sync(const char *file);
 /* the same file, whether the drive is named in its path or not */
 bool lp_same_file(const char *a, const char *b);
+/* a playlist's folder, which its relative lines are of, into dir; true for
+   an .m3u, whose lines are in the codepage of the settings */
+bool lp_playlist_dir(const char *file, char *dir, size_t size);
+/* A line of that playlist, not a comment nor a Mac's "._" file's, as its
+   song's path, into buf of MAX_PATH, as Playlists takes it: relative, from
+   its folder, else from the root if a song of the database is there; and
+   that song's entry in *idx, -1 for none (NULL: a whole path isn't looked
+   up). NULL if it can't be one */
+const char *lp_song_path(const char *line, const char *dir, bool m3u,
+                         char *buf, size_t size, long *idx);
 
 /* each of the library's playlists without an index of the database as it is,
    one made, and its file in the order shown: before the menu, on Updating
