@@ -59,6 +59,7 @@
 #include "crc32.h"
 #include "sortkey.h"
 #include "mh_walk.h"
+#include "radix_sort.h"
 #ifdef ITUNESDB_HAVE_ART
 #include "skin_engine/cover_palette.h"
 #include "skin_engine/skin_engine.h"
@@ -803,6 +804,24 @@ static int cmp_u64(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
+/* the UI let run once a tick while a table is sorted, as by
+   qsort_yielding() */
+static void sort_yield(void)
+{
+    static long tick;
+    if (current_tick != tick)
+    {
+        tick = current_tick;
+        yield();
+    }
+}
+
+/* Path hashes and the tables of tracks by them, sorted in linear time
+   (radix_sort.h). Values come out as qsort() orders them, equal ones
+   too; a table of indexes or entries, only when its keys are distinct. */
+#define KEY_SELF(e) (e)
+RADIX_SORT(sort_u64, uint64_t, KEY_SELF, sort_yield)
+
 static int cmp_meta(const void *a, const void *b)
 {
     uint64_t x = ((struct meta_record *)(meta.pool + *(const uint32_t *)a))->hash;
@@ -859,7 +878,7 @@ static int load_known_hashes(int *handle)
         core_pin(*handle);
         hashes = core_get_data(*handle);
     }
-    qsort_yielding(hashes, n, sizeof(uint64_t), cmp_u64);
+    sort_u64(hashes, n);
     return n;
 }
 
@@ -1763,6 +1782,9 @@ static int cmp_hash(const void *a, const void *b)
     uint64_t y = db.tracks[*(const uint32_t *)b].st.hash;
     return (x > y) - (x < y);
 }
+
+#define KEY_TRACK_HASH(e) (db.tracks[e].st.hash)
+RADIX_SORT(sort_track_hash, uint32_t, KEY_TRACK_HASH, sort_yield)
 
 static struct track *find_by_id(uint32_t id)
 {
@@ -3264,8 +3286,17 @@ static bool load_pending(void)
     return true;
 }
 
+#define KEY_PENDING_HASH(e) (pend.tracks[e].hash)
+RADIX_SORT(sort_pending_hash, uint32_t, KEY_PENDING_HASH, sort_yield)
+
 static void index_pending(void)
 {
+    for (uint32_t i = 0; i < pend.hdr.count; i++)
+        pend.by_hash[i] = i;
+    /* a path twice: by qsort() from their order, as before */
+    sort_pending_hash(pend.by_hash, pend.hdr.count);
+    if (sort_pending_hash_distinct(pend.by_hash, pend.hdr.count))
+        return;
     for (uint32_t i = 0; i < pend.hdr.count; i++)
         pend.by_hash[i] = i;
     qsort_yielding(pend.by_hash, pend.hdr.count, sizeof(uint32_t), cmp_pending_hash);
@@ -3886,7 +3917,16 @@ static bool db_load(void)
     /* behind the UI, 13000 tracks kept it waiting 190 ms; the table is
        pinned meanwhile */
     qsort_yielding(db.by_id, db.count, sizeof(uint32_t), cmp_id);
-    qsort_yielding(db.by_hash, db.count, sizeof(uint32_t), cmp_hash);
+    /* in linear time; a path twice, as in a damaged iTunesDB, by qsort()
+       from the tracks' order as before, whose order of the two the
+       lookups go by */
+    sort_track_hash(db.by_hash, db.count);
+    if (!sort_track_hash_distinct(db.by_hash, db.count))
+    {
+        for (int i = 0; i < db.count; i++)
+            db.by_hash[i] = i;
+        qsort_yielding(db.by_hash, db.count, sizeof(uint32_t), cmp_hash);
+    }
     return true;
 }
 
@@ -4177,6 +4217,9 @@ static int cmp_state_hash(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
+#define KEY_STATE_HASH(e) (pc.state[e].hash)
+RADIX_SORT(sort_state_hash, uint32_t, KEY_STATE_HASH, sort_yield)
+
 static int read_played(const char *path, struct tagcache_runtime *rt,
                        void *data)
 {
@@ -4229,7 +4272,14 @@ static bool pc_load(const char *file, uint32_t count)
         return false;
     for (int i = 0; i < pc.count; i++)
         pc.by_hash[i] = i;
-    qsort(pc.by_hash, pc.count, sizeof(uint32_t), cmp_state_hash);
+    /* a path twice: by qsort() from their order, as before */
+    sort_state_hash(pc.by_hash, pc.count);
+    if (!sort_state_hash_distinct(pc.by_hash, pc.count))
+    {
+        for (int i = 0; i < pc.count; i++)
+            pc.by_hash[i] = i;
+        qsort(pc.by_hash, pc.count, sizeof(uint32_t), cmp_state_hash);
+    }
     return tagcache_update_runtime(read_played, NULL);
 }
 
@@ -11281,6 +11331,9 @@ static int cmp_id_track(const void *a, const void *b)
                    &((const struct id_track *)b)->dbid);
 }
 
+#define KEY_DBID(e) ((e).dbid)
+RADIX_SORT(sort_id_track, struct id_track, KEY_DBID, sort_yield)
+
 static int cmp_moved(const void *a, const void *b)
 {
     return cmp_u64(&((const struct itunesdb_moved *)a)->old_hash,
@@ -11411,8 +11464,8 @@ static void same_songs_end(bool whole)
     uint64_t *h = core_get_data(meta.songs_handle);
     memmove(h + meta.songs_same, h + same_songs_capacity - meta.songs_other,
             meta.songs_other * sizeof(*h));
-    qsort_yielding(h, meta.songs_same, sizeof(*h), cmp_u64);
-    qsort_yielding(h + meta.songs_same, meta.songs_other, sizeof(*h), cmp_u64);
+    sort_u64(h, meta.songs_same);
+    sort_u64(h + meta.songs_same, meta.songs_other);
     core_unpin(meta.songs_handle);
     core_shrink(meta.songs_handle, h,
                 MAX(meta.songs_same + meta.songs_other, 1) * sizeof(*h));
@@ -11436,17 +11489,30 @@ static void note_moved_songs(void)
     core_pin(handle);
     struct id_track *ids = core_get_data(handle);
     int count = 0;
-    for (int i = 0; i < n; i++)
+    for (int pass = 0; pass < 2; pass++)
     {
-        if (db.tracks[i].dbid && db.tracks[i].path)
+        count = 0;
+        for (int i = 0; i < n; i++)
         {
-            ids[count].dbid = db.tracks[i].dbid;
-            ids[count].hash = db.tracks[i].st.hash;
-            ids[count].track = i;
-            count++;
+            if (db.tracks[i].dbid && db.tracks[i].path)
+            {
+                ids[count].dbid = db.tracks[i].dbid;
+                ids[count].hash = db.tracks[i].st.hash;
+                ids[count].track = i;
+                count++;
+            }
         }
+        /* in linear time; a dbid twice, by qsort() from the tracks' order,
+           as before, whose order of the two the walk below goes by */
+        if (pass == 0)
+        {
+            sort_id_track(ids, count);
+            if (sort_id_track_distinct(ids, count))
+                break;
+        }
+        else
+            qsort_yielding(ids, count, sizeof(*ids), cmp_id_track);
     }
-    qsort_yielding(ids, count, sizeof(*ids), cmp_id_track);
 
     /* the last sync's, a block at a time: of the same dbid and another hash,
        moved */

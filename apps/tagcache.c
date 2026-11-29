@@ -91,6 +91,7 @@
 #include "dircache.h"
 #include "errno.h"
 #include "sortkey.h"
+#include "radix_sort.h"
 #ifdef __PCTOOL__
 #define qsort_yielding qsort
 #endif
@@ -1231,6 +1232,27 @@ static int cmp_path_name(const void *a, const void *b)
     uint64_t y = ((const struct path_name *)b)->hash;
     return (x > y) - (x < y);
 }
+
+/* The tables sorted in linear time (radix_sort.h): by hash, by entry, and
+   by the place each had, kept in its mtime meanwhile, which puts a table
+   back as it was for qsort() when two keys are equal, as for a path twice
+   in a damaged database: qsort()'s order of the two is what the lookups
+   find. As qsort_yielding(), the other threads let run, but in the
+   plugin's commit, whose qsort() didn't. */
+#ifdef PLUGIN
+static inline void names_sort_yield(void) {}
+#else
+static void names_sort_yield(void)
+{
+    do_timed_yield();
+}
+#endif
+#define KEY_NAME_HASH(e) ((e).hash)
+#define KEY_NAME_IDX(e) ((uint64_t)(uint32_t)(e).idx_id)
+#define KEY_NAME_PLACE(e) ((uint64_t)(e).mtime)
+RADIX_SORT(sort_names_hash, struct path_name, KEY_NAME_HASH, names_sort_yield)
+RADIX_SORT(sort_names_idx, struct path_name, KEY_NAME_IDX, names_sort_yield)
+RADIX_SORT(sort_names_place, struct path_name, KEY_NAME_PLACE, names_sort_yield)
 
 
 /* where the hash is among count names, or -1 */
@@ -3916,15 +3938,29 @@ static int cmp_path_idx(const void *a, const void *b)
 /* The times of the entries into their names, from the master file read in
    order through buf: the scan read the entry of each file it knew to tell
    whether the file had changed, 0.2 ms each when the database wasn't in
-   memory. False unless every name got its time. */
+   memory. False unless every name got its time. *order: the names'
+   order after, for the sort by hash, which puts them back in it if two
+   hashes are equal: NAMES_PLACED as the file had them, their places in
+   their mtimes, NAMES_BY_ENTRY by entry, none twice, else NAMES_SORTED. */
+enum { NAMES_PLACED, NAMES_BY_ENTRY, NAMES_SORTED };
 static bool load_build_times(struct path_name *names, long count, char *buf,
-                             size_t size)
+                             size_t size, int *order)
 {
     struct master_header mh;
+    for (long i = 0; i < count; i++)
+        names[i].mtime = i;
+    *order = NAMES_PLACED;
     int fd = open_master_fd(&mh, false);
     if (fd < 0)
         return false;
-    qsort_yielding(names, count, sizeof(*names), cmp_path_idx);
+    sort_names_idx(names, count);
+    *order = NAMES_BY_ENTRY;
+    if (!sort_names_idx_distinct(names, count))
+    {
+        sort_names_place(names, count);
+        qsort_yielding(names, count, sizeof(*names), cmp_path_idx);
+        *order = NAMES_SORTED;
+    }
     struct index_entry *e = (struct index_entry *)buf;
     long per = size / sizeof(struct index_entry), k = 0;
     bool ok = true;
@@ -4018,10 +4054,27 @@ static void load_build_names(int fd, long entry_count)
         core_free(handle);
         return;
     }
+    int order;
     build_names_timed = load_build_times(names, count, buf,
                                          CHUNK + TAG_MAXLEN
-                                         + sizeof(struct tagfile_entry));
-    qsort_yielding(names, count, sizeof(*names), cmp_path_name);
+                                         + sizeof(struct tagfile_entry),
+                                         &order);
+    /* in linear time but for a path twice, whose names go back in the
+       order they had, for qsort() */
+    if (order == NAMES_SORTED)
+        qsort_yielding(names, count, sizeof(*names), cmp_path_name);
+    else
+    {
+        sort_names_hash(names, count);
+        if (!sort_names_hash_distinct(names, count))
+        {
+            if (order == NAMES_PLACED)
+                sort_names_place(names, count);
+            else
+                sort_names_idx(names, count);
+            qsort_yielding(names, count, sizeof(*names), cmp_path_name);
+        }
+    }
     core_unpin(handle);
     core_shrink(handle, names, count * sizeof(struct path_name));
     build_names_handle = handle;
@@ -11540,7 +11593,16 @@ static void load_ramcache(void)
     if (loaded && ram_names_handle > 0 && !ram_names_overflow)
     {
         struct path_name *names = core_get_data_pinned(ram_names_handle);
-        qsort_yielding(names, ram_names_count, sizeof(*names), cmp_path_name);
+        /* their places, in the mtime they don't use */
+        for (long i = 0; i < ram_names_count; i++)
+            names[i].mtime = i;
+        sort_names_hash(names, ram_names_count);
+        if (!sort_names_hash_distinct(names, ram_names_count))
+        {
+            sort_names_place(names, ram_names_count);
+            qsort_yielding(names, ram_names_count, sizeof(*names),
+                           cmp_path_name);
+        }
         core_put_data_pinned(names);
     }
     else
