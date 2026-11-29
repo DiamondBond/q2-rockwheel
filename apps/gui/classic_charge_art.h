@@ -150,7 +150,7 @@ enum { CC_POW_1_2, CC_POW_1_25, CC_POW_1_5, CC_POW_1_6 };
 #define CC_BOLT_Y 74
 #define CC_BOLT_W 17
 #define CC_BOLT_H 33
-#define CC_PLUG_X 87
+#define CC_PLUG_X 94
 #define CC_PLUG_Y 80
 #define CC_PLUG_W 32
 #define CC_PLUG_H 19
@@ -317,7 +317,7 @@ static const int cc_tri_inner[12] = {
 #define CC_BOLT_Y 98
 #define CC_BOLT_W 24
 #define CC_BOLT_H 48
-#define CC_PLUG_X 127
+#define CC_PLUG_X 137
 #define CC_PLUG_Y 108
 #define CC_PLUG_W 46
 #define CC_PLUG_H 28

@@ -94,7 +94,7 @@ VIDEO = dict(
     head_top=170, sub_top=192,
     bx=83, by=86, bw=154, bh=72, cap=8, cap_r=3, tw=6, th=30, term_r=2,
     refl_rows=30, refl_gap=1, refl_a=0.44,
-    bolt=(24, 48), plug=(46, 28), plug_dx=-10, sliver=15,
+    bolt=(24, 48), plug=(46, 28), sliver=15,
     tri=dict(dx=31, below=18, w=74, h=70, r=3.5, refl_rows=28),
     icon=dict(x=288, y=7, w=22, h=11, tw=2, th=5),
     disc=dict(cx=160, cy=100, r=47),
@@ -106,7 +106,7 @@ PHOTO = dict(
     head_top=121, sub_top=136,
     bx=57, by=65, bw=106, bh=50, cap=6, cap_r=2, tw=4, th=20, term_r=1,
     refl_rows=21, refl_gap=1, refl_a=0.44,
-    bolt=(17, 33), plug=(32, 19), plug_dx=-7, sliver=10,
+    bolt=(17, 33), plug=(32, 19), sliver=10,
     tri=dict(dx=21, below=12, w=51, h=49, r=2.5, refl_rows=19),
     icon=dict(x=195, y=4, w=16, h=8, tw=2, th=4),
     disc=dict(cx=110, cy=73, r=32),
@@ -219,8 +219,8 @@ def target(t):
               'refl_rows', 'refl_gap', 'sliver'):
         d(k.upper(), t[k])
     d('REFL_A', int(round(t['refl_a'] * 4096)), 'of 4096, fading to none')
-    # the sign in the glass's middle, the plug a little left of it, as the
-    # mockup placed them (Python's rounding)
+    # the sign in the glass's middle, the plug's whole width with its cable
+    # (the owner's word on the iPod), with Python's rounding
     ix0, ix1 = t['bx'] + t['cap'], t['bx'] + t['bw'] - t['cap'] - 1
     cx, cy = (ix0 + ix1 + 1) / 2, t['by'] + t['bh'] / 2
     bw, bh = t['bolt']
@@ -229,7 +229,7 @@ def target(t):
     d('BOLT_Y', int(round(cy - bh / 2)))
     d('BOLT_W', bw)
     d('BOLT_H', bh)
-    d('PLUG_X', int(round(cx + t['plug_dx'] - pw / 2)))
+    d('PLUG_X', int(round(cx - pw / 2)))
     d('PLUG_Y', int(round(cy - ph / 2)))
     d('PLUG_W', pw)
     d('PLUG_H', ph)
