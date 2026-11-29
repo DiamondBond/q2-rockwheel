@@ -13166,7 +13166,7 @@
     *: "Eject before disconnecting."
   </source>
   <dest>
-    *: "डिस्कनेक्ट से पहले इजेक्ट करें।"
+    *: "पहले इजेक्ट करें।"
   </dest>
   <voice>
     *: ""
