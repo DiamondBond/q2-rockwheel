@@ -1039,7 +1039,9 @@ void list_covers_draw_soon(struct gui_synclist *list)
     for (int row = start; row < end; row++)
     {
         const fb_data *pixels;
-        list->callback_get_cover(row, list->data, &pixels);
+        /* the top one's group's, pinned in its place (list_pinned_row()) */
+        const int pinned = row == start ? list_pinned_row(list, start) : -1;
+        list->callback_get_cover(pinned >= 0 ? pinned : row, list->data, &pixels);
     }
     rows_counted = false;
     int16_t now[WANTED_MAX];

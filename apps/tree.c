@@ -262,6 +262,21 @@ static int groups_before(int row)
     return lo;
 }
 
+#ifdef HAVE_TAGCACHE
+/* the row of the name of the group a row is in, the name's own too; -1 for
+   one before the first: All Songs' sections' (list_pin_sections()), at once */
+static int tree_section_of(int row, void *data)
+{
+    (void)data;
+    const int first = album_rows + catalog_lead;
+    if (row < first)
+        return -1;
+    /* the groups whose names are up to the row */
+    const int groups = groups_before(row - first + 1);
+    return groups > 0 ? first + group_at(groups - 1) + groups - 1 : -1;
+}
+#endif
+
 /* the group whose name a row is, or -1 */
 static int group_of(int row)
 {
@@ -1195,6 +1210,9 @@ static int update_dir(void)
     if (group_count())
         list->callback_draw_item = menu_draw_value_line;
 #ifdef HAVE_TAGCACHE
+    /* All Songs' sections, the one of the top row's always named over it */
+    list_pin_sections(list, id3db && tagtree_sections(&tc) ? tree_section_of
+                                                           : NULL);
     /* an album's header, its songs' lengths in a column as wide as the
        longest's, if any has one, and its title as the header scrolls away */
     struct tagtree_album album;

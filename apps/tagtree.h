@@ -229,6 +229,9 @@ int tagtree_group_count(struct tree_context *c);
 int tagtree_group_at(struct tree_context *c, int group);
 const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
                                size_t size);
+/* All Songs' albums by album, its bars as sections: their names pinned over
+   the list (list_pin_sections()) */
+bool tagtree_sections(struct tree_context *c);
 /* The list made last as an album's screen shows it, under a header with its
    cover, name, album artist, year and songs (album_header.c): the songs of
    one album, all of them, in the order of its discs and tracks, and music.

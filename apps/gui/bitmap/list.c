@@ -255,6 +255,37 @@ void list_pin_groups(const struct gui_synclist *list)
     pinned_groups = list;
 }
 
+/* the one list that pins its sections' names, and how it finds a row's
+   section (list_pin_sections()), or NULL */
+static const struct gui_synclist *pinned_sections;
+static list_section_of *pinned_section_of;
+
+void list_pin_sections(const struct gui_synclist *list,
+                       list_section_of *section_of)
+{
+    pinned_sections = section_of ? list : NULL;
+    pinned_section_of = section_of;
+}
+
+int list_pinned_row(const struct gui_synclist *list, int start)
+{
+    if ((list != pinned_groups && list != pinned_sections)
+        || !list->callback_is_group || list_groups_light(list)
+        || start <= 0 || start >= list->nb_items
+        || list->callback_is_group(start, list->data)
+        || (start >= list->selected_item
+            && start < list->selected_item + list->selected_size))
+        return -1;
+    if (list == pinned_sections)
+        return pinned_section_of(start, list->data);
+    if (start + 1 < list->nb_items && list->callback_is_group(start + 1, list->data))
+        return -1;
+    int pinned = start - 1;
+    while (pinned >= 0 && !list->callback_is_group(pinned, list->data))
+        pinned--;
+    return pinned;
+}
+
 /* The band of hints under a list of settings: the hint of the row selected,
    in three lines at most. 14 px in two lines was too small to read at a
    glance, and 17 px hardly larger. */
@@ -899,28 +930,16 @@ void list_draw(struct screen *display, struct gui_synclist *list)
     const int subline_font = two_lines ? list_subline_font(list_text_vp->font) : -1;
     const bool covers = two_lines && list->callback_get_cover;
 
-    /* A list that pins its groups' names (list_pin_groups()): where the top
-       row is a row of a group whose name has gone up past the screen, that
-       name is drawn there in the row's place, so the group one is in is
-       always named. Not over the last row before the next group's name, nor
-       over the selected row, which is the top one of a page with paginated
-       scrolling */
-    int pinned = -1;
+    /* A list that pins its groups' or its sections' names: where the top row
+       is a row of a group whose name has gone up past the screen, that name
+       is drawn there in the row's place, so the group one is in is always
+       named (list_pinned_row()). The list stays of whole rows: the name
+       takes the row's place whole, and the next one takes it from it as
+       whole, with nothing moved */
+    const int pinned = screen == SCREEN_MAIN ? list_pinned_row(list, start) : -1;
     /* Up Next's light groups' names (list_light_groups()), drawn here; none
        pinned there */
     const bool light = screen == SCREEN_MAIN && list_groups_light(list);
-    if (list == pinned_groups && !light && list->callback_is_group && screen == SCREEN_MAIN
-        && start > 0 && start < list->nb_items
-        && !list->callback_is_group(start, list->data)
-        && !(start >= list->selected_item
-             && start < list->selected_item + list->selected_size)
-        && !(start + 1 < list->nb_items
-             && list->callback_is_group(start + 1, list->data)))
-    {
-        pinned = start - 1;
-        while (pinned >= 0 && !list->callback_is_group(pinned, list->data))
-            pinned--;
-    }
 
     for (int row = MAX(start, list->block_rows); row < end && row < list->nb_items; row++)
     {

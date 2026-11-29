@@ -285,7 +285,7 @@ static bool list_on_boot_screen;
    again, each time. */
 static uint32_t kept_hash = 0;
 static int kept_count, kept_offset, kept_entry_count, kept_special;
-static bool kept_dirfull, kept_years, kept_two_lines, kept_split;
+static bool kept_dirfull, kept_years, kept_two_lines, kept_split, kept_sections;
 static int kept_tracks, kept_groups;
 static int32_t kept_untagged;
 static int kept_initials, kept_initials_tag;
@@ -321,6 +321,9 @@ static int entries_tracks;
 /* the grey bars among its songs, as Settings' groups: an album's discs, All
    Songs' albums (struct song_group); 0 for a list without them */
 static int entries_groups;
+/* and they're All Songs' albums: sections, whose names the list keeps over
+   it (list_pin_sections()) */
+static bool entries_sections;
 /* the list's row of the songs without its tag, by its seek, as a tag may have
    the text that row shows: -1 if none, and in a list of songs, whose seeks are
    of another kind */
@@ -1038,6 +1041,7 @@ static void keep_list(struct tree_context *c, int count)
     kept_split = entries_split;
     kept_tracks = entries_tracks;
     kept_groups = entries_groups;
+    kept_sections = entries_sections;
     kept_untagged = entries_untagged;
     kept_initials = entries_initials;
     kept_initials_tag = entries_initials_tag;
@@ -1065,6 +1069,7 @@ static int kept_list(struct tree_context *c)
     entries_split = kept_split;
     entries_tracks = kept_tracks;
     entries_groups = kept_groups; /* with their bars, kept in the names' room */
+    entries_sections = kept_sections;
     entries_untagged = kept_untagged;
     entries_initials = kept_initials;
     entries_initials_tag = kept_initials_tag;
@@ -4236,6 +4241,7 @@ static int make_entries(struct tree_context *c, int offset, bool init)
     entries_split = false;
     entries_tracks = 0;
     entries_groups = 0;
+    entries_sections = false;
     entries_initials = INITIALS_NONE;
     entries_songs_by = -1;
     entries_shows = 0;
@@ -7379,6 +7385,7 @@ static bool goto_all_songs(void)
     entries_years = false;
     entries_tracks = 0;
     entries_groups = 0;
+    entries_sections = false;
     entries_untagged = -1;
     entries_initials = INITIALS_NONE;
     album_view.songs = 0;
@@ -7628,6 +7635,7 @@ static int make_all_songs(struct tree_context *c, int extra, bool init)
     c->dirfull = false;
     entries_tracks = digits;
     entries_groups = groups;
+    entries_sections = groups > 0;
     entries_sort = LIST_SORT_ALL_SONGS;
     entries_untagged = -1;
     /* by name, by their titles' places or else by their names, as they could
@@ -9183,6 +9191,11 @@ bool tagtree_rows_two_lines(struct tree_context *c)
 {
     /* of the list made last, which Music's own menu isn't */
     return c->currtable != TABLE_ROOT && entries_two_lines;
+}
+
+bool tagtree_sections(struct tree_context *c)
+{
+    return c->currtable != TABLE_ROOT && entries_sections && entries_groups > 0;
 }
 
 bool tagtree_rows_covers(struct tree_context *c)
