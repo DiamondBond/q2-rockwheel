@@ -72,6 +72,7 @@
 #include "list_covers.h"
 #include "artist_rows.h"
 #include "hang.h"
+#include "disk_use.h"
 
 #define str_or_empty(x) (x ? x : "(NULL)")
 
@@ -9567,6 +9568,7 @@ int tagtree_row_delete(void)
     char path[MAX_PATH];
     if (!tagcache_delete_track(entry->extraseek, path, sizeof(path)))
         return 0;
+    disk_use_flush(); /* About's count, less the file */
     unqueue(path);
     if (last)
         tagtree_exit(c, true);
@@ -9683,6 +9685,8 @@ int tagtree_show_delete_played(int most)
         if (n < SHOW_PLAYED_BATCH)
             break;
     }
+    /* About's count, less them all, written once */
+    disk_use_flush();
     cpu_boost(false);
     return failed ? -1 : done;
 }

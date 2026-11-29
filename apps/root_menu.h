@@ -100,6 +100,10 @@ void library_update_after_usb(void);
    Updating Library would be (free_space.h): USB or a switch off, come
    meanwhile, answered after it; true if USB was */
 bool library_free_recount(void);
+/* After it, if it didn't answer USB: the library's check, and its Updating
+   Library if it finds a change; else About's count of the disk's use, which
+   that screen would have made */
+void library_check_after_usb(void);
 /* on that screen, for a plugin working at the end of it: total is 0 when it
    only says that it still works */
 void library_update_progress(int done, int total);

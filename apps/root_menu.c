@@ -2280,6 +2280,37 @@ bool library_free_recount(void)
     return default_event_handler(event) == SYS_USB_CONNECTED;
 }
 
+/* About's count of the disk's use, owed after USB (disk_use.c), where the
+   library's check doesn't run, whose Updating Library makes it: the dircache
+   waited for first, built again after USB, so that the walk reads it in
+   memory; nothing new shown, as for the free space. USB or a switch off
+   come meanwhile stop it, and are answered after it */
+static void library_use_count(void)
+{
+    if (!disk_use_due())
+        return;
+    library_busy++;
+#ifdef HAVE_DIRCACHE
+    dircache_wait();
+#endif
+    disk_use_count(library_playlists_go_on);
+    library_busy--;
+    if (held_event)
+    {
+        const long event = held_event;
+        held_event = 0;
+        default_event_handler(event);
+    }
+}
+
+void library_check_after_usb(void)
+{
+    if (tagcache_check_sync())
+        show_library_update();
+    else
+        library_use_count();
+}
+
 /* the bytes of text's first line in width: up to a space, or the characters
    that fit in a line with none, as in Chinese */
 int text_line_bytes(const unsigned char *text, int width)
@@ -2749,11 +2780,18 @@ static void library_update_screen(const char *words)
        meanwhile held, as by the playlists' indexing above, for what follows */
     if (phase == TAGCACHE_IMPORT_NONE && !held_event)
         free_space_recount(library_playlists_go_on);
-    /* About's audio and photos, if they're owed (disk_use.c): after the
-       library's check, which waits for the dircache built again after USB,
-       so that the walk of the folders reads it in memory */
+    /* About's audio and photos (disk_use.c): counted again where the
+       library changed, which at boot is a change made without RockWheel (the
+       photos' by their database's stamp, kept with the count), and when
+       they're owed, as after USB. After the library's check, which after a
+       sync or with the database in memory has waited for the dircache: the
+       walk of the folders then reads it in memory, else the disk */
     if (phase == TAGCACHE_IMPORT_NONE && !held_event)
+    {
+        if (imported)
+            disk_use_library_changed();
         disk_use_count(library_playlists_go_on);
+    }
     /* The list to resume, read again after all that may have written a
        playlist's file, while this or the boot's logo shows and the disk
        spins: Resume Playback then starts at once. For the main menu, which
@@ -3010,8 +3048,8 @@ void root_menu(void)
             library_update_pending = false;
             /* not again after a USB session answered during the count, whose
                own pass checked the library or left it pending again */
-            if (!library_free_recount() && tagcache_check_sync())
-                show_library_update();
+            if (!library_free_recount())
+                library_check_after_usb();
 #ifdef ITUNESDB_HAVE_ART
             menu_cover_resume_look();
 #endif

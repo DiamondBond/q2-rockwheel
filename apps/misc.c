@@ -833,8 +833,8 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             library_take_no_room(); /* of before the computer had the disk */
             if (library_update_waits())
                 library_update_after_usb();
-            else if (!library_free_recount() && tagcache_check_sync())
-                show_library_update();
+            else if (!library_free_recount())
+                library_check_after_usb();
 #endif
 #ifdef ITUNESDB_HAVE_ART
             /* the song to resume, or its cover, may be another after USB */
