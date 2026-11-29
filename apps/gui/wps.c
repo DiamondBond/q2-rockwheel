@@ -136,6 +136,10 @@ void wps_do_action(enum wps_do_action_type action, bool updatewps)
     if (action == WPS_PLAYPAUSE) /* toggle the status */
     {
         struct wps_state *state = get_wps_state();
+        /* from the audio's own: a pause made outside Now Playing (headphones
+           out, an accessory, Cover Flow) left the flag behind, and the next
+           press paused what was paused */
+        state->paused = (audio_status() & AUDIO_STATUS_PAUSE) != 0;
         if (state->paused)
             action = WPS_PLAY;
 
