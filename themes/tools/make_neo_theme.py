@@ -117,7 +117,6 @@ VIDEO = dict(
     TIME_W=64, TIME_ROWS=14,        # the times under the bar, 14-Inter-Medium
     BIG=200, BIG_X=60, BIG_Y=34,    # the album art view's cover, in the middle under the hairline
     LYRICS_Y=36,
-    SPEED_H=44,             # the speed view's rows
     VOLUME_BAR=None,        # neo_glyph_sizes.txt's
     SBS_FONTS=("15-Inter-Medium", "15-Inter-SemiBold"),
     WPS_FONTS=("18-Inter-SemiBold", "17-Inter-Medium-13", "14-Inter-Medium",
@@ -156,7 +155,6 @@ PHOTO = dict(
     TIME_W=61, TIME_ROWS=14,        # "-44:44:44", the widest time of 10 h or more
     BIG=140, BIG_X=40, BIG_Y=26,    # Finder's frame of the iPod photo, 140 px
     LYRICS_Y=22,
-    SPEED_H=40,
     VOLUME_BAR=160,
     # the main menu's pane: its first column, right of the hairline; the
     # cover fills its height, Finder's frame at the pane's size; Settings'
@@ -957,7 +955,7 @@ def wps():
                 np_vps=np_vps, np_show=np_show,
                 text_y=TEXT_Y, w=W, cell=CELL, clock_w=CLOCK_W, np_title_x=NP_TITLE_X,
                 np_title_w=NP_TITLE_W, time_w=TIME_W, time_rows=TIME_ROWS, big=BIG,
-                big_x=BIG_X, big_y=BIG_Y, lyrics_y=LYRICS_Y, speed_h=SPEED_H,
+                big_x=BIG_X, big_y=BIG_Y, lyrics_y=LYRICS_Y, speed_h=H - (COVER_Y + COVER + REFLECTION),
                 status=STATUS, block=block, block_vps="\n".join(block_vps),
                 show_modes="%Vd(mode1)%Vd(mode2)", mode_vps=mode_vps,
                 reflection=REFLECTION,
@@ -970,9 +968,9 @@ def wps():
                 bar="%d,0,%d,%d,Bar Fill.bmp,backdrop,K" % (NP_MARGIN, bar_w, bar_h),
                 volume_bar="%d,0,%d,%d,Volume Fill.bmp,backdrop,W" % (
                     volume_x, volume_w, bar_h),
-                # the speeds' rows from the bar, but on the screen: a skin
-                # with a viewport past its foot doesn't load at all
-                lyrics_h=BAR_Y - 5 - LYRICS_Y, speed_y=min(BAR_Y - 3, H - SPEED_H),
+                # the speeds' rows under the reflection, as Modern's, to the
+                # screen's foot: the view fills its viewport with the ground
+                lyrics_h=BAR_Y - 5 - LYRICS_Y, speed_y=COVER_Y + COVER + REFLECTION,
                 bar_y=BAR_Y, bar_h=bar_h, times_y=TIMES_Y, times_right=W - NP_MARGIN - TIME_W,
                 under_x=NP_MARGIN + TIME_W + 4, under_w=grid - 2 * (TIME_W + 4),
                 marks_y=BAR_Y + 1, left_x=left_x, left_w=left[0], left_h=left[1],

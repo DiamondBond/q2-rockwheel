@@ -150,7 +150,8 @@ enum ui_metric {
     UI_METRIC_SPLASH_PAD_Y,
     /* Now Playing's status line with its hairline, in rows from the top:
        under Cover Colours' Fill a shade of the cover's colour in a theme
-       with a tone */
+       with a tone; and the top of a %Cr cover's room, which stays under it
+       (skin_display.c cover_area()) */
     UI_METRIC_STATUS_ROWS,
     /* Cover Flow's tracks: their album's name and artist on the panel's own
        ground with a hairline under them, not in the selected row's colours,

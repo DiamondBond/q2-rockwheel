@@ -352,4 +352,4 @@
 # the lyrics, lines of the text font, over the bar; and the speeds: the WPS
 # code draws into these
 %Vl(lyrics,14,36,292,161,3)%Vf(EFEBE7)
-%Vl(speed,0,196,320,44,4)%Vf(B5B2A5)
+%Vl(speed,0,198,320,42,4)%Vf(B5B2A5)

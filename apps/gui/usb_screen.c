@@ -235,10 +235,10 @@ static int ipod_usb_words_font = FONT_UI;
 /* The iPod photo's: its 220x176 skin's status line, the Video's glyphs as
    they are, as everywhere in the theme there, and the sign and the words a
    block in the middle of the rows under the hairline */
-#define NEO_USB_STATUS  16  /* the status line's rows; the hairline is the next */
+#define NEO_USB_STATUS  15  /* the status line's rows; the hairline is the next */
 #define NEO_USB_MARGIN  10
-#define NEO_USB_NAME_Y  2
-#define NEO_USB_FOOT    13  /* the row under the battery's feet */
+#define NEO_USB_NAME_Y  1
+#define NEO_USB_FOOT    12  /* the row under the battery's feet */
 #define NEO_USB_GAP     6   /* between the name and the battery */
 #define NEO_USB_SIGN_X  ((LCD_WIDTH - NEO_USB_USB_W) / 2)
 #define NEO_USB_SIGN_Y  39
@@ -334,7 +334,7 @@ static void neo_usb_draw(struct screen *screen)
 #ifdef UI_220X176
 /* the iPod photo's: its 220x176 skin's bar, and the Video's glyphs as they
    are, as everywhere in the theme there */
-#define MODERN_USB_STATUS  16  /* the bar's rows; the hairline is the next */
+#define MODERN_USB_STATUS  15  /* the bar's rows; the hairline is the next */
 #define MODERN_USB_MARGIN  6   /* the name's left, as the skin's clock */
 #define MODERN_USB_END     6   /* the battery's right end from the screen's */
 #define MODERN_USB_NAME_Y  1
