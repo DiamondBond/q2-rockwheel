@@ -519,12 +519,12 @@ struct mp3entry* get_temp_mp3entry(struct mp3entry *free)
     return temp_id3;
 }
 
-/* Copy an mp3entry into one of the mp3 entries */
 #ifdef HAVE_PITCHCONTROL
 /* audio_track_kind() of the track PLAYING_ID3 holds, -1 until it's asked */
 static int heard_kind = -1;
 #endif
 
+/* Copy an mp3entry into one of the mp3 entries */
 static void id3_write(enum audio_id3_types id3_num,
                       const struct mp3entry *id3_src)
 {
@@ -1926,10 +1926,14 @@ int audio_track_kind(const struct mp3entry *id3)
         return heard_kind;
     const uint64_t hash = itunesdb_path_hash(id3->path);
     int kind = -1;
+    /* from the newest: a track played twice as the codec ran ahead has the
+       kind it was last played as */
     for (unsigned i = 0; i < ARRAYLEN(played_kinds) && kind < 0; i++)
     {
-        if (played_kinds[i].hash == hash)
-            kind = played_kinds[i].kind;
+        const unsigned at = (played_kinds_last + ARRAYLEN(played_kinds) - i)
+                            % ARRAYLEN(played_kinds);
+        if (played_kinds[at].hash == hash)
+            kind = played_kinds[at].kind;
     }
     if (kind < 0)
         kind = speech_kind(id3);
