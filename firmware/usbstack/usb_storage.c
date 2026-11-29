@@ -2067,6 +2067,22 @@ static const unsigned char *syscfg_entry(const unsigned char *cfg,
     return NULL;
 }
 
+bool usb_storage_ipod_syscfg_text(const char *tag, char *text, size_t size)
+{
+    /* the tag's characters last to first, as the flash holds them */
+    const char backwards[4] = { tag[3], tag[2], tag[1], tag[0] };
+    const unsigned char *e = syscfg_entry(IPOD_SYSCFG, backwards);
+    size_t n = 0;
+    if(!e || size == 0)
+        return false;
+    while(n < 16 && n + 1 < size && e[n] > ' ' && e[n] < 0x7f) {
+        text[n] = e[n];
+        n++;
+    }
+    text[n] = '\0';
+    return n > 0;
+}
+
 #ifdef IPOD_COLOR
 /* The FireWire GUID, as Apple's flash makes it of "FwId" (code at 0xee2c of
    an iPod Video's flash, which has both forms): where its fourth byte is 0,
