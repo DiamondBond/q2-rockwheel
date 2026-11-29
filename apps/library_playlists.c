@@ -187,6 +187,25 @@ bool lp_same_file(const char *a, const char *b)
     return itunesdb_path_hash(a) == itunesdb_path_hash(b);
 }
 
+/* a relative line's path from the root, neither a separator nor a drive
+   first: into buf, an .m3u's decoded there first; NULL for none */
+static const char *root_path(const char *line, bool m3u, char *buf,
+                             size_t size)
+{
+    if (m3u)
+    {
+        *iso_decode_ex((const unsigned char *)line, (unsigned char *)buf,
+                       -1, strlen(line), size - 1) = '\0';
+        line = buf;
+    }
+    const char *after_drive;
+    if (line[0] == '/' || line[0] == '\\'
+        || path_strip_drive(line, &after_drive, false) >= 0)
+        return NULL;
+    /* in place too: resolving takes a copy of the line first */
+    return playlist_resolve_path(buf, size, line, "") < 0 ? NULL : buf;
+}
+
 /* A line of a playlist as its song's path, and that song's entry in the
    database in *idx, -1 for none (idx NULL: a whole path isn't looked up).
    The import's are whole already; one put in Playlists by hand may have
@@ -203,6 +222,7 @@ const char *lp_song_path(const char *line, const char *dir, bool m3u,
                          char *buf, size_t size, long *idx)
 {
     /* into buf, which resolving takes a copy of first */
+    const char *raw = line;
     if (m3u)
     {
         *iso_decode_ex((const unsigned char *)line, (unsigned char *)buf,
@@ -216,14 +236,6 @@ const char *lp_song_path(const char *line, const char *dir, bool m3u,
             *idx = tagcache_find_entry(line);
         return line;
     }
-    /* neither a separator nor a drive first: kept for the root, as the
-       folder's path is made over it in buf */
-    const char *after_drive;
-    char root[MAX_PATH];
-    const bool relative = line[0] != '/' && line[0] != '\\'
-                          && path_strip_drive(line, &after_drive, false) < 0;
-    if (relative)
-        strmemccpy(root, line, sizeof(root));
     const char *song = playlist_resolve_path(buf, size, line, dir) < 0
                        ? NULL : buf;
     if (song && !strncasecmp(buf, "/Volumes/", 9))
@@ -235,8 +247,8 @@ const char *lp_song_path(const char *line, const char *dir, bool m3u,
             song = NULL;
     }
     long entry = song ? tagcache_find_entry(song) : -1;
-    if (entry < 0 && relative
-        && playlist_resolve_path(root, sizeof(root), root, "") >= 0)
+    char root[MAX_PATH];
+    if (entry < 0 && root_path(raw, m3u, root, sizeof(root)))
     {
         const long at_root = tagcache_find_entry(root);
         if (at_root >= 0 && strlen(root) < size)
@@ -1202,6 +1214,23 @@ static bool playing_straight_from(const char *file)
            && !is_copy(name) && lp_same_file(name, file);
 }
 
+/* Where a sync moved a song the database hasn't, from at, into moved, and
+   on, if a later one moved it again before this: true if one did. at may
+   be moved: its hash is taken before it's written over */
+static bool moved_on(const char *at, char *moved, size_t size)
+{
+    bool did = false;
+    for (int hop = 0; hop < 4 && itunesdb_moved_to(itunesdb_path_hash(at),
+                                                   moved, size); hop++)
+    {
+        did = true;
+        at = moved;
+        if (tagcache_find_entry(moved) >= 0)
+            break;
+    }
+    return did;
+}
+
 /* A playlist made on the iPod as the library is now: a song Finder wrote
    again under another path, as the last sync's dbids tell, at its new path;
    one whose file is gone, deleted from the computer or by a sync, out. Those
@@ -1253,19 +1282,17 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
                                                 sizeof(resolved), &idx);
                 if (song && idx < 0)
                 {
-                    /* where a sync moved it, and on, if a later one moved it
-                       again before this */
-                    const char *at = song;
-                    for (int hop = 0; hop < 4 && itunesdb_moved_to(
-                             itunesdb_path_hash(at), moved, sizeof(moved)); hop++)
+                    replace = moved_on(song, moved, sizeof(moved));
+                    drop = !replace && gone(song);
+                    /* a relative line from the root too, as lp_song_path()
+                       takes it there: its path made in moved */
+                    if (!replace && !drop
+                        && root_path(line, m3u, moved, sizeof(moved)))
                     {
-                        replace = true;
-                        at = moved;
-                        if (tagcache_find_entry(moved) >= 0)
-                            break;
+                        drop = gone(moved);
+                        replace = !drop
+                                  && moved_on(moved, moved, sizeof(moved));
                     }
-                    if (!replace && gone(song))
-                        drop = true;
                 }
             }
             if ((drop || replace) && !changed)
