@@ -345,6 +345,20 @@ static bool mhod_decode(off_t pos, char *buf, size_t size, size_t most,
        past what was read */
     if (units > 0 && p[units * 2 - 1] >= 0xd8 && p[units * 2 - 1] < 0xdc)
         units--;
+    /* ASCII without a nil, as Finder's paths are: a byte a unit, as the
+       decoder would make them, and all of them taken (most < size) */
+    size_t ascii = 0;
+    while (ascii < units && !p[ascii * 2 + 1] && p[ascii * 2] - 1u < 0x7f)
+        ascii++;
+    if (ascii == units)
+    {
+        for (size_t i = 0; i < units; i++)
+            buf[i] = p[i * 2];
+        buf[units] = '\0';
+        if (whole)
+            *whole = units == all;
+        return true;
+    }
     char *end = (char *)utf16decode(p, (unsigned char *)buf, units, size - 1,
                                     true);
     *end = '\0';
