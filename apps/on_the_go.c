@@ -99,10 +99,8 @@ bool playlist_file_append_playlist(const char *target, const char *playlist)
 #ifdef HAVE_TAGCACHE
     char dir[MAX_PATH];
     const bool m3u = lp_playlist_dir(playlist, dir, sizeof(dir));
-    int fd = m3u ? open(playlist, O_RDONLY) : open_utf8(playlist, O_RDONLY);
-#else
-    int fd = open_utf8(playlist, O_RDONLY);
 #endif
+    int fd = open_utf8(playlist, O_RDONLY);
     if (fd < 0)
         return false;
     int otg = open(target, O_CREAT|O_WRONLY|O_APPEND, 0666);

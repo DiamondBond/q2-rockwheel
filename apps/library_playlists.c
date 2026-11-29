@@ -754,7 +754,7 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
         return -1;
     char dir[MAX_PATH];
     const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
-    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    const int fd = open_utf8(file, O_RDONLY);
     if (fd < 0)
         return -1;
     max = MIN(max, LP_MAX);
@@ -1240,7 +1240,7 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
 {
     char dir[MAX_PATH];
     const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
-    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    const int fd = open_utf8(file, O_RDONLY);
     if (fd < 0 || size < 2 * MAX_PATH)
     {
         if (fd >= 0)
@@ -2733,7 +2733,7 @@ int lp_insert_playlist(const char *file, int position, bool queue,
         return playlist_insert_playlist(NULL, file, position, queue);
     char dir[MAX_PATH];
     const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
-    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    const int fd = open_utf8(file, O_RDONLY);
     if (fd < 0)
         return -1;
     int result = -1;
@@ -2801,7 +2801,7 @@ static const char *make_copy(const char *file)
     char *out = in + in_size;
     const size_t out_size = room - in_size;
     const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
-    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    const int fd = open_utf8(file, O_RDONLY);
     if (fd < 0)
         return NULL;
     mkdir(LP_DIR);
@@ -3222,7 +3222,7 @@ static bool lp_remove(int song)
         return false;
     const size_t in_size = room / 2, out_size = room - in_size;
     char *in = lp.pool + lp.pool_used, *out = in + in_size;
-    const int fd = m3u ? open(lp.file, O_RDONLY) : open_utf8(lp.file, O_RDONLY);
+    const int fd = open_utf8(lp.file, O_RDONLY);
     if (fd < 0)
         return false;
     /* each write as the program's own, through out */
