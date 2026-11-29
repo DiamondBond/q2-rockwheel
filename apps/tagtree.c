@@ -1724,6 +1724,19 @@ static int compare(const void *p1, const void *p2)
     return compare_rows(p1, p2);
 }
 
+/* Songs by their titles' places as compare() orders them, each row's place
+   looked up once, not at each comparison: kept meanwhile in its
+   customaction, which each row of such a list has as
+   ONPLAY_NO_CUSTOMACTION and gets back after */
+static int compare_title_keys(const void *p1, const void *p2)
+{
+    const long a = ((const struct tagentry *)p1)->customaction;
+    const long b = ((const struct tagentry *)p2)->customaction;
+    if (sort_places_inverse)
+        return a < b ? 1 : a > b ? -1 : 0;
+    return a < b ? -1 : a > b;
+}
+
 /* an artist's albums by their years, the oldest first, those of a year by
    their dates (album_date_order()), then those without one, by name: the
    songs without an album last */
@@ -4865,13 +4878,26 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
 
         struct tagentry *entries = get_entries(c);
         newest_sums = counting.end;
-        qsort(&entries[c->special_entry_count],
-              current_entry_count - c->special_entry_count,
-              sizeof(struct tagentry),
+        int (*cmp)(const void *, const void *) =
               entries_years ? compare_years :
               shows_newest ? compare_newest :
-              c->currtable == TABLE_ALLSUBENTRIES_SORTED_BY_ALBUMS ? compare_with_albums : compare
-        );
+              c->currtable == TABLE_ALLSUBENTRIES_SORTED_BY_ALBUMS ? compare_with_albums : compare;
+        const int first = c->special_entry_count;
+        bool keyed = cmp == compare && sort_by_place
+                     && sort_places_tag == tag_title;
+        for (i = first; i < current_entry_count && keyed; i++)
+            keyed = entries[i].customaction == ONPLAY_NO_CUSTOMACTION;
+        if (keyed)
+        {
+            for (i = first; i < current_entry_count; i++)
+                entries[i].customaction =
+                    tagcache_sort_key(entries[i].extraseek, tag_title);
+            cmp = compare_title_keys;
+        }
+        qsort(&entries[first], current_entry_count - first,
+              sizeof(struct tagentry), cmp);
+        for (i = first; i < current_entry_count && keyed; i++)
+            entries[i].customaction = ONPLAY_NO_CUSTOMACTION;
     }
 
     /* Quick Scroll's letters, for rows of names in their order: sorted here,
