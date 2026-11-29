@@ -13326,3 +13326,31 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_MUSIC_PITCH
+  desc: in Settings > Playback, Now Playing's menu and over Now Playing's view of it: how fast and how high songs play, speed and pitch together, as a record turned faster or slower on a turntable. Short: its value, Normal or 85%, stands beside it on the row
+  user: core
+  <source>
+    *: "Pitch"
+  </source>
+  <dest>
+    *: "पिच"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_MUSIC_PITCH
+  desc: under Settings > Playback's rows while Pitch is selected: what it does, songs only (podcasts and audiobooks keep their own speeds)
+  user: core
+  <source>
+    *: "Songs play faster and higher, or slower and lower, as on a turntable."
+  </source>
+  <dest>
+    *: "गाने टर्नटेबल की तरह तेज़ और ऊँचे, या धीमे और नीचे बजते हैं।"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
