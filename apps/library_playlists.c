@@ -819,20 +819,11 @@ void lp_sort(struct lp_song *songs, int count, uint32_t sort)
     qsort(songs, count, sizeof(*songs), cmp_song);
 }
 
-/* a line into the block written, the block first if it's full: a line is
-   never split between two writes */
+/* a line into the block written, which goes to the disk as it fills */
 static void out_line(struct fw *out, const char *line, size_t n)
 {
-    if (out->used + n + 1 > out->size)
-        fw_flush(out);
-    if (n + 1 > out->size)
-    {
-        out->ok = false;
-        return;
-    }
-    memcpy(out->buf + out->used, line, n);
-    out->buf[out->used + n] = '\n';
-    out->used += n + 1;
+    fw_put(out, line, n);
+    fw_put(out, "\n", 1);
 }
 
 /* The songs of a file the database hasn't, as of a format it doesn't take,
@@ -898,7 +889,7 @@ static uint32_t keep_unmatched(const char *file, struct fw *out)
 #define LP_UNWRITTEN (LP_NO_LINE - 1)
 
 bool lp_write_file(const char *file, struct lp_song *songs, int count,
-                   struct lp_state *state)
+                   struct lp_state *state, void *buf, size_t size)
 {
     /* the import's only: written with its mark, a playlist made on the iPod
        would be taken for one and removed at the next sync */
@@ -911,11 +902,27 @@ bool lp_write_file(const char *file, struct lp_song *songs, int count,
     struct tagcache_search tcs;
     if (!tagcache_search(&tcs, tag_filename))
         return false;
-    char block[2048];
+    /* Whole blocks of 2 KB, the first with the head, each write starting
+       and ending at a sector's edge, as a write inside one costs the disk
+       several commands; word-aligned, for its DMA. The caller's block if it
+       holds more, else this one. */
+    uint32_t small[2048 / sizeof(uint32_t)];
+    char *block = (char *)small;
+    size_t block_size = sizeof(small);
+    if (buf)
+    {
+        char *b = (char *)ALIGN_UP((uintptr_t)buf, sizeof(uint32_t));
+        const size_t room = size > (size_t)(b - (char *)buf)
+                            ? size - (b - (char *)buf) : 0;
+        if (room >= 2 * sizeof(small))
+        {
+            block = b;
+            block_size = room - room % sizeof(small);
+        }
+    }
     struct fw out;
-    fw_open(&out, file, FW_KEEP, block, sizeof(block));
-    /* its head as the import writes it, which knows it as its own by that:
-       a write of its own */
+    fw_open(&out, file, FW_KEEP, block, block_size);
+    /* its head as the import writes it, which knows it as its own by that */
     char head[sizeof(ITUNESDB_PLAYLIST_HEAD ITUNESDB_PLAYLIST_MARK) + 32];
     int len = snprintf(head, sizeof(head), "%s%s\n", ITUNESDB_PLAYLIST_HEAD,
                        ITUNESDB_PLAYLIST_MARK);
@@ -923,7 +930,6 @@ bool lp_write_file(const char *file, struct lp_song *songs, int count,
         len += snprintf(head + len, sizeof(head) - len,
                         ITUNESDB_PLAYLIST_SORT "%lu\n", (unsigned long)sort);
     fw_put(&out, head, len);
-    fw_flush(&out);
     uint32_t written = 0;
     for (int i = 0; out.ok && i < count; i++)
     {
@@ -987,7 +993,9 @@ void lp_sync(const char *file)
     if (n < 0)
         return;
     splash(0, ID2P(LANG_WAIT));
-    if (lp_write_file(file, songs, n, &state))
+    /* through the buffer past the songs */
+    if (lp_write_file(file, songs, n, &state, songs + n,
+                      size - n * sizeof(*songs)))
         lp_index_write(file, songs, n, &state);
 }
 
@@ -1283,9 +1291,10 @@ static int index_make(const char *file, struct lp_song *songs, int max,
         rewrite = false;
     }
     lp_sort(songs, n, state.sort);
+    /* through the block it was read with, free again */
     if (rewrite && !lp_in_file_order(songs, n, &state)
         && !playing_from(file))
-        lp_write_file(file, songs, n, &state);
+        lp_write_file(file, songs, n, &state, buf, size);
     lp_index_write(file, songs, n, &state);
     return n;
 }
@@ -2918,7 +2927,7 @@ static bool NO_INLINE lp_play(int song)
         /* the music from it plays on meanwhile: its file, open, is kept
            until it closes */
         splash(0, ID2P(LANG_WAIT));
-        if (!lp_write_file(lp.file, lp.songs, lp.total, &lp.state))
+        if (!lp_write_file(lp.file, lp.songs, lp.total, &lp.state, NULL, 0))
             return false;
         lp_index_write(lp.file, lp.songs, lp.total, &lp.state);
         if (lp.songs[song].line == LP_NO_LINE)

@@ -616,9 +616,15 @@ static void run_rules(char *buf, size_t size, const char *only, bool files,
             lp_sort(sp.songs, n, state.sort);
             if (fresh || songs_hash(n) != before || (files && state.pending))
             {
+                /* through the limit's list, free until the next one's
+                   choice, or the block if that's larger */
+                const size_t chosen = sp.max * sizeof(*sp.chosen);
                 if (files && !lp_in_file_order(sp.songs, n, &state)
                     && !lp_same_file(file, playing))
-                    lp_write_file(file, sp.songs, n, &state);
+                    lp_write_file(file, sp.songs, n, &state,
+                                  chosen > sp.in_size ? (void *)sp.chosen
+                                                      : (void *)sp.in,
+                                  MAX(chosen, sp.in_size));
                 right = lp_index_write(file, sp.songs, n, &state);
             }
         }

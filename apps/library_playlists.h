@@ -85,9 +85,10 @@ void lp_sort(struct lp_song *songs, int count, uint32_t sort);
    the database hasn't */
 bool lp_in_file_order(const struct lp_song *songs, int count,
                       const struct lp_state *state);
-/* its file written from them, as they're listed, and their lines in it */
+/* its file written from them, as they're listed, and their lines in it;
+   through buf if it holds more than the 2 KB of its own (NULL if none) */
 bool lp_write_file(const char *file, struct lp_song *songs, int count,
-                   struct lp_state *state);
+                   struct lp_state *state, void *buf, size_t size);
 /* the import's, as it writes one again: its index no longer of it */
 void lp_index_forget(const char *file);
 /* before its file is read for its songs on a screen of the user's: written
