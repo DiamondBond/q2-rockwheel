@@ -1353,6 +1353,20 @@ static int brightness_strip(action_last_t *last, action_cur_t *cur, int held)
 #endif
 
 
+#ifdef HAVE_WHEEL_ACCELERATION
+/* a screen whose wheel is the volume's too, as Volume Limit's */
+static bool wheel_fine_asked = false;
+#endif
+
+void action_wheel_fine(bool fine)
+{
+#ifdef HAVE_WHEEL_ACCELERATION
+    wheel_fine_asked = fine;
+#else
+    (void)fine;
+#endif
+}
+
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
     send_event(GUI_EVENT_ACTIONUPDATE, NULL);
@@ -1381,7 +1395,7 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
                        || (fine_context == CONTEXT_FM
                            && radio_get_view() == RADIO_VIEW_RDS)
 #endif
-                      ) && !plugin_is_running());
+                       || wheel_fine_asked) && !plugin_is_running());
 #endif
 
     if (dark_return_due(cur->context))

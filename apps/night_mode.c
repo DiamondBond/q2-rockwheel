@@ -130,7 +130,10 @@ static void night_settings_on(void)
     {
         s->night_changed |= NIGHT_CHANGED_LIMIT;
         s->night_old_limit = s->volume_limit;
+        s->night_old_limit_step = s->volume_limit_step;
         s->night_old_volume = global_status.volume;
+        /* the step kept is no longer its volume, if this one is lower: the
+           limit is at the night's step meanwhile (volume_limit_step()) */
         s->volume_limit = MIN(s->volume_limit, s->night_volume);
     }
 }
@@ -158,6 +161,7 @@ static void night_settings_off(bool by_schedule)
     {
         const int limit = s->volume_limit;
         s->volume_limit = s->night_old_limit;
+        s->volume_limit_step = s->night_old_limit_step;
         if (global_status.volume == limit && s->night_old_volume > limit
             && !(by_schedule && (audio_status() & AUDIO_STATUS_PLAY)))
             global_status.volume = MIN(s->night_old_volume, s->volume_limit);

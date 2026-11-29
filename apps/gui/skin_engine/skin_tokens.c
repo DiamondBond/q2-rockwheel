@@ -1937,9 +1937,9 @@ const char *get_token_value(struct gui_wps *gwps,
                iPod, whatever the skin */
             if (!global_settings.volume_number)
                 return NULL;
-            /* as much of the bar as it fills, rounded, or a step of the limit's
-               as the limit says it, so that the volume at a limit of 80% says 80%;
-               then the limit, if one is set */
+            /* as much of the bar as it fills, rounded, or a step of the table's
+               (volume_steps) as its percentage, so that a volume of 80% there
+               says 80%; then the limit, if one is set */
             long percent = -1;
 #ifdef HAVE_PERCEPTUAL_VOLUME
             /* by the volume's step of the bar's even ones, a step of the
@@ -1965,12 +1965,11 @@ const char *get_token_value(struct gui_wps *gwps,
                level beside the name */
             const char *name = token->value.i == 1 ? "" : (const char *)str(LANG_VOLUME);
             const char *colon = token->value.i == 1 ? "" : token->value.i == 2 ? " " : ": ";
-            if (global_settings.volume_limit < sound_max(SOUND_VOLUME))
+            if (volume_limit_step() < VOLUME_LIMIT_NONE)
             {
                 char limit[16];
                 snprintf(buf, buf_size, "%s%s%ld/%s", name, colon, percent,
-                         format_volume_step(limit, sizeof(limit),
-                                            global_settings.volume_limit));
+                         format_volume_limit(limit, sizeof(limit)));
             }
             else
                 snprintf(buf, buf_size, "%s%s%ld%%", name, colon, percent);

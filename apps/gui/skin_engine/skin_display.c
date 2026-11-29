@@ -3395,8 +3395,7 @@ void draw_volume_lock(struct gui_wps *gwps, const struct volume_lock *vl)
 {
     if (!vl)
         return;
-    const bool locked = global_settings.volume_limit < sound_max(SOUND_VOLUME)
-                        && global_status.volume >= global_settings.volume_limit;
+    const bool locked = volume_at_limit();
     struct gui_img *img = SKINOFFSETTOPTR(get_skin_buffer(gwps->data),
                                           locked ? vl->lock : vl->speaker);
     gwps->display->clear_viewport();

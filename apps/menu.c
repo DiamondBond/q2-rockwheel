@@ -333,7 +333,7 @@ static const char *setting_value(const struct settings_list *setting,
     if (HASFLAG(setting, F_BOOL_SETTING))
         return str(*(bool *)setting->setting ? LANG_ON : LANG_OFF);
     if (HASFLAG(setting, F_CUSTOM_SETTING)) /* the volume limit */
-        return format_volume_step(buffer, buffer_len, *(int *)setting->setting);
+        return format_volume_limit(buffer, buffer_len);
     return option_get_valuestring(setting, buffer, buffer_len,
                                   option_value_as_int(setting));
 }

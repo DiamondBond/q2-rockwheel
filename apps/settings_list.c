@@ -1234,9 +1234,9 @@ static void start_in_callback(int var)
         open_plugin_browse(ID2P(LANG_START_SCREEN));
 }
 
-/* The volume as the iPod's settings show it, by the share of the volume bar it fills
-   rather than in dB: Off at the top, then 95% down to 5% in steps of 5, each a whole
-   dB of the bar's curve on the codec's scale. The wheel's steps between these are
+/* Night Mode's volume, by the share of the volume bar it fills rather than in dB, as
+   Volume Limit's was before its steps of 1%: Off at the top, then 95% down to 5% in
+   steps of 5, each a whole dB of the bar's curve on the codec's scale. The wheel's steps between these are
    the curve's own (volume_of_step() in misc.c): a value off the curve made a step up
    quieter. NIGHT_VOLUME_DEFAULT is the 60% one */
 #ifdef HAVE_WM8975
@@ -1257,28 +1257,42 @@ const int volume_steps[VOLUME_STEPS] = {
 #define NIGHT_VOLUME_DEFAULT -13
 #endif
 
-/* volume limiter */
+/* Volume limiter: "volume limit: -8,73", its volume in dB and its step of the
+   volume bar (volume_limit_step), which several steps' volume is near the top.
+   A firmware before them reads the dB */
 static void volume_limit_load_from_cfg(void* var, char*value)
 {
-    /* one saved in dB of its own, or over the top, is the step nearest it */
-    *(int*)var = volume_step_nearest(atoi(value));
+    const int volume = atoi(value);
+    const char *comma = strchr(value, ',');
+    const int step = comma ? atoi(comma + 1) : 0;
+    if (step > 0 && step < VOLUME_LIMIT_NONE && volume_limit_volume(step) == volume)
+    {
+        *(int*)var = volume;
+        global_settings.volume_limit_step = step;
+        return;
+    }
+    /* a dB alone, as written before, of its own or over the top: the table's
+       step nearest it, whose percentage is the step then */
+    *(int*)var = volume_step_nearest(volume);
+    global_settings.volume_limit_step = VOLUME_LIMIT_NONE; /* none of its own */
+    global_settings.volume_limit_step = volume_limit_step();
 }
 static char* volume_limit_write_to_cfg(void* setting, char*buf, int buf_len)
 {
-    int current = *(int*)setting;
-    itoa_buf(buf, buf_len, current);
+    snprintf(buf, buf_len, "%d,%d", *(int*)setting, volume_limit_step());
     return buf;
 }
 static bool volume_limit_is_changed(void* setting, void* defaultval)
 {
+    (void)setting;
     (void)defaultval;
-    int current = *(int*)setting;
-    return (current != sound_max(SOUND_VOLUME));
+    return volume_limit_step() != VOLUME_LIMIT_NONE;
 }
 static void volume_limit_set_default(void* setting, void* defaultval)
 {
     (void)defaultval;
     *(int*)setting = sound_max(SOUND_VOLUME);
+    global_settings.volume_limit_step = VOLUME_LIMIT_NONE;
 }
 
 #if defined(HAVE_EROS_QN_CODEC)
@@ -1880,6 +1894,8 @@ const struct settings_list settings[] = {
                 -90, 6, 1, NULL, NULL, NULL),
     INT_SETTING(F_BANFROMQS, night_old_volume, LANG_NIGHT_MODE, 0, "night old volume", UNIT_DB,
                 -90, 6, 1, NULL, NULL, NULL),
+    INT_SETTING(F_BANFROMQS, night_old_limit_step, LANG_NIGHT_MODE, VOLUME_LIMIT_NONE,
+                "night old limit step", UNIT_INT, 1, VOLUME_LIMIT_NONE, 1, NULL, NULL, NULL),
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
     CHOICE_SETTING(0, cover_colours, LANG_COVER_COLOURS, 0, "cover colours",
                    "off,on,screen,fill", cover_palette_set_mode, 4, ID2P(LANG_OFF),

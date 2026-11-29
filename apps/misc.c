@@ -1543,16 +1543,78 @@ int volume_step_nearest(int vol)
     return volume_steps[nearest];
 }
 
-const char *format_volume_step(char *buf, size_t buf_sz, int vol)
+/* the table's percentage nearest vol, 100 for its top */
+static int volume_table_percent(int vol)
 {
     const int step = volume_step_nearest(vol);
     int i = 0;
     while (volume_steps[i] != step)
         i++;
-    if (i == 0)
+    return 100 - 5 * i;
+}
+
+const char *format_volume_step(char *buf, size_t buf_sz, int vol)
+{
+    const int percent = volume_table_percent(vol);
+    if (percent == 100)
         return str(LANG_OFF);
-    snprintf(buf, buf_sz, "%d%%", 100 - 5 * i);
+    snprintf(buf, buf_sz, "%d%%", percent);
     return buf;
+}
+
+int volume_limit_volume(int step)
+{
+    if (step >= VOLUME_LIMIT_NONE)
+        return sound_max(SOUND_VOLUME);
+    step = MAX(step, 1);
+#ifdef HAVE_PERCEPTUAL_VOLUME
+    return volume_of_step(step, VOLUME_LIMIT_NONE);
+#else
+    return volume_steps[MIN((100 - step + 2) / 5, VOLUME_STEPS - 1)];
+#endif
+}
+
+int volume_limit_step(void)
+{
+    const int limit = global_settings.volume_limit;
+    const int step = global_settings.volume_limit_step;
+    /* checked against its volume: one set without it, as Night Mode lowers
+       the limit, is that volume's */
+    if (step > 0 && step < VOLUME_LIMIT_NONE && volume_limit_volume(step) == limit)
+        return step;
+    return limit >= sound_max(SOUND_VOLUME) ? VOLUME_LIMIT_NONE
+                                             : volume_table_percent(limit);
+}
+
+void volume_limit_set(int step)
+{
+    step = MAX(1, MIN(step, VOLUME_LIMIT_NONE));
+    global_settings.volume_limit_step = step;
+    global_settings.volume_limit = volume_limit_volume(step);
+}
+
+const char *format_volume_limit(char *buf, size_t buf_sz)
+{
+    const int step = volume_limit_step();
+    if (step >= VOLUME_LIMIT_NONE)
+        return str(LANG_OFF);
+    snprintf(buf, buf_sz, "%d%%", step);
+    return buf;
+}
+
+bool volume_at_limit(void)
+{
+    if (volume_limit_step() >= VOLUME_LIMIT_NONE)
+        return false;
+#ifdef HAVE_PERCEPTUAL_VOLUME
+    /* by the step: the steps under it with the same volume aren't at it */
+    if (global_settings.volume_adjust_mode == VOLUME_ADJUST_PERCEPTUAL)
+    {
+        int count;
+        return volume_get_step(&count) >= volume_top_step(count);
+    }
+#endif
+    return global_status.volume >= global_settings.volume_limit;
 }
 
 /* format a sound value as "-1.05 dB", or "1.05 dB": no space in front, as the
@@ -2544,7 +2606,7 @@ long from_normalized_volume(long norm, long min_vol, long max_vol, long max_norm
 #ifdef HAVE_PERCEPTUAL_VOLUME
 /* The volume by even steps of the bar, as its percentages say it, the wheel's
    one a step: each step's volume the volume step nearest its place on the
-   bar's curve, as the limit's (volume_steps), the codec having none between,
+   bar's curve, as the table's (volume_steps), the codec having none between,
    so that steps next to each other can have the same, at the top. The steps
    of a table of those rounded down, the same ones left out, went by 1, 3 and
    4% of the bar, and the bar by fits. A step stays as long as the volume is
@@ -2558,8 +2620,9 @@ static int volume_of_step(int step, int count)
         return min;
     if (step >= count)
         return max;
-    /* at a step of the limit's, the volume its table has: on the Video the
-       curve's fixed point is a dB under it at 10%, which the wheel didn't reach */
+    /* at a step of the table's (volume_steps, Night Mode's), the volume it
+       has: on the Video the curve's fixed point is a dB under it at 10%,
+       which the wheel didn't reach */
     if ((step * 100) % (count * 5) == 0)
     {
         const int i = (100 - step * 100 / count) / 5;
@@ -2572,16 +2635,12 @@ static int volume_of_step(int step, int count)
     return MAX(min, MIN(vol, max));
 }
 
-/* the limit's step: its percentage's, as steps of the same volume as the
-   limit's above it went past it, 91% with a limit of 90; or the top */
+/* the limit's step of the bar, its percentage's, as steps of the same volume
+   as the limit's above it would go past it, 74% with a limit of 73; or the
+   top */
 static int volume_top_step(int count)
 {
-    for (int i = 0; i < VOLUME_STEPS; i++)
-    {
-        if (volume_steps[i] == global_settings.volume_limit)
-            return (100 - 5 * i) * count / 100;
-    }
-    return count;
+    return volume_limit_step() * count / VOLUME_LIMIT_NONE;
 }
 
 int volume_get_step(int *count)
@@ -2598,7 +2657,17 @@ int volume_get_step(int *count)
         return volume_step;
     }
 
-    /* a volume of the limit's table is at its percentage, as it was left: by
+    /* the limit's volume is at its step, as it was left at it: the steps
+       under it with the same volume aren't at the limit (volume_at_limit()) */
+    if (top < n && global_status.volume == global_settings.volume_limit)
+    {
+        volume_step = top;
+        volume_step_count = n;
+        volume_step_volume = global_status.volume;
+        return top;
+    }
+
+    /* a volume of the table's is at its percentage, as it was left: by
        the curve alone, 80% came back as 79% after a start */
     for (int i = 0; i < VOLUME_STEPS; i++)
     {

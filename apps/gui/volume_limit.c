@@ -44,9 +44,10 @@
 /* Settings > Volume Limit as a stock 5G has it (the 2.2.0 mockups' sheet 5
    v2): bold text in the middle of the upper half, Now Playing's volume bar
    in its own row, filled to the volume, and a triangle under it at the
-   limit. The wheel moves the triangle a step of the limit's (volume_steps,
-   5% of the bar each) at a time, Play plays or pauses to listen, Select sets
-   it, Menu leaves it as it was. The right end is no limit: there is no Off.
+   limit. The wheel moves the triangle by the bar's own steps, 1% each, as it
+   moves the volume in Now Playing, Play plays or pauses to listen, Select
+   sets it, Menu leaves it as it was. The right end is no limit: there is no
+   Off.
    No combination lock. The setting changes only as Select keeps it: until
    then a limit moved to is heard as the codec's ceiling
    (sound_set_volume_ceiling()), which every volume set meanwhile goes under,
@@ -95,9 +96,11 @@ struct row {
 };
 
 static struct viewport vp;
-static int limit;        /* the triangle's place, volume_steps[]'s index */
+static int limit;        /* the triangle's place, a step of the limit's: 1 to
+                            VOLUME_LIMIT_NONE, the right end (misc.h) */
 static bool moved;       /* the triangle moved since the screen opened */
-static int seen_limit;   /* the setting as last seen, which Night Mode may change */
+static int seen_limit;   /* the setting's step as last seen, which Night Mode
+                            may change */
 static int seen_volume;  /* the volume as last drawn */
 
 static bool classic(void)
@@ -177,10 +180,10 @@ static void draw_row(struct row *r)
     const unsigned fg = display->get_foreground();
     display->set_drawmode(DRMODE_SOLID);
 
-    /* filled to the volume heard: under a ceiling, to the triangle */
+    /* filled to the volume heard: under a ceiling, to the triangle at the
+       most, also from a step above it of the same volume */
     seen_volume = global_status.volume;
-    const int share = moved && global_status.volume > volume_steps[limit]
-                      ? (100 - 5 * limit) * 10 : skin_volume_share();
+    const int share = MIN(skin_volume_share(), limit * 10);
     const int fill = (share * r->width + 500) / 1000;
     if (r->plain || !skin_volume_bar_draw(r->x, r->y, r->width, r->rows, fill))
     {
@@ -198,8 +201,7 @@ static void draw_row(struct row *r)
     }
 
     /* pointing up at the limit, the right end with none */
-    const int percent = 100 - 5 * limit;
-    const int cx = r->x + (percent * (r->width - 1) + 50) / 100;
+    const int cx = r->x + (limit * (r->width - 1) + 50) / 100;
     const int top = r->y + MIN(r->rows, BODY_ROWS) + 1;
     display->set_foreground(triangle_colour(r));
     for (int i = 0; i < (r->triangle + 1) / 2; i++)
@@ -300,13 +302,13 @@ static void draw(void)
     display->set_viewport(last);
 }
 
-/* The limit at volume_steps[index], heard at once as the codec's ceiling:
-   a lower limit as it is chosen, and a higher one brings the volume back up
-   to its user's at the most, never past it, which the setting caps still */
-static void preview(int index)
+/* The limit at a step, heard at once as the codec's ceiling: a lower limit
+   as it is chosen, and a higher one brings the volume back up to its user's
+   at the most, never past it, which the setting caps still */
+static void preview(int step)
 {
-    limit = index;
-    sound_set_volume_ceiling(volume_steps[index]);
+    limit = step;
+    sound_set_volume_ceiling(volume_limit_volume(step));
 }
 
 /* the wheel's click, as a list's: none for a step past either end */
@@ -317,44 +319,44 @@ static bool click(int action, void *data)
     {
         case ACTION_STD_NEXT:
         case ACTION_STD_NEXTREPEAT:
-            return limit > 0;
+            return limit < VOLUME_LIMIT_NONE;
         case ACTION_STD_PREV:
         case ACTION_STD_PREVREPEAT:
-            return limit < VOLUME_STEPS - 1;
+            return limit > 1;
         default:
             return true;
     }
 }
 
-/* a step of the wheel, up or down: false if it was at the end already */
+/* the wheel's steps, up or down: false if it was at the end already */
 static bool step(int steps)
 {
-    const int index = MAX(MIN(limit - steps, VOLUME_STEPS - 1), 0);
-    if (index == limit)
+    const int to = MAX(MIN(limit + steps, VOLUME_LIMIT_NONE), 1);
+    if (to == limit)
         return false;
     moved = true;
-    preview(index);
+    preview(to);
     return true;
 }
 
-static int index_of(int volume)
+/* the wheel's steps as Now Playing's volume takes them: its fine ones, six at
+   most, those the screen was too busy for included; a button's one */
+static int wheel_steps(void)
 {
-    const int nearest = volume_step_nearest(volume);
-    for (int i = 0; i < VOLUME_STEPS; i++)
-    {
-        if (volume_steps[i] == nearest)
-            return i;
-    }
-    return 0;
+#ifdef HAVE_WHEEL_ACCELERATION
+    const unsigned int data = get_action_data();
+    if (wheel_data_is_wheel(data))
+        return MIN(wheel_event_steps(data), 6);
+#endif
+    return 1;
 }
 
 void volume_limit_screen(void)
 {
-    /* a limit of a dB off the table, as an old config.cfg may have, at its
-       step, which it is once one is set here */
-    limit = index_of(global_settings.volume_limit);
-    seen_limit = global_settings.volume_limit;
+    limit = seen_limit = volume_limit_step();
     moved = false;
+    /* the wheel's steps half as far, as in Now Playing */
+    action_wheel_fine(true);
 
     const bool was_wide = menu_wide();
     if (!was_wide)
@@ -390,11 +392,11 @@ void volume_limit_screen(void)
         {
             case ACTION_STD_NEXT:
             case ACTION_STD_NEXTREPEAT:
-                dirty |= step(wheel_event_steps(get_action_data()));
+                dirty |= step(wheel_steps());
                 break;
             case ACTION_STD_PREV:
             case ACTION_STD_PREVREPEAT:
-                dirty |= step(-wheel_event_steps(get_action_data()));
+                dirty |= step(-wheel_steps());
                 break;
             case ACTION_STD_OK:
                 set = done = true;
@@ -420,11 +422,11 @@ void volume_limit_screen(void)
             case ACTION_NONE:
                 /* the limit set meanwhile by Night Mode starting or ending:
                    the triangle at it, if it wasn't moved */
-                if (global_settings.volume_limit != seen_limit)
+                if (volume_limit_step() != seen_limit)
                 {
-                    seen_limit = global_settings.volume_limit;
+                    seen_limit = volume_limit_step();
                     if (!moved)
-                        limit = index_of(seen_limit);
+                        limit = seen_limit;
                     dirty = true;
                 }
                 /* the volume set meanwhile, as by a remote's buttons: the
@@ -441,13 +443,14 @@ void volume_limit_screen(void)
     /* kept, a limit moved to: one not moved is the setting as it is now.
        The volume set again under it before the ceiling goes, so that a
        lower one is never left for a moment */
-    if (set && moved && volume_steps[limit] != global_settings.volume_limit)
+    if (set && moved && limit != volume_limit_step())
     {
-        global_settings.volume_limit = volume_steps[limit];
+        volume_limit_set(limit);
         settings_save();
         setvol();
     }
     sound_set_volume_ceiling(SOUND_VOLUME_NO_CEILING);
+    action_wheel_fine(false);
     viewportmanager_theme_undo(SCREEN_MAIN, false);
     pop_current_activity();
     if (!was_wide)

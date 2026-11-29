@@ -345,14 +345,31 @@ enum current_activity get_current_activity(void);
  */
 void format_sound_value(char *buf, size_t buf_sz, int snd, int val);
 
-/* The volume by the share of the volume bar, as the iPod's settings show it: Off
-   (the top), then 95% to 5% in steps of 5 (settings_list.c) */
+/* Night Mode's volume by the share of the volume bar: Off (the top), then 95% to
+   5% in steps of 5 (settings_list.c) */
 #define VOLUME_STEPS 20
 extern const int volume_steps[VOLUME_STEPS];
 /* the step nearest vol, in dB */
 int volume_step_nearest(int vol);
 /* "80%", or Off for the top */
 const char *format_volume_step(char *buf, size_t buf_sz, int vol);
+
+/* Volume Limit by the volume bar's own steps, a percent each: 1 to 99, and
+   none at VOLUME_LIMIT_NONE, the right end (global_settings.volume_limit_step,
+   its volume in volume_limit). Night Mode's volume keeps the table above */
+#define VOLUME_LIMIT_NONE 100
+/* a step's volume, in dB: the bar's at it, as the limit caps it */
+int volume_limit_volume(int step);
+/* the limit's step: the one chosen while the limit is its volume; else, as
+   Night Mode's or a config.cfg's dB alone, the table's step nearest it */
+int volume_limit_step(void);
+/* the limit at a step, and its volume */
+void volume_limit_set(int step);
+/* "73%", or Off */
+const char *format_volume_limit(char *buf, size_t buf_sz);
+/* the volume up at its limit, at the limit's step of the bar: Now Playing's
+   lock */
+bool volume_at_limit(void);
 
 /* Set skin_token parameter to true to format a sound value for
  * display in themes, like:   "-1.05"       (negative values)

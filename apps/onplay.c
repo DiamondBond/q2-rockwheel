@@ -1607,7 +1607,7 @@ static char *volume_limit_item_name(int selected_item, void *data,
     (void)selected_item; (void)data;
     char value[16];
     snprintf(buffer, buffer_len, "%s\t%s", str(LANG_VOLUME_LIMIT),
-             format_volume_step(value, sizeof(value), global_settings.volume_limit));
+             format_volume_limit(value, sizeof(value)));
     return buffer;
 }
 
