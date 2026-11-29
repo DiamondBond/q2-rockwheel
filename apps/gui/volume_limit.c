@@ -46,11 +46,13 @@
 
 /* Settings > Volume Limit as a stock 5G has it (the 2.2.0 mockups' sheet 5
    v2): bold text in the middle of the upper half, Now Playing's volume bar
-   in its own row, filled to the volume, and a triangle under it at the
-   limit. The wheel moves the triangle by the bar's own steps, 1% each, as it
-   moves the volume in Now Playing, Play plays or pauses to listen, Select
-   sets it, Menu leaves it as it was. The right end is no limit: there is no
-   Off.
+   in its own row, filled to the volume, and a triangle under it, the limit
+   to be. It opens at the volume, not at the limit in force, which the
+   screen doesn't show (Settings' row does), so that the first step is heard
+   a step from the volume, never a jump. The wheel moves the triangle by the
+   bar's own steps, 1% each, as it moves the volume in Now Playing, Play
+   plays or pauses to listen, Select sets it, Menu leaves it as it was. The
+   right end is no limit: there is no Off.
    No combination lock. From the wheel's first step the music is heard at the
    triangle's volume, up and down, so that a limit is heard before it is set,
    as a stock iPod lets one listen while choosing; until then nothing changes.
@@ -95,8 +97,6 @@ static struct viewport vp;
 static int limit;        /* the triangle's place, a step of the limit's: 1 to
                             VOLUME_LIMIT_NONE, the right end (misc.h) */
 static bool moved;       /* the triangle moved since the screen opened */
-static int seen_limit;   /* the setting's step as last seen, which Night Mode
-                            may change */
 static int seen_volume;  /* the volume as last drawn */
 
 static bool classic(void)
@@ -192,10 +192,9 @@ static void draw_row(struct volume_limit_row *r)
     display->set_drawmode(DRMODE_SOLID);
 
     /* filled to the volume heard: the triangle's, once the wheel moved it;
-       before, the volume, to the triangle at the most, also from a step above
-       it of the same volume */
+       before, the volume, which the triangle is at */
     seen_volume = global_status.volume;
-    const int share = moved ? limit * 10 : MIN(skin_volume_share(), limit * 10);
+    const int share = moved ? limit * 10 : skin_volume_share();
     volume_limit_bar(r, (share * r->width + 500) / 1000);
     for (int i = 0; i < 2; i++)
     {
@@ -350,6 +349,19 @@ static bool step(int steps)
     return true;
 }
 
+/* the volume's step of the bar, the triangle's place before the wheel moves
+   it: 1% at the least, as the lowest limit */
+static int volume_place(void)
+{
+#ifdef HAVE_PERCEPTUAL_VOLUME
+    int count;
+    const int step = volume_get_step(&count);
+    return MAX(step * VOLUME_LIMIT_NONE / MAX(count, 1), 1);
+#else
+    return volume_limit_step(); /* no bar's steps to place it by */
+#endif
+}
+
 /* the wheel's steps as Now Playing's volume takes them: its fine ones, six at
    most, those the screen was too busy for included; a button's one */
 static int wheel_steps(void)
@@ -364,7 +376,7 @@ static int wheel_steps(void)
 
 void volume_limit_screen(void)
 {
-    limit = seen_limit = volume_limit_step();
+    limit = volume_place();
     moved = false;
     /* the wheel's steps half as far, as in Now Playing */
     action_wheel_fine(true);
@@ -445,19 +457,15 @@ void volume_limit_screen(void)
                     break;
                 }
 #endif
-                /* the limit set meanwhile by Night Mode starting or ending:
-                   the triangle at it, if it wasn't moved */
-                if (volume_limit_step() != seen_limit)
+                /* the volume set meanwhile, as by Night Mode or an accessory:
+                   the fill showing it, and the triangle at it if it wasn't
+                   moved */
+                if (global_status.volume != seen_volume)
                 {
-                    seen_limit = volume_limit_step();
                     if (!moved)
-                        limit = seen_limit;
+                        limit = volume_place();
                     dirty = true;
                 }
-                /* the volume set meanwhile, as by a remote's buttons: the
-                   fill showing it */
-                if (global_status.volume != seen_volume)
-                    dirty = true;
                 break;
             default:
                 done = default_event_handler(action) == SYS_USB_CONNECTED;
