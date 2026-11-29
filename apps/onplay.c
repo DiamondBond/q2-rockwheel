@@ -1703,8 +1703,8 @@ static char *brightness_item_name(int selected_item, void *data,
                                   char *buffer, size_t buffer_len)
 {
     (void)selected_item; (void)data;
-    snprintf(buffer, buffer_len, "%s\t%d", str(LANG_BRIGHTNESS),
-             global_settings.brightness);
+    snprintf(buffer, buffer_len, "%s\t%d%%", str(LANG_BRIGHTNESS),
+             brightness_percent(global_settings.brightness));
     return buffer;
 }
 

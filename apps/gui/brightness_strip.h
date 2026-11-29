@@ -63,6 +63,13 @@ bool brightness_strip_due(bool wps);
 bool brightness_slider_screen(void);
 /* while it shows: Select and Menu together don't open the strip over it */
 bool brightness_slider_shows(void);
+
+/* A brightness as its rows show it, the setting's value being the level: a
+   percent of MAX_BRIGHTNESS_SETTING, rounded, the least 3% on either iPod */
+static inline int brightness_percent(int level)
+{
+    return (level * 100 + MAX_BRIGHTNESS_SETTING / 2) / MAX_BRIGHTNESS_SETTING;
+}
 #endif
 
 #endif /* _BRIGHTNESS_STRIP_H_ */

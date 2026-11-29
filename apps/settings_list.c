@@ -91,6 +91,7 @@
 #include "skin_engine/menu_cover.h"
 #include "night_mode.h"
 #include "scrobbler.h"
+#include "brightness_strip.h"
 
 #define UNUSED {.RESERVED=NULL}
 #define INT(a) {.int_ = a}
@@ -636,6 +637,24 @@ static const char* formatter_volume_step(char *buffer, size_t buffer_size,
     (void)unit;
     return format_volume_step(buffer, buffer_size, val);
 }
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+/* a brightness level as a percent (brightness_percent()), written as Volume
+   Limit's; config.cfg keeps the level */
+static const char* formatter_brightness(char *buffer, size_t buffer_size,
+                                        int val, const char *unit)
+{
+    (void)unit;
+    snprintf(buffer, buffer_size, "%d%%", brightness_percent(val));
+    return buffer;
+}
+
+static int32_t getlang_brightness(int value, int unit)
+{
+    (void)unit;
+    return TALK_ID(brightness_percent(value), UNIT_PERCENT);
+}
+#endif
 
 #ifdef HAVE_BACKLIGHT
 /* The stock iPod's Backlight Timer: Off, a few seconds, and Always last. Only "off"
@@ -1842,7 +1861,8 @@ const struct settings_list settings[] = {
     INT_SETTING(F_NO_WRAP, brightness, LANG_BRIGHTNESS,
                 DEFAULT_BRIGHTNESS_SETTING, "brightness",UNIT_INT,
                 MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING, 1,
-                NULL, NULL, backlight_set_brightness),
+                formatter_brightness, getlang_brightness,
+                backlight_set_brightness),
     /* Select and Menu together: the brightness strip (brightness_strip.h) */
     OFFON_SETTING(0, brightness_shortcut, LANG_BRIGHTNESS_SHORTCUT, false,
                   "brightness shortcut", NULL),
@@ -1857,7 +1877,8 @@ const struct settings_list settings[] = {
     OFFON_SETTING(0, night_dim, LANG_NIGHT_DIM, true, "night dim", night_action_changed),
     INT_SETTING(F_NO_WRAP, night_brightness, LANG_BRIGHTNESS, 8, "night brightness", UNIT_INT,
                 MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING, 1,
-                NULL, NULL, night_brightness_changed),
+                formatter_brightness, getlang_brightness,
+                night_brightness_changed),
 #endif
 #ifdef HAVE_LCD_TINT
     /* from its list in Night Mode's menu, the row that alone shows it */
