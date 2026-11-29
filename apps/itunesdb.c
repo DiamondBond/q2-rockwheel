@@ -975,11 +975,18 @@ static uint32_t old_digest(uint64_t hash)
    disc numbers. Never 0. A change it can't see, as one past a string's
    first 1024 bytes, is past what a record takes too. */
 static uint32_t track_digest(const off_t *tags_at, uint32_t tracknum,
-                             uint32_t discnum)
+                             uint32_t discnum, const uint32_t *hashed)
 {
     uint32_t words[META_STRINGS + 2];
     for (int k = 0; k < META_STRINGS; k++)
-        words[k] = tags_at[k] ? mhod_hash(tags_at[k]) : 0;
+    {
+        /* the album's, the artist's and the album artist's as read_track()
+           hashed them, of the same mhods */
+        if (k == META_ALBUM || k == META_ARTIST || k == META_ALBUMARTIST)
+            words[k] = hashed[k];
+        else
+            words[k] = tags_at[k] ? mhod_hash(tags_at[k]) : 0;
+    }
     words[META_STRINGS] = MIN(tracknum, 0xffff);
     words[META_STRINGS + 1] = MIN(discnum, 0xffff);
     /* FNV-1a over their bytes */
@@ -1664,7 +1671,13 @@ static off_t read_track(off_t pos, off_t end, struct track *track)
     if (track->st.hash)
     {
         if (meta.digesting)
-            track->digest = track_digest(tags_at, tracknum, discnum);
+        {
+            uint32_t hashed[META_STRINGS];
+            hashed[META_ALBUM] = album;
+            hashed[META_ARTIST] = artist;
+            hashed[META_ALBUMARTIST] = album_artist;
+            track->digest = track_digest(tags_at, tracknum, discnum, hashed);
+        }
         new_track_metadata(track, end);
     }
     if (sorted)
