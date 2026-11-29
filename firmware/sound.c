@@ -321,9 +321,17 @@ static void set_prescaled_volume(void)
 }
 
 #ifndef BOOTLOADER
-/* The volume as last set, and the codec's ceiling (sound_set_volume_ceiling()) */
+/* The volume as last set, and the one heard instead (sound_set_volume_heard()) */
 static int volume_set;
-static int volume_ceiling = SOUND_VOLUME_NO_CEILING;
+static int volume_heard = SOUND_VOLUME_AS_SET;
+
+/* the codec's: the one heard instead, if there is one, unless the volume as
+   set is the least, as an accessory's mute sets it */
+static int codec_volume(void)
+{
+    return volume_heard != SOUND_VOLUME_AS_SET
+           && volume_set > sound_min(SOUND_VOLUME) ? volume_heard : volume_set;
+}
 #endif
 
 void sound_set_volume(int value)
@@ -344,9 +352,8 @@ void sound_set_volume(int value)
 
     global_status.volume = value;
     volume_set = value;
-    /* the codec alone under its ceiling, the volume as set */
-    if (value > volume_ceiling)
-        value = volume_ceiling;
+    /* the codec alone at the one heard instead, the volume as set */
+    value = codec_volume();
 #endif
 
     sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, value);
@@ -354,14 +361,14 @@ void sound_set_volume(int value)
 }
 
 #ifndef BOOTLOADER
-void sound_set_volume_ceiling(int ceiling)
+void sound_set_volume_heard(int value)
 {
-    volume_ceiling = ceiling;
+    if (value != SOUND_VOLUME_AS_SET)
+        value = MAX(sound_min(SOUND_VOLUME), MIN(value, sound_max(SOUND_VOLUME)));
+    volume_heard = value;
     if (!audio_is_initialized)
         return;
-    /* the volume as last set, under it now: a mute (iap_set_mute()) stays */
-    const int value = MIN(volume_set, ceiling);
-    sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, value);
+    sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, codec_volume());
     set_prescaled_volume();
 }
 #endif

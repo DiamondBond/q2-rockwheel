@@ -39,6 +39,7 @@
 #include "wps.h"
 #include "list.h"
 #include "usb.h"
+#include "backlight.h"
 #include "skin_engine/skin_engine.h"
 #include "menus/exported_menus.h"
 #include "volume_limit.h"
@@ -50,12 +51,15 @@
    moves the volume in Now Playing, Play plays or pauses to listen, Select
    sets it, Menu leaves it as it was. The right end is no limit: there is no
    Off.
-   No combination lock. The setting changes only as Select keeps it: until
-   then a limit moved to is heard as the codec's ceiling
-   (sound_set_volume_ceiling()), which every volume set meanwhile goes under,
-   whoever sets it, the volume itself (global_status.volume) staying as set.
-   So nothing written meanwhile has the limit chosen or a volume it caps, and
-   an accessory's mute stays one. */
+   No combination lock. From the wheel's first step the music is heard at the
+   triangle's volume, up and down, so that a limit is heard before it is set,
+   as a stock iPod lets one listen while choosing; until then nothing changes.
+   It is the codec's alone (sound_set_volume_heard()): the volume itself
+   (global_status.volume) stays as set, whoever sets it meanwhile, an
+   accessory's mute stays one, and the setting changes only as Select keeps
+   it. So nothing written meanwhile has the volume heard or the limit chosen.
+   Select puts the volume back as it was, under the new limit; any other way
+   out, the volume and the limit as they were. */
 
 #ifdef UI_220X176
 #define TEXT_MARGIN   10
@@ -187,10 +191,11 @@ static void draw_row(struct volume_limit_row *r)
     const unsigned fg = display->get_foreground();
     display->set_drawmode(DRMODE_SOLID);
 
-    /* filled to the volume heard: under a ceiling, to the triangle at the
-       most, also from a step above it of the same volume */
+    /* filled to the volume heard: the triangle's, once the wheel moved it;
+       before, the volume, to the triangle at the most, also from a step above
+       it of the same volume */
     seen_volume = global_status.volume;
-    const int share = MIN(skin_volume_share(), limit * 10);
+    const int share = moved ? limit * 10 : MIN(skin_volume_share(), limit * 10);
     volume_limit_bar(r, (share * r->width + 500) / 1000);
     for (int i = 0; i < 2; i++)
     {
@@ -309,13 +314,12 @@ static void draw(void)
     display->set_viewport(last);
 }
 
-/* The limit at a step, heard at once as the codec's ceiling: a lower limit
-   as it is chosen, and a higher one brings the volume back up to its user's
-   at the most, never past it, which the setting caps still */
+/* The limit at a step, and the music heard at its volume at once, louder or
+   quieter than the volume set, the codec's alone */
 static void preview(int step)
 {
     limit = step;
-    sound_set_volume_ceiling(volume_limit_volume(step));
+    sound_set_volume_heard(volume_limit_volume(step));
 }
 
 /* the wheel's click, as a list's: none for a step past either end */
@@ -432,6 +436,15 @@ void volume_limit_screen(void)
                 redraw = true;
                 break;
             case ACTION_NONE:
+#ifdef HAVE_BACKLIGHT
+                /* the screen gone dark while a limit is heard: out as by
+                   Menu, so that the volume heard isn't left playing unseen */
+                if (moved && !is_backlight_on(false))
+                {
+                    done = true;
+                    break;
+                }
+#endif
                 /* the limit set meanwhile by Night Mode starting or ending:
                    the triangle at it, if it wasn't moved */
                 if (volume_limit_step() != seen_limit)
@@ -453,15 +466,17 @@ void volume_limit_screen(void)
     }
 
     /* kept, a limit moved to: one not moved is the setting as it is now.
-       The volume set again under it before the ceiling goes, so that a
-       lower one is never left for a moment */
+       The volume as it was set again under it, which sound_set_volume() caps
+       and keeps, before the one heard goes, so that a louder one is never
+       heard for a moment. Any other way out, the volume and the limit as they
+       were: the volume heard was the codec's alone */
     if (set && moved && limit != volume_limit_step())
     {
         volume_limit_set(limit);
         settings_save();
         setvol();
     }
-    sound_set_volume_ceiling(SOUND_VOLUME_NO_CEILING);
+    sound_set_volume_heard(SOUND_VOLUME_AS_SET);
     action_wheel_fine(false);
     viewportmanager_theme_undo(SCREEN_MAIN, false);
     pop_current_activity();

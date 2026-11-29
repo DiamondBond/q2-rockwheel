@@ -35,13 +35,14 @@ int sound_default(int setting);
 sound_set_type* sound_get_fn(int setting);
 
 void sound_set_volume(int value);
-/* A ceiling for the codec's volume alone, Volume Limit's screen's as a
-   limit is chosen (apps/gui/volume_limit.c): every volume set from now on,
-   by whatever sets it, goes to the codec no higher, global_status.volume
-   still taking it as set; the volume last set goes under it at once. Not in
-   the bootloader. SOUND_VOLUME_NO_CEILING for none */
-#define SOUND_VOLUME_NO_CEILING 0x7fffffff
-void sound_set_volume_ceiling(int ceiling);
+/* The volume the codec plays at instead of the one set, Volume Limit's
+   screen's as a limit is heard (apps/gui/volume_limit.c), at once: a volume
+   set meanwhile, by whatever sets it, global_status.volume takes as set, and
+   the codec stays at this one, but for a volume set at the least, as an
+   accessory's mute is (iap_set_mute()), which stays silent. Not in the
+   bootloader. SOUND_VOLUME_AS_SET for the volume as set again */
+#define SOUND_VOLUME_AS_SET 0x7fffffff
+void sound_set_volume_heard(int value);
 /* How much the software EQ has cut the level by, for the analog volume to make up for */
 void sound_set_eq_makeup(int tenth_db);
 void sound_set_balance(int value);
