@@ -325,8 +325,12 @@ static const unsigned char * NO_INLINE db_fill(off_t pos, size_t len)
    FORCE_INLINE, as -Os calls a plain inline function. */
 static FORCE_INLINE const unsigned char *db_get(off_t pos, size_t len)
 {
-    if (pos >= db.cache_pos && len <= CACHE_SIZE - READ_ALIGN
-        && pos + (off_t)len <= db.cache_pos + db.cache_len)
+    /* db_fill()'s bounds first, then the cache's, with no sum that can pass
+       2 GB, off_t being 32 bits on the iPod: pos past cache_pos by less
+       than 2 GB, len by less than 64 KB, and cache_len never below 0 */
+    if (len <= CACHE_SIZE - READ_ALIGN && pos <= 0x7fffffff - (off_t)len
+        && pos >= db.cache_pos
+        && (size_t)(pos - db.cache_pos) + len <= (size_t)db.cache_len)
         return db.cache + (pos - db.cache_pos);
     return db_fill(pos, len);
 }
