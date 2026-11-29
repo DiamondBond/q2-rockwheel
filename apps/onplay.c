@@ -1950,8 +1950,8 @@ bool onplay_is_wps_menu(const struct menu_item_ex *menu)
     return menu == &wps_onplay_menu;
 }
 
-/* none of its rows on: held Select does nothing there, rather than open an
-   empty menu */
+/* none of its rows shown: held Select does nothing there, rather than open
+   an empty menu */
 bool onplay_wps_menu_empty(void)
 {
     /* Rockbox's configurable items, set in config.cfg, after them: the
@@ -1968,6 +1968,11 @@ bool onplay_wps_menu_empty(void)
     /* Chapters has no setting: there with a track that has them */
     if (chapters_count(audio_current_track()))
         return false;
+#ifdef HAVE_PITCHCONTROL
+    /* nor Pitch: there while music plays */
+    if (wps_pitch_view_available())
+        return false;
+#endif
     for (unsigned i = 0; i < ARRAYLEN(wps_rows); i++)
     {
         if (wps_row(wps_rows[i].item))

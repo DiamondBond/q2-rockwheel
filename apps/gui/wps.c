@@ -584,9 +584,12 @@ static bool scrub_pending = false;
 static int speed_choice = -1;
 static int speed_choice_kind;
 /* Music's Pitch in the same view, opened from Now Playing's menu: the value
-   the wheel is on, -1 while it's closed. Heard once the wheel has been still
-   for PITCH_HEARD_DELAY, as each change has the track decoded again from
-   where it is; saved as the view is left. */
+   the wheel moved it to, -1 until it does, the view showing the setting then.
+   Heard once the wheel has been still for PITCH_HEARD_DELAY, as each change
+   has the track decoded again from where it is; saved as the view is left.
+   pitch_view_asked: the menu's row chosen, the view to open as the menu
+   returns to Now Playing (pitch_view_open()); cleared as the menu opens and as
+   Now Playing does, so that a return the row didn't lead to doesn't open it */
 static int pitch_choice = -1;
 static bool pitch_unheard, pitch_unsaved, pitch_view_asked;
 static long pitch_last_turn;
@@ -815,7 +818,6 @@ static void pitch_view_open(void)
     if (!wps_pitch_view_available())
         return;
     set_display_mode(WPS_MODE_SPEED);
-    pitch_choice = music_pitch_percent();
 }
 #endif /* HAVE_PITCHCONTROL */
 
@@ -1398,6 +1400,9 @@ long gui_wps_show(void)
 
     wps_state_init();
     state->display_mode = WPS_MODE_VOLUME;
+#ifdef HAVE_PITCHCONTROL
+    pitch_view_asked = false;
+#endif
     while ( 1 )
     {
         bool hotkey = false;
@@ -1528,6 +1533,9 @@ long gui_wps_show(void)
                    hotkey, which opens over it as it is, nothing drawn */
                 if (!hotkey)
                     transition_begin(TRANSITION_FORWARD);
+#ifdef HAVE_PITCHCONTROL
+                pitch_view_asked = false;
+#endif
                 gwps_leave_wps_as(true, !(hotkey
                     && HK_CTX_GET(0, global_settings.context_wps) == HOTKEY_COVER_FLOW));
                 int retval = onplay(state->id3->path,
