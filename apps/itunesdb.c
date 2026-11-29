@@ -300,28 +300,38 @@ static uint32_t track_released(const unsigned char *mhit)
     return date ? date : MIN(year, RELEASED_DATE - 1);
 }
 
-static const unsigned char *db_get(off_t pos, size_t len)
+/* db_get() of what isn't in the cache: filled from pos */
+static const unsigned char * NO_INLINE db_fill(off_t pos, size_t len)
 {
     if (len > CACHE_SIZE - READ_ALIGN || pos < 0 || pos > 0x7fffffff - (off_t)len)
         return NULL;
-    if (pos < db.cache_pos || pos + (off_t)len > db.cache_pos + db.cache_len)
+    off_t start = pos & ~(off_t)(READ_ALIGN - 1);
+    if (lseek(db.fd, start, SEEK_SET) != start)
+        return NULL;
+    db.cache_pos = start;
+    db.cache_len = read(db.fd, db.cache, CACHE_SIZE);
+    if (db.cache_len < (int)(pos - start + len))
     {
-        off_t start = pos & ~(off_t)(READ_ALIGN - 1);
-        if (lseek(db.fd, start, SEEK_SET) != start)
-            return NULL;
-        db.cache_pos = start;
-        db.cache_len = read(db.fd, db.cache, CACHE_SIZE);
-        if (db.cache_len < (int)(pos - start + len))
-        {
-            db.cache_len = 0;
-            return NULL;
-        }
+        db.cache_len = 0;
+        return NULL;
     }
     return db.cache + (pos - db.cache_pos);
 }
 
+/* len bytes at pos, NULL if they can't be read. Inline where the cache has
+   them, as for every part of a track once its record is in it
+   (read_track()): no call for each of its few dozen fields and strings */
+static inline const unsigned char *db_get(off_t pos, size_t len)
+{
+    if (pos >= db.cache_pos && len <= CACHE_SIZE - READ_ALIGN
+        && pos + (off_t)len <= db.cache_pos + db.cache_len)
+        return db.cache + (pos - db.cache_pos);
+    return db_fill(pos, len);
+}
+
 /* the record with this tag at pos, at least len bytes of it */
-static const unsigned char *db_record(off_t pos, const char *tag, size_t len)
+static inline const unsigned char *db_record(off_t pos, const char *tag,
+                                             size_t len)
 {
     const unsigned char *p = db_get(pos, len);
     return (p && !memcmp(p, tag, 4)) ? p : NULL;
