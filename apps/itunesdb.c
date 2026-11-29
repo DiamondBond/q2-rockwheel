@@ -248,7 +248,8 @@ static struct {
 } db;
 static uint32_t db_size, db_mtime; /* of the iTunesDB read */
 
-static uint32_t le32(const unsigned char *p)
+/* inline everywhere, as -Os would call it: a few dozen times a track */
+static FORCE_INLINE uint32_t le32(const unsigned char *p)
 {
     return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
 }
@@ -320,8 +321,9 @@ static const unsigned char * NO_INLINE db_fill(off_t pos, size_t len)
 
 /* len bytes at pos, NULL if they can't be read. Inline where the cache has
    them, as for every part of a track once its record is in it
-   (read_track()): no call for each of its few dozen fields and strings */
-static inline const unsigned char *db_get(off_t pos, size_t len)
+   (read_track()): no call for each of its few dozen fields and strings.
+   FORCE_INLINE, as -Os calls a plain inline function. */
+static FORCE_INLINE const unsigned char *db_get(off_t pos, size_t len)
 {
     if (pos >= db.cache_pos && len <= CACHE_SIZE - READ_ALIGN
         && pos + (off_t)len <= db.cache_pos + db.cache_len)
@@ -330,8 +332,8 @@ static inline const unsigned char *db_get(off_t pos, size_t len)
 }
 
 /* the record with this tag at pos, at least len bytes of it */
-static inline const unsigned char *db_record(off_t pos, const char *tag,
-                                             size_t len)
+static FORCE_INLINE const unsigned char *db_record(off_t pos, const char *tag,
+                                                   size_t len)
 {
     const unsigned char *p = db_get(pos, len);
     return (p && !memcmp(p, tag, 4)) ? p : NULL;
