@@ -195,6 +195,11 @@ void font_disable_all(void);
  * font_disable_all() left it, until it's unloaded. Should be called as
  * counter-part of font_disable_all(); */
 void font_enable_all(void);
+/* While on, no font's file is read: a glyph not in a font's cache is drawn
+ * blank, as during USB, and font_cache_misses() counts it (and those of the
+ * fonts font_disable_all() closed) */
+void font_set_cache_only(bool on);
+unsigned int font_cache_misses(void);
 
 /* The glyphs fonts failed to read from their files since boot, by the
    file's name (the first FONT_FAILURES_NAMED of them, the rest together),
