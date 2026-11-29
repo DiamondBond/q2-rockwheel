@@ -932,37 +932,245 @@ static void forget_seek_marks(void)
 
 #ifndef BOOTLOADER
 /* The free clusters counted again from the FAT itself (fat_recount_free()),
-   read straight from the disk many sectors at a time, in steps between which
-   the file system goes on. A cluster taken or freed meanwhile in a sector
-   counted already moves this count as it moves the volume's own
-   (recount_moved()); one in a sector still ahead is read as it is by then.
-   A mount or an unmount of the volume ends it. */
+   read straight from the disk a part of it a step, between which the file
+   system goes on. The FAT's sectors, up to the last cluster's, are in parts
+   of 2^shift sectors, at most RECOUNT_PARTS of them; once counted, a part's
+   free clusters are kept, moved as clusters are taken and freed in it
+   (parts_moved()), and a part not counted yet is stale. A count reads the
+   stale parts alone, each as the disk has it by then; when none is left the
+   volume's count is their sum.
+
+   All are stale at boot: what happened to the disk before it can't be told,
+   as Apple's disk mode, which reboots, or another system, or a card reader.
+   Across a USB session the parts are kept, as the computer may write only
+   some of the FAT or none of it: the unmount arms them (parts_unmounting()),
+   each write to the drive meanwhile marks stale the parts it reaches in any
+   copy of the FAT (fat_disk_written(), from storage_write_sectors(), which
+   every writer goes through), and the mount after keeps them if the volume
+   is laid out as they were made for (parts_mounted()). Else they all go
+   stale, for a whole count. On the writer's lock of the file system, as the
+   changes of the FAT are, but for the writes while armed, which only the
+   USB storage driver's threads make. */
+#define RECOUNT_PARTS       256
+#define RECOUNT_SHIFT_MIN   8   /* 256 sectors: one read of RECOUNT_MAX_SECTORS */
+
+/* what the parts are made for: the volume as its mount read it */
+struct parts_layout
+{
+    sector_t      startsector;
+    unsigned long fatrgnstart;
+    unsigned long fatsize;
+    unsigned long firstdatasector;
+    unsigned long dataclusters;
+    unsigned long secperclus;
+    unsigned long bytspersec;
+    unsigned long sector_size;
+    unsigned int  numfats;
+    unsigned int  fat16;
+#ifdef HAVE_MULTIDRIVE
+    unsigned int  drive;
+#endif
+};
+
+static struct
+{
+    struct bpb *bpb;            /* the volume they are of, NULL for none */
+    bool armed;                 /* unmounted, the writes marked */
+    struct parts_layout layout;
+    unsigned int shift;         /* a part's sectors, as a power of 2 */
+    unsigned long count;        /* the parts */
+    unsigned long end;          /* the FAT's sectors they cover */
+    unsigned long per;          /* entries in a sector */
+    unsigned long last;         /* the last cluster's number */
+    sector_t fat_abs;           /* the first FAT's first sector on the drive */
+    unsigned long free[RECOUNT_PARTS];
+    uint32_t stale[RECOUNT_PARTS / 32];
+} parts;
+
+/* since boot, the times the parts' sum differed from the volume's count at
+   an unmount, which drops them */
+static unsigned long parts_off;
+
+/* the figures of the count under way, for its end (struct fat_recount) */
 static struct
 {
     struct bpb *bpb;            /* the volume counted, NULL for none */
-    unsigned long next;         /* the FAT's sector read next, from its start */
-    unsigned long free;         /* the free clusters of the sectors before it */
     unsigned long first;        /* the first free cluster found, 0 for none */
     struct fat_recount stat;
 } recount;
 
-/* by is +1 for a cluster of the FAT's sector freed, -1 for one taken: with
-   the volume's count, on the cache's lock */
-static inline void recount_moved(struct bpb *fat_bpb, unsigned long sector,
-                                 int by)
+static void parts_layout_of(const struct bpb *fat_bpb,
+                            struct parts_layout *l)
 {
-    if (recount.bpb != fat_bpb || sector >= recount.next)
-        return;
-    if (by > 0)
-        recount.free++;
-    else if (recount.free > 0)
-        recount.free--;
+    memset(l, 0, sizeof(*l)); /* the padding too, for memcmp() */
+    l->startsector     = fat_bpb->startsector;
+    l->fatrgnstart     = fat_bpb->fatrgnstart;
+    l->fatsize         = fat_bpb->fatsize;
+    l->firstdatasector = fat_bpb->firstdatasector;
+    l->dataclusters    = fat_bpb->dataclusters;
+    l->secperclus      = fat_bpb->bpb_secperclus;
+    l->bytspersec      = fat_bpb->bpb_bytspersec;
+    l->sector_size     = LOG_SECTOR_SIZE(fat_bpb);
+    l->numfats         = fat_bpb->bpb_numfats;
+#ifdef HAVE_FAT16SUPPORT
+    l->fat16           = fat_bpb->is_fat16;
+#endif
+#ifdef HAVE_MULTIDRIVE
+    l->drive           = fat_bpb->drive;
+#endif
 }
+
+static inline bool part_stale(unsigned long p)
+{
+    return parts.stale[p / 32] & (1u << (p % 32));
+}
+
+static inline void part_mark(unsigned long p)
+{
+    parts.stale[p / 32] |= 1u << (p % 32);
+}
+
+/* the first stale part, or -1 */
+static long parts_first_stale(void)
+{
+    for (unsigned int w = 0; w < ARRAYLEN(parts.stale); w++)
+    {
+        if (parts.stale[w])
+            return w * 32 + find_first_set_bit(parts.stale[w]);
+    }
+    return -1;
+}
+
+static unsigned long parts_sum(void)
+{
+    unsigned long sum = 0;
+    for (unsigned long p = 0; p < parts.count; p++)
+        sum += parts.free[p];
+    return sum;
+}
+
+/* the volume's clusters a part has entries of: 2 to last */
+static unsigned long part_entries(unsigned long p)
+{
+    const unsigned long size = parts.per << parts.shift;
+    const unsigned long lo = MAX(p * size, 2);
+    const unsigned long hi = MIN((p + 1) * size, parts.last + 1);
+    return hi > lo ? hi - lo : 0;
+}
+
+/* all of them stale, for the volume as it is mounted now */
+static void parts_reset(struct bpb *fat_bpb)
+{
+    memset(&parts, 0, sizeof(parts));
+#ifdef HAVE_FAT16SUPPORT
+    parts.per = fat_bpb->is_fat16 ? CLUSTERS_PER_FAT16_SECTOR
+                                  : CLUSTERS_PER_FAT_SECTOR;
+#else
+    parts.per = CLUSTERS_PER_FAT_SECTOR;
+#endif
+    /* up to the last cluster's sector, not the FAT's spare ones after it */
+    parts.last = fat_bpb->dataclusters + 1;
+    parts.end = MIN(fat_bpb->fatsize, parts.last / parts.per + 1);
+    parts.shift = RECOUNT_SHIFT_MIN;
+    while (((parts.end - 1) >> parts.shift) + 1 > RECOUNT_PARTS)
+        parts.shift++;
+    parts.count = ((parts.end - 1) >> parts.shift) + 1;
+    parts.fat_abs = fat_bpb->startsector + fat_bpb->fatrgnstart;
+    parts_layout_of(fat_bpb, &parts.layout);
+    for (unsigned long p = 0; p < parts.count; p++)
+        part_mark(p);
+    parts.bpb = fat_bpb;
+}
+
+/* by is +1 for a cluster of the FAT's sector freed, -1 for one taken: with
+   the volume's count, on the cache's lock. One that would take the part's
+   count past what it can be has it counted again instead */
+static inline void parts_moved(struct bpb *fat_bpb, unsigned long sector,
+                               int by)
+{
+    if (parts.bpb != fat_bpb)
+        return;
+    const unsigned long p = sector >> parts.shift;
+    if (p >= parts.count || part_stale(p))
+        return;
+    unsigned long *free = &parts.free[p];
+    if (by > 0 ? *free >= part_entries(p) : *free == 0)
+        part_mark(p);
+    else
+        *free += by;
+}
+
+/* The volume goes, its cache written already or dropped with it: the parts
+   are armed for the writes until it's mounted again, unless a sector of it
+   is still to be written, which the drop would lose, or their count isn't
+   the volume's */
+static void parts_unmounting(struct bpb *fat_bpb)
+{
+    if (parts.bpb != fat_bpb)
+        return;
+    parts.armed = false;
+    dc_lock_cache();
+    bool kept = !dc_dirty_any(IF_MV(fat_bpb->volume));
+    dc_unlock_cache();
+    if (kept && parts_first_stale() < 0
+        && parts_sum() != fat_bpb->fsinfo.freecount)
+    {
+        parts_off++;
+        kept = false;
+    }
+    if (kept)
+        parts.armed = true;
+    else
+        parts.bpb = NULL;
+}
+
+/* The volume mounted: the parts kept through the time it wasn't if they
+   were armed for it and it is laid out as they were made for */
+static void parts_mounted(struct bpb *fat_bpb)
+{
+    if (parts.bpb != fat_bpb)
+        return;
+    struct parts_layout now;
+    parts_layout_of(fat_bpb, &now);
+    if (!parts.armed || memcmp(&now, &parts.layout, sizeof(now)))
+        parts.bpb = NULL;
+    parts.armed = false;
+}
+
+void fat_disk_written(IF_MD(int drive,) sector_t start, int count)
+{
+    if (!parts.armed || count <= 0)
+        return;
+#ifdef HAVE_MULTIDRIVE
+    if ((unsigned int)drive != parts.layout.drive)
+        return;
+#endif
+    const sector_t end = start + count;
+    sector_t copy = parts.fat_abs;
+    /* the same sector of any copy, as a computer may write one alone */
+    for (unsigned int k = 0; k < parts.layout.numfats;
+         k++, copy += parts.layout.fatsize)
+    {
+        if (end <= copy || start >= copy + parts.end)
+            continue;
+        const unsigned long first = start > copy ? start - copy : 0;
+        const unsigned long stop = MIN(end - copy, (sector_t)parts.end);
+        for (unsigned long p = first >> parts.shift;
+             p <= (stop - 1) >> parts.shift; p++)
+            part_mark(p);
+    }
+}
+
+#define recount_moved(_bpb, sector, by) parts_moved((_bpb), (sector), (by))
 #define recount_end(_bpb) \
     ({ if (recount.bpb == (_bpb)) recount.bpb = NULL; })
+#define recount_unmounting(_bpb)        parts_unmounting(_bpb)
+#define recount_mounted(_bpb)           parts_mounted(_bpb)
 #else
 #define recount_moved(_bpb, sector, by) ((void)0)
 #define recount_end(_bpb)               ((void)0)
+#define recount_unmounting(_bpb)        ((void)0)
+#define recount_mounted(_bpb)           ((void)0)
 #endif /* !BOOTLOADER */
 
 #ifdef HAVE_FILE_MAP
@@ -3584,6 +3792,7 @@ int fat_mount(IF_MV(int volume,) IF_MD(int drive,) unsigned long startsector)
     forget_seek_marks();
     chains_changing();
     recount_end(fat_bpb);
+    recount_mounted(fat_bpb);
     fat_bpb->full = false;
     fat_bpb->mounted = true;
 
@@ -3608,6 +3817,8 @@ int fat_unmount(IF_MV_NONVOID(int volume))
     if (!fat_bpb)
         return -1; /* not mounted */
 
+    /* before its cache goes: a sector not written yet drops the parts */
+    recount_unmounting(fat_bpb);
     /* free the entries for this volume */
     cache_discard(IF_MV(fat_bpb));
     forget_seek_marks();
@@ -3771,77 +3982,49 @@ void fat_recalc_free(IF_MV_NONVOID(int volume))
    command takes with LBA28 */
 #define RECOUNT_MAX_SECTORS 256
 
-/* One step of a count of the volume's free clusters from its FAT: the next of
-   its sectors read straight from the disk into buf, as many as size bytes
-   take (aligned as for the caller's own reads of the disk), after the cache's
-   changes are written, the FAT's first, so that the disk has it as it is. The
-   count goes on from the step before, clusters taken and freed between them
-   (recount); at the last step it is the volume's count and FSInfo's, written
-   then, and *r has the whole count's figures. 1 while more is to be read, 0
-   at the end; < 0 if the volume isn't mounted, buf can't take a sector, or a
-   read failed, which ends it. On the caller's writer lock of the file system,
-   for the step alone (volume_recount_free()). */
-int fat_recount_free(IF_MV(int volume,) void *buf, unsigned long size,
-                     struct fat_recount *r)
+/* The free ones among n entries of the FAT, eight at a time: the counts
+   took 1.8 s of CPU for 7.8 million clusters a word at a time. A FAT32
+   entry is free with its low 28 bits clear, which a shift by 4 tests */
+static unsigned long NO_INLINE free_entries32(const uint32_t *e,
+                                              unsigned long n)
 {
-    struct bpb * const fat_bpb = FAT_BPB(volume);
-    if (!fat_bpb)
-        return -1;
-
-    const unsigned long most = MIN(size / LOG_SECTOR_SIZE(fat_bpb),
-                                   RECOUNT_MAX_SECTORS);
-    if (!most)
-        return -2;
-
-#ifdef HAVE_FAT16SUPPORT
-    const bool fat16 = fat_bpb->is_fat16;
-    const unsigned long per = fat16 ? CLUSTERS_PER_FAT16_SECTOR
-                                    : CLUSTERS_PER_FAT_SECTOR;
-#else
-    const unsigned long per = CLUSTERS_PER_FAT_SECTOR;
-#endif
-    /* up to the last cluster's sector, not the FAT's spare ones after it */
-    const unsigned long last = fat_bpb->dataclusters + 1;
-    const unsigned long end = MIN(fat_bpb->fatsize, last / per + 1);
-
-    if (recount.bpb != fat_bpb)
+    unsigned long free = 0;
+    for (; n >= 8; n -= 8, e += 8)
     {
-        memset(&recount, 0, sizeof(recount));
-        recount.bpb = fat_bpb;
+        const uint32_t e0 = e[0], e1 = e[1], e2 = e[2], e3 = e[3],
+                       e4 = e[4], e5 = e[5], e6 = e[6], e7 = e[7];
+        if (!(letoh32(e0) << 4)) free++;
+        if (!(letoh32(e1) << 4)) free++;
+        if (!(letoh32(e2) << 4)) free++;
+        if (!(letoh32(e3) << 4)) free++;
+        if (!(letoh32(e4) << 4)) free++;
+        if (!(letoh32(e5) << 4)) free++;
+        if (!(letoh32(e6) << 4)) free++;
+        if (!(letoh32(e7) << 4)) free++;
     }
-
-#ifdef USEC_TIMER
-    const unsigned long began = USEC_TIMER;
-#endif
-    dc_lock_cache();
-    dc_commit_all(IF_MV(fat_bpb->volume));
-    dc_unlock_cache();
-
-    const unsigned long sector = recount.next;
-    const unsigned long count = MIN(most, end - sector);
-#ifdef USEC_TIMER
-    const unsigned long read_began = USEC_TIMER;
-#endif
-    int rc = storage_read_sectors(IF_MD(fat_bpb->drive,) fat_bpb->startsector
-                                  + fat_bpb->fatrgnstart + sector, count, buf);
-#ifdef USEC_TIMER
-    recount.stat.read_us += USEC_TIMER - read_began;
-#endif
-    if (rc < 0)
+    for (; n; n--, e++)
     {
-        DEBUGF("%s() - Could not read FAT sector %lu (error %d)\n",
-               __func__, sector, rc);
-        recount.bpb = NULL;
-        return rc * 10 - 3;
+        if (!(letoh32(*e) << 4))
+            free++;
     }
+    return free;
+}
 
-    /* the entries of the volume's clusters among them: 2 to last */
+/* The free clusters of count of the FAT's sectors from sector on, read into
+   buf: of the volume's clusters among them, 2 to last. The first found is
+   kept for nextfree */
+static unsigned long recount_sectors(struct bpb *fat_bpb, const void *buf,
+                                     unsigned long sector, unsigned long count)
+{
+    const unsigned long per = parts.per;
     const unsigned long c0 = sector * per;
     const unsigned long i0 = c0 < 2 ? 2 - c0 : 0;
-    const unsigned long n = MIN(count * per, last + 1 - c0);
+    const unsigned long n = MIN(count * per, parts.last + 1 - c0);
+    if (n <= i0)
+        return 0;
     unsigned long free = 0;
 #ifdef HAVE_FAT16SUPPORT
-    if (fat16)
+    if (fat_bpb->is_fat16)
     {
         const uint16_t *e = buf;
         for (unsigned long i = i0; i < n; i++)
@@ -3854,32 +4037,106 @@ int fat_recount_free(IF_MV(int volume,) void *buf, unsigned long size,
 #endif /* HAVE_FAT16SUPPORT */
     {
         const uint32_t *e = buf;
-        for (unsigned long i = i0; i < n; i++)
-            free += !(letoh32(e[i]) & 0x0fffffff);
+        free = free_entries32(e + i0, n - i0);
         for (unsigned long i = i0; free && !recount.first && i < n; i++)
             if (!(letoh32(e[i]) & 0x0fffffff))
                 recount.first = c0 + i;
     }
+    (void)fat_bpb;
+    return free;
+}
 
-    recount.free += free;
-    recount.next = sector + count;
-    recount.stat.reads++;
-    recount.stat.sectors += count;
+/* One step of a count of the volume's free clusters from its FAT: the next
+   stale part of it read straight from the disk into buf, as many sectors a
+   read as size bytes take (aligned as for the caller's own reads of the
+   disk), after the cache's changes are written, the FAT's first, so that the
+   disk has it as it is (parts). Once no part is stale, their sum is the
+   volume's count and FSInfo's, written then, and *r has the whole count's
+   figures: at once if none was, as after a USB session that wrote none of
+   the FAT. 1 while more is to be read, 0 at the end; < 0 if the volume isn't
+   mounted, buf can't take a sector, or a read failed, which ends it, its
+   part still stale. On the caller's writer lock of the file system, for the
+   step alone (volume_recount_free()). */
+int fat_recount_free(IF_MV(int volume,) void *buf, unsigned long size,
+                     struct fat_recount *r)
+{
+    struct bpb * const fat_bpb = FAT_BPB(volume);
+    if (!fat_bpb)
+        return -1;
+
+    const unsigned long most = MIN(size / LOG_SECTOR_SIZE(fat_bpb),
+                                   RECOUNT_MAX_SECTORS);
+    if (!most)
+        return -2;
+
+    if (parts.bpb != fat_bpb)
+        parts_reset(fat_bpb);
+    if (recount.bpb != fat_bpb)
+    {
+        memset(&recount, 0, sizeof(recount));
+        recount.bpb = fat_bpb;
+    }
+
+    const long p = parts_first_stale();
+    if (p >= 0)
+    {
 #ifdef USEC_TIMER
-    recount.stat.us += USEC_TIMER - began;
+        const unsigned long began = USEC_TIMER;
 #endif
-    if (recount.next < end)
-        return 1;
+        dc_lock_cache();
+        dc_commit_all(IF_MV(fat_bpb->volume));
+        dc_unlock_cache();
+
+        const unsigned long first = (unsigned long)p << parts.shift;
+        const unsigned long stop = MIN(first + (1ul << parts.shift),
+                                       parts.end);
+        unsigned long free = 0;
+        for (unsigned long sector = first; sector < stop; )
+        {
+            const unsigned long count = MIN(most, stop - sector);
+#ifdef USEC_TIMER
+            const unsigned long read_began = USEC_TIMER;
+#endif
+            int rc = storage_read_sectors(IF_MD(fat_bpb->drive,)
+                                          parts.fat_abs + sector, count, buf);
+#ifdef USEC_TIMER
+            recount.stat.read_us += USEC_TIMER - read_began;
+#endif
+            if (rc < 0)
+            {
+                DEBUGF("%s() - Could not read FAT sector %lu (error %d)\n",
+                       __func__, sector, rc);
+                recount.bpb = NULL;
+                return rc * 10 - 3;
+            }
+            free += recount_sectors(fat_bpb, buf, sector, count);
+            recount.stat.reads++;
+            recount.stat.sectors += count;
+            sector += count;
+        }
+
+        parts.free[p] = free;
+        parts.stale[p / 32] &= ~(1u << (p % 32));
+        recount.stat.parts++;
+#ifdef USEC_TIMER
+        recount.stat.us += USEC_TIMER - began;
+#endif
+        if (parts_first_stale() >= 0)
+            return 1;
+    }
 
     /* the volume's count from now on, and FSInfo's on the disk */
+    const unsigned long found = parts_sum();
     if (r)
     {
         *r = recount.stat;
         r->kept = fat_bpb->fsinfo.freecount;
-        r->found = recount.free;
+        r->found = found;
+        r->of = parts.count;
+        r->off = parts_off;
     }
     recount.bpb = NULL;
-    fat_bpb->fsinfo.freecount = recount.free;
+    fat_bpb->fsinfo.freecount = found;
     if (fat_bpb->fsinfo.nextfree == 0xffffffff && recount.first)
         fat_bpb->fsinfo.nextfree = recount.first;
     cache_commit(fat_bpb);

@@ -23,6 +23,7 @@
 #include "usb.h"
 #include "disk.h"
 #include "pathfuncs.h"
+#include "fat.h"
 
 #ifdef HAVE_SDMMC_HOST
 # include "sdmmc_host.h"
@@ -472,6 +473,11 @@ int storage_read_sectors(IF_MD(int drive,) sector_t start, int count,
 int storage_write_sectors(IF_MD(int drive,) sector_t start, int count,
                           const void* buf)
 {
+#ifndef BOOTLOADER
+    /* every write, for the count of free clusters after USB: those the
+       computer makes to the FAT have it counted again there (fat.c) */
+    fat_disk_written(IF_MD(drive,) start, count);
+#endif
 #ifdef CONFIG_STORAGE_MULTI
     int driver=(storage_drivers[drive] & DRIVER_MASK)>>DRIVER_OFFSET;
     int ldrive=(storage_drivers[drive] & DRIVE_MASK)>>DRIVE_OFFSET;

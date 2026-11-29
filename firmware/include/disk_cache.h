@@ -40,6 +40,7 @@ void * dc_cache_probe(IF_MV(int volume,) sector_t secnum,
 void dc_dirty_buf(void *buf);
 void dc_discard_buf(void *buf);
 void dc_commit_all(IF_MV_NONVOID(int volume));
+bool dc_dirty_any(IF_MV_NONVOID(int volume));
 void dc_discard_all(IF_MV_NONVOID(int volume));
 
 void dc_init(void) INIT_ATTR;

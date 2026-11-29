@@ -2261,9 +2261,9 @@ static bool library_playlists_go_on(void)
 /* The disk's free clusters counted again, if that's owed (free_space.c), as
    Updating Library's steps go: under the boot logo or what USB's screen
    left, nothing new shown. USB or a switch off come meanwhile stop it and are
-   answered after it: a count stopped for USB begins again after that session,
-   the volume mounted again; one stopped as music started goes on from where
-   it stopped. Before the library's check, whose room goes by that count, and
+   answered after it: a count stopped for USB goes on after that session, the
+   parts of the FAT the computer wrote added to it; one stopped as music
+   started goes on from where it stopped. Before the library's check, whose room goes by that count, and
    not under an import, whose writes would wait for each of its reads. True
    if it answered USB, whose session checked the library after it, or left
    it pending. */
