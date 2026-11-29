@@ -8812,19 +8812,22 @@ static off_t image_size_kept(const char *path)
 static int covers_unshown;
 
 /* why a picture at pos of the file isn't decoded, by its header: a PNG, a
-   progressive JPEG, or another the decoder turned down */
-static int picture_kind(const char *file, off_t pos)
+   progressive JPEG, or another the decoder turned down. *end: past the last
+   byte it read */
+static int picture_kind(const char *file, off_t pos, off_t *end)
 {
     static const unsigned char png_sig[8] =
         { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
     unsigned char b[8];
     int kind = ITUNESDB_COVER_UNREADABLE;
+    *end = pos;
     int fd = rb->open(file, O_RDONLY);
     if (fd < 0)
         return kind;
     if (rb->lseek(fd, pos, SEEK_SET) == pos
         && rb->read(fd, b, sizeof(b)) == (ssize_t)sizeof(b))
     {
+        *end = pos + sizeof(b);
         if (!rb->memcmp(b, png_sig, sizeof(png_sig)))
             kind = ITUNESDB_COVER_PNG;
         else if (b[0] == 0xff && b[1] == 0xd8)
@@ -8835,8 +8838,10 @@ static int picture_kind(const char *file, off_t pos)
             {
                 unsigned char m[4];
                 if (rb->lseek(fd, at, SEEK_SET) != at
-                    || rb->read(fd, m, sizeof(m)) != (ssize_t)sizeof(m)
-                    || m[0] != 0xff)
+                    || rb->read(fd, m, sizeof(m)) != (ssize_t)sizeof(m))
+                    break;
+                *end = MAX(*end, at + (off_t)sizeof(m));
+                if (m[0] != 0xff)
                     break;
                 if (m[1] == 0xff)
                 {
@@ -9045,6 +9050,56 @@ static struct {
 } covers_time;
 #define COVERS_NOTED 12 /* pictures with a line each, the first ones */
 
+/** A progressive JPEG the decoder refused isn't tried again within a making
+    for the next songs with the same bytes, its sums and size, as an album's
+    songs have: each attempt, and the mark in the songs' file before it, gave
+    the same refusal, by the frame's marker that picture_kind() finds in the
+    picture's bytes. A picture that fails otherwise is tried again, as a read
+    that failed can't be told from it. Forgotten as a making starts. **/
+#define REFUSED_KEPT 8
+static struct {
+    uint32_t crc, adler, size;
+} refused[REFUSED_KEPT];
+static int refused_count, refused_next;
+
+/* of song_picture()'s last picture: refused before, or its decode failed */
+static struct {
+    bool refused, failed;
+} tried;
+
+static bool picture_refused(const struct itunesdb_song_cover *song)
+{
+    for (int i = 0; i < refused_count; i++)
+    {
+        if (refused[i].crc == song->crc && refused[i].adler == song->adler
+            && refused[i].size == song->pic_size)
+            return true;
+    }
+    return false;
+}
+
+/* why the picture song_picture() tried last for the song, at pos of file,
+   isn't shown (picture_kind()): a progressive one refused now noted, so that
+   it isn't tried again, if what picture_kind() read was the picture's */
+static int tried_picture_kind(const struct itunesdb_song_cover *song,
+                              const char *file, off_t pos)
+{
+    if (tried.refused)
+        return ITUNESDB_COVER_PROGRESSIVE;
+    off_t end;
+    const int kind = picture_kind(file, pos, &end);
+    if (tried.failed && kind == ITUNESDB_COVER_PROGRESSIVE
+        && end <= pos + (off_t)song->pic_size && !picture_refused(song))
+    {
+        refused[refused_next].crc = song->crc;
+        refused[refused_next].adler = song->adler;
+        refused[refused_next].size = song->pic_size;
+        refused_next = (refused_next + 1) % REFUSED_KEPT;
+        refused_count = MIN(refused_count + 1, REFUSED_KEPT);
+    }
+    return kind;
+}
+
 /* A picture tried for the song, in a file of that time, as the disk has it:
    the computer's cover of it, found by its size and quick key and taken with
    its sums as they say, unread, if the file's time is trusted; else its sums,
@@ -9059,6 +9114,7 @@ static int song_picture(struct itunesdb_song_cover *song, const char *file,
     song->pic_pos = pos;
     song->pic_size = size;
     song->source = source;
+    tried.refused = tried.failed = false;
     long t = *rb->current_tick;
     uint32_t quick;
     /* asked with the time of the picture's file, the song's own or its
@@ -9115,6 +9171,11 @@ static int song_picture(struct itunesdb_song_cover *song, const char *file,
     }
     if (!decode)
         return 0;
+    if (picture_refused(song))
+    {
+        tried.refused = true;
+        return 0;
+    }
     /* said first, so that a picture which crashes the decoder or hangs it
        is given up rather than tried at every boot */
     rb->itunesdb_song_making(song);
@@ -9136,7 +9197,10 @@ static int song_picture(struct itunesdb_song_cover *song, const char *file,
                         t * 1000 / HZ, got > 0 ? "" : ", not shown");
     }
     if (got <= 0)
+    {
+        tried.failed = true;
         return 0;
+    }
     const int made = rb->itunesdb_song_put(song, &bm, ITUNESDB_COVER_SHOWN);
     return made < 0 ? -1 : 1;
 }
@@ -9234,7 +9298,7 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         if (made)
             return made;
         if (type == AA_TYPE_JPG)
-            reason = picture_kind(path, aa.pos);
+            reason = tried_picture_kind(&song, path, aa.pos);
         else
         {
             reason = type == AA_TYPE_PNG ? ITUNESDB_COVER_PNG
@@ -9250,6 +9314,7 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         const off_t size = image_size_kept(image);
         uint32_t image_mtime;
         const uint32_t stamp = image_stamp_kept(image, &image_mtime);
+        tried.refused = tried.failed = false; /* if it isn't tried */
         made = size > 0 ? song_picture(&song, image, 0, size, stamp,
                                        image_mtime, NULL, decode, buf,
                                        buf_size)
@@ -9257,7 +9322,7 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         if (made)
             return made;
         if (!reason)
-            reason = picture_kind(image, 0);
+            reason = tried_picture_kind(&song, image, 0);
     }
     /* a PNG beside it, which the search passes over: only the computer's */
     else if (!reason && folder_png_image(path, image, sizeof(image)))
@@ -9457,6 +9522,7 @@ static void prepare_covers(void)
     bool whole = true, held = false;
     covers_unshown = 0;
     folder_looks_forget();
+    refused_count = refused_next = 0;
 
     /* the songs: those to make, in the room after the albums' starts, which
        their names' order there is done with */
