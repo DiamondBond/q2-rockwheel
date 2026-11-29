@@ -2404,17 +2404,24 @@ static void playlist_line(struct fw *w, const char *line, uint64_t *hash,
         writer_line(w, line);
 }
 
-/* the lines of a playlist's items from child on, to its end at end, into w
-   if there is one, and their hash and size; the videos are left out. How many
-   are written, and how many videos there were. Its order as Finder shows it,
-   if not its own, on a line of the head. */
-static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
-                          struct fw *w, uint64_t *hash, uint32_t *size,
-                          int *videos)
+/* The tracks of the lines the pass without a file found, for the one that
+   writes it right after: not read from iTunesDB again. In the room the
+   paths' pool has left, which nothing takes while the playlists are
+   written; -1 when they didn't fit. */
+static int items_kept = -1;
+
+static uint32_t *items_room(int *room)
 {
-    const unsigned char *p;
-    int written = 0;
-    *videos = 0;
+    const uintptr_t at = ALIGN_UP((uintptr_t)(db.pool + db.pool_used),
+                                  sizeof(uint32_t));
+    const uintptr_t end = (uintptr_t)(db.pool + db.pool_size);
+    *room = at < end ? (end - at) / sizeof(uint32_t) : 0;
+    return (uint32_t *)at;
+}
+
+static void playlist_head(struct fw *w, uint32_t sort, uint64_t *hash,
+                          uint32_t *size)
+{
     *hash = 0xcbf29ce484222325ULL;
     *size = 0;
     playlist_line(w, "#EXTM3U", hash, size);
@@ -2426,6 +2433,23 @@ static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
                  (unsigned long)sort);
         playlist_line(w, line, hash, size);
     }
+}
+
+/* the lines of a playlist's items from child on, to its end at end, into w
+   if there is one, and their hash and size; the videos are left out. How many
+   are written, and how many videos there were. Its order as Finder shows it,
+   if not its own, on a line of the head. Without w, their tracks are kept
+   (items_kept) if there's room. */
+static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
+                          struct fw *w, uint64_t *hash, uint32_t *size,
+                          int *videos)
+{
+    const unsigned char *p;
+    int written = 0;
+    int room = 0;
+    uint32_t *kept = w ? NULL : items_room(&room);
+    *videos = 0;
+    playlist_head(w, sort, hash, size);
     for (int i = 0; i < items; i++)
     {
         p = db_record(child, "mhip", 28);
@@ -2441,11 +2465,26 @@ static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
         else if (t && t->path)
         {
             playlist_line(w, db.pool + t->path, hash, size);
+            if (written < room)
+                kept[written] = t - db.tracks;
             written++;
         }
         child = next;
     }
+    items_kept = !w && written <= room ? written : -1;
     return written;
+}
+
+/* those lines written again from the tracks kept: as playlist_items()
+   would, iTunesDB the same and read the same */
+static void playlist_kept(struct fw *w, uint32_t sort, uint64_t *hash,
+                          uint32_t *size)
+{
+    int room;
+    const uint32_t *kept = items_room(&room);
+    playlist_head(w, sort, hash, size);
+    for (int i = 0; i < items_kept; i++)
+        playlist_line(w, db.pool + db.tracks[kept[i]].path, hash, size);
 }
 
 /* The folders the playlists are in on the computer, which Finder leaves out of
@@ -2880,7 +2919,11 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
         bool ok = fw_open(w, file, FW_KEEP, out_buf, sizeof(out_buf));
         if (ok)
         {
-            playlist_items(child, end, items, sort, w, &hash, &size, &videos);
+            if (items_kept >= 0)
+                playlist_kept(w, sort, &hash, &size);
+            else
+                playlist_items(child, end, items, sort, w, &hash, &size,
+                               &videos);
             /* its list of songs is of the file before: one the same size,
                of the same database, still looked like it. Gone first, as
                the file may be new without it being so. */
