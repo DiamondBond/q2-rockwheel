@@ -186,13 +186,19 @@ bool lp_same_file(const char *a, const char *b)
     return itunesdb_path_hash(a) == itunesdb_path_hash(b);
 }
 
-/* A line of a playlist as its song's path. The import's are whole already;
-   one put in Playlists by hand may have them relative to its folder, as
-   Windows writes them, or as a Mac has the iPod mounted, under
-   /Volumes/<its name>; an .m3u's are in the codepage of the settings. NULL if
-   it can't be one. */
+/* A line of a playlist as its song's path, and that song's entry in the
+   database in *idx, -1 for none (idx NULL: a whole path isn't looked up).
+   The import's are whole already; one put in Playlists by hand may have
+   them relative to its folder, as Windows writes them, or to the iPod's
+   root, as other tools do: a relative line that is no song of the database
+   from the folder is the root's path if it's one from there. Or under
+   /Volumes/<its name>, as a Mac has the iPod mounted; an .m3u's are in the
+   codepage of the settings. A Mac's "._" file is no song from either
+   (tagcache.c hidden_path()). NULL if it can't be one. On the UI's thread,
+   and the database's for the smart playlists after an import (run_rules()):
+   either stack has room for the root's MAX_PATH */
 static const char *song_path(const char *line, const char *dir, bool m3u,
-                             char *buf, size_t size)
+                             char *buf, size_t size, long *idx)
 {
     /* into buf, which resolving takes a copy of first */
     if (m3u)
@@ -203,17 +209,43 @@ static const char *song_path(const char *line, const char *dir, bool m3u,
     }
     if (line[0] == '/' && strncasecmp(line, "/Volumes/", 9)
         && !strchr(line, '\\') && !strstr(line, "/."))
+    {
+        if (idx)
+            *idx = tagcache_find_entry(line);
         return line;
-    if (playlist_resolve_path(buf, size, line, dir) < 0)
-        return NULL;
-    if (!strncasecmp(buf, "/Volumes/", 9))
+    }
+    /* neither a separator nor a drive first: kept for the root, as the
+       folder's path is made over it in buf */
+    const char *after_drive;
+    char root[MAX_PATH];
+    const bool relative = line[0] != '/' && line[0] != '\\'
+                          && path_strip_drive(line, &after_drive, false) < 0;
+    if (relative)
+        strmemccpy(root, line, sizeof(root));
+    const char *song = playlist_resolve_path(buf, size, line, dir) < 0
+                       ? NULL : buf;
+    if (song && !strncasecmp(buf, "/Volumes/", 9))
     {
         const char *rest = strchr(buf + 9, '/');
-        if (!rest)
-            return NULL;
-        memmove(buf, rest, strlen(rest) + 1);
+        if (rest)
+            memmove(buf, rest, strlen(rest) + 1);
+        else
+            song = NULL;
     }
-    return buf;
+    long entry = song ? tagcache_find_entry(song) : -1;
+    if (entry < 0 && relative
+        && playlist_resolve_path(root, sizeof(root), root, "") >= 0)
+    {
+        const long at_root = tagcache_find_entry(root);
+        if (at_root >= 0 && strlen(root) < size)
+        {
+            entry = at_root;
+            song = strcpy(buf, root);
+        }
+    }
+    if (idx)
+        *idx = entry;
+    return song;
 }
 
 /* a playlist's folder, which its relative lines are of, and whether it's an
@@ -624,9 +656,9 @@ void lp_index_appended(const char *file, long old_size)
             if (len && line[0] != '#')
             {
                 char resolved[MAX_PATH];
+                long idx;
                 const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
-                const long idx = song ? tagcache_find_entry(song) : -1;
+                                             sizeof(resolved), &idx);
                 if (ifd >= 0)
                 {
                     if (idx >= 0)
@@ -744,9 +776,8 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
                     break;
                 }
                 char resolved[MAX_PATH];
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
-                const long idx = song ? tagcache_find_entry(song) : -1;
+                long idx;
+                song_path(line, dir, m3u, resolved, sizeof(resolved), &idx);
                 if (idx >= 0)
                 {
                     songs[count].idx = idx;
@@ -1211,9 +1242,10 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
             if (len && line[0] != '#')
             {
                 char resolved[MAX_PATH];
+                long idx;
                 const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
-                if (song && tagcache_find_entry(song) < 0)
+                                             sizeof(resolved), &idx);
+                if (song && idx < 0)
                 {
                     /* where a sync moved it, and on, if a later one moved it
                        again before this */
@@ -2701,7 +2733,7 @@ static const char *make_copy(const char *file)
             {
                 char resolved[MAX_PATH];
                 const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
+                                             sizeof(resolved), NULL);
                 if (!song)
                     song = line;
                 const size_t slen = strlen(song);
