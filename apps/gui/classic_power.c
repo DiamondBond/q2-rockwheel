@@ -231,13 +231,20 @@ static void bar(int x0, int w)
     }
 }
 
+/* at x, y as given in every language: the whole screen's viewport is
+   aligned right in Arabic and Hebrew, which would mirror x, and the art
+   isn't mirrored */
 static void text(const char *s, int font, int x, int y, unsigned long ink)
 {
+    struct viewport *vp = lcd_current_viewport;
+    const unsigned int flags = vp->flags;
+    vp->flags &= ~VP_FLAG_ALIGNMENT_MASK;
     lcd_setfont(font);
     lcd_set_drawmode(DRMODE_FG);
     lcd_set_foreground(LCD_RGBPACK((ink >> 16) & 0xff, (ink >> 8) & 0xff, ink & 0xff));
     lcd_putsxy(x, y, (const unsigned char *)s);
     lcd_set_drawmode(DRMODE_SOLID);
+    vp->flags = flags;
 }
 
 /* about the screen's middle, as the mockups placed it */
