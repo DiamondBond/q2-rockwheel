@@ -386,6 +386,12 @@ static int fold_letters(ucschar_t c, ucschar_t out[FOLDED_MAX])
     return 1;
 }
 
+/* ASCII's letters as fold_letters() makes them, one each, from the same
+   sortkey_fold(), made at the first use: the most of the names' characters
+   without the decoder's and the folds' calls */
+static ucschar_t ascii_fold[0x80];
+static bool ascii_fold_made;
+
 /* s folded into out, a 0 after each word; how many there are in out. To its
    end and no further, as a character cut off by it would step past it */
 static int fold_words(const char *s, ucschar_t *out, int size)
@@ -393,11 +399,31 @@ static int fold_words(const char *s, ucschar_t *out, int size)
     int n = 0;
     bool in_word = false;
     const char *const end = s + strlen(s);
+    if (!ascii_fold_made)
+    {
+        for (ucschar_t c = 0; c < 0x80; c++)
+        {
+            ucschar_t letters[FOLDED_MAX];
+            fold_letters(c, letters);
+            ascii_fold[c] = letters[0];
+        }
+        ascii_fold_made = true;
+    }
     while (s < end && n < size - FOLDED_MAX)
     {
         ucschar_t c, letters[FOLDED_MAX];
-        s = (const char *)utf8decode((const unsigned char *)s, &c);
-        const int count = fold_letters(c, letters);
+        int count = 1;
+        const unsigned char b = *s;
+        if (b < 0x80)
+        {
+            letters[0] = ascii_fold[b];
+            s++;
+        }
+        else
+        {
+            s = (const char *)utf8decode((const unsigned char *)s, &c);
+            count = fold_letters(c, letters);
+        }
         for (int i = 0; i < count; i++)
         {
             c = letters[i];
@@ -429,7 +455,12 @@ static int folded_bytes(const ucschar_t *folded, int n, unsigned char *out, int 
     for (int i = 0; i < n; i++)
     {
         unsigned char utf8[8];
-        const int k = folded[i] ? utf8encode(folded[i], utf8) - utf8 : 1;
+        int k = 1;
+        /* ASCII as the encoder makes it, a byte */
+        if (folded[i] > 0 && folded[i] < 0x80)
+            utf8[0] = folded[i];
+        else if (folded[i])
+            k = utf8encode(folded[i], utf8) - utf8;
         if (len + k > room - 1)
             break;
         if (folded[i])
