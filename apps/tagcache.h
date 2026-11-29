@@ -467,6 +467,10 @@ bool tagcache_entry_deleted(int idx_id);
    the database in memory. */
 long tagcache_track_rating(const struct mp3entry *id3);
 long tagcache_track_playcount(const struct mp3entry *id3);
+/* the tags of an entry in memory, as tagcache_sort_key() gives a number
+   or a sorted string's place (TAGCACHE_IS_NUMERIC(), TAGCACHE_IS_SORTED()):
+   NULL where it would give them otherwise */
+const int32_t *tagcache_sort_keys(int idx_id);
 long tagcache_sort_key(int idx_id, int tag);
 /* The letter Quick Scroll shows for a name of a tag, by its place in the
    tag's file as tagcache_sort_key() has it, from what the commit sorted it

@@ -789,13 +789,25 @@ static const unsigned char by_composer[] = {
     tag_tracknumber, END };
 static const unsigned char *sort_tags;
 
+/* a song's key for a tag, from its entry's tags in memory, px, as
+   tagcache_sort_key() gives it */
+static inline long song_key(const int32_t *px, uint32_t idx, int tag)
+{
+    if (!px)
+        return tagcache_sort_key(idx, tag);
+    return TAGCACHE_IS_NUMERIC(tag) || TAGCACHE_IS_SORTED(tag) ? px[tag] : 0;
+}
+
 static int cmp_song(const void *a, const void *b)
 {
     const struct lp_song *x = a, *y = b;
+    /* each one's entry looked up once, not at each tag */
+    const int32_t *px = tagcache_sort_keys(x->idx);
+    const int32_t *py = tagcache_sort_keys(y->idx);
     for (const unsigned char *t = sort_tags; *t != END; t++)
     {
-        const long kx = tagcache_sort_key(x->idx, *t);
-        const long ky = tagcache_sort_key(y->idx, *t);
+        const long kx = song_key(px, x->idx, *t);
+        const long ky = song_key(py, y->idx, *t);
         if (kx != ky)
             return kx < ky ? -1 : 1;
     }

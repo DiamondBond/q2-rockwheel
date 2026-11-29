@@ -8544,6 +8544,21 @@ long tagcache_track_playcount(const struct mp3entry *id3)
            ? n.playcount : id3->playcount;
 }
 
+/* An entry's tags in memory, each what tagcache_sort_key() gives for a
+   number or a string of a sorted file, for a comparison of many of them:
+   NULL where it would give them otherwise, as for an entry deleted, or
+   without the database in memory */
+const int32_t *tagcache_sort_keys(int idx_id)
+{
+#ifdef HAVE_TC_RAMCACHE
+    if (tc_stat.ramcache && idx_id >= 0 && idx_id < current_tcmh.tch.entry_count
+        && !(tcramcache.hdr->indices[idx_id].flag & FLAG_DELETED))
+        return tcramcache.hdr->indices[idx_id].tag_seek;
+#endif
+    (void)idx_id;
+    return NULL;
+}
+
 /* What an entry sorts by for a tag, from the database in memory: a number's
    value, or for a string of a sorted file its place there, which goes as the
    alphabet. 0 without the memory; -1 for a string of an entry deleted since,
