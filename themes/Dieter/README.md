@@ -24,7 +24,8 @@ Quiet and precise, with a little depth:
   on the main menu's Now Playing row while it is selected, as in Classic. A
   group's name is small and grey, low in its row, a hairline under it. On and
   Off are words.
-- A status line on its own strip, a hairline and a lit lip under it.
+- A status line on its own strip, a hairline and a lit lip under it, a list's
+  first row right under that.
 - The main menu's pane is a recess: the cover fills it, its wall's shadow over
   the cover's first columns. With nothing playing it shows a speaker's
   grille punched in its floor, the library's count under it; beside Settings

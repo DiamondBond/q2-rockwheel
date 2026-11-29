@@ -21,7 +21,8 @@ Modern is a clean, flat list interface:
   names and the speaker of the song playing are in the accent; Music's rows
   each have a mark. On and Off values are small capsule switches, green when
   on. The scrollbar is a thin line.
-- A light grey status bar, 24 px with the hairline under it, on every screen:
+- A light grey status bar, 30 px with the hairline under it, on every screen,
+  a list's first row right under it:
   the clock at the left, the screen's title in the middle, and at the right,
   from the edge inwards, the battery, play or pause (a padlock while Hold is
   on) and a moon while Night Mode is on. A title too wide for the middle
@@ -309,7 +310,10 @@ font role does. The main values:
   `UI_METRIC_ACCENT_MARKS` and `UI_METRIC_MENU_MARKS` 1, the marks in the
   accent and on Music's rows; `UI_METRIC_PANE_LEFT` 160, the pane's first
   column, as `SPLIT` in the script; `UI_METRIC_COVER_RADIUS` 0, square covers
-  in Now Playing; the `UI_METRIC_HEADER_*` values for an album's header.
+  in Now Playing; `UI_METRIC_STATUS_ROWS` 30 (16 on the iPod photo), the
+  status bar with its hairline, `STATUS` in the script, which a cover's room
+  in Now Playing stays under; the `UI_METRIC_HEADER_*` values for an album's
+  header.
 - **Fonts:** `list_font` `19-Inter-SemiBold` and `font[]`, as in the table
   above.
 

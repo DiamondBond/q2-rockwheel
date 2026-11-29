@@ -229,10 +229,10 @@ def themed_ground(theme, screen, dark):
     folder = os.path.join(root, theme + ("-Dark" if dark else ""))
     if theme == "Dieter":
         rows = [list(r) for r in read_bmp(os.path.join(folder, "Wide.bmp"))]
-        status = 20 if screen == "video" else 16
+        status = 22 if screen == "video" else 16
         return folder, rows, status + 1
     if theme == "Modern":
-        status = 24 if screen == "video" else 16    # the last row its hairline
+        status = 30 if screen == "video" else 16    # the last row its hairline
         top, rule, ground = (("101010", "202429", "000000") if dark
                              else ("F7F7F7", "E6E7EF", "FFFFFF"))
         rows = [[hx(top)] * W for _ in range(status - 1)] + [[hx(rule)] * W] + \
@@ -240,7 +240,7 @@ def themed_ground(theme, screen, dark):
         return folder, rows, status
     # Neo: its ground, the status line on it and its hairline under, in the
     # colours the screen has with the default tone
-    status = 20 if screen == "video" else 15
+    status = 28 if screen == "video" else 15
     ground, rule = ("191819", "3A393A") if dark else ("FFFFFF", "E6E7EF")
     rows = [[hx(ground)] * W for _ in range(H)]
     rows[status] = [hx(rule)] * W

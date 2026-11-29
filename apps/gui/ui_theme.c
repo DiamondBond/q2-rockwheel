@@ -371,6 +371,9 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_TEXT_INSET]           = 7,
             [UI_METRIC_INITIAL_HEIGHT]       = 64,
             [UI_METRIC_INITIAL_MARGIN]       = 12,
+            /* Now Playing's status bar with its hairline: a cover's room
+               round it stops under them (skin_display.c cover_area()) */
+            [UI_METRIC_STATUS_ROWS]          = 16,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             /* the chevron on columns 210 to 213 (UI_METRIC_CHEVRON_INSET) */
             [UI_METRIC_CHEVRON_MARGIN]       = 9,
@@ -464,6 +467,9 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_TEXT_INSET]           = 8,
             [UI_METRIC_INITIAL_HEIGHT]       = 72,
             [UI_METRIC_INITIAL_MARGIN]       = 16,
+            /* Now Playing's status bar with its hairline: a cover's room
+               round it stops under them (skin_display.c cover_area()) */
+            [UI_METRIC_STATUS_ROWS]          = 30,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             /* the chevron on columns 308 to 311 (UI_METRIC_CHEVRON_INSET) */
             [UI_METRIC_CHEVRON_MARGIN]       = 12,
@@ -779,7 +785,7 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_SPLASH_RADIUS]        = 9,
             [UI_METRIC_SPLASH_PAD_X]         = 14,
             [UI_METRIC_SPLASH_PAD_Y]         = 7,
-            [UI_METRIC_STATUS_ROWS]          = 21,
+            [UI_METRIC_STATUS_ROWS]          = 29,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             [UI_METRIC_CHEVRON_MARGIN]       = 8,
             [UI_METRIC_LEAD_GAP]             = 8,
@@ -1096,7 +1102,7 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_SPLASH_RADIUS]        = 4,
             [UI_METRIC_SPLASH_PAD_X]         = 14,
             [UI_METRIC_SPLASH_PAD_Y]         = 7,
-            [UI_METRIC_STATUS_ROWS]          = 22,
+            [UI_METRIC_STATUS_ROWS]          = 24,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             /* the chevron's right edge 14 px from the list's */
             [UI_METRIC_CHEVRON_MARGIN]       = 14,

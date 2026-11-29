@@ -27,41 +27,41 @@
 # the status line on the backdrop's strip: the clock, the title, the glyphs;
 # with Battery Percentage the level left of the battery, the glyphs left of
 # it and the title shorter (np_status())
-%Vl(npclock,4,2,64,15,5)%Vf(EFEFEF)
+%Vl(npclock,4,3,64,15,5)%Vf(EFEFEF)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(nptitle,100,2,120,15,5)%Vf(EFEFEF)
+%Vl(nptitle,100,3,120,15,5)%Vf(EFEFEF)
 %s%ac%Sx(Now Playing)
-%Vl(bat,296,5,19,10,-)
+%Vl(bat,296,6,19,10,-)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(playn0,281,5,9,10,-)
+%Vl(playn0,281,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(moon,280,5,10,10,-)
+%Vl(moon,280,6,10,10,-)
 %xd(N)
-%Vl(playn1,265,5,9,10,-)
+%Vl(playn1,265,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(ppct,260,2,33,15,5)%Vf(EFEFEF)
+%Vl(ppct,260,3,33,15,5)%Vf(EFEFEF)
 %aR%?bl<|%bl%%>
-%Vl(pplayn0,245,5,9,10,-)
+%Vl(pplayn0,245,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pplayn02,250,5,9,10,-)
+%Vl(pplayn02,250,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pplayn01,258,5,9,10,-)
+%Vl(pplayn01,258,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon,244,5,10,10,-)
+%Vl(pmoon,244,6,10,10,-)
 %xd(N)
-%Vl(pplayn1,229,5,9,10,-)
+%Vl(pplayn1,229,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2,249,5,10,10,-)
+%Vl(pmoon2,249,6,10,10,-)
 %xd(N)
-%Vl(pplayn12,234,5,9,10,-)
+%Vl(pplayn12,234,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1,257,5,10,10,-)
+%Vl(pmoon1,257,6,10,10,-)
 %xd(N)
-%Vl(pplayn11,242,5,9,10,-)
+%Vl(pplayn11,242,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(mode1,292,25,12,11,-)
+%Vl(mode1,292,27,12,11,-)
 %?mm<%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)>
-%Vl(mode2,274,25,12,11,-)
+%Vl(mode2,274,27,12,11,-)
 %?mm<|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>>
 # the cover, square, in its window behind glass (the firmware draws the
 # glass over it, cover_glass()), a lit lip outside its foot and right side;
@@ -341,11 +341,11 @@
 %Vl(rating,62,191,196,36,-)
 %?Sr<%?if(%rr, >, 9)<%xd(yk0,%St(dieter colour),1)|%xd(yk0,1)>%?if(%rr, >, 7)<%xd(yk1,%St(dieter colour),1)|%xd(yk1,1)>%?if(%rr, >, 5)<%xd(yk2,%St(dieter colour),1)|%xd(yk2,1)>%?if(%rr, >, 3)<%xd(yk3,%St(dieter colour),1)|%xd(yk3,1)>%?if(%rr, >, 1)<%xd(yk4,%St(dieter colour),1)|%xd(yk4,1)>|%?if(%rr, >, 1)<%xd(yk0,%St(dieter colour),1)|%xd(yk0,1)>%?if(%rr, >, 3)<%xd(yk1,%St(dieter colour),1)|%xd(yk1,1)>%?if(%rr, >, 5)<%xd(yk2,%St(dieter colour),1)|%xd(yk2,1)>%?if(%rr, >, 7)<%xd(yk3,%St(dieter colour),1)|%xd(yk3,1)>%?if(%rr, >, 9)<%xd(yk4,%St(dieter colour),1)|%xd(yk4,1)>>
 # the large cover, and the grille in its place
-%Vl(bigart,60,30,200,200,-)
+%Vl(bigart,60,31,200,200,-)
 %Cl(0,0,200,200,c,c)
 %Cd
 %Vl(bignote,88,57,145,145,-)
 %xd(O)
 # the lyrics over the window; and the speeds: the WPS code draws into these
-%Vl(lyrics,16,33,288,149,6)%Vf(EFEFEF)
+%Vl(lyrics,16,35,288,147,6)%Vf(EFEFEF)
 %Vl(speed,0,184,320,44,4)%Vf(9C9A9C)

@@ -348,23 +348,26 @@ class Font:
         return rows[0], rows[-1]
 
     def text_top(self, y0, height):
-        """the cell's top for its capitals in the middle of the rows"""
+        """the cell's top for its capitals in the middle of the rows; half a
+        row over it where they can't be in it exactly, whatever the rows"""
         ct, cb = self.cap()
-        return int(round(y0 + height / 2 - (ct + cb + 1) / 2))
+        return int(math.ceil(y0 + height / 2 - (ct + cb + 1) / 2 - 0.5))
 
 
 # --- the screens' layouts --------------------------------------------------------------
 # The Video's, the mockups' grid: one margin of 16 px; the status line's
 # clock and glyphs at the lists' text inset (SM = UI_METRIC_TEXT_INSET in
 # apps/gui/ui_theme.c), so that the clock starts where the menu's text does;
-# the status line's 20 rows, its hairline and lip under them, the lists
-# from 24, rows of 27 and of 36 with covers of 32, so that 8 or 6 fill them
-# (the owner's rule: equal rows, a whole number of them); the main menu's
-# pane from column 160; Now Playing's cover of 144 at (16, 28), its details
+# the status line's 22 rows, its hairline and lip under them, the lists
+# from 24 right under the lip, as Classic's first row starts right under its
+# status line (owner, 2026-11-29), rows of 27 and of 36 with covers of 32, so
+# that 8 or 6 fill them (the owner's rule: equal rows, a whole number of
+# them); the main menu's pane from column 160; Now Playing's cover of 144 at
+# (16, 28), its details
 # from 176, the scale's window across the margin under it, the times under
 # the window.
 VIDEO = dict(
-    NAME="video", W=320, H=240, OUT=THEME, M=16, SM=4, STATUS=20, TOP=24, ROW=27,
+    NAME="video", W=320, H=240, OUT=THEME, M=16, SM=4, STATUS=22, TOP=24, ROW=27,
     PANE=160, BATT=(20, 10), GAP=6, PCT_GAP=3, PLAY_H=9,
     # the clock's width, the title's place and width; Now Playing's title's
     CLOCK=(64, 84, 152), NP_TITLE=(100, 120),
@@ -381,7 +384,7 @@ VIDEO = dict(
     F_LYRICS="17-Inter-Medium-13",
     ARTIST_GAP=3, PLACE_GAP=7, RATING_GAP=7, FORMAT_GAP=5,
     # the big cover in the middle of the rows under the status line
-    MODES_Y=25, BIG=200, BIG_X=60, BIG_Y=30, LYRICS_Y=33, SPEED_H=44, TITLE_LINES=2,
+    MODES_Y=27, BIG=200, BIG_X=60, BIG_Y=31, LYRICS_Y=35, SPEED_H=44, TITLE_LINES=2,
     # the list marks the firmware draws (dieter_glyphs.h)
     RING_R=3.25, CHEV=(5, 9), ROW_COVER=36, HEADER_COVER=52,
     TW_R=14, USB_R=30, USB_W=4,

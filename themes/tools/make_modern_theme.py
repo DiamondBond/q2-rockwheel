@@ -12,10 +12,12 @@
 # has them. A light and a dark skin name the same fonts and the same sizes of
 # covers, so Dark Theme comes with the music playing.
 #
-# The places are the mockup's: a status bar of 24 rows across every screen,
-# its last row a hairline; the lists under it, in Neo's rows of 30 (roadmap
-# 1.4.1, A16); the main menu 160 wide, as Classic's and Neo's, beside a pane
-# of 160, which the cover fills.
+# The places are the mockup's: a status bar across every screen, its last
+# row a hairline, as high as the lists' top, so that their first row starts
+# right under it as Classic's does (owner, 2026-11-29): 30 rows on the Video;
+# the lists under it, in Neo's rows of 30 (roadmap 1.4.1, A16); the main menu
+# 160 wide, as Classic's and Neo's, beside a pane of 160, which the cover
+# fills.
 #
 # Each screen has its skins: the iPod Video's 320x240 in Modern/.rockbox, the
 # iPod photo's 220x176 in Modern/220x176/.rockbox, its own layout below
@@ -65,22 +67,23 @@ for line in open(os.path.join(HERE, "modern_glyph_sizes.txt")):
 VIDEO = dict(
     W=320, H=240,
     OUT=os.path.join(HERE, "..", "Modern", ".rockbox", "wps"),
-    STATUS=24,              # the status bar's rows, the last its hairline
+    STATUS=30,              # the status bar's rows, the last its hairline: to the lists' top
     MARGIN=12,              # the sides'
     NP_MARGIN=12,           # and Now Playing's
     # to the screen's foot, whole rows of either kind: seven of 30, or six of
     # the 35 a row of two lines has (apps/gui/ui_theme.c)
     LIST_TOP=30, LIST_ROWS=210,
     SPLIT=160,              # the main menu's width; the pane is the rest
-    TEXT_Y=5,               # the status bar's text, a cell of 14 with its baseline on row 16
-    GLYPH_Y=7,              # its glyphs' top
+    TEXT_Y=8,               # the status bar's text, a cell of 14 with its baseline on row 19
+    GLYPH_Y=10,             # its glyphs' top
     GLYPH_GAPS=(11, 6),     # the battery to play or pause, that to the moon
     PCT_GAP=3,              # Battery Percentage's level to the battery
     CLOCK_W=56,
     TITLE_X=72, TITLE_W=168,
     # Now Playing: the cover, its reflection under it (REFLECT_LIGHT/DARK's
-    # rows), and the column beside it
-    COVER_TOP=36, COVER=140,
+    # rows), and the column beside it; the rows left free over the cover and
+    # under the reflection about 3:1, as the owner had them (2026-11-14)
+    COVER_TOP=38, COVER=140,
     REFLECTION=22,
     REFLECTS=(REFLECT_LIGHT, REFLECT_DARK),
     COL=168,                # the column's left edge
@@ -93,10 +96,10 @@ VIDEO = dict(
     # where the song's place in its list was; the times under it
     BAR_Y=202, TIMES_Y=214,
     TIME_W=64,
-    MODES_Y=30,             # repeat and shuffle under the status bar's right end
+    MODES_Y=36,             # repeat and shuffle under the status bar's right end
     VOLUME_X=30, VOLUME_W=180,      # the volume's figure
-    BIG=200, BIG_X=60, BIG_Y=32,    # the album art view's cover
-    LYRICS_Y=30, LYRICS_H=180,
+    BIG=200, BIG_X=60, BIG_Y=35,    # the album art view's cover, in the middle under the bar
+    LYRICS_Y=36, LYRICS_H=174,
     THICK_Y=211, LOWTIME_W=100,     # the lyrics view's bar and its times
     SBS_FONTS=("14-Inter-SemiBold", "18-Inter-SemiBold", "14-Inter-Medium",
                "17-Inter-SemiBold"),

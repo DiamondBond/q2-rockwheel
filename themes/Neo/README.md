@@ -27,13 +27,13 @@ Neo is calm and airy:
   name stands on a band as high as a row. On and Off are words at the row's
   end, as in Classic. The scrollbar is a slim capsule, and a message stands
   on a dark rounded plaque.
-- A status line 20 px high, on the screen's own ground, with a hairline under
-  it: the clock at the left, the screen's title in the middle, and at the
-  right, from the edge inwards, the battery, a moon while Night Mode is on,
-  and play or pause (a padlock while Hold is on). A title too wide for the
-  middle takes the clock's place too, and ends in an ellipsis if it is wider
-  still. Beside the main menu's pane the line holds only the clock and the
-  glyphs.
+- A status line 28 px high, on the screen's own ground, with a hairline under
+  it, a list's first row right under that: the clock at the left, the
+  screen's title in the middle, and at the right, from the edge inwards, the
+  battery, a moon while Night Mode is on, and play or pause (a padlock while
+  Hold is on). A title too wide for the middle takes the clock's place too,
+  and ends in an ellipsis if it is wider still. Beside the main menu's pane
+  the line holds only the clock and the glyphs.
 - The main menu's list sits beside a pane that starts after a hairline on
   column 159. The pane is filled by the cover of the song playing, or, with
   nothing playing, of the song it would resume. Without a cover it shows a
@@ -381,7 +381,7 @@ font role does. The main values:
   `UI_METRIC_SPLASH_RADIUS` 9 with `UI_METRIC_SPLASH_PAD_X` and
   `UI_METRIC_SPLASH_PAD_Y`, the message's plaque in `UI_COLOUR_SPLASH_FILL`
   and `UI_COLOUR_SPLASH_TEXT`
-  (`apps/gui/splash.c`); `UI_METRIC_STATUS_ROWS` 21, Now Playing's status
+  (`apps/gui/splash.c`); `UI_METRIC_STATUS_ROWS` 29, Now Playing's status
   line and its hairline, `STATUS` in the script plus one, which Cover Colours'
   Fill shades; `UI_METRIC_PANE_LEFT` 160, the pane's first column;
   `UI_METRIC_COVER_RADIUS` 0, square covers in Now Playing; the

@@ -32,54 +32,54 @@
 # its corners as round as the theme has them (UI_METRIC_COVER_RADIUS), turned
 %?mw<%?C<%Vd(art)|%Vd(spill)%Vd(noart)>|%?C<%Vd(art)|%Vd(spill)%Vd(noart)>|%Vd(spill)|%Vd(spill)|%?C<%Vd(art)|%Vd(spill)%Vd(noart)>|%?C<%Vd(art)|%Vd(spill)%Vd(noart)>>
 # the status bar, as the lists have it
-%V(0,0,320,23,-)%Vb(F7F7F7)
-%V(0,23,320,1,-)%Vb(E6E7EF)
+%V(0,0,320,29,-)%Vb(F7F7F7)
+%V(0,29,320,1,-)%Vb(E6E7EF)
 %?St(battery percentage)<%Vd(pbat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)%?nN<%Vd(pmoon1i)>|%Vd(pplay1)%?nN<%Vd(pmoon1)>>|%?if(%bl, <, 20)<%Vd(pplay2i)%?nN<%Vd(pmoon2i)>|%?if(%bl, <, 100)<%Vd(pplay2)%?nN<%Vd(pmoon2)>|%Vd(pplay)%?nN<%Vd(pmoon)>>>>|%Vd(bat)%Vd(play)%?nN<%Vd(moon)>>
-%Vl(npclock,12,5,56,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(npclock,12,8,56,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(nptitle,72,5,168,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(nptitle,72,8,168,14,2)%Vf(000000)%Vb(F7F7F7)
 %s%ac%Sx(Now Playing)
-%Vl(pnpclock,12,5,56,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(pnpclock,12,8,56,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(pnptitle0,82,5,148,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(pnptitle0,82,8,148,14,2)%Vf(000000)%Vb(F7F7F7)
 %s%ac%Sx(Now Playing)
-%Vl(pnptitle1,98,5,116,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(pnptitle1,98,8,116,14,2)%Vf(000000)%Vb(F7F7F7)
 %s%ac%Sx(Now Playing)
-%Vl(bat,284,7,24,10,-)%Vb(F7F7F7)
+%Vl(bat,284,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(play,263,7,10,10,-)%Vb(F7F7F7)
+%Vl(play,263,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(moon,247,7,10,10,-)%Vb(F7F7F7)
+%Vl(moon,247,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pbat,284,7,24,10,-)%Vb(F7F7F7)
+%Vl(pbat,284,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(ppct,249,5,32,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(ppct,249,8,32,14,2)%Vf(000000)%Vb(F7F7F7)
 %aR%?bl<|%bl%%>
-%Vl(pplay,236,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay,236,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon,220,7,10,10,-)%Vb(F7F7F7)
+%Vl(pmoon,220,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2,242,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay2,242,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2,226,7,10,10,-)%Vb(F7F7F7)
+%Vl(pmoon2,226,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2i,243,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay2i,243,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2i,227,7,10,10,-)%Vb(F7F7F7)
+%Vl(pmoon2i,227,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay1,249,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay1,249,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1,233,7,10,10,-)%Vb(F7F7F7)
+%Vl(pmoon1,233,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay1i,250,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay1i,250,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1i,234,7,10,10,-)%Vb(F7F7F7)
+%Vl(pmoon1i,234,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
 %xl(R,Repeat.bmp,0,0,4)
 %xl(S,Shuffle.bmp,0,0,2)
-%Vl(mode1,291,30,17,13,-)
+%Vl(mode1,291,36,17,13,-)
 %?mm<%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)>
-%Vl(mode2,267,30,17,13,-)
+%Vl(mode2,267,36,17,13,-)
 %?mm<|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>>
 # over a reflection, its foot square, which the reflection goes on from; with
 # Angled Cover turned
@@ -90,11 +90,11 @@
 # hairline, 22 rows under it.
 # It must stay defined before noart, bigart, bignote and lyrics: viewports are
 # drawn in the file's order, and it clears where they draw
-%Vl(spill,0,24,164,174,-)
-%Vl(art,12,36,140,140,-)
+%Vl(spill,0,30,164,170,-)
+%Vl(art,12,38,140,140,-)
 %Cd
 %xl(O,Note Playing.bmp,41,41)
-%Vl(noart,12,36,140,140,-)%Vb(EFF3F7)
+%Vl(noart,12,38,140,140,-)%Vb(EFF3F7)
 %nc%xd(O)
 # five stars, the set ones over the outlines of the unset, 1 px left
 # of the text's edge; right to left (%Sr) their mirror, make_rtl_stars.py's,
@@ -102,89 +102,89 @@
 # viewport, which has the column's width and 1 px each side
 %xl(G,Ratings.bmp,0,0,11)
 %xl(g,Ratings RTL.bmp,66,0,11)
-%Vl(s00,168,72,140,18,3)%Vf(000000)
+%Vl(s00,168,74,140,18,3)%Vf(000000)
 %s%al%?it<%it|%fn>
-%Vl(s00,168,91,140,17,4)%Vf(DE244A)
+%Vl(s00,168,93,140,17,4)%Vf(DE244A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
-%Vl(s00,168,109,140,14,5)%Vf(525152)
+%Vl(s00,168,111,140,14,5)%Vf(525152)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s00n,168,127,140,14,5)%Vf(525152)
+%Vl(s00n,168,129,140,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s00p,168,127,102,14,5)%Vf(525152)
+%Vl(s00p,168,129,102,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s00p,276,127,32,14,5)%Vf(DE244A)
+%Vl(s00p,276,129,32,14,5)%Vf(DE244A)
 %ar%?kp<%kp|>
-%Vl(s01,168,62,140,18,3)%Vf(000000)
+%Vl(s01,168,64,140,18,3)%Vf(000000)
 %s%al%?it<%it|%fn>
-%Vl(s01,168,81,140,17,4)%Vf(DE244A)
+%Vl(s01,168,83,140,17,4)%Vf(DE244A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
-%Vl(s01,168,99,140,14,5)%Vf(525152)
+%Vl(s01,168,101,140,14,5)%Vf(525152)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s01n,168,117,140,14,5)%Vf(525152)
+%Vl(s01n,168,119,140,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s01p,168,117,102,14,5)%Vf(525152)
+%Vl(s01p,168,119,102,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s01p,276,117,32,14,5)%Vf(DE244A)
+%Vl(s01p,276,119,32,14,5)%Vf(DE244A)
 %ar%?kp<%kp|>
-%Vl(s01,168,136,140,14,5)%Vf(525152)
+%Vl(s01,168,138,140,14,5)%Vf(525152)
 %fB
-%Vl(s10,168,63,140,18,3)%Vf(000000)
+%Vl(s10,168,65,140,18,3)%Vf(000000)
 %s%al%?it<%it|%fn>
-%Vl(s10,168,82,140,17,4)%Vf(DE244A)
+%Vl(s10,168,84,140,17,4)%Vf(DE244A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
-%Vl(s10,168,100,140,14,5)%Vf(525152)
+%Vl(s10,168,102,140,14,5)%Vf(525152)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s10n,168,118,140,14,5)%Vf(525152)
+%Vl(s10n,168,120,140,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s10p,168,118,102,14,5)%Vf(525152)
+%Vl(s10p,168,120,102,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s10p,276,118,32,14,5)%Vf(DE244A)
+%Vl(s10p,276,120,32,14,5)%Vf(DE244A)
 %ar%?kp<%kp|>
-%Vl(s10,167,138,142,12,-)
+%Vl(s10,167,140,142,12,-)
 %?Sr<%?rr<%xd(ga)|%xd(gb)|%xd(gc)|%xd(gd)|%xd(ge)|%xd(gf)|%xd(gg)|%xd(gh)|%xd(gi)|%xd(gj)|%xd(gk)>|%?rr<%xd(Ga)|%xd(Gb)|%xd(Gc)|%xd(Gd)|%xd(Ge)|%xd(Gf)|%xd(Gg)|%xd(Gh)|%xd(Gi)|%xd(Gj)|%xd(Gk)>>
-%Vl(s11,168,54,140,18,3)%Vf(000000)
+%Vl(s11,168,56,140,18,3)%Vf(000000)
 %s%al%?it<%it|%fn>
-%Vl(s11,168,73,140,17,4)%Vf(DE244A)
+%Vl(s11,168,75,140,17,4)%Vf(DE244A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
-%Vl(s11,168,91,140,14,5)%Vf(525152)
+%Vl(s11,168,93,140,14,5)%Vf(525152)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s11n,168,109,140,14,5)%Vf(525152)
+%Vl(s11n,168,111,140,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s11p,168,109,102,14,5)%Vf(525152)
+%Vl(s11p,168,111,102,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(s11p,276,109,32,14,5)%Vf(DE244A)
+%Vl(s11p,276,111,32,14,5)%Vf(DE244A)
 %ar%?kp<%kp|>
-%Vl(s11,167,129,142,12,-)
+%Vl(s11,167,131,142,12,-)
 %?Sr<%?rr<%xd(ga)|%xd(gb)|%xd(gc)|%xd(gd)|%xd(ge)|%xd(gf)|%xd(gg)|%xd(gh)|%xd(gi)|%xd(gj)|%xd(gk)>|%?rr<%xd(Ga)|%xd(Gb)|%xd(Gc)|%xd(Gd)|%xd(Ge)|%xd(Gf)|%xd(Gg)|%xd(Gh)|%xd(Gi)|%xd(Gj)|%xd(Gk)>>
-%Vl(s11,168,144,140,14,5)%Vf(525152)
+%Vl(s11,168,146,140,14,5)%Vf(525152)
 %fB
-%Vl(e,168,62,140,18,3)%Vf(000000)
+%Vl(e,168,64,140,18,3)%Vf(000000)
 %s%al%?it<%it|%fn>
-%Vl(e,168,81,140,17,4)%Vf(DE244A)
+%Vl(e,168,83,140,17,4)%Vf(DE244A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(e,168,99,140,14,5)%Vf(525152)
+%Vl(e,168,101,140,14,5)%Vf(525152)
 %al%kd
-%Vl(e,168,117,140,14,5)%Vf(525152)
+%Vl(e,168,119,140,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(e,168,136,140,14,5)%Vf(525152)
+%Vl(e,168,138,140,14,5)%Vf(525152)
 %nx%al%kl%ar%?ks< %ks|>
-%Vl(b0,168,72,140,18,3)%Vf(000000)
+%Vl(b0,168,74,140,18,3)%Vf(000000)
 %s%al%?it<%it|%fn>
-%Vl(b0,168,91,140,17,4)%Vf(DE244A)
+%Vl(b0,168,93,140,17,4)%Vf(DE244A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
-%Vl(b0,168,109,140,14,5)%Vf(525152)
+%Vl(b0,168,111,140,14,5)%Vf(525152)
 %s%al%?kc<%kc|%id>
-%Vl(b0,168,127,140,14,5)%Vf(525152)
+%Vl(b0,168,129,140,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(b1,168,62,140,18,3)%Vf(000000)
+%Vl(b1,168,64,140,18,3)%Vf(000000)
 %s%al%?it<%it|%fn>
-%Vl(b1,168,81,140,17,4)%Vf(DE244A)
+%Vl(b1,168,83,140,17,4)%Vf(DE244A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
-%Vl(b1,168,99,140,14,5)%Vf(525152)
+%Vl(b1,168,101,140,14,5)%Vf(525152)
 %s%al%?kc<%kc|%id>
-%Vl(b1,168,117,140,14,5)%Vf(525152)
+%Vl(b1,168,119,140,14,5)%Vf(525152)
 %al%pp %Sx(of) %pe
-%Vl(b1,168,136,140,14,5)%Vf(525152)
+%Vl(b1,168,138,140,14,5)%Vf(525152)
 %al%?ks<%ks|>
 # never shown, it only gives %fB the font of the bitrate
 %Vl(bitrate,0,0,1,1,5)
@@ -227,18 +227,18 @@
 # wheel sets them; right to left their mirror, set from the right
 %xl(T,Stars.bmp,0,0,6)
 %xl(t,Stars RTL.bmp,0,0,6)
-%Vl(rating,89,198,142,22,-)
+%Vl(rating,89,200,142,22,-)
 %?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tb)|%xd(tc)|%xd(tc)|%xd(td)|%xd(td)|%xd(te)|%xd(te)|%xd(tf)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tb)|%xd(Tc)|%xd(Tc)|%xd(Td)|%xd(Td)|%xd(Te)|%xd(Te)|%xd(Tf)|%xd(Tf)>>
 # the large cover, and the note in its place
-%Vl(bigart,60,32,200,200,-)
+%Vl(bigart,60,35,200,200,-)
 %Cl(0,0,200,200,c,c)
 %Cd
 %xl(L,Note Large.bmp,50,50)
-%Vl(bignote,60,32,200,200,-)%Vb(EFF3F7)
+%Vl(bignote,60,35,200,200,-)%Vb(EFF3F7)
 %nc%xd(L)
 # the lyrics in the lists' font over a bar without a knob and its times; and
 # the speeds, under the reflection: the WPS code draws into these
-%Vl(lyrics,12,30,296,180,1)%Vf(000000)
+%Vl(lyrics,12,36,296,174,1)%Vf(000000)
 %xl(M,Thick Bar Track.bmp,0,0)
 %Vl(thick,0,211,320,9,-)
 %pb(12,0,296,9,Thick Bar Fill.bmp,backdrop,M)
@@ -246,4 +246,4 @@
 %al%pc
 %Vl(lowtimes,208,222,100,14,5)%Vf(525152)
 %ar−%pr
-%Vl(speed,0,198,320,42,5)%Vf(525152)
+%Vl(speed,0,200,320,40,5)%Vf(525152)

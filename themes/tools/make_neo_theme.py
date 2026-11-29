@@ -15,8 +15,9 @@
 # The places are the mockup's (work/mockups/ipod-neo.html, its panel) but
 # where the figures below say otherwise: the status line with a hairline
 # under it, its glyphs from the side margin leftwards 6 px apart on one foot
-# line; the lists under it; the main menu's pane right of a hairline on
-# column 159.
+# line; the lists right under it, the hairline on the row over their top, as
+# Classic's first row starts right under its status line (owner,
+# 2026-11-29); the main menu's pane right of a hairline on column 159.
 #
 # Each screen has its skins: the iPod Video's 320x240 in Neo/.rockbox, the
 # iPod photo's 220x176 in Neo/220x176/.rockbox, its own layout below (LAYOUTS)
@@ -74,7 +75,7 @@ for line in open(os.path.join(HERE, "neo_glyph_sizes.txt"), encoding="utf-8"):
 VIDEO = dict(
     W=320, H=240,
     OUT=os.path.join(HERE, "..", "Neo", ".rockbox", "wps"),
-    STATUS=20,              # the status line's rows; the hairline is the next
+    STATUS=28,              # the status line's rows; the hairline is the next, over LIST_TOP
     MARGIN=14,              # the sides': the clock's start, the glyphs' end
     NP_MARGIN=14,           # Now Playing's
     # the status line's sides, and the list's width beside the pane (the
@@ -84,21 +85,21 @@ VIDEO = dict(
     # of 30, or six of the 35 a row of two lines has; apps/gui/ui_theme.c has
     # the rows' insets
     LIST_TOP=29, LIST_ROWS=210,
-    TEXT_Y=2,               # the status line's text, a cell of 15 (CELL)
+    TEXT_Y=6,               # the status line's text, a cell of 15 (CELL)
     CELL=15,
     PCT_GAP=3,              # Battery Percentage's level to the battery
-    FOOT=14,                # the row under the status glyphs' feet
+    FOOT=18,                # the row under the status glyphs' feet
     GAP=6,                  # between them
     CLOCK_W=64,             # the clock's viewport
     TITLE_X=84, TITLE_W=152,        # a list's title, in the middle
     NP_TITLE_X=100, NP_TITLE_W=120,  # Now Playing's
-    # Now Playing: the cover 18 rows under the hairline, its reflection of 22
+    # Now Playing: the cover 12 rows under the hairline, its reflection of 22
     # rows under it, so the rows left free over the cover and under the
     # reflection split about 3:1, as in Modern (owner, 2026-11-14); the bar's
     # box, as high as the knob, clear of the reflection, and the line of the
     # times under it, ending 12 rows over the screen's foot. The rating
     # view's stars stand where the bar is
-    COVER=136, COVER_Y=38, COL_GAP=14,
+    COVER=136, COVER_Y=40, COL_GAP=14,
     BAR_Y=202, TIMES_Y=214,
     REFLECTION=22,          # rows, as REFLECT_LIGHT and REFLECT_DARK have them
     REFLECTS=(REFLECT_LIGHT, REFLECT_DARK),
@@ -112,10 +113,10 @@ VIDEO = dict(
     FORMAT_GAP=5,           # over the format, or what is left of an episode or a book
     FORMAT_UNDER_STARS=3,   # over the format, under the stars
     # the modes: under the status line's right end, 4 rows under the hairline
-    MODES_Y=25,
+    MODES_Y=33,
     TIME_W=64, TIME_ROWS=14,        # the times under the bar, 14-Inter-Medium
-    BIG=200, BIG_X=60, BIG_Y=30,    # the album art view's cover
-    LYRICS_Y=28,
+    BIG=200, BIG_X=60, BIG_Y=34,    # the album art view's cover, in the middle under the hairline
+    LYRICS_Y=36,
     SPEED_H=44,             # the speed view's rows
     VOLUME_BAR=None,        # neo_glyph_sizes.txt's
     SBS_FONTS=("15-Inter-Medium", "15-Inter-SemiBold"),

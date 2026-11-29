@@ -245,10 +245,10 @@ static int ipod_usb_words_font = FONT_UI;
 #define NEO_USB_TEXT_Y  145 /* the middle of it */
 #define NEO_USB_FONT    FONT_DIR "/14-Inter-SemiBold.fnt"
 #else
-#define NEO_USB_STATUS  20  /* the status line's rows; the hairline is the next */
+#define NEO_USB_STATUS  28  /* the status line's rows; the hairline is the next */
 #define NEO_USB_MARGIN  14
-#define NEO_USB_NAME_Y  2
-#define NEO_USB_FOOT    14  /* the row under the battery's feet */
+#define NEO_USB_NAME_Y  6
+#define NEO_USB_FOOT    18  /* the row under the battery's feet */
 #define NEO_USB_GAP     6   /* between the name and the battery */
 #define NEO_USB_SIGN_X  118
 #define NEO_USB_SIGN_Y  56
@@ -339,10 +339,10 @@ static void neo_usb_draw(struct screen *screen)
 #define MODERN_USB_NAME_Y  1
 #define MODERN_USB_BATTERY_Y 3
 #else
-#define MODERN_USB_STATUS  23  /* the bar's rows; the hairline is the next */
+#define MODERN_USB_STATUS  29  /* the bar's rows; the hairline is the next */
 #define MODERN_USB_MARGIN  12
-#define MODERN_USB_NAME_Y  5
-#define MODERN_USB_BATTERY_Y 7
+#define MODERN_USB_NAME_Y  8
+#define MODERN_USB_BATTERY_Y 10
 #endif
 #define MODERN_USB_GAP     6   /* between the name and the battery */
 #define MODERN_USB_TEXT_GAP 16 /* from the sign's foot to the words' cell */

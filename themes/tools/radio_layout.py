@@ -203,7 +203,7 @@ def card_top(theme, screen):
     """the top row of the frequency's card: under the theme's status line (its
     hairline's row), by the screen's gap"""
     s = SCREENS[screen]
-    under = {"Modern": (24, 16), "Neo": (21, 16), "Dieter": (21, 17)}[theme]
+    under = {"Modern": (30, 16), "Neo": (29, 16), "Dieter": (23, 17)}[theme]
     return under[0 if screen == "video" else 1] + s["CARD_GAP"] - (1 if screen == "photo" else 0)
 
 
