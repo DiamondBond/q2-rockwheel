@@ -2377,18 +2377,16 @@ static bool out_open(const char *file, enum fw_policy policy)
     return fw_open(&out, file, policy, out_buf, sizeof(out_buf));
 }
 
-/* a line, never split between two writes; one longer than the buffer is
+/* a line into the block, which goes to the disk as it fills, each write
+   starting and ending at a sector's edge; one longer than the buffer is
    left out */
 static void writer_line(struct fw *w, const char *line)
 {
     size_t len = strlen(line);
-    if (w->used + len + 1 > w->size)
-        fw_flush(w);
     if (len + 1 > w->size)
         return;
-    memcpy(w->buf + w->used, line, len);
-    w->buf[w->used + len] = '\n';
-    w->used += len + 1;
+    fw_put(w, line, len);
+    fw_put(w, "\n", 1);
 }
 
 static void playlist_line(struct fw *w, const char *line, uint64_t *hash,
