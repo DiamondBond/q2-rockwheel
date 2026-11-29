@@ -1236,19 +1236,13 @@ static int cmp_path_name(const void *a, const void *b)
 /* The tables sorted by their keys' bytes (radix_sort.h), a few passes over
    them whether the keys are hashes or numbers below the count: by hash, by
    entry, and by the place each had, kept in its mtime meanwhile, which puts
-   a table
-   back as it was for qsort() when two keys are equal, as for a path twice
-   in a damaged database: qsort()'s order of the two is what the lookups
-   find. As qsort_yielding(), the other threads let run, but in the
-   plugin's commit, whose qsort() didn't. */
-#ifdef PLUGIN
-static inline void names_sort_yield(void) {}
-#else
+   a table back as it was for qsort() when two keys are equal, as for a path
+   twice in a damaged database: qsort()'s order of the two is what the
+   lookups find. As qsort_yielding(), the other threads let run. */
 static void names_sort_yield(void)
 {
     do_timed_yield();
 }
-#endif
 #define KEY_NAME_HASH(e) ((e).hash)
 #define KEY_NAME_IDX(e) ((uint64_t)(uint32_t)(e).idx_id)
 #define KEY_NAME_PLACE(e) ((uint64_t)(e).mtime)

@@ -174,9 +174,9 @@ void itunesdb_import_playlists(volatile int *done, volatile int *total);
 
 /* What iTunesDB says of a file Finder added since the last import, or of one
    whose tags changed there (itunesdb_has_record()), by its path's hash
-   (itunesdb_path_hash()), as its tags would, its
-   play count and rating, and its dates of release and when it was added, as
-   tag_date and tag_dateadded have them: false when it doesn't know the file.
+   (itunesdb_path_hash()), as its tags would, its play count and rating, and
+   its dates of release and when it was added, as tag_date and tag_dateadded
+   have them: false when it doesn't know the file.
    Kept from itunesdb_import_tracks() until itunesdb_forget_metadata(), for
    the scan. */
 struct mp3entry;
@@ -200,10 +200,9 @@ void itunesdb_tags_forget(const char *path);
    the tracks the last import's digests tell changed are compared again */
 void itunesdb_tags_hold(void);
 /* Whether the Finder song of this path hash is the one the last sync had
-   there, by
-   iTunesDB's dbid: 1 the same, 0 another, the last sync's having gone or
-   moved, -1 not known, as for a path new to this sync or without the last
-   sync's ids.
+   there, by iTunesDB's dbid: 1 the same, 0 another, the last sync's having
+   gone or moved, -1 not known, as for a path new to this sync or without the
+   last sync's ids.
    Kept from itunesdb_import_tracks() until itunesdb_forget_metadata(). */
 int itunesdb_same_song(uint64_t hash);
 
