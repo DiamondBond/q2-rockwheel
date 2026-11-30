@@ -171,13 +171,15 @@ static void night_settings_off(bool by_schedule)
 
 #ifdef HAVE_LCD_TINT
 /* Warm Screen's green and blue, /256, from Low to High: about 5000, 4000 and
-   3000 K of a blackbody's colour against the panel's white, red as it is.
-   One table, to tune by eye */
+   3000 K of a blackbody's colour, red as it is. The blackbody's sRGB values
+   looked red rather than orange on the iPod Video's panel, so each was set
+   again by the same rule, chosen by eye at High: green to the power 0.73,
+   blue to 1.07, of its share. One table, to tune by eye */
 static const unsigned char warm_gains[WARM_LEVELS - 1][2] =
 {
-    { 228, 205 },
-    { 208, 161 },
-    { 180, 108 },
+    { 235, 202 },
+    { 220, 156 },
+    { 198, 102 },
 };
 
 /* The screen at this strength, at once if now: the framebuffer's picture
