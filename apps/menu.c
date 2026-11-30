@@ -1159,12 +1159,15 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
         end.x = end_x;
         end.dy = (info->linedes->height - height) / 2
                  + font_get(name_font)->ascent - font_get(end.font)->ascent;
-        /* a setting's in the theme's colour for them, and on the selected
-           row in its name's (Dieter's signal colour on its band); another
-           value grey, on the selected row the theme's for values there */
+        /* a setting's in the theme's colour for them, and on a selected
+           bar of colour in its name's (Dieter's signal colour on its band);
+           another value grey, and on the selected row the theme's for values
+           there, as on a pointer's or an inverse bar's, which set no colour
+           for the name */
         const bool setting = row_is_setting(info->list, text);
+        const bool bar = info->linedes->style & (STYLE_COLORBAR|STYLE_GRADIENT);
         end.colour = !inked ? (setting ? ui_theme_settings_value() : VALUE_COLOUR)
-                   : setting ? (unsigned)info->linedes->text_color
+                   : setting && bar ? (unsigned)info->linedes->text_color
                    : ui_colour(UI_COLOUR_VALUE_SELECTED);
     }
     end.text = value;
