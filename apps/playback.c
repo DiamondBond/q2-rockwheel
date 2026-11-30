@@ -4915,6 +4915,16 @@ bool audio_reload_held(void)
     return reload_held;
 }
 
+/* Before other music replaces the current list: what plays, or a stop holds
+   to go on, stopped at once, an ordinary stop. Under music the list's load
+   buffer could make the audio buffer give way, and its restart then run
+   against the list being replaced */
+void audio_stop_for_other_music(void)
+{
+    if ((playback_status() & AUDIO_STATUS_PLAY) || reload_held)
+        audio_stop_at_once();
+}
+
 /* Pause playback if playing */
 void audio_pause(void)
 {

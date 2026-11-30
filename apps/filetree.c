@@ -33,6 +33,7 @@
 #include "filetypes.h"
 #include "talk.h"
 #include "playlist.h"
+#include "playback.h"
 #include "lang.h"
 #include "language.h"
 #include "screens.h"
@@ -159,6 +160,7 @@ bool ft_play_playlist(char* pathname, char* dirname, char* filename)
 
     splash(0, ID2P(LANG_WAIT));
 
+    audio_stop_for_other_music();
     if (playlist_create(dirname, filename) != -1)
     {
         if (global_settings.playlist_shuffle)

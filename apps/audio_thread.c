@@ -88,7 +88,8 @@ static void NORETURN_ATTR audio_thread(void)
             audio_playback_handler(&ev);
             break;
 
-        /* stopped, for what music a reload holds (playback.c) */
+        /* stopped, for what music a reload holds (playback.c); also the stop
+           the playback's loop returned on, continued here: nothing then */
         case Q_AUDIO_PAUSE:
         case Q_AUDIO_STOP:
             audio_stopped_event(&ev);

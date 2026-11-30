@@ -1429,8 +1429,9 @@ long gui_wps_show(void)
                     && rating_lamp_due(state->id3);
 
         /* Exit if audio has stopped playing. This happens e.g. at end of
-           playlist or if using the sleep timer. */
-        if (!(audio_status() & AUDIO_STATUS_PLAY))
+           playlist or if using the sleep timer; not for music stopped to
+           go on, as by the audio buffer giving way (audio_reload_held()) */
+        if (!(audio_status() & AUDIO_STATUS_PLAY) && !audio_reload_held())
             exit = true;
 #ifdef HAVE_TOUCHSCREEN
         if (button == ACTION_TOUCHSCREEN)
@@ -1465,7 +1466,7 @@ long gui_wps_show(void)
                         gwps_leave_wps(true);
                         return GO_TO_PREVIOUS;
                     }
-                    if (!audio_status())
+                    if (!audio_status() && !audio_reload_held())
                     {
                         /* re-enable theme since we're returning to SBS */
                         gwps_leave_wps(true);
@@ -1502,9 +1503,10 @@ long gui_wps_show(void)
                 /* the theme given back undrawn for Cover Flow, which didn't
                    come after all */
                 viewportmanager_theme_draw_unshown();
-                /* if music is stopped in the context menu we want to exit the wps */
+                /* if music is stopped in the context menu we want to exit the
+                   wps, not for music stopped to go on (audio_reload_held()) */
                 if (retval == ONPLAY_MAINMENU
-                    || !audio_status())
+                    || (!audio_status() && !audio_reload_held()))
                     return GO_TO_ROOT;
                 else if (retval == ONPLAY_REVEAL_FILE)
                     return GO_TO_FILEBROWSER;

@@ -29,6 +29,7 @@
 #include "pathfuncs.h"
 #include "action.h"
 #include "audio.h"
+#include "playback.h"
 #include "lang.h"
 #include "list.h"
 #include "menu.h"
@@ -3123,6 +3124,7 @@ static bool NO_INLINE lp_play(int song)
     if (!name)
         return false;
     *name++ = '\0';
+    audio_stop_for_other_music();
     if (playlist_create(dir[0] ? dir : "/", name) < 0)
         return false;
     if (copy)
@@ -3216,14 +3218,22 @@ static void play_from_copy_instead(void)
     strmemccpy(path, copy, sizeof(path));
     char *name = strrchr(path, '/');
     *name++ = '\0';
+    /* the same play goes on: held, stopped as a reload stops it, while the
+       list is made, it ends neither there nor at the skip to its place */
+    audio_reload_begin();
     if (playlist_create(path, name) < 0)
+    {
+        audio_reload_end();
         return;
+    }
     note_copy_source(lp.file);
     if (global_settings.playlist_shuffle)
         start = playlist_shuffle(current_tick, start);
-    playlist_start(start, elapsed, offset);
     if (paused)
-        audio_pause();
+        playlist_start_paused(start, elapsed, offset);
+    else
+        playlist_start(start, elapsed, offset);
+    audio_reload_end(); /* its start taken instead */
 }
 
 /* A song out of a playlist made on the iPod, as its line goes from the file:

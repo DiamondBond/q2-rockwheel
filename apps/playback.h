@@ -141,6 +141,7 @@ void audio_reload_end(void);
 /* the music stopped by a reload, or by the audio buffer giving way, to go on
    after it: a resume asked for meanwhile is what it goes on as */
 bool audio_reload_held(void);
+void audio_stop_for_other_music(void);
 void allocate_playback_log(void);
 void add_playbacklog(struct mp3entry *id3);
 
