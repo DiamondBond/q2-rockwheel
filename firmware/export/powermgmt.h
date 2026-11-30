@@ -163,9 +163,10 @@ void reset_battery_filter(int millivolts);
    or a restart was asked for, which the shutdown's status save writes; -1
    for none, as at every other save */
 extern int battery_level_kept;
-/* At boot, .resume.cfg read: the level the shutdown kept is shown again if
-   it is plausible and the last session didn't end in a crash (crashed);
-   else the measurement's. battery_level_kept is -1 after. */
+/* At boot, .resume.cfg read: the level the shutdown kept is shown again at
+   once, unless the last session ended in a crash (crashed); once the filter
+   has settled, the measurement's instead if it is more than 20 % off.
+   battery_level_kept is -1 after. */
 void battery_level_restore(bool crashed);
 #endif
 
