@@ -1013,6 +1013,9 @@ static const struct plugin_api rockbox_api = {
 #if CONFIG_TUNER
     radio_play_pause,
 #endif
+#ifdef ITUNESDB_HAVE_ART
+    itunesdb_song_waiting,
+#endif
 };
 
 static int plugin_buffer_handle;

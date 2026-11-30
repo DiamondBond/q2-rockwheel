@@ -146,7 +146,9 @@ MENUITEM_FUNCTION(turn_off_item, MENU_EXITAFTERTHISMENU, ID2P(LANG_TURN_OFF),
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)
 /* Rebuild Synced Covers: the computer's artwork is set aside, and the next
    sync makes every cover again, with the frames the main menu's cover is
-   read from. Pressed again before that sync, it offers the old ones back. */
+   read from. Pressed again before that sync, it offers the old ones back;
+   after a sync that left some out, which wait for the next one, it offers
+   to make those here instead. */
 #define COVERS_LINES    10
 #define COVERS_LINE     128
 /* what a song's covers take in all of Finder's sizes, and its part of
@@ -211,15 +213,30 @@ static void covers_size(char *buf, size_t len, sector_t kib, bool up)
 
 /* The questions' screens, their texts gone from the stack before Updating
    Library, which the main thread's 8 KB are for: true for Select.
+   waiting: that many covers to make here rather than at the next sync;
    put_back: the old covers back; else the new artwork beside the old, which
    stays until it is there, and false also with no room for it, after saying so. */
-static NO_INLINE bool covers_ask(bool put_back, bool playing)
+static NO_INLINE bool covers_ask(int waiting, bool put_back, bool playing)
 {
     struct covers_text t;
     t.count = 0;
-    if (put_back)
+    if (waiting > 0)
     {
-        covers_text_add(&t, str(LANG_REBUILD_COVERS_NEXT_SYNC));
+        char number[24], text[3 * COVERS_LINE];
+        format_count_grouped(number, sizeof(number), waiting);
+        snprintf(text, sizeof(text),
+                 plural_str(waiting, LANG_COVERS_WAITING_ONE,
+                            LANG_COVERS_WAITING_FEW, LANG_COVERS_WAITING_MANY),
+                 number);
+        covers_text_add(&t, (const unsigned char *)text);
+        covers_text_add(&t, (const unsigned char *)
+                        plural_str(waiting, LANG_COVERS_WAITING_MAKE_ONE,
+                                   LANG_COVERS_WAITING_MAKE_MANY,
+                                   LANG_COVERS_WAITING_MAKE_MANY));
+    }
+    else if (put_back)
+    {
+        covers_text_add(&t, str(LANG_REBUILD_COVERS_RETURN));
         covers_text_add(&t, str(LANG_REBUILD_COVERS_PUT_BACK));
     }
     else
@@ -248,6 +265,27 @@ static NO_INLINE bool covers_ask(bool put_back, bool playing)
                                      NULL, NULL) == YESNO_YES;
 }
 
+/* The covers a sync after Rebuild Synced Covers left out, which the next
+   should bring, made here instead, at once, on Updating Library's screen, as
+   the covers of copied songs are: Menu leaves the rest to the next one */
+static void covers_make_waiting(int waiting, bool playing)
+{
+    if (!covers_ask(waiting, false, playing))
+        return;
+    /* the making takes memory */
+    if (playing)
+        audio_stop();
+    if (!tagcache_covers_can_change())
+    {
+        splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
+        return;
+    }
+    itunesdb_covers_wait_end();
+    show_library_update();
+    /* the cover of the song to resume, if it's made now */
+    menu_cover_resume_look();
+}
+
 static int rebuild_covers(void)
 {
     const bool playing = audio_status() != 0;
@@ -257,6 +295,13 @@ static int rebuild_covers(void)
     if (!tagcache_covers_can_change())
     {
         splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
+        return 0;
+    }
+    /* the covers a sync since left out, still to come */
+    const int waiting = put_back ? 0 : itunesdb_covers_waiting();
+    if (waiting > 0)
+    {
+        covers_make_waiting(waiting, playing);
         return 0;
     }
     enum synced_covers_description described = DESCRIPTION_READY;
@@ -277,7 +322,7 @@ static int rebuild_covers(void)
             return 0;
         }
     }
-    if (!covers_ask(put_back, playing))
+    if (!covers_ask(0, put_back, playing))
         return 0;
     if (playing)
     {

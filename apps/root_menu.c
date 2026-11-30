@@ -2168,8 +2168,8 @@ static void library_update_show(const char *text, int percent)
 
 /* The steps after the import that aren't the tagcache's, all under Updating
    Library's words, each with a bar of its own: Cover Flow's album list; the
-   covers of songs outside Finder's folder, then the lists' and the artists'
-   covers; Songs; Search's letters */
+   covers of songs Finder made none for, copied or synced, then the lists'
+   and the artists' covers; Songs; Search's letters */
 enum { UPDATE_STEP_ALBUMS, UPDATE_STEP_COVERS, UPDATE_STEP_SONGS,
        UPDATE_STEP_LETTERS };
 /* the step library_update_forward() drew last, none at each screen's start:
@@ -2201,7 +2201,7 @@ void library_update_progress(int done, int total)
     library_update_forward(UPDATE_STEP_ALBUMS, done, total);
 }
 
-/* the covers of songs outside Finder's folder, of albums done of total */
+/* the covers of songs Finder made none for, of albums done of total */
 void library_update_covers_progress(int done, int total)
 {
     library_update_forward(UPDATE_STEP_COVERS, done, total);
@@ -2340,6 +2340,27 @@ int text_line_bytes(const unsigned char *text, int width)
     return fit;
 }
 
+/* The release and repeats of the press that ended a note, which aren't the
+   menu's; the system's events are answered, as Play held to switch off, and
+   USB or a switch off held */
+static void library_press_over(void)
+{
+    long button;
+    do
+    {
+        button = button_get_w_tmo(HZ / 50);
+        if (button == SYS_USB_CONNECTED || button == SYS_POWEROFF
+            || button == SYS_REBOOT)
+        {
+            held_event = button;
+            return;
+        }
+        if (IS_SYSEVENT(button))
+            default_event_handler(button);
+    }
+    while (button != BUTTON_NONE || button_status() != BUTTON_NONE);
+}
+
 /* Not Enough Space under the boot logo until a button is pressed, the theme
    off */
 static void library_no_space_show(void)
@@ -2414,25 +2435,51 @@ static void library_no_space_show(void)
                 )
             break;
     }
-    /* its release and repeats aren't the menu's; the system's events are
-       answered, as Play held to switch off */
-    long button;
-    do
+    library_press_over();
+}
+
+#ifdef ITUNESDB_HAVE_ART
+/* After Rebuild Synced Covers, the covers the syncs since have left out, which
+   the next should bring: said at the end of each Updating Library, as the
+   covers in a format not shown are (pictureflow.c), until a press or five
+   seconds. USB or a switch off come meanwhile are answered after it. */
+static void library_waiting_show(void)
+{
+    const int waiting = itunesdb_covers_waiting();
+    if (waiting <= 0)
+        return;
+    char number[24];
+    format_count_grouped(number, sizeof(number), waiting);
+    splashf(0, plural_str(waiting, LANG_COVERS_WAITING_ONE,
+                          LANG_COVERS_WAITING_FEW, LANG_COVERS_WAITING_MANY),
+            number);
+    const long until = current_tick + 5 * HZ;
+    while (TIME_BEFORE(current_tick, until))
     {
-        button = button_get_w_tmo(HZ / 50);
+        const long button = button_get_w_tmo(HZ / 10);
         if (button == SYS_USB_CONNECTED || button == SYS_POWEROFF
             || button == SYS_REBOOT)
         {
             held_event = button;
-            return;
+            break;
         }
         if (IS_SYSEVENT(button))
             default_event_handler(button);
+        /* a press, not Menu still held from leaving the covers, nor a turn
+           of the wheel */
+        else if (button != BUTTON_NONE
+                 && !(button & (BUTTON_REL | BUTTON_REPEAT))
+#ifdef BUTTON_SCROLL_FWD
+                 && !(button & (BUTTON_SCROLL_FWD | BUTTON_SCROLL_BACK))
+#endif
+                )
+        {
+            library_press_over();
+            break;
+        }
     }
-    while (button != BUTTON_NONE || button_status() != BUTTON_NONE);
 }
 
-#ifdef ITUNESDB_HAVE_ART
 /* whether Cover Flow's album list is of the database: its magic, commit,
    entries and albums' file size, as pictureflow.c's load_album_index() checks
    them. Not Cover Flow's own cache version (pictureflow.cfg): after its
@@ -2629,9 +2676,11 @@ static void library_update_screen(const char *words)
     bool letters_stale = phase == TAGCACHE_IMPORT_NONE
                          && music_search_letters_stale();
 #ifdef ITUNESDB_HAVE_ART
-    /* the covers of songs outside Finder's folder, not made yet, or cut short
-       by Menu or USB: by Cover Flow's plugin, without which nothing's made,
-       from the database in memory, without which it finds no album */
+    /* the covers of songs Finder made none for, copied or synced without its
+       image, not made yet, or cut short by Menu or USB (or said to be, as the
+       songs that waited for Finder's are made here): by Cover Flow's plugin,
+       without which nothing's made, from the database in memory, without
+       which it finds no album */
     const struct tagcache_stat *tc = tagcache_get_stat();
     const bool covers_stale = phase == TAGCACHE_IMPORT_NONE
                               && tc->ready && tc->ramcache
@@ -2862,6 +2911,10 @@ static void library_update_screen(const char *words)
            them was over a mix of the two */
         if (memory_note)
             splash(HZ * 5, ID2P(LANG_LIBRARY_NEW_SONGS_NO_MEMORY));
+#ifdef ITUNESDB_HAVE_ART
+        if (phase == TAGCACHE_IMPORT_NONE && !held_event)
+            library_waiting_show();
+#endif
         lcd_set_background(global_settings.bg_color);
         lcd_set_foreground(global_settings.fg_color);
         lcd_clear_display();

@@ -20515,15 +20515,15 @@
 </phrase>
 <phrase>
   id: LANG_HINT_REBUILD_COVERS
-  desc: the hint in the band under Settings while Rebuild Synced Covers is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings while Rebuild Synced Covers is selected, in three lines at most: what the user gets from it: covers that are missing or blurry come right at the next sync with the computer (Finder or iTunes)
   user: core
   <source>
-    *: "Your computer makes every cover again at the next sync, with sharp ones for the main menu."
-    ipodcolor: "Your computer makes every cover again at the next sync, with sharp ones for the main menu."
+    *: "Fixes missing or blurry covers at the next sync."
+    ipodcolor: "Fixes missing or blurry covers at the next sync."
   </source>
   <dest>
-    *: "Při příští synchronizaci počítač vytvoří všechny obaly znovu, s ostrými pro hlavní menu."
-    ipodcolor: "Při příští synchronizaci počítač vytvoří všechny obaly znovu, s ostrými pro hlavní menu."
+    *: "Opraví chybějící nebo rozmazané obaly při příští synchronizaci."
+    ipodcolor: "Opraví chybějící nebo rozmazané obaly při příští synchronizaci."
   </dest>
   <voice>
     *: ""
@@ -20531,15 +20531,15 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_ABOUT
-  desc: on the question's screen of Rebuild Synced Covers, wrapped in lines: one sentence, as the hint under the row has said what it is for: until the next sync the synced covers are missing. 'Your computer' as the row's hint (LANG_HINT_REBUILD_COVERS) says it: a Mac or a PC, whichever syncs the iPod, with Finder or iTunes
+  desc: on the question's screen of Rebuild Synced Covers, wrapped in lines: one sentence, as the hint under the row has said what it is for: until the next sync with the computer (Finder or iTunes) the synced covers are not shown
   user: core
   <source>
-    *: "Until the next sync with your computer, synced covers are not shown."
-    ipodcolor: "Until the next sync with your computer, synced covers are not shown."
+    *: "Covers will be hidden until the next sync."
+    ipodcolor: "Covers will be hidden until the next sync."
   </source>
   <dest>
-    *: "Do příští synchronizace s počítačem se synchronizované obaly nezobrazují."
-    ipodcolor: "Do příští synchronizace s počítačem se synchronizované obaly nezobrazují."
+    *: "Obaly budou skryté až do příští synchronizace."
+    ipodcolor: "Obaly budou skryté až do příští synchronizace."
   </dest>
   <voice>
     *: ""
@@ -20575,13 +20575,13 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_NEXT_SYNC
-  desc: a message after Rebuild Synced Covers is confirmed, and the first lines of its screen when selected again before a sync
+  desc: a message after Rebuild Synced Covers is confirmed: the user is to sync the iPod with the computer now (Finder or iTunes), which writes every cover again
   user: core
   <source>
-    *: "The covers will be made at the next sync."
+    *: "Now sync your iPod."
   </source>
   <dest>
-    *: "Obaly se vytvoří při příští synchronizaci."
+    *: "Teď iPod synchronizujte."
   </dest>
   <voice>
     *: ""
@@ -23515,6 +23515,104 @@
   </source>
   <dest>
     *: "Výška tónu má vlastní zobrazení v Právě hraje, hned za posuvníkem: otočením kolečka ji tam změníte."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_REBUILD_COVERS_RETURN
+  desc: the first line of Rebuild Synced Covers' screen when it is selected again before a sync, above LANG_REBUILD_COVERS_PUT_BACK: the covers come back by themselves at the next sync with the computer
+  user: core
+  <source>
+    *: "Covers will return at the next sync."
+  </source>
+  <dest>
+    *: "Obaly se vrátí při příští synchronizaci."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_ONE
+  desc: a message at the end of Updating Library, and the first lines of Rebuild Synced Covers' screen, after a sync that followed Rebuild Synced Covers and didn't bring every cover: %s is how many covers the computer is yet to write, the number as LANG_DIGIT_GROUP writes it: 1 (21 in one-few-many languages); the user is to sync again. Plain words, nothing of how it works
+  user: core
+  <source>
+    *: "%s cover hasn't synced yet. Sync again."
+  </source>
+  <dest>
+    *: "Dosud nesynchronizované obaly: %s. Synchronizujte znovu."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_FEW
+  desc: as LANG_COVERS_WAITING_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "%s covers haven't synced yet. Sync again."
+  </source>
+  <dest>
+    *: "Dosud nesynchronizované obaly: %s. Synchronizujte znovu."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_MANY
+  desc: as LANG_COVERS_WAITING_ONE, for the other counts
+  user: core
+  <source>
+    *: "%s covers haven't synced yet. Sync again."
+  </source>
+  <dest>
+    *: "Dosud nesynchronizované obaly: %s. Synchronizujte znovu."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_MAKE_ONE
+  desc: the question after LANG_COVERS_WAITING_ONE on Rebuild Synced Covers' screen: Select makes that cover on the iPod now, from the picture in the song's file, rather than at the next sync; for one cover (21 in one-few-many languages)
+  user: core
+  <source>
+    *: "Make it on this iPod instead?"
+  </source>
+  <dest>
+    *: "Vytvořit je místo toho v tomto iPodu?"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_MAKE_MANY
+  desc: as LANG_COVERS_WAITING_MAKE_ONE, after LANG_COVERS_WAITING_FEW and LANG_COVERS_WAITING_MANY: for the other counts
+  user: core
+  <source>
+    *: "Make them on this iPod instead?"
+  </source>
+  <dest>
+    *: "Vytvořit je místo toho v tomto iPodu?"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_DIGIT_GROUP
+  desc: the number 12345 as the language writes a count, its digits in groups of three: what stands between 12 and 345 goes between the groups of every count of 1000 and more (5,677): '12,345' in English, '12.345' in German, a no-break space in French (U+202F) or Russian (U+00A0), never a plain space, at which a line could break; '12345' for none. Western digits only
+  user: core
+  <source>
+    *: "12,345"
+  </source>
+  <dest>
+    *: "12 345"
   </dest>
   <voice>
     *: ""

@@ -133,6 +133,9 @@ static bool memory_short;
    dbid, by which ArtworkDB's image names it: its art until the images are
    read, which give it the image's id */
 #define ART_BY_SONG 0xffffffffu
+/* and such a track whose image ArtworkDB hasn't: none, which find_image()
+   finds, but one Finder is yet to write (waiting_note()) */
+#define ART_MISSING 0xfffffffeu
 static struct {
     int handle;
     int capacity;
@@ -212,7 +215,8 @@ struct state_entry {
 struct track {
     uint32_t id;     /* what playlists refer to */
     uint32_t path;   /* offset in the path pool, 0 for none */
-    uint32_t art;    /* the ArtworkDB image id of its cover, 0 for none */
+    uint32_t art;    /* the ArtworkDB image id of its cover, 0 for none;
+                        ART_BY_SONG, ART_MISSING */
     uint32_t album;  /* its album and the album's artist hashed, 0 for none */
     union {
         uint32_t pos;       /* of its mhit in iTunesDB, as it's read */
@@ -5915,6 +5919,8 @@ static int cmp_image(const void *a, const void *b)
 static struct art_image *find_image(struct art_image *images, int count,
                                     uint32_t id)
 {
+    if (id == ART_MISSING)
+        return NULL;
     int lo = 0, hi = count - 1;
     while (lo <= hi)
     {
@@ -5967,14 +5973,14 @@ static void art_song_found(uint64_t song, uint32_t image)
         db.tracks[art_songs.order[lo]].art = image;
 }
 
-/* those whose image wasn't found have none */
+/* those whose image wasn't found have none, still to come */
 static void art_songs_end(void)
 {
     for (int i = 0; i < art_songs.count; i++)
     {
         struct track *t = &db.tracks[art_songs.order[i]];
         if (t->art == ART_BY_SONG)
-            t->art = 0;
+            t->art = ART_MISSING;
     }
     forget_art_songs();
 }
@@ -6278,6 +6284,166 @@ static int read_old_slides(uint32_t *count)
     return handle;
 }
 
+/* Rebuild Synced Covers' wait for Finder's covers (synced_covers.h):
+   from the artwork set aside until a sync after which no song waits, the
+   synced songs whose iTunesDB links an image ArtworkDB hasn't, by their
+   paths' hashes in order, as the last import found them; its header alone,
+   of no import yet, as the set-aside leaves it. While it holds, the covers'
+   making decodes none of those songs' own pictures: Finder may take
+   more than one sync to write them, and between two the iPod decoded each,
+   half a second a song, only to have it written over. */
+#define COVERS_WAITING  ROCKBOX_DIR "/covers_waiting.dat"
+#define WAITING_MAGIC   0x57434252 /* "RBCW" */
+#define WAITING_VERSION 1
+struct waiting_header {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t count;     /* the songs listed after it */
+    uint32_t db_size;   /* the iTunesDB they were found in, as db_stamp() */
+    uint32_t db_mtime;  /* has it; both 0 before an import listed them */
+    uint32_t images;    /* ArtworkDB's images then: 0 before a sync began the
+                           new artwork */
+};
+#define WAITING_BLOCK   32 /* hashes read or written at a time */
+
+/* the header of the wait's file open at fd, false if it isn't one; *listed
+   true for one with a whole list of songs from an import */
+static bool waiting_header_read(int fd, struct waiting_header *h,
+                                bool *listed)
+{
+    const bool ok = read(fd, h, sizeof(*h)) == sizeof(*h)
+                    && h->magic == WAITING_MAGIC
+                    && h->version == WAITING_VERSION;
+    *listed = ok && (h->db_size || h->db_mtime)
+              && h->count > 0 && h->count <= COUNT_MAX
+              && ffilesize(fd) == (off_t)sizeof(*h)
+                                  + (off_t)h->count * (off_t)sizeof(uint64_t);
+    return ok;
+}
+
+static void covers_said_cut(void);
+
+/* The track's cover Finder is yet to write: one it links, by id or by
+   dbid, whose image ArtworkDB hasn't, or whose frames read_image() didn't
+   take. Not "not in the index": a song without an album tag, which isn't,
+   has its image all the same. */
+static bool art_waiting(const struct track *t, struct art_image *images,
+                        int count)
+{
+    return t->path && t->art && !find_image(images, count, t->art);
+}
+
+/* The import's list of the songs waiting, while the wait holds: with none
+   left, it's over. A sync after which none of those listed before has its
+   image ends it too, as it would hold for good with a computer that doesn't
+   write them: their own pictures are made on the iPod then, the covers'
+   making said cut short for it. Not one before any image came, while the
+   old artwork is still set aside and its question offers it back. images
+   and count as read_images() gave them, none if it failed. Through no
+   memory of its own: the tracks by their hashes, the list in the same
+   order. */
+static void waiting_note(struct art_image *images, int count)
+{
+    struct waiting_header h;
+    bool listed;
+    int fd = open(COVERS_WAITING, O_RDONLY);
+    if (fd < 0)
+        return;
+    if (!waiting_header_read(fd, &h, &listed))
+    {
+        close(fd);
+        remove(COVERS_WAITING);
+        return;
+    }
+    /* an iTunesDB other than the list's, a sync's, after one began the new
+       artwork */
+    const bool synced = listed && h.images
+                        && (h.db_size != db_size || h.db_mtime != db_mtime);
+    uint64_t block[WAITING_BLOCK];
+    uint32_t left = synced ? h.count : 0, waiting = 0;
+    int at = 0, got = 0;
+    bool brought = false;
+    for (int i = 0; i < db.count; i++)
+    {
+        const struct track *t = &db.tracks[db.by_hash[i]];
+        if (!t->path || !t->art)
+            continue;
+        if (art_waiting(t, images, count))
+        {
+            waiting++;
+            continue;
+        }
+        /* whether it was listed: the list read on to its hash */
+        while (!brought)
+        {
+            if (at == got)
+            {
+                const int n = MIN(left, (uint32_t)WAITING_BLOCK);
+                if (!n || read(fd, block, n * sizeof(uint64_t))
+                          != (ssize_t)(n * sizeof(uint64_t)))
+                {
+                    left = 0;
+                    break;
+                }
+                left -= n;
+                got = n;
+                at = 0;
+            }
+            if (block[at] >= t->st.hash)
+            {
+                brought = block[at] == t->st.hash;
+                break;
+            }
+            at++;
+        }
+    }
+    close(fd);
+    if (synced && !brought)
+    {
+        health_note("covers: none of the %lu waiting for Finder's came"
+                    " with the sync; they are made on the iPod",
+                    (unsigned long)h.count);
+        remove(COVERS_WAITING);
+        covers_said_cut();
+        return;
+    }
+    if (!waiting)
+    {
+        if (listed)
+            health_note("covers: Finder's have all come");
+        remove(COVERS_WAITING);
+        return;
+    }
+    const struct waiting_header now = {
+        WAITING_MAGIC, WAITING_VERSION, waiting, db_size, db_mtime, count
+    };
+    fd = whole_file_open(COVERS_WAITING);
+    bool ok = fd >= 0 && write(fd, &now, sizeof(now)) == sizeof(now);
+    int n = 0;
+    for (int i = 0; ok && i <= db.count; i++)
+    {
+        if (i < db.count)
+        {
+            const struct track *t = &db.tracks[db.by_hash[i]];
+            if (!art_waiting(t, images, count))
+                continue;
+            block[n++] = t->st.hash;
+        }
+        if (n == WAITING_BLOCK || (i == db.count && n))
+        {
+            ok = write(fd, block, n * sizeof(uint64_t))
+                 == (ssize_t)(n * sizeof(uint64_t));
+            n = 0;
+        }
+    }
+    /* not written: no wait, rather than one by the list before */
+    if (fd < 0 || !whole_file_close(fd, COVERS_WAITING, ok))
+        remove(COVERS_WAITING);
+    else
+        health_note("covers: %lu songs waiting for Finder's",
+                    (unsigned long)waiting);
+}
+
 /* The import left the covers' index as it was and made no slide: nothing
    made from them is made again. The old index by its header and a hash of the
    rest, before it's removed; and the commit then, which mustn't have changed. */
@@ -6358,6 +6524,9 @@ static bool write_art_index(int old_handle, uint32_t old_count,
        songs' files */
     const char *why = "not written";
     int handle = read_images(&images, &art_count);
+    /* the songs whose covers Finder is yet to write, whatever comes
+       of the index */
+    waiting_note(handle > 0 ? images : NULL, handle > 0 ? art_count : 0);
     if (handle <= 0 || art_hdr.nformats == 0)
     {
         why = !file_exists(ARTWORKDB_FILE) ? "no ArtworkDB"
@@ -8726,6 +8895,120 @@ bool itunesdb_covers_aside(void)
 #endif
 }
 
+/* The covers' making said cut short, as Menu leaves it, with no album being
+   made: the next Updating Library makes the songs that waited for Finder's
+   covers. None to say it of is made anyway. */
+static void covers_said_cut(void)
+{
+    struct covers_header h;
+    const int fd = open(COVERS_FILE, O_RDWR);
+    if (fd < 0)
+        return;
+    if (read(fd, &h, sizeof(h)) == sizeof(h) && h.magic == COVERS_MAGIC
+        && h.version == COVERS_VERSION && h.commitid != COVERS_CUT_SHORT)
+    {
+        h.commitid = COVERS_CUT_SHORT;
+        h.making = 0;
+        h.making_stamp = 0;
+        h.making_tries = 0;
+        if (lseek(fd, 0, SEEK_SET) == 0)
+            write(fd, &h, sizeof(h));
+    }
+    close(fd);
+}
+
+/* the wait's list in a making, for itunesdb_song_waiting() */
+static int waiting_handle;
+static uint32_t waiting_count;
+
+static void waiting_free(void)
+{
+    if (waiting_handle > 0)
+        core_free(waiting_handle);
+    waiting_handle = 0;
+    waiting_count = 0;
+}
+
+/* the list into the making's memory, if the wait holds after a sync began
+   the new artwork: none while it's set aside, as all of Finder's songs are
+   passed over then. Without the memory for it, they're made as before. */
+static void waiting_load(void)
+{
+    struct waiting_header h;
+    bool listed = false;
+    waiting_free();
+    const int fd = open(COVERS_WAITING, O_RDONLY);
+    if (fd < 0)
+        return;
+    if (waiting_header_read(fd, &h, &listed) && listed
+        && !itunesdb_covers_aside())
+    {
+        const ssize_t size = h.count * sizeof(uint64_t);
+        waiting_handle = db_alloc(size);
+        if (waiting_handle > 0)
+        {
+            core_pin(waiting_handle);
+            const bool ok = read(fd, core_get_data(waiting_handle), size)
+                            == size;
+            core_unpin(waiting_handle);
+            if (ok)
+                waiting_count = h.count;
+            else
+                waiting_free();
+        }
+        else
+            waiting_handle = 0;
+    }
+    close(fd);
+}
+
+bool itunesdb_song_waiting(uint64_t path)
+{
+    if (waiting_handle <= 0)
+        return false;
+    const uint64_t *list = core_get_data(waiting_handle);
+    int lo = 0, hi = (int)waiting_count - 1;
+    while (lo <= hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (list[mid] == path)
+            return true;
+        if (list[mid] < path)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return false;
+}
+
+int itunesdb_covers_waiting(void)
+{
+    struct waiting_header h;
+    bool listed = false;
+    if (itunesdb_covers_aside())
+        return 0;
+    const int fd = open(COVERS_WAITING, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    waiting_header_read(fd, &h, &listed);
+    close(fd);
+    return listed ? (int)h.count : 0;
+}
+
+void itunesdb_covers_wait_begin(void)
+{
+    const struct waiting_header h = {
+        WAITING_MAGIC, WAITING_VERSION, 0, 0, 0, 0
+    };
+    whole_file_write(COVERS_WAITING, &h, sizeof(h));
+}
+
+void itunesdb_covers_wait_end(void)
+{
+    if (remove(COVERS_WAITING) == 0)
+        covers_said_cut();
+}
+
 bool itunesdb_covers_begin(int albums, int songs, bool images_changed)
 {
     itunesdb_covers_end(COVERS_CUT);
@@ -8863,10 +9146,14 @@ bool itunesdb_covers_begin(int albums, int songs, bool images_changed)
     /* after the rest: its allocations may move the making's */
     finder_work_load();
 #endif
-    /* the computer's, for a making of the songs: after the making's own
-       memory, which it may go without */
+    /* the songs waiting for Finder's covers, and the computer's, for a
+       making of the songs: after the making's own memory, which they may go
+       without */
     if (songs > 0)
+    {
+        waiting_load();
         inbox_load();
+    }
     return true;
 }
 
@@ -10411,6 +10698,7 @@ static void covers_progress(bool decoded)
 
 void itunesdb_covers_end(int how)
 {
+    waiting_free();
     if (work_handle <= 0)
     {
         songs_work_free();
@@ -11847,7 +12135,13 @@ int itunesdb_import_tracks(bool synced, volatile int *done, volatile int *total)
     /* no iTunesDB: no flags, as before. One that couldn't be read leaves
        the old ones, with the marks made on the iPod, for the next try */
     if (!loaded && !itunesdb_exists())
+    {
         remove(FLAGS_FILE);
+#ifdef ITUNESDB_HAVE_ART
+        /* nor songs waiting for Finder's covers */
+        remove(COVERS_WAITING);
+#endif
+    }
     flags_import_end();
     db_unload();
     itunesdb_load_tracks();

@@ -327,7 +327,12 @@ bool synced_covers_set_aside(void)
         if (dir_exists(ASIDE_DIR))
             return false;
     }
-    return rename(COVERS_DIR, ASIDE_DIR) == 0;
+    if (rename(COVERS_DIR, ASIDE_DIR) != 0)
+        return false;
+    /* and the songs whose covers the syncs after it don't write yet are
+       waited for, not decoded here (itunesdb_song_waiting()) */
+    itunesdb_covers_wait_begin();
+    return true;
 }
 
 bool synced_covers_put_back(void)
@@ -340,7 +345,11 @@ bool synced_covers_put_back(void)
         return false;
     /* cut before the import: the next boot makes the covers' index */
     itunesdb_art_due();
-    return rename(ASIDE_DIR, COVERS_DIR) == 0;
+    if (rename(ASIDE_DIR, COVERS_DIR) != 0)
+        return false;
+    /* nothing waits for a sync now */
+    itunesdb_covers_wait_end();
+    return true;
 }
 #endif /* HAVE_SYNCED_MENU_COVERS */
 

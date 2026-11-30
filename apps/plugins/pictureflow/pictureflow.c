@@ -8930,11 +8930,22 @@ static void collect_song_job(int idx_id, const int32_t *seek, void *data)
         rb->itunesdb_song_keep(hash);
         return;
     }
+    /* Nor, after that sync, for one whose cover it left out, which a later
+       one should bring (itunesdb_song_waiting()): only the computer's covers
+       of its picture, if they have it; else its record is kept as it is */
+    bool inbox = known == 3;
+    if (rb->itunesdb_song_waiting(hash))
+    {
+        rb->itunesdb_song_keep(hash);
+        if (!rb->itunesdb_inbox_offered())
+            return;
+        inbox = true;
+    }
     struct song_job *job = &c->jobs[c->count++];
     job->track = idx_id;
     job->mtime = mtime;
     job->images = known == 2;
-    job->inbox = known == 3;
+    job->inbox = inbox;
 #ifdef ITUNESDB_FINDER_LARGE
     job->finder = false;
 #endif

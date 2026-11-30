@@ -1655,6 +1655,37 @@ const char *plural_str(long n, int one, int few, int many)
     return (const char *)str(n == 1 ? one : many);
 }
 
+void format_count_grouped(char *buf, size_t size, unsigned long n)
+{
+    char digits[24];
+    const int len = snprintf(digits, sizeof(digits), "%lu", n);
+    /* the mark between "12" and "345" in the language's 12345, none for
+       one of another shape */
+    const char *group = (const char *)str(LANG_DIGIT_GROUP);
+    const size_t form_len = strlen(group);
+    size_t group_len = 0;
+    if (form_len >= 5 && !strncmp(group, "12", 2)
+        && !strcmp(group + form_len - 3, "345"))
+    {
+        group += 2;
+        group_len = form_len - 5;
+    }
+    size_t at = 0;
+    for (int i = 0; i < len && at + 1 < size; i++)
+    {
+        if (i && group_len && len > 3 && (len - i) % 3 == 0)
+        {
+            if (at + group_len + 1 >= size)
+                break;
+            memcpy(buf + at, group, group_len);
+            at += group_len;
+        }
+        buf[at++] = digits[i];
+    }
+    if (size)
+        buf[at] = '\0';
+}
+
 #endif /* !defined(__PCTOOL__) */
 
 /* Read (up to) a line of text from fd into buffer and return number of bytes

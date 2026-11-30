@@ -397,6 +397,19 @@ bool itunesdb_covers_begin(int albums, int songs, bool images_changed);
    none made of its own picture, and its record of one made before is kept
    as it is (song_keep()) */
 bool itunesdb_covers_aside(void);
+/* After it, until a sync after which none waits, the songs of Finder's whose
+   iTunesDB links an image ArtworkDB hasn't wait for the sync that writes it:
+   song_waiting() of one, in a making, says to make none of its own picture
+   but one the computer's covers have (the inbox, below), and to keep its
+   record (song_keep()). A sync that brings none of those that waited ends
+   the wait, and they're made here then. covers_waiting() is how many wait:
+   0 with none, while the artwork is set aside, and before a sync listed
+   them. wait_begin() as the artwork is set aside; wait_end() to make them
+   here at the next Updating Library, or as the old artwork is put back. */
+bool itunesdb_song_waiting(uint64_t path);
+int itunesdb_covers_waiting(void);
+void itunesdb_covers_wait_begin(void);
+void itunesdb_covers_wait_end(void);
 /* none to be made for this database, as without the room for it */
 void itunesdb_covers_skip(void);
 int itunesdb_cover_known(uint64_t key, uint32_t stamp);
@@ -422,7 +435,7 @@ struct itunesdb_song_cover {
    computer's covers (below) and not decoded */
 int itunesdb_song_known(uint64_t path, uint32_t mtime, uint32_t source);
 /* the song's record kept as it is, whatever song_known() said of it, for a
-   song not made now (itunesdb_covers_aside()) */
+   song not made now (itunesdb_covers_aside(), itunesdb_song_waiting()) */
 void itunesdb_song_keep(uint64_t path);
 /* 1 its picture is one made already, and the song has it now; 0 it is to be
    decoded; -1 a decode of it was cut short twice, by a crash or a hang, and
