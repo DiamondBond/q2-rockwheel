@@ -770,7 +770,10 @@ unzip_linux() {
             -p)  bsdtar -xOf "$zip" "$arg" ;;
             -l)  bsdtar -tvf "$zip" | awk '{ s += $5; n++ } END { printf "%d %d files\n", s, n }' ;;
             -Z1) bsdtar -tf "$zip" ;;
-            -oq) bsdtar -xf "$zip" -C "$arg" ;;
+            # as root, bsdtar would give each file its owner, which a FAT
+            # volume mounted for the desktop's user refuses (and its mode,
+            # which FAT ignores)
+            -oq) bsdtar -xf "$zip" -C "$arg" --no-same-owner --no-same-permissions ;;
         esac
         return
     fi
