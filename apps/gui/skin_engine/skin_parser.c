@@ -507,6 +507,7 @@ static int parse_image_load(struct skin_element *element,
     img->y = y;
     img->num_subimages = subimages;
     img->display = -1;
+    img->drawn = -1;
     img->using_preloaded_icons = false;
     img->buflib_handle = -1;
     img->is_9_segment = false;
@@ -1390,6 +1391,7 @@ static int parse_progressbar_tag(struct skin_element* element,
             img->y = 0;
             img->num_subimages = 1;
             img->display = -1;
+            img->drawn = -1;
             img->using_preloaded_icons = false;
             img->buflib_handle = -1;
             img->loaded = false;
@@ -2243,6 +2245,7 @@ static void skin_data_reset(struct wps_data *wps_data)
 #endif
 
     wps_data->peak_meter_enabled = false;
+    wps_data->rating_lamp = false;
     wps_data->wps_sb_tag = false;
     wps_data->show_sb_on_wps = false;
     wps_data->wps_loaded = false;
@@ -2663,6 +2666,9 @@ static int skin_element_callback(struct skin_element* element, void* data)
             {
                 case SKIN_TOKEN_ALIGN_LANGDIRECTION:
                     follow_lang_direction = 2;
+                    break;
+                case SKIN_TOKEN_DATABASE_RATING_LAMP:
+                    wps_data->rating_lamp = true;
                     break;
                 case SKIN_TOKEN_LOGICAL_IF:
                     function = parse_logical_if;

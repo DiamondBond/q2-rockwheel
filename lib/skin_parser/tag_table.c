@@ -248,6 +248,9 @@ static const struct tag_info legal_tags[] =
 
     TAG(SKIN_TOKEN_DATABASE_PLAYCOUNT,    "rp", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_DATABASE_RATING,       "rr", "", SKIN_REFRESH_DYNAMIC),
+    /* %rl: a half rating's lamp as it flickers, 1 lit, 2 dim, 3 out
+       (rating_lamp.h) */
+    TAG(SKIN_TOKEN_DATABASE_RATING_LAMP,  "rl", "", SKIN_REFRESH_DYNAMIC|SKIN_REFRESH_LAMP),
     TAG(SKIN_TOKEN_DATABASE_AUTOSCORE,    "ra", "", SKIN_REFRESH_DYNAMIC),
 
     TAG(SKIN_TOKEN_REPLAYGAIN,            "rg", "", SKIN_REFRESH_STATIC),

@@ -1943,6 +1943,9 @@ const struct settings_list settings[] = {
     CHOICE_SETTING(0, np_rating, LANG_NP_RATING, 1, "now playing rating",
                    "always,rated,never", NULL, 3, ID2P(LANG_ALWAYS),
                    ID2P(LANG_NP_RATING_RATED), ID2P(LANG_NEVER)),
+    /* the wheel in Now Playing's rating view: by half stars, or by whole
+       ones as on a stock iPod */
+    OFFON_SETTING(0, half_stars, LANG_HALF_STARS, false, "half stars", NULL),
     OFFON_SETTING(0, np_format, LANG_NP_FORMAT, false, "now playing format", NULL),
     /* and the level under the volume bar as the volume changes (%nv); off,
        the bar alone, as on a stock iPod */

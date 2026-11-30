@@ -244,6 +244,7 @@ MENUITEM_SETTING_SHARED(angled_cover_item, &global_settings.angled_cover,
                         angled_cover_callback);
 #endif
 MENUITEM_SETTING(np_rating_item, &global_settings.np_rating, NULL);
+MENUITEM_SETTING(half_stars_item, &global_settings.half_stars, NULL);
 MENUITEM_SETTING(np_format_item, &global_settings.np_format, NULL);
 /* the level under Now Playing's volume bar, "Volume: 62%" */
 MENUITEM_SETTING(volume_number_item, &global_settings.volume_number, NULL);
@@ -392,7 +393,7 @@ MAKE_MENU(appearance_menu, ID2P(LANG_APPEARANCE), NULL, Icon_NOICON,
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
           &cover_colours_item, &status_icons_item, &angled_cover_item,
 #endif
-          &np_rating_item, &np_format_item, &volume_number_item,
+          &np_rating_item, &half_stars_item, &np_format_item, &volume_number_item,
           );
 
 /* after the screen of a value of the mode */

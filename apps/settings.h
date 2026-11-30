@@ -1248,6 +1248,10 @@ struct user_settings
        in effect instead while the mode is on and it isn't Off (night_mode.c) */
     int display_warm_screen;
 #endif
+    /* Settings > Appearance > Half Stars: Now Playing's rating view steps by
+       half stars; off at first, by whole ones. Either way a half from the
+       Mac is shown as it is (wps.c display_mode_turn()) */
+    bool half_stars;
 };
 
 /* the times the hint of where Sort By is shows at most (sort_by_hints) */

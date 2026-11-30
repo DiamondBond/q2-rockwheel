@@ -989,6 +989,15 @@ static bool lines_refresh(struct skin_element *line, unsigned flag)
 /* what an update of the volume alone drew, on the screen */
 static struct { int x0, y0, x1, y1; } volume_area;
 
+/* whether the last render drew only what it was asked to, as the volume or
+   the lamp, not all of it (as for a cover's new colours) */
+static bool rendered_part;
+
+bool skin_render_was_part(void)
+{
+    return rendered_part;
+}
+
 bool skin_render_volume_area(int *x, int *y, int *width, int *height)
 {
     if (volume_area.x1 <= volume_area.x0 || volume_area.y1 <= volume_area.y0)
@@ -1035,9 +1044,13 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
     /* the menus' pane as the skin has it, if the caution was drawn there */
     cover_caution_before(gwps, refresh_mode);
 
-    /* the volume alone: only the viewports that show it, the rest as it is
-       (not if the colours above had all of it drawn again) */
+    /* the volume alone, or a half star's flickering lamp alone
+       (skin_update_lamp()): only the viewports that show it, the rest as it
+       is (not if the colours above had all of it drawn again) */
     const bool volume_only = refresh_mode == SKIN_REFRESH_VOLUME;
+    const unsigned part = volume_only || refresh_mode == SKIN_REFRESH_LAMP
+                          ? refresh_mode : 0;
+    rendered_part = part != 0;
     /* Now Playing's lyrics or speeds viewport cleared, as by any full update */
     const bool now_playing = get_current_activity() == ACTIVITY_WPS
                              && data == skin_get_gwps(WPS, SCREEN_MAIN)->data;
@@ -1077,11 +1090,10 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
         /* SETUP */
         skin_viewport = SKINOFFSETTOPTR(skin_buffer, viewport->data);
         if (!skin_viewport) continue;
-        if (volume_only
+        if (part
             && ((skin_viewport->hidden_flags & (VP_NEVER_VISIBLE|VP_DRAW_HIDDEN))
                 || !viewport->children_count
-                || !lines_refresh(get_child(viewport->children, 0),
-                                  SKIN_REFRESH_VOLUME)))
+                || !lines_refresh(get_child(viewport->children, 0), part)))
         {
             /* as after any viewport: the default one's 0 isn't the next's */
             refresh_mode = old_refresh_mode;

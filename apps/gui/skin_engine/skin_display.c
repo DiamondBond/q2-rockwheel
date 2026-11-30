@@ -85,6 +85,7 @@ static long dynamic_tick[SKINNABLE_SCREENS_COUNT];
 
 void skin_render(struct gui_wps *gwps, unsigned refresh_mode);
 bool skin_render_volume_area(int *x, int *y, int *width, int *height);
+bool skin_render_was_part(void);
 
 bool skin_is_dirty(enum screen_type screen)
 {
@@ -360,6 +361,70 @@ void skin_update_volume(enum skinnable_screens skin, enum screen_type screen)
         }
     }
     skin_update(skin, screen, SKIN_REFRESH_NON_STATIC);
+}
+
+/* what an update of the lamps alone changed, on the screen: the boxes of
+   the pictures drawn at another subimage than before */
+static bool lamp_part;
+static struct { int x0, y0, x1, y1; } lamp_area;
+
+static void lamp_area_add(int x, int y, int width, int height)
+{
+    const int x0 = MAX(x, 0), y0 = MAX(y, 0);
+    const int x1 = MIN(x + width, LCD_WIDTH), y1 = MIN(y + height, LCD_HEIGHT);
+    if (x1 <= x0 || y1 <= y0)
+        return;
+    if (lamp_area.x1 <= lamp_area.x0)
+    {
+        lamp_area.x0 = x0; lamp_area.y0 = y0;
+        lamp_area.x1 = x1; lamp_area.y1 = y1;
+        return;
+    }
+    lamp_area.x0 = MIN(lamp_area.x0, x0);
+    lamp_area.y0 = MIN(lamp_area.y0, y0);
+    lamp_area.x1 = MAX(lamp_area.x1, x1);
+    lamp_area.y1 = MAX(lamp_area.y1, y1);
+}
+
+/* Only the viewports with the lamp drawn again, and only the box of the
+   picture that changed put on the screen, as the volume's bar is, not all
+   of it for each step: the screen's hash taken again after, so that Now
+   Playing's next update doesn't send all of it for the lamp. Between Now
+   Playing's own updates, which have put the rest on the screen */
+void skin_update_lamp(enum skinnable_screens skin, enum screen_type screen)
+{
+    struct gui_wps *gwps = skin_get_gwps(skin, screen);
+    if (skin_do_full_update(skin, screen) || kept_art_expired(skin, screen))
+    {
+        skin_update(skin, screen, SKIN_REFRESH_NON_STATIC);
+        return;
+    }
+    lamp_area.x0 = lamp_area.y0 = lamp_area.x1 = lamp_area.y1 = 0;
+    lamp_part = true;
+    skin_render(gwps, SKIN_REFRESH_LAMP);
+    lamp_part = false;
+    if (!skin_render_was_part())
+    {
+        /* all of it drawn, in a cover's new colours: all of it shown */
+        skin_mark_dirty(screen);
+#if LCD_DEPTH == 16
+        shown_known[skin] = false;
+#endif
+        return;
+    }
+    if (lamp_area.x1 <= lamp_area.x0)
+        return;
+    gwps->display->update_rect(lamp_area.x0, lamp_area.y0,
+                               lamp_area.x1 - lamp_area.x0,
+                               lamp_area.y1 - lamp_area.y0);
+#if LCD_DEPTH == 16
+    if (screen == SCREEN_MAIN)
+    {
+        bool known;
+        shown_pixels[skin] = skin_pixels(gwps, skin, &known);
+        shown_known[skin] = known;
+    }
+#endif
 }
 
 #ifdef AB_REPEAT_ENABLE
@@ -2817,6 +2882,10 @@ void wps_display_images(struct gui_wps *gwps, struct viewport* vp)
             {
                 if (img->display >= 0)
                 {
+                    if (lamp_part && img->display != img->drawn)
+                        lamp_area_add(vp->x + img->x, vp->y + img->y,
+                                      img->bm.width, img->subimage_height);
+                    img->drawn = img->display;
                     wps_draw_image(gwps, img, img->display, vp);
                 }
             }

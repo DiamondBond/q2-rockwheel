@@ -37,8 +37,12 @@ Quiet and precise, with a little depth:
   grey while paused, with a knob while scrubbing. The volume shows in the same
   window, "Volume" printed under it and the level at the right. The rating
   view is five push keys, their lamps lit for the stars set; the small rating
-  line is five small lamps. Without a cover, its place is recessed with the
-  grille.
+  line is five small lamps. A half star's lamp is lit, and now and then, at a
+  random 20 to 60 s, goes out and flickers as with a loose contact: Quake's
+  "fluorescent flicker" at its 100 ms a letter, each change through a dim
+  frame of 40 ms. The firmware steps it (`%rl`, apps/gui/skin_engine/rating_lamp.c)
+  and puts only the lamp's box on the screen for each step. Without a cover,
+  its place is recessed with the grille.
 - Quick Scroll's letter is cut into a light round key; Search's letters are
   typewriter keys, the one chosen ringed in the signal colour.
 
@@ -89,9 +93,9 @@ look's `bevel[]` (the band's lit top and shaded foot),
 `UI_METRIC_PANE_SHADE`, `UI_METRIC_RING_TICKS`, `UI_METRIC_SEARCH_KEYS`,
 `UI_METRIC_SPLASH_HIGHLIGHT`; Quick Scroll's key is the status bar skin's
 picture labelled `qskey` (`skin_image()`). Its skins use `%nv(1)`, the
-volume's level alone, and `%xS(label)`, a picture drawn as a mask in the
-signal colour, besides the tags Neo's README lists. The setting is
-`dieter colour`.
+volume's level alone, `%xS(label)`, a picture drawn as a mask in the
+signal colour, and `%rl`, a half star's lamp as it flickers (1 lit, 2 dim,
+3 out), besides the tags Neo's README lists. The setting is `dieter colour`.
 
 ## Author and licence
 

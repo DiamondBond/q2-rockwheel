@@ -42,6 +42,7 @@ extern "C"
 #define SKIN_REFRESH_STATUSBAR       (1u<<(SKIN_REFRESH_SHIFT+5))  /* refresh statusbar */
 #define SKIN_RTC_REFRESH             (1u<<(SKIN_REFRESH_SHIFT+6))  /* refresh rtc, convert at parse time */
 #define SKIN_REFRESH_VOLUME          (1u<<(SKIN_REFRESH_SHIFT+7))  /* line shows the volume, drawn alone as it changes */
+#define SKIN_REFRESH_LAMP            (1u<<(SKIN_REFRESH_SHIFT+8))  /* line shows a half rating's lamp, drawn alone as it flickers */
 #define SKIN_REFRESH_ALL             (0xffffu<<SKIN_REFRESH_SHIFT)   /* to refresh all line types */
 
 /* to refresh only those lines that change over time */
@@ -173,6 +174,7 @@ enum skin_token_type {
     /* Database */
     SKIN_TOKEN_DATABASE_PLAYCOUNT,
     SKIN_TOKEN_DATABASE_RATING,
+    SKIN_TOKEN_DATABASE_RATING_LAMP,
     SKIN_TOKEN_DATABASE_AUTOSCORE,
 
     /* File */

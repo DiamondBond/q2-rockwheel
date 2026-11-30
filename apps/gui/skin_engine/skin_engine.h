@@ -88,6 +88,8 @@ const struct bitmap *skin_volume_image(const char *label, int *x, int *y);
 void skin_update(enum skinnable_screens skin, enum screen_type screen,
                  unsigned int update_type);
 void skin_update_volume(enum skinnable_screens skin, enum screen_type screen);
+/* Dieter's half lamp at a step of its flicker (rating_lamp.h): it alone */
+void skin_update_lamp(enum skinnable_screens skin, enum screen_type screen);
 /* the volume changed: its bar drawn, now or at its frame's time */
 void skin_volume_changed(enum skinnable_screens skin, enum screen_type screen);
 void skin_mark_dirty(enum screen_type screen);

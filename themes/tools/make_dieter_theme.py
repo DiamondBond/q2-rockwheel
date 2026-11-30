@@ -983,8 +983,9 @@ def small_lamps(p):
     key's lamp, over the ground: frames of the dark one, a smoked lens with a
     speck, then lit in each signal colour, the disc with its glow and bright
     core (the rating keys' way: a skin's pictures blend over the backdrop,
-    so one can't be drawn over another). Their middles half the side from
-    the picture's top and left"""
+    so one can't be drawn over another), then dim in each, for a half
+    star's flicker (with_dim()). Their middles half the side from the
+    picture's top and left"""
     r, bez = L["SMALL_R"], L["SMALL_BEZ"]
     size = small_lamp_size()
     c = size / 2
@@ -1008,6 +1009,7 @@ def small_lamps(p):
                          -(((x - c + r * 0.25) / r) ** 2 + ((y - c + r * 0.3) / r) ** 2) / 0.25)),
                      ss=4)
         frames.append(cv)
+    frames = with_dim(frames)
     strip = Canvas(size, size * len(frames))
     for f, cv in enumerate(frames):
         for yy in range(size):
@@ -1018,6 +1020,67 @@ def small_lamps(p):
 
 def small_lamp_size():
     return int(math.ceil(2 * (L["SMALL_R"] + 2.2))) + 2
+
+
+# a half star's lamp, a loose contact (the owner's pick, 2026-11-29): lit,
+# now and then out and flickering, with a dim frame where its filament lags
+# at each change (the firmware's rating_lamp.c steps it, %rl). Dim: this much
+# of the way from the dark lamp to the lit one
+DIM_LAMP = 0.40
+
+
+def dimmed(dark, lit):
+    """the lamp half glowing: the dark picture and the lit one mixed,
+    colours by their coverage"""
+    cv = Canvas(dark.w, dark.h)
+    for yy in range(dark.h):
+        for xx in range(dark.w):
+            ad, al = dark.a[yy][xx], lit.a[yy][xx]
+            if ad == al and dark.px[yy][xx] == lit.px[yy][xx]:
+                cv.a[yy][xx], cv.px[yy][xx] = ad, list(dark.px[yy][xx])
+                continue
+            a = ad + DIM_LAMP * (al - ad)
+            cv.a[yy][xx] = a
+            if a > 0:
+                cv.px[yy][xx] = [(dark.px[yy][xx][i] * ad * (1 - DIM_LAMP)
+                                  + lit.px[yy][xx][i] * al * DIM_LAMP) / a for i in range(3)]
+    return cv
+
+
+def with_dim(frames):
+    """the frames, the dark one first and then the lit ones in each signal
+    colour, with a dim one in each colour after those"""
+    return frames + [dimmed(frames[0], lit) for lit in frames[1:]]
+
+
+def key_lamp_box(half):
+    """in a rating key's picture, the box of its lamp and the lamp's glow,
+    where a lit or dim key differs from the dark one: x, y, width, height"""
+    reach = L["LAMP_R"] + 2.2 + 1
+    x0, x1 = int(math.floor(half - reach)), int(math.ceil(half + reach))
+    return x0, x0, x1 - x0, x1 - x0
+
+
+def half_key(keys, half):
+    """a half star's key: the lamp's box alone, drawn over the dark key, dark,
+    lit in each signal colour, then dim in each (with_dim()), so that the
+    keys' picture keeps its five frames (the owner's ask, 2026-11-29). Each
+    frame is checked: nothing out of the box differs from the dark key"""
+    frames = with_dim(keys)
+    bx, by, bw, bh = key_lamp_box(half)
+    dark = frames[0]
+    for cv in frames:
+        for yy in range(cv.h):
+            for xx in range(cv.w):
+                if not (bx <= xx < bx + bw and by <= yy < by + bh):
+                    assert (cv.px[yy][xx] == dark.px[yy][xx]
+                            and cv.a[yy][xx] == dark.a[yy][xx]), (xx, yy)
+    strip = Canvas(bw, bh * len(frames))
+    for f, cv in enumerate(frames):
+        for yy in range(bh):
+            strip.px[f * bh + yy] = [list(c) for c in cv.px[by + yy][bx:bx + bw]]
+            strip.a[f * bh + yy] = list(cv.a[by + yy][bx:bx + bw])
+    return strip
 
 
 def hole_alpha(cv, cx, cy, r, dark):
@@ -1937,7 +2000,8 @@ WPS = """\
 %Vl(title,{col},0,{col_w},{title_h},2)
 # the small rating line: five small lamps, lenses in bezels, a frame of the
 # picture each by the rating and the signal colour, each a label of the same
-# picture at its place in the line's viewport; right to left the line at
+# picture at its place in the line's viewport; a half star's lamp lit, now
+# and then flickering, lit, dim or out by %rl; right to left the line at
 # the column's end, filling from the right
 {lamp_images}
 {block_vps}
@@ -1972,7 +2036,8 @@ WPS = """\
 %Vl(knob,{margin},{cover_y},{cover},{cover},-)%Vf(INK)
 %nK
 # rating: five push keys, each in its hole, its lamp lit in the signal colour
-# for the stars set; the wheel sets them
+# for the stars set, a half star's flickering now and then (%rl); the wheel
+# sets them
 {rating}
 # the large cover, and the grille in its place
 %Vl(bigart,{big_x},{big_y},{big},{big},-)
@@ -2029,10 +2094,21 @@ def lamp_x(i, col, lamps):
     return int(round(col + L["SMALL_R"] + L["SMALL_BEZ"] + i * L["SMALL_PITCH"] - lamps[0] / 2))
 
 
-def by_rating_rtl(position, lit, dark):
+def by_rating_rtl(position, lit, dim, dark, half=None):
     """lit by the lamp's place in a line that fills from its end, right to
     left: the place at the right the first star"""
-    return by_rating(2 * (4 - position), lit, dark)
+    return half_lamp(4 - position, lit, dim, dark, half)
+
+
+def half_lamp(star, lit, dim, dark, half=None):
+    """the lamp of a star (0 to 4): lit for the whole star, by %rl for a
+    half (1 lit, 2 dim, 3 out, as it flickers), else dark. half: the half's
+    own pictures, under (drawn first), lit, dim and out, where they aren't
+    the whole star's"""
+    under, hlit, hdim, hdark = half or ("", lit, dim, dark)
+    return by_rating(2 * star + 1, lit,
+                     by_rating(2 * star, "%s%%?rl<%s|%s|%s>" % (under, hlit, hdim, hdark),
+                               dark))
 
 
 def by_rating(least, lit, dark):
@@ -2131,12 +2207,14 @@ def wps():
                 x0 = lamp_x(0, col, lamps)
                 line_w = lamp_x(4, col, lamps) - x0 + lamps[0]
                 lit = "%%%%xd(ld%%d,%%%%St(%s),1)" % SIGNAL_SETTING
+                dim = "%%%%xd(ld%%d,%%%%St(%s),%d)" % (SIGNAL_SETTING, 1 + len(SIGNALS))
                 for suffix, x in (("l", x0), ("q", col + col_w - line_w)):
                     block_vps.append("%%Vl(%s%s,%d,%d,%d,%d,-)" % (label, suffix, x, ly, line_w,
                                                                    lamps[1]))
                     block_vps.append("".join(
-                        (by_rating(2 * i, lit % i, "%%xd(ld%d,1)" % i)
-                         if suffix == "l" else by_rating_rtl(i, lit % i, "%%xd(ld%d,1)" % i))
+                        (half_lamp(i, lit % i, dim % i, "%%xd(ld%d,1)" % i)
+                         if suffix == "l"
+                         else by_rating_rtl(i, lit % i, dim % i, "%%xd(ld%d,1)" % i))
                         for i in range(5)))
             elif what == "count" and label.startswith("s"):
                 # a song's Pitch where it isn't Normal (%kp, "85%"), in the
@@ -2202,7 +2280,7 @@ def wps():
     lamp_images = []
     for i in range(5):
         x = lamp_x(i, col, lamps) - x0
-        lamp_images.append("%%xl(ld%d,Small Lamp.bmp,%d,0,%d)" % (i, x, 1 + len(SIGNALS)))
+        lamp_images.append("%%xl(ld%d,Small Lamp.bmp,%d,0,%d)" % (i, x, 1 + 2 * len(SIGNALS)))
 
     # the bar: one viewport a needle, by the signal colour and while paused;
     # the scrubber's has a knob. No volume's: the window keeps the song's
@@ -2236,19 +2314,32 @@ def wps():
     kcy, kxs = key_place()
     _, half = rating_key(palette("Dieter"))
     # its frames: the lamp dark, then lit in each signal colour, by the
-    # setting's value (a frame by a tag's value counts from 1)
+    # setting's value (a frame by a tag's value counts from 1); a half star's
+    # key the dark one with its lamp's box over it, dark, lit or dim in the
+    # colour as it flickers (Half Key.bmp)
     # one viewport, each key a label of the same picture at its place
     rx0, ry0 = int(round(kxs[0])) - half, int(round(kcy)) - half
     rating = []
     for k, kx in enumerate(kxs):
         rating.append("%%xl(yk%d,Rating Key.bmp,%d,0,%d)" % (k, int(round(kx)) - half - rx0,
                                                            1 + len(SIGNALS)))
+    bx, by, _, _ = key_lamp_box(half)
+    for k, kx in enumerate(kxs):
+        rating.append("%%xl(hk%d,Half Key.bmp,%d,%d,%d)" % (k, int(round(kx)) - half - rx0 + bx,
+                                                           by, 1 + 2 * len(SIGNALS)))
     rating.append("%%Vl(rating,%d,%d,%d,%d,-)" % (rx0, ry0, int(round(kxs[-1])) + half - rx0,
                                                   2 * half))
-    keys_ltr = "".join(by_rating(2 * k, "%%xd(yk%d,%%St(%s),1)" % (k, SIGNAL_SETTING),
-                                 "%%xd(yk%d,1)" % k) for k in range(5))
-    keys_rtl = "".join(by_rating_rtl(k, "%%xd(yk%d,%%St(%s),1)" % (k, SIGNAL_SETTING),
-                                     "%%xd(yk%d,1)" % k) for k in range(5))
+    key_lit = "%%%%xd(yk%%d,%%%%St(%s),1)" % SIGNAL_SETTING
+    half_lit = "%%%%xd(hk%%d,%%%%St(%s),1)" % SIGNAL_SETTING
+    half_dim = "%%%%xd(hk%%d,%%%%St(%s),%d)" % (SIGNAL_SETTING, 1 + len(SIGNALS))
+
+    def key_half(k):
+        """a half star's key at place k: the dark key, its lamp's box over it"""
+        return ("%%xd(yk%d,1)" % k, half_lit % k, half_dim % k, "%%xd(hk%d,1)" % k)
+    keys_ltr = "".join(half_lamp(k, key_lit % k, None, "%%xd(yk%d,1)" % k, key_half(k))
+                       for k in range(5))
+    keys_rtl = "".join(by_rating_rtl(k, key_lit % k, None, "%%xd(yk%d,1)" % k, key_half(k))
+                       for k in range(5))
     rating.append("%%?Sr<%s|%s>" % (keys_rtl, keys_ltr))
 
     grid = W - 2 * M
@@ -2323,6 +2414,7 @@ def look_pictures(look, p):
             strip.px[i * cv.h + yy] = [list(c) for c in cv.px[yy]]
             strip.a[i * cv.h + yy] = list(cv.a[yy])
     write_bmp32(os.path.join(folder, "Rating Key.bmp"), strip)
+    write_bmp32(os.path.join(folder, "Half Key.bmp"), half_key(keys, keys[0].w // 2))
     return folder
 
 

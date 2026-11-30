@@ -72,6 +72,7 @@
 #include "lyrics.h"
 #include "night_mode.h"
 #include "skin_engine/cover_palette.h"
+#include "skin_engine/rating_lamp.h"
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
 #endif
@@ -1101,15 +1102,19 @@ static void display_mode_turn(int direction)
 #ifdef HAVE_TAGCACHE
     else if (state->display_mode == WPS_MODE_RATING)
     {
-        /* whole stars only, stored on the 0..10 database scale; from those it
-           has there, as its own may be of when it was buffered */
+        /* on the 0..10 database scale, from what it has there, as its own
+           may be of when it was buffered: by half stars with Half Stars on;
+           else by whole ones, a half (from the Mac) going to the star above
+           or below it */
         const int rating = tagcache_track_rating(id3);
-        int stars = (rating + 1) / 2 + direction;
-        stars = MAX(0, MIN(stars, 5));
-        id3->rating = stars * 2;
+        int next = global_settings.half_stars ? rating + direction
+                   : direction > 0 ? (rating / 2 + 1) * 2
+                   : ((rating + 1) / 2 - 1) * 2;
+        next = MAX(0, MIN(next, 10));
+        id3->rating = next;
         /* not again at none or five: each change has the smart playlists by
            ratings worked out again */
-        if (stars * 2 != rating)
+        if (next != rating)
         {
             mode_moved = true;
             tagcache_update_numeric(id3->tagcache_idx - 1, tag_rating,
@@ -1395,6 +1400,10 @@ long gui_wps_show(void)
     bool exit = false;
     bool bookmark = false;
     bool update = false;
+    /* Now Playing's own updates come every HZ/5 as before; between them it
+       is woken for the steps of Dieter's flickering half lamp, drawn alone */
+    long update_due = current_tick;
+    bool lamp_wake = false;
     bool theme_enabled = true;
     long last_left = 0, last_right = 0;
     struct wps_state *state = get_wps_state();
@@ -1455,6 +1464,11 @@ long gui_wps_show(void)
 #endif
                 {
                     bool full_update = skin_do_full_update(WPS, i);
+                    /* a step of Dieter's half lamp due with this update: it
+                       alone first, so that this one finds it on the screen */
+                    if (update && !full_update && i == SCREEN_MAIN
+                        && rating_lamp_due(state->id3))
+                        skin_update_lamp(WPS, SCREEN_MAIN);
                     if (update || full_update)
                     {
                         /* the lyrics or the speeds, cleared by a full one,
@@ -1475,7 +1489,12 @@ long gui_wps_show(void)
         if (button && !IS_SYSEVENT(button) )
             storage_spin();
 
-        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK, HZ/5);
+        if (!lamp_wake)
+            update_due = current_tick + HZ/5;
+        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK,
+                     rating_lamp_wait(state->id3,
+                                      MAX(1, update_due - current_tick)));
+        lamp_wake = button == ACTION_NONE && TIME_BEFORE(current_tick, update_due);
 
         /* Exit if audio has stopped playing. This happens e.g. at end of
            playlist or if using the sleep timer. */
@@ -1841,6 +1860,12 @@ long gui_wps_show(void)
                 }
                 break;
             case ACTION_NONE: /* Timeout, do a partial update */
+                if (lamp_wake)
+                {
+                    /* a step of Dieter's half lamp, it alone */
+                    skin_update_lamp(WPS, SCREEN_MAIN);
+                    break;
+                }
                 update = true;
                 ffwd_rew(button, false); /* hopefully fix the ffw/rwd bug */
                 display_mode_tick();

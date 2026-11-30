@@ -37,6 +37,7 @@
 #include "sound.h"
 #include "debug.h"
 #include "cuesheet.h"
+#include "rating_lamp.h"
 #include "chapters.h"
 #include "replaygain.h"
 #include "core_alloc.h"
@@ -591,6 +592,15 @@ const char *get_id3_token(struct wps_token *token, struct mp3entry *id3,
             if (intval)
                 *intval = rating + 1;
             itoa_buf(buf, buf_size, rating);
+            return buf;
+        }
+        /* Dieter's half lamp as it flickers: lit, dim or out */
+        case SKIN_TOKEN_DATABASE_RATING_LAMP:
+        {
+            const int state = rating_lamp_state();
+            if (intval)
+                *intval = state + 1;
+            itoa_buf(buf, buf_size, state);
             return buf;
         }
         case SKIN_TOKEN_DATABASE_AUTOSCORE:

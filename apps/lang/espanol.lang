@@ -25565,3 +25565,17 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_HALF_STARS
+  desc: a setting of Settings > Appearance, in its Now Playing section, right under Rating: On, the wheel in Now Playing's rating screen rates a song by half stars (3½, 4, 4½...); Off, by whole stars, as on a stock iPod. Either way a half star given on the Mac shows as it is. Values Off and On
+  user: core
+  <source>
+    *: "Half Stars"
+  </source>
+  <dest>
+    *: "Medias estrellas"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
