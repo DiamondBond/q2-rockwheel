@@ -17,8 +17,8 @@ Neo is calm and airy:
 - It is never plain. One colour, chosen under Colour, carries the theme: the
   selected row, the chevrons and the scrollbar, settings' values, the marks
   before names, the speaker of the song playing, Now Playing's artist and
-  progress bar, and the disk's ring. With Tinted Background off, the default, the surfaces are
-  neutral: a white ground with light grey panes, bands and fields, and grey
+  progress bar, and the disk's ring. With Tinted Background off, the default,
+  the surfaces are neutral: a white ground with light grey panes, bands and fields, and grey
   small text. With it on, the surfaces take a pale tint of the colour, and
   small text and section names a deeper one.
 - Rows 30 px high in Inter SemiBold, 35 px for a row of two lines. The

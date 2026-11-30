@@ -586,7 +586,7 @@ static bool menu_is_group(int item, void *data)
 }
 
 /* A line of "name\tvalue": the name as usual, then the value at the right end,
-   grey, or a setting's in the theme's colour for them (menu_value_colour()),
+   grey, or a setting's (row_is_setting()) in the theme's colour for them,
    left of where a chevron can come in a list that has them. The value
    always whole: a name too long for the room before it ends in "…" there,
    and scrolls in it while selected. The name of a group has a bar of its

@@ -278,8 +278,8 @@ enum ui_metric {
     /* the covers of Now Playing and of the main menu's pane behind glass in
        their windows (cover_glass(), dieter_glyphs.h's tables) */
     UI_METRIC_COVER_GLASS,
-    /* the selected row's name in UI_COLOUR_SIGNAL on its band, its
-       subline and values in their own tones */
+    /* the selected row's name, and a setting's value beside it, in
+       UI_COLOUR_SIGNAL on its band; its subline in its own tone */
     UI_METRIC_SELECTION_SIGNAL,
     /* Settings' rows each two lines tall, the list's one height, as an
        album's: the name over the whole width, a value under it in the

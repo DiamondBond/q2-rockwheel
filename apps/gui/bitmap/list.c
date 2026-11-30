@@ -1152,8 +1152,8 @@ void list_draw(struct screen *display, struct gui_synclist *list)
             is_selected = true;
 #ifdef HAVE_LCD_COLOR
             /* a theme's selected name in its signal colour on the band
-               (Dieter's on the iPod photo): the name alone, as its subline
-               and its values keep their tones */
+               (Dieter's): the name, and a setting's value beside it
+               (menu_draw_value_line()); its subline keeps its tone */
             if (ui_metric(UI_METRIC_SELECTION_SIGNAL) && (style & STYLE_GRADIENT))
                 linedes.text_color = ui_colour(UI_COLOUR_SIGNAL);
 #endif

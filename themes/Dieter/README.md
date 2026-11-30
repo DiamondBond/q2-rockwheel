@@ -12,16 +12,16 @@ Quiet and precise, with a little depth:
 
 - Warm whites and light greys with near-black type; the dark version is the
   black of a device's body. The ground is lit from the top. Nothing is in
-  colour but the cover and one small signal: the cursor's dot, settings'
-  values, Now Playing's needle, Search's caret and chosen key, Cover Flow's
+  colour but the cover and one small signal: the selected row's name,
+  settings' values, Now Playing's needle, Search's caret and chosen key, Cover Flow's
   chosen track and the rating's lit lamps.
 - One margin of 16 px (14 on the iPod photo) for the names, the covers and
   the scale; the status line's clock and glyphs 4 px from the screen's sides,
   where the menu's text starts.
 - Rows of 27 px in Inter SemiBold, 36 for two lines. The selected row is a
   flat band the list's width, its top row lit (right under the status line
-  the hairline instead) and its foot shaded, with a dot
-  in the signal colour in the left margin. A chevron on the selected row, and
+  the hairline instead) and its foot shaded, its name in the signal colour.
+  A chevron on the selected row, and
   on the main menu's Now Playing row while it is selected, as in Classic. A
   group's name is small and grey, low in its row, a hairline under it. On and
   Off are words.
