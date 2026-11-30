@@ -1593,13 +1593,17 @@ void volume_limit_set(int step)
     global_settings.volume_limit = volume_limit_volume(step);
 }
 
-const char *format_volume_limit(char *buf, size_t buf_sz)
+const char *format_volume_limit_step(char *buf, size_t buf_sz, int step)
 {
-    const int step = volume_limit_step();
     if (step >= VOLUME_LIMIT_NONE)
         return str(LANG_OFF);
     snprintf(buf, buf_sz, "%d%%", step);
     return buf;
+}
+
+const char *format_volume_limit(char *buf, size_t buf_sz)
+{
+    return format_volume_limit_step(buf, buf_sz, volume_limit_step());
 }
 
 bool volume_at_limit(void)

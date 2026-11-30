@@ -370,6 +370,8 @@ int volume_limit_step(void);
 void volume_limit_set(int step);
 /* "73%", or Off */
 const char *format_volume_limit(char *buf, size_t buf_sz);
+/* the same for a step not set yet, as Volume Limit's triangle's */
+const char *format_volume_limit_step(char *buf, size_t buf_sz, int step);
 /* the volume up at its limit, at the limit's step of the bar: Now Playing's
    lock */
 bool volume_at_limit(void);

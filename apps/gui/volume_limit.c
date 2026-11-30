@@ -61,7 +61,10 @@
    accessory's mute stays one, and the setting changes only as Select keeps
    it. So nothing written meanwhile has the volume heard or the limit chosen.
    Select puts the volume back as it was, under the new limit; any other way
-   out, the volume and the limit as they were. */
+   out, the volume and the limit as they were.
+   With Volume Number on (Settings > Appearance), the triangle's limit over
+   the bar as Settings' row will show it once set, "62%" or Off: there is no
+   room for it under the triangle in Classic and Modern. */
 
 #ifdef UI_220X176
 #define TEXT_MARGIN   10
@@ -76,6 +79,7 @@
 #define PLAIN_Y       146
 #define PLAIN_W       212
 #define PLAIN_ROWS    6
+#define NUMBER_GAP    2     /* Volume Number's line's foot to the row's top */
 #else
 #define TEXT_MARGIN   15
 #define TEXT_RAISE    6
@@ -85,6 +89,7 @@
 #define PLAIN_Y       195
 #define PLAIN_W       288
 #define PLAIN_ROWS    8
+#define NUMBER_GAP    4
 #endif
 #define CLASSIC_LEFT_GAP  8   /* from the left speaker to the bar */
 #define CLASSIC_RIGHT_GAP 4   /* from the bar to the right speaker */
@@ -178,10 +183,16 @@ void volume_limit_bar(const struct volume_limit_row *r, int fill)
 }
 
 /* the row, made now, over its rows of the screen's width, cleared first:
-   its pictures are in the skin's memory, which moves, taken again for it */
+   its pictures are in the skin's memory, which moves, taken again for it.
+   With Volume Number on, its line over the row is the row's too */
 static void draw_row(struct volume_limit_row *r)
 {
     volume_limit_row(r);
+    const int number_rows = global_settings.volume_number
+                          ? font_get(vp.font)->height : 0;
+    if (number_rows)
+        r->top -= number_rows + NUMBER_GAP;
+    const int number_y = r->top;
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(&vp);
     display->set_drawmode(DRMODE_SOLID | DRMODE_INVERSEVID);
@@ -210,8 +221,22 @@ static void draw_row(struct volume_limit_row *r)
     display->set_foreground(triangle_colour(r));
     for (int i = 0; i < (r->triangle + 1) / 2; i++)
         display->hline(cx - i, cx + i, top + i);
-
     display->set_foreground(fg);
+
+    /* the triangle's limit, centred as the text is and in its font: last,
+       as its glyphs may wait on the disk (draw()) */
+    if (number_rows)
+    {
+        char buf[16];
+        const char *text = format_volume_limit_step(buf, sizeof(buf), limit);
+        int w, h;
+        font_getstringsize((const unsigned char *)text, &w, &h, vp.font);
+        display->set_viewport(&vp);
+        display->set_drawmode(DRMODE_FG);
+        display->set_foreground(ui_colour(UI_COLOUR_TEXT));
+        display->putsxy((vp.width - w) / 2, number_y - vp.y, text);
+        display->set_drawmode(DRMODE_SOLID);
+    }
     display->set_viewport(last);
 }
 
