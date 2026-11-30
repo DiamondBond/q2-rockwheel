@@ -11,7 +11,7 @@
 %xl(N,Night.bmp,0,0)
 # beside the pane the bar is as wide as the menu: the clock and the glyphs,
 # no title; the pane has the screen's whole height
-%?LW<%VI(wide)%Vd(bar)%Vd(rule)%?St(battery percentage)<%?nN<%?Lf(ptitle1)<%Vd(clock)%Vd(ptitle1)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>|%?Lf(ptitle0)<%Vd(clock)%Vd(ptitle0)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>>%Vd(pbat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)%?nN<%Vd(pmoon1i)>|%Vd(pplay1)%?nN<%Vd(pmoon1)>>|%?if(%bl, <, 20)<%Vd(pplay2i)%?nN<%Vd(pmoon2i)>|%?if(%bl, <, 100)<%Vd(pplay2)%?nN<%Vd(pmoon2)>|%Vd(pplay)%?nN<%Vd(pmoon)>>>>|%?Lf(title)<%Vd(clock)%Vd(title)|%?nN<%Vd(longm)|%?mh<%Vd(longp)|%?mp<%Vd(long)|%Vd(longp)|%Vd(longp)|%Vd(longp)|%Vd(longp)>>>>%Vd(bat)%Vd(play)%?nN<%Vd(moon)>>|%VI(half)%Vd(barh)%Vd(ruleh)%?St(battery percentage)<%Vd(pbath)%Vd(pclockh)%Vd(ppcth)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1ih)%?nN<%Vd(pmoon1ih)>|%Vd(pplay1h)%?nN<%Vd(pmoon1h)>>|%?if(%bl, <, 20)<%Vd(pplay2ih)%?nN<%Vd(pmoon2ih)>|%?if(%bl, <, 100)<%Vd(pplay2h)%?nN<%Vd(pmoon2h)>|%Vd(pplayh)%?nN<%Vd(pmoonh)>>>>|%Vd(clock)%Vd(bath)%Vd(playh)%?nN<%Vd(moonh)>>>
+%?LW<%VI(wide)%Vd(bar)%Vd(rule)%?St(battery percentage)<%?nN<%?Lf(ptitle1)<%Vd(clock)%Vd(ptitle1)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>|%?Lf(ptitle0)<%Vd(clock)%Vd(ptitle0)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>>%Vd(pbat)%Vd(ppct)%?if(%bl, <, 10)<%Vd(pplay1)%?nN<%Vd(pmoon1)>|%?if(%bl, <, 100)<%Vd(pplay2)%?nN<%Vd(pmoon2)>|%Vd(pplay)%?nN<%Vd(pmoon)>>>|%?Lf(title)<%Vd(clock)%Vd(title)|%?nN<%Vd(longm)|%?mh<%Vd(longp)|%?mp<%Vd(long)|%Vd(longp)|%Vd(longp)|%Vd(longp)|%Vd(longp)>>>>%Vd(bat)%Vd(play)%?nN<%Vd(moon)>>|%VI(half)%Vd(barh)%Vd(ruleh)%?St(battery percentage)<%Vd(pbath)%Vd(pclockh)%Vd(ppcth)%?if(%bl, <, 10)<%Vd(pplay1h)%?nN<%Vd(pmoon1h)>|%?if(%bl, <, 100)<%Vd(pplay2h)%?nN<%Vd(pmoon2h)>|%Vd(pplayh)%?nN<%Vd(pmoonh)>>>|%Vd(clock)%Vd(bath)%Vd(playh)%?nN<%Vd(moonh)>>>
 # the pane by the row selected: Settings, Photos, or the music, which Extras has too
 %?LW<|%?LS<%Vd(pane)%Vd(ring)%Vd(about)|%?C<%Vd(a)|%Vd(pane)%Vd(note)%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>|%Vd(pane)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(pane)%Vd(radiopane)|%?C<%Vd(a)|%Vd(pane)%Vd(note)%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>>>
 # the cover fills the pane, nothing over it: Finder's 240 px frame, its middle
@@ -42,15 +42,15 @@
 %al%nx%Lt
 %Vl(long,8,8,274,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(plongm,8,8,210,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(plongm,8,8,209,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(plongp,8,8,226,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(plongp,8,8,225,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
 %Vl(plong,8,8,239,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(ptitle0,78,8,156,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(ptitle0,79,8,154,14,2)%Vf(000000)%Vb(F7F7F7)
 %ac%?if(%Li, =, 33)<%nn|%Lt>
-%Vl(ptitle1,94,8,124,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(ptitle1,95,8,122,14,2)%Vf(000000)%Vb(F7F7F7)
 %ac%?if(%Li, =, 33)<%nn|%Lt>
 %Vl(bat,288,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
@@ -62,25 +62,17 @@
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
 %Vl(ppct,253,8,32,14,2)%Vf(000000)%Vb(F7F7F7)
 %aR%?bl<|%bl%%>
-%Vl(pplay,240,10,10,10,-)%Vb(F7F7F7)
+%Vl(pplay,239,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon,224,10,10,10,-)%Vb(F7F7F7)
+%Vl(pmoon,223,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
 %Vl(pplay2,246,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
 %Vl(pmoon2,230,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2i,247,10,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon2i,231,10,10,10,-)%Vb(F7F7F7)
-%xd(N)
 %Vl(pplay1,253,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
 %Vl(pmoon1,237,10,10,10,-)%Vb(F7F7F7)
-%xd(N)
-%Vl(pplay1i,254,10,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon1i,238,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
 %Vl(bath,128,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
@@ -94,25 +86,17 @@
 %aR%?bl<|%bl%%>
 %Vl(pclockh,8,8,31,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(pplayh,80,10,10,10,-)%Vb(F7F7F7)
+%Vl(pplayh,79,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoonh,64,10,10,10,-)%Vb(F7F7F7)
+%Vl(pmoonh,63,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
 %Vl(pplay2h,86,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
 %Vl(pmoon2h,70,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2ih,87,10,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon2ih,71,10,10,10,-)%Vb(F7F7F7)
-%xd(N)
 %Vl(pplay1h,93,10,10,10,-)%Vb(F7F7F7)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
 %Vl(pmoon1h,77,10,10,10,-)%Vb(F7F7F7)
-%xd(N)
-%Vl(pplay1ih,94,10,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon1ih,78,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
 # the pane without a cover: a surface, and on it by the row; a hairline at
 # its left (below, after the collage, which would clear it)

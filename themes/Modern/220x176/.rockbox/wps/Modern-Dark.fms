@@ -18,7 +18,7 @@
 # the status bar's clock and title: with Battery Percentage where the glyphs
 # leave room
 %?St(battery percentage)<%Vd(pnpclock)%?nN<%Vd(pnptitle1)|%Vd(pnptitle0)>|%Vd(npclock)%Vd(nptitle)>
-%?St(battery percentage)<%Vd(pbat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)%?nN<%Vd(pmoon1i)>|%Vd(pplay1)%?nN<%Vd(pmoon1)>>|%?if(%bl, <, 20)<%Vd(pplay2i)%?nN<%Vd(pmoon2i)>|%?if(%bl, <, 100)<%Vd(pplay2)%?nN<%Vd(pmoon2)>|%Vd(pplay)%?nN<%Vd(pmoon)>>>>|%Vd(bat)%Vd(play)%?nN<%Vd(moon)>>
+%?St(battery percentage)<%Vd(pbat)%Vd(ppct)%?if(%bl, <, 10)<%Vd(pplay1)%?nN<%Vd(pmoon1)>|%?if(%bl, <, 100)<%Vd(pplay2)%?nN<%Vd(pmoon2)>|%Vd(pplay)%?nN<%Vd(pmoon)>>>|%Vd(bat)%Vd(play)%?nN<%Vd(moon)>>
 # the card: the frequency, pale in standby; the strip: the volume while it
 # changes, else the dial or the station's text (%tv)
 %Vd(freq)
@@ -29,9 +29,9 @@
 %s%ac%Sx(Radio)
 %Vl(pnpclock,6,1,31,14,2)%Vf(FFFFFF)%Vb(101010)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(pnptitle0,42,1,96,14,2)%Vf(FFFFFF)%Vb(101010)
+%Vl(pnptitle0,42,1,95,14,2)%Vf(FFFFFF)%Vb(101010)
 %s%ac%Sx(Radio)
-%Vl(pnptitle1,42,1,81,14,2)%Vf(FFFFFF)%Vb(101010)
+%Vl(pnptitle1,42,1,80,14,2)%Vf(FFFFFF)%Vb(101010)
 %s%ac%Sx(Radio)
 %Vl(bat,190,3,24,10,-)%Vb(101010)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
@@ -43,25 +43,17 @@
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
 %Vl(ppct,156,1,32,14,2)%Vf(FFFFFF)%Vb(101010)
 %aR%?bl<|%bl%%>
-%Vl(pplay,143,3,10,10,-)%Vb(101010)
+%Vl(pplay,142,3,10,10,-)%Vb(101010)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon,128,3,10,10,-)%Vb(101010)
+%Vl(pmoon,127,3,10,10,-)%Vb(101010)
 %xd(N)
 %Vl(pplay2,149,3,10,10,-)%Vb(101010)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
 %Vl(pmoon2,134,3,10,10,-)%Vb(101010)
 %xd(N)
-%Vl(pplay2i,150,3,10,10,-)%Vb(101010)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon2i,135,3,10,10,-)%Vb(101010)
-%xd(N)
 %Vl(pplay1,156,3,10,10,-)%Vb(101010)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
 %Vl(pmoon1,141,3,10,10,-)%Vb(101010)
-%xd(N)
-%Vl(pplay1i,157,3,10,10,-)%Vb(101010)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pmoon1i,142,3,10,10,-)%Vb(101010)
 %xd(N)
 # the frequency, drawn by the firmware (apps/radio/radio_skin.c): the digits'
 # cell, their baseline on row 106; "MHz" and a favourite's triangle in the

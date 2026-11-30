@@ -47,12 +47,12 @@
 %s%ac%Sx(Now Playing)
 %Vl(pnpclock,10,1,31,14,5)%Vf(524D4A)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(pnptitle0,46,1,95,14,5)%Vf(292421)
+%Vl(pnptitle0,46,1,94,14,5)%Vf(292421)
 %s%ac%Sx(Now Playing)
-%Vl(pnptitle1,46,1,80,14,5)%Vf(292421)
+%Vl(pnptitle1,46,1,79,14,5)%Vf(292421)
 %s%ac%Sx(Now Playing)
 %V(0,15,220,1,-)%Vb(E7DFD6)
-%?St(battery percentage)<%Vd(pbat)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pglyphs1i)|%Vd(pglyphs1)>|%?if(%bl, <, 20)<%Vd(pglyphs2i)|%?if(%bl, <, 100)<%Vd(pglyphs2)|%Vd(pglyphs)>>>%?nN<%Vd(ppct)|%Vd(ppct)>|%Vd(bat)%?nN<%Vd(moon)%Vd(playn1)|%Vd(playn0)>>
+%?St(battery percentage)<%Vd(pbat)%?if(%bl, <, 10)<%Vd(pglyphs1)|%?if(%bl, <, 100)<%Vd(pglyphs2)|%Vd(pglyphs)>>%?nN<%Vd(ppct)|%Vd(ppct)>|%Vd(bat)%?nN<%Vd(moon)%Vd(playn1)|%Vd(playn0)>>
 %Vl(bat,191,2,19,10,-)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
 %Vl(playn0,178,2,8,10,-)
@@ -65,15 +65,11 @@
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
 %Vl(ppct,157,1,32,14,5)%Vf(524D4A)
 %aR%?bl<|%bl%%>
-%Vl(pglyphs,131,2,23,10,-)
+%Vl(pglyphs,130,2,23,10,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
 %Vl(pglyphs2,137,2,23,10,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
-%Vl(pglyphs2i,138,2,23,10,-)
-%?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
 %Vl(pglyphs1,144,2,23,10,-)
-%?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
-%Vl(pglyphs1i,145,2,23,10,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
 %Vl(mode1,202,20,12,11,-)
 %?mm<%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)>
