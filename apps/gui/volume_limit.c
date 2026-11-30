@@ -62,9 +62,9 @@
    it. So nothing written meanwhile has the volume heard or the limit chosen.
    Select puts the volume back as it was, under the new limit; any other way
    out, the volume and the limit as they were.
-   With Volume Number on (Settings > Appearance), the triangle's limit over
-   the bar as Settings' row will show it once set, "62%" or Off: there is no
-   room for it under the triangle in Classic and Modern. */
+   The triangle's limit over the bar as Settings' row will show it once set,
+   "62%" or Off, whatever Volume Number is: there is no room for it under the
+   triangle in Classic and Modern. */
 
 #ifdef UI_220X176
 #define TEXT_MARGIN   10
@@ -79,7 +79,7 @@
 #define PLAIN_Y       146
 #define PLAIN_W       212
 #define PLAIN_ROWS    6
-#define NUMBER_GAP    2     /* Volume Number's line's foot to the row's top */
+#define NUMBER_GAP    2     /* the limit's line's foot to the row's top */
 #else
 #define TEXT_MARGIN   15
 #define TEXT_RAISE    6
@@ -184,14 +184,12 @@ void volume_limit_bar(const struct volume_limit_row *r, int fill)
 
 /* the row, made now, over its rows of the screen's width, cleared first:
    its pictures are in the skin's memory, which moves, taken again for it.
-   With Volume Number on, its line over the row is the row's too */
+   The limit's line over the row is the row's too */
 static void draw_row(struct volume_limit_row *r)
 {
     volume_limit_row(r);
-    const int number_rows = global_settings.volume_number
-                          ? font_get(vp.font)->height : 0;
-    if (number_rows)
-        r->top -= number_rows + NUMBER_GAP;
+    const int number_rows = font_get(vp.font)->height;
+    r->top -= number_rows + NUMBER_GAP;
     const int number_y = r->top;
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(&vp);
@@ -225,7 +223,6 @@ static void draw_row(struct volume_limit_row *r)
 
     /* the triangle's limit, centred as the text is and in its font: last,
        as its glyphs may wait on the disk (draw()) */
-    if (number_rows)
     {
         char buf[16];
         const char *text = format_volume_limit_step(buf, sizeof(buf), limit);
