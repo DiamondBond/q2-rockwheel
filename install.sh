@@ -1,21 +1,22 @@
 #!/bin/bash
 # Installs or updates RockWheel on an iPod Video (5th or 5.5th generation) or an
-# iPod photo from a Mac.
+# iPod photo from a Mac or a Linux computer.
 #
 #   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ssarkisy/RockWheel/main/install.sh)"
+#   /bin/bash -c "$(wget -qO- https://raw.githubusercontent.com/ssarkisy/RockWheel/main/install.sh)"
 #
 # Options, after a local download of this script:
 #   --dry-run        look at the iPod and say what would be done, changing nothing
 #   --from DIR       take the files from DIR instead of downloading them
 #   --uninstall      remove the bootloader, so the iPod starts its stock firmware
-#   --folders        put your playlist folders from Music on the iPod, for them to
-#                    show there after the next sync
+#   --folders        (Mac) put your playlist folders from Music on the iPod, for
+#                    them to show there after the next sync
 #   --games          add Rockbox's games to Extras > Games without asking
 #   --no-games       take those games off the iPod, and don't ask about them again
 #
 # It changes nothing without asking, unless all it has to do is update the firmware
-# files, and the games if you added them. A Mac-formatted iPod has to be erased,
-# and only after you type ERASE.
+# files, and the games if you added them. On a Mac, a Mac-formatted iPod has to be
+# erased, and only after you type ERASE.
 
 set -u
 
@@ -89,7 +90,7 @@ while [ $# -gt 0 ]; do
         --games)     GAMES=yes ;;
         --no-games)  GAMES=no ;;
         --from)      shift; FROM="${1:-}"; [ -n "$FROM" ] || die "--from needs a folder" ;;
-        -h|--help)   if [ -f "$0" ]; then sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
+        -h|--help)   if [ -f "$0" ]; then sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
                      else say "Options: --dry-run --folders --games --no-games --from DIR --uninstall"; fi
                      exit 0 ;;
         *)           die "Unknown option: $1" ;;
@@ -97,16 +98,26 @@ while [ $# -gt 0 ]; do
     shift
 done
 
+# OS: mac or linux; the steps that differ pick theirs by it (the Linux ones
+# are after the Mac's, below)
 case "$(uname -s)" in
-    Darwin) ;;
+    Darwin) OS=mac ;;
     MINGW*|MSYS*|CYGWIN*|Windows*)
-        die "This installer is for macOS. On Windows, run this in PowerShell:
+        die "This installer is for macOS and Linux. On Windows, run this in PowerShell:
     irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex" ;;
     *)  if grep -qi microsoft /proc/version 2>/dev/null; then
-            die "This installer is for macOS. On Windows, run this in PowerShell, not in WSL:
+            die "This installer is for macOS and Linux. On Windows, run this in PowerShell, not in WSL:
     irm https://raw.githubusercontent.com/$REPO/main/install.ps1 | iex"
         fi
-        die "This installer is for macOS and Windows. The manual steps are in docs/advanced.md." ;;
+        [ "$(uname -s)" = Linux ] \
+            || die "This installer is for macOS, Linux and Windows. The manual steps are in docs/advanced.md."
+        OS=linux
+        # ipodpatcher's build for this processor
+        case "$(uname -m)" in
+            x86_64|amd64)  ARCH=x86_64 ;;
+            aarch64|arm64) ARCH=aarch64 ;;
+            *) die "This installer runs on 64-bit Linux, on x86_64 or ARM (aarch64); this computer is $(uname -m). The manual steps are in docs/advanced.md." ;;
+        esac ;;
 esac
 
 disk_value() {  # the value of a key in diskutil's description of a disk
@@ -270,11 +281,14 @@ dir_die() { die "${DIR_FAIL:-$1}"; }
 # firmware's version (Apple's, in its low byte) and the bootloader in it, by
 # the SHA-256 of its bytes. Sets OSOS_VERS, and BOOT_SHA256 (empty: none).
 read_directory() {
-    local t fw=0 n i e dir x dev len entry at
-    SECTOR=$(disk_value DeviceBlockSize "$DISK")
+    local t fw=0 n i e dir x dev len entry at rd
+    case $OS in
+        mac)   SECTOR=$(disk_value DeviceBlockSize "$DISK") rd=read_disk ;;
+        linux) SECTOR=$(sector_linux) rd=read_disk_linux ;;
+    esac
     [ -n "$SECTOR" ] || dir_die "Couldn't read the iPod's sector size."
     t=$(mktemp -d "${TMPDIR:-/tmp}/rockwheel-dir.XXXXXX") || dir_die "Couldn't make a temporary folder."
-    read_disk 0 $((64 * SECTOR)) > "$t/head"
+    "$rd" 0 $((64 * SECTOR)) > "$t/head"
     if [ "$(od -An -tx1 -j 510 -N2 "$t/head" 2>/dev/null | tr -d ' ')" = 55aa ]; then
         fw=$(le32 "$t/head" $((0x1be + 8)))
     elif [ "$(bytes_at "$t/head" 0 2)" = ER ]; then
@@ -293,10 +307,10 @@ read_directory() {
         dir_die "Couldn't find the iPod's firmware partition."
     fi
     fw=$((fw * SECTOR))
-    read_disk "$fw" "$SECTOR" > "$t/fw"
+    "$rd" "$fw" "$SECTOR" > "$t/fw"
     dir=$(( $(le32 "$t/fw" $((0x104))) + 0x200 ))
     x=$((dir % SECTOR))
-    read_disk $((fw + dir - x)) $((2 * SECTOR)) > "$t/dir"
+    "$rd" $((fw + dir - x)) $((2 * SECTOR)) > "$t/dir"
     OSOS_VERS="" BOOT_SHA256=""
     for ((i = 0; i < 10; i++)); do
         e=$((x + 40 * i))
@@ -309,7 +323,7 @@ read_directory() {
         if [ "$entry" -gt 0 ] && [ "$len" -gt "$entry" ]; then
             # an image's data is a sector past the partition's start
             at=$((fw + SECTOR + dev + entry))
-            read_disk $((at / SECTOR * SECTOR)) $((at % SECTOR + len - entry)) \
+            "$rd" $((at / SECTOR * SECTOR)) $((at % SECTOR + len - entry)) \
                 | tail -c +$((at % SECTOR + 1)) | head -c $((len - entry)) > "$t/boot"
             # after a write, bytes that couldn't be read are a read that failed
             if [ -n "$DIR_FAIL" ] && [ "$(wc -c < "$t/boot")" -ne $((len - entry)) ]; then
@@ -339,7 +353,10 @@ check_apple_firmware() {
         ipodcolor/0) low="1.0" ;;
         *) low=$(printf '0x%04x' "$OSOS_VERS") ;;
     esac
-    die "This iPod has Apple's software $low, and RockWheel needs $has. Select the iPod in Finder and click Update, not Restore: Update keeps your music. Then run this again. Nothing was changed."
+    case $OS in
+        mac)   die "This iPod has Apple's software $low, and RockWheel needs $has. Select the iPod in Finder and click Update, not Restore: Update keeps your music. Then run this again. Nothing was changed." ;;
+        linux) die "This iPod has Apple's software $low, and RockWheel needs $has. Update it with Finder on a Mac or iTunes on Windows (Update, not Restore: Update keeps your music), then run this again. Nothing was changed." ;;
+    esac
 }
 
 convert_to_fat32() {
@@ -399,10 +416,14 @@ add_bootloader() {
     local out
     step "Installing the bootloader"
     would "add $BOOT_NAME to the firmware partition, keeping the stock firmware" && return
-    diskutil unmountDisk "/dev/$DISK" >/dev/null 2>&1
+    case $OS in
+        mac)   diskutil unmountDisk "/dev/$DISK" >/dev/null 2>&1 ;;
+        linux) unmount_linux ;;
+    esac
     # ipodpatcher answers 0 also when it couldn't write it
     out=$(sudo "$PATCHER" "/dev/$DISK" --add-bootloader "$FILES/$BOOTLOADER" 2>&1) \
         || { patcher_said "$out"; die "Installing the bootloader failed."; }
+    [ "$OS" = linux ] && settle_linux
     case "$out" in *"--add-bootloader failed"*) patcher_said "$out"; die "Installing the bootloader failed." ;; esac
     sudo "$PATCHER" "/dev/$DISK" --list 2>&1 | grep -q "Third-party bootloader" \
         || { patcher_said "$out"; die "The bootloader didn't end up on the iPod."; }
@@ -431,7 +452,10 @@ check_room() {
     free=$(df -k "$mount" | tail -1 | awk '{ print $4 }')
     need=$((need - have + 40960))
     if [ "$free" -lt "$need" ]; then
-        die "The iPod needs $(( (need - free) / 1024 + 1 )) MB more free space for this update. Free some up (remove a few albums in Finder) and run the installer again. Nothing has been changed on the iPod."
+        case $OS in
+            mac)   die "The iPod needs $(( (need - free) / 1024 + 1 )) MB more free space for this update. Free some up (remove a few albums in Finder) and run the installer again. Nothing has been changed on the iPod." ;;
+            linux) die "The iPod needs $(( (need - free) / 1024 + 1 )) MB more free space for this update. Free some up (remove a few albums from it) and run the installer again. Nothing has been changed on the iPod." ;;
+        esac
     fi
 }
 
@@ -440,8 +464,11 @@ check_room() {
 ensure_room() {
     local part="${DISK}s2" mount="" moving=0
     [ "$DRY_RUN" = 1 ] && return
-    diskutil mount "$part" >/dev/null 2>&1
-    mount=$(disk_value MountPoint "$part")
+    case $OS in
+        mac)   diskutil mount "$part" >/dev/null 2>&1
+               mount=$(disk_value MountPoint "$part") ;;
+        linux) mount=$(mount_linux) ;;
+    esac
     [ -n "$mount" ] && [ -d "$mount" ] || die "Couldn't mount the iPod's music partition."
     if [ -d "$mount/.rockbox" ] && [ ! -f "$mount/.rockbox/wps/iClassic-Square/About Backdrop.bmp" ]; then
         moving=1
@@ -455,8 +482,11 @@ copy_firmware() {
     if would "copy the files of $FIRMWARE to the iPod"; then
         return
     fi
-    diskutil mount "$part" >/dev/null 2>&1
-    mount=$(disk_value MountPoint "$part")
+    case $OS in
+        mac)   diskutil mount "$part" >/dev/null 2>&1
+               mount=$(disk_value MountPoint "$part") ;;
+        linux) mount=$(mount_linux) ;;
+    esac
     [ -n "$mount" ] && [ -d "$mount" ] || die "Couldn't mount the iPod's music partition."
     # Plain Rockbox's settings and database don't carry over
     if [ -d "$mount/.rockbox" ] && [ ! -f "$mount/.rockbox/wps/iClassic-Square/About Backdrop.bmp" ]; then
@@ -482,7 +512,10 @@ copy_games() {
     files=$(unzip -Z1 "$FILES/$GAMES_ZIP" | grep -v '/$')
     count=$(printf '%s\n' "$files" | grep -c '\.rock$')
     size=$(unzip -l "$FILES/$GAMES_ZIP" | tail -1 | awk '{ printf "%.1f", $1 / 1048576 }')
-    mount=$(disk_value MountPoint "$part")
+    case $OS in
+        mac)   mount=$(disk_value MountPoint "$part") ;;
+        linux) mount=$(mount_point_linux) ;;
+    esac
     declined="$mount/.rockbox/no-extra-games"
     if [ -n "$mount" ]; then
         while IFS= read -r f; do
@@ -579,25 +612,270 @@ eject_ipod() {
     diskutil eject "/dev/$DISK" >/dev/null 2>&1 || say "    Eject it from Finder before you unplug it."
 }
 
+# ---- Linux: the same steps through lsblk, sysfs, findmnt and udisksctl.
+# DISK is the whole disk's name (sdb); ipodpatcher doesn't unmount anything
+# here, so the script does it around a write.
+
+# The iPod's music partition: sdb2 (loop0p2 for a disk name ending in a digit)
+part_linux() {
+    case "$DISK" in
+        *[0-9]) printf '%sp2\n' "$DISK" ;;
+        *)      printf '%s2\n' "$DISK" ;;
+    esac
+}
+
+# USB disks whose vendor or model (SCSI INQUIRY) says iPod: Apple's firmware
+# and RockWheel both answer "Apple" "iPod"
+find_ipod_linux() {
+    local found d tran id
+    while :; do
+        found=""
+        while read -r d tran; do
+            [ "$tran" = usb ] || continue
+            id="$(lsblk -d -n -o VENDOR "/dev/$d" 2>/dev/null) $(lsblk -d -n -o MODEL "/dev/$d" 2>/dev/null)"
+            case "$id" in
+                *[iI][pP][oO][dD]*) found="$found $d" ;;
+            esac
+        done < <(lsblk -d -n -r -o NAME,TRAN 2>/dev/null)
+        # shellcheck disable=SC2086 # the names, split on purpose
+        set -- $found
+        case $# in
+            1) DISK=$1; return ;;
+            0) say "No iPod found. Connect it with its cable: it should show up as a disk in"
+               say "your file manager."
+               ask "Press Return to look again, or type q to stop:"
+               [ "$REPLY" = "q" ] && die "Stopped. Nothing was changed." ;;
+            *) die "More than one iPod is connected. Leave only the one to install on." ;;
+        esac
+    done
+}
+
+sector_linux() { cat "/sys/block/$DISK/queue/logical_block_size" 2>/dev/null; }
+
+# As read_disk; O_DIRECT, so that a read after ipodpatcher's write comes from
+# the disk and not from the page cache it wrote through
+read_disk_linux() {
+    sudo dd if="/dev/$DISK" iflag=direct bs="$SECTOR" skip=$(( $1 / SECTOR )) count=$(( ($2 + SECTOR - 1) / SECTOR )) 2>/dev/null
+}
+
+sudo_linux() {
+    if [ "$(id -u)" = 0 ]; then
+        # already root: sudo isn't needed, and may not be installed (Arch)
+        command -v sudo >/dev/null 2>&1 || sudo() { "$@"; }
+        return
+    fi
+    command -v sudo >/dev/null 2>&1 \
+        || die "sudo isn't installed. Install it, or run this as root (su -), then run this again."
+    say "Linux will ask for your password (sudo), to read and write the iPod's disk directly."
+    sudo -v && return
+    # a Steam Deck's user has no password until one is set
+    if grep -qsE '^ID="?steamos"?$' /etc/os-release; then
+        die "No permission to reach the disk. On a Steam Deck, set a password first: run passwd in Konsole, then run this again."
+    fi
+    die "No permission to reach the disk."
+}
+
+# The music partition's mount point, or nothing
+mount_point_linux() { findmnt -n -o TARGET --source "/dev/$(part_linux)" 2>/dev/null | head -1; }
+
+# The music partition's mount point, mounted through udisks if it isn't (the
+# desktop's own disks need no password); nothing if it can't be
+mount_linux() {
+    local m
+    m=$(mount_point_linux)
+    if [ -z "$m" ] && command -v udisksctl >/dev/null 2>&1; then
+        udisksctl mount -b "/dev/$(part_linux)" >/dev/null 2>&1
+        m=$(mount_point_linux)
+    fi
+    printf '%s\n' "$m"
+}
+
+# Before ipodpatcher writes the firmware partition. Without udisks the music
+# partition stays mounted, since nothing could mount it again: the write
+# doesn't touch it.
+unmount_linux() {
+    [ -n "$(mount_point_linux)" ] || return 0
+    command -v udisksctl >/dev/null 2>&1 || return 0
+    udisksctl unmount -b "/dev/$(part_linux)" >/dev/null 2>&1 \
+        || sudo umount "/dev/$(part_linux)" 2>/dev/null \
+        || die "Couldn't unmount the iPod. Close windows and apps using it, then run this again."
+}
+
+# After a write to the whole disk, udev reads its partition table again and
+# the music partition goes away for a moment
+settle_linux() {
+    local i=0
+    command -v udevadm >/dev/null 2>&1 && udevadm settle 2>/dev/null
+    while [ ! -b "/dev/$(part_linux)" ] && [ $i -lt 20 ]; do
+        sleep 0.5; i=$((i + 1))
+    done
+}
+
+eject_ipod_linux() {
+    local p
+    p="/dev/$(part_linux)"
+    step "Ejecting"
+    would "eject the iPod" && return
+    sync
+    if command -v udisksctl >/dev/null 2>&1; then
+        # unmounted, then the USB port's power off: the iPod says it's safe.
+        # In a subshell that doesn't exec it: bash's own word of a crash
+        # (udisksctl 2.9 on a disk without a drive) goes to its stderr too.
+        { [ -z "$(mount_point_linux)" ] || udisksctl unmount -b "$p" >/dev/null 2>&1; } \
+            && (udisksctl power-off -b "/dev/$DISK"; exit $?) >/dev/null 2>&1 && return
+    elif { [ -z "$(mount_point_linux)" ] || sudo umount "$p" 2>/dev/null; } \
+            && sudo eject "/dev/$DISK" 2>/dev/null; then
+        return
+    fi
+    say "    Eject it in your file manager before you unplug it."
+}
+
+# As fetch_patcher, with ipodpatcher's Linux build for this processor and its
+# checksum file; SHA256SUMS too, for the model's files. A release before
+# RockWheel 2.2.0 has no Linux files.
+fetch_patcher_linux() {
+    local name="ipodpatcher-linux-$ARCH" f
+    step "Getting the files"
+    if [ -n "$FROM" ]; then
+        WORK=""
+        FILES="$FROM"
+    else
+        WORK=$(mktemp -d "${TMPDIR:-/tmp}/rockwheel.XXXXXX") || die "Couldn't make a temporary folder."
+        FILES="$WORK"
+        for f in "$name" SHA256SUMS-linux SHA256SUMS; do
+            say "    $f"
+            fetch "$f"
+            case $? in
+                0) ;;
+                2) [ "$f" = SHA256SUMS ] || die "This release has no RockWheel files for Linux yet. The manual steps are in docs/advanced.md."
+                   die "Couldn't download $f from $RELEASE_URL" ;;
+                *) die "Couldn't download $f from $RELEASE_URL" ;;
+            esac
+        done
+        check_sum SHA256SUMS-linux "$name" || die "The download is damaged: its checksums don't match."
+    fi
+    [ -f "$FILES/$name" ] || die "$name is missing from $FILES"
+    chmod +x "$FILES/$name"
+    PATCHER="$FILES/$name"
+}
+
+# unzip's four uses here (-p ZIP NAME, -l ZIP, -Z1 ZIP, -oq ZIP -d DIR) by
+# bsdtar or Python, for a system without unzip (Arch's base)
+unzip_linux() {
+    local mode=$1 zip=$2 arg=${3:-}
+    [ "$mode" = -oq ] && arg=${4:-}
+    case "$mode" in -p|-l|-Z1|-oq) ;; *) die "unzip $*: not expected here" ;; esac
+    if command -v bsdtar >/dev/null 2>&1; then
+        case "$mode" in
+            -p)  bsdtar -xOf "$zip" "$arg" ;;
+            -l)  bsdtar -tvf "$zip" | awk '{ s += $5; n++ } END { printf "%d %d files\n", s, n }' ;;
+            -Z1) bsdtar -tf "$zip" ;;
+            -oq) bsdtar -xf "$zip" -C "$arg" ;;
+        esac
+        return
+    fi
+    python3 -I - "$mode" "$zip" "$arg" <<'PY'
+import os, sys, time, zipfile
+mode, path, arg = sys.argv[1:4]
+with zipfile.ZipFile(path) as z:
+    if mode == "-p":
+        sys.stdout.buffer.write(z.read(arg))
+    elif mode == "-l":
+        infos = z.infolist()
+        print(sum(i.file_size for i in infos), len(infos), "files")
+    elif mode == "-Z1":
+        for n in z.namelist():
+            print(n)
+    else:
+        for i in z.infolist():
+            out = z.extract(i, arg)
+            if not i.is_dir():
+                t = time.mktime(i.date_time + (0, 0, -1))
+                os.utime(out, (t, t))
+PY
+}
+
+# Stand-ins on Linux for the Mac's tools, with the Mac's options as this
+# script uses them, so the steps both share stay as they are
+if [ "$OS" = linux ]; then
+    # shasum is Perl's and not on every system; sha256sum prints the same
+    shasum() {
+        [ "${1:-} ${2:-}" = "-a 256" ] || die "shasum $*: not expected here"
+        shift 2
+        sha256sum "$@"
+    }
+    # GNU stat: stat -f %z is a file's size on a Mac
+    stat() {
+        if [ "${1:-}" = -f ] && [ "${2:-}" = %z ]; then
+            shift 2
+            command stat -c %s "$@"
+        else
+            command stat "$@"
+        fi
+    }
+    # Ubuntu's desktop has wget and no curl: curl's two uses here,
+    # -fsSL -o FILE URL and -sSL -o FILE -w '%{http_code}' URL, by wget
+    if ! command -v curl >/dev/null 2>&1; then
+        command -v wget >/dev/null 2>&1 || die "This needs curl or wget. Install one of them and run this again."
+        curl() {
+            local out="" url="" code=0 fail=0
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    -o) shift; out=$1 ;;
+                    -w) shift; code=1 ;;
+                    -fsSL) fail=1 ;;
+                    -*) ;;
+                    *) url=$1 ;;
+                esac
+                shift
+            done
+            if [ "$code" = 1 ]; then
+                # the last status line, after the redirects; none: no answer
+                code=$(wget -S -O "$out" "$url" 2>&1 >/dev/null | awk '$1 ~ /^HTTP\// { c = $2 } END { print c + 0 }')
+                [ "$code" != 0 ] || { printf '000'; return 1; }
+                printf '%s' "$code"
+                return 0
+            fi
+            [ "$fail" = 1 ] || die "curl: not expected here"
+            wget -q -O "$out" "$url"
+        }
+    fi
+    if ! command -v unzip >/dev/null 2>&1; then
+        command -v bsdtar >/dev/null 2>&1 || command -v python3 >/dev/null 2>&1 \
+            || die "This needs unzip. Install it and run this again."
+        unzip() { unzip_linux "$@"; }
+    fi
+fi
+
 step "RockWheel for iPod Video and iPod photo"
 [ "$DRY_RUN" = 1 ] && say "This is a dry run: nothing on the iPod is changed."
 say "People run it on iPods with flash cards, SD card adapters and the original hard"
 say "drive. Details are in the advanced guide, docs/advanced.md."
 
 if [ "$FOLDERS" = 1 ]; then
+    [ "$OS" = linux ] && die "Playlist folders come from Music on a Mac or from iTunes on Windows."
     step "Looking for the iPod"
     find_ipod
     put_folders
     exit 0
 fi
 
-fetch_patcher
+case $OS in
+    mac)   fetch_patcher ;;
+    linux) fetch_patcher_linux ;;
+esac
 
 step "Looking for the iPod"
-find_ipod
+case $OS in
+    mac)   find_ipod ;;
+    linux) find_ipod_linux ;;
+esac
 say "Found /dev/$DISK."
-say "macOS will ask for your password, to read and write the iPod's disk directly."
-sudo -v || die "No permission to reach the disk."
+case $OS in
+    mac)   say "macOS will ask for your password, to read and write the iPod's disk directly."
+           sudo -v || die "No permission to reach the disk." ;;
+    linux) sudo_linux ;;
+esac
 read_ipod
 say "Model: $MODEL, $KIND."
 choose_model
@@ -608,16 +886,34 @@ if [ "$UNINSTALL" = 1 ]; then
     ask "The iPod will start its stock firmware again. Type yes to go on:"
     [ "$REPLY" = "yes" ] || die "Stopped. Nothing was changed."
     if ! would "remove the bootloader"; then
-        diskutil unmountDisk "/dev/$DISK" >/dev/null 2>&1
+        case $OS in
+            mac)   diskutil unmountDisk "/dev/$DISK" >/dev/null 2>&1 ;;
+            linux) unmount_linux ;;
+        esac
         SAID=$(sudo "$PATCHER" "/dev/$DISK" --delete-bootloader 2>&1) \
             || { patcher_said "$SAID"; die "Removing the bootloader failed."; }
+        [ "$OS" = linux ] && settle_linux
         # ipodpatcher answers 0 also when it couldn't remove it
         INFO=$(sudo "$PATCHER" "/dev/$DISK" --list 2>&1) || { patcher_said "$INFO"; die "Removing the bootloader failed."; }
         case "$INFO" in *"Third-party bootloader"*) patcher_said "$SAID"; die "Removing the bootloader failed." ;; esac
     fi
-    eject_ipod
-    say "Done. The .rockbox folder is still on the iPod and can be deleted from Finder."
+    case $OS in
+        mac)   eject_ipod
+               say "Done. The .rockbox folder is still on the iPod and can be deleted from Finder." ;;
+        linux) eject_ipod_linux
+               say "Done. The .rockbox folder is still on the iPod and can be deleted in your file manager." ;;
+    esac
     exit 0
+fi
+
+# Linux neither converts nor formats: mkfs.fat can't lay the file system out
+# as newfs_msdos does (format_data). A Mac-formatted iPod or a music partition
+# without FAT32 is turned away before the files are downloaded.
+if [ "$OS" = linux ]; then
+    [ "$KIND" = macpod ] \
+        && die "This iPod is Mac-formatted, and RockWheel needs FAT32, which this installer can't convert it to on Linux. Convert it with RockWheel on a Mac, or restore it in iTunes on a Windows PC, then run this again. Nothing was changed."
+    [ "$(lsblk -n -o FSTYPE "/dev/$(part_linux)" 2>/dev/null)" = vfat ] \
+        || die "The iPod's music partition has no FAT32 file system, and this installer doesn't format it on Linux. Restore the iPod in iTunes on a Windows PC, or run this on a Mac, then run this again. Nothing was changed."
 fi
 
 fetch_model
@@ -647,7 +943,7 @@ if [ "$KIND" = "macpod" ]; then
     convert_to_fat32
     FORMAT_NEEDED=1
     FRESH=1
-else
+elif [ "$OS" = mac ]; then
     # mounted, it has a file system, and FAT32 is what a "winpod" has
     case "$(disk_value FilesystemType "${DISK}s2")/$(disk_value Content "${DISK}s2")/$(disk_value MountPoint "${DISK}s2")" in
         msdos*|MSDOS*|*/*[fF][aA][tT]*|*/*/?*) ;;
@@ -676,7 +972,10 @@ else
 fi
 copy_firmware
 copy_games
-eject_ipod
+case $OS in
+    mac)   eject_ipod ;;
+    linux) eject_ipod_linux ;;
+esac
 
 if [ "$DRY_RUN" = 1 ]; then
     step "Dry run finished. Nothing was changed."
@@ -686,8 +985,12 @@ fi
 step "Done"
 if [ "$FRESH" = 1 ] || [ "$WRITE_BOOTLOADER" = 1 ]; then
     say "1. Unplug the iPod. If it doesn't restart by itself, hold Menu and Select until it does."
-    say "2. Connect it again. It appears in Finder as an iPod: sync your music from there."
-    say "   Don't choose Restore in Finder. That erases the iPod and removes RockWheel."
+    case $OS in
+        mac)   say "2. Connect it again. It appears in Finder as an iPod: sync your music from there."
+               say "   Don't choose Restore in Finder. That erases the iPod and removes RockWheel." ;;
+        linux) say "2. Connect it again and put your music on it: copy the files to it in your file"
+               say "   manager, or sync it with your music app." ;;
+    esac
     say "3. Unplug it. The library comes in while the progress bar runs."
     say ""
     if [ "$TARGET" = ipodcolor ]; then
