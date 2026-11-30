@@ -1230,7 +1230,8 @@ static int update_dir(void)
     if (group_count())
         list->callback_draw_item = menu_draw_value_line;
 #ifdef HAVE_TAGCACHE
-    /* All Songs' sections, the one of the top row's always named over it */
+    /* All Songs' sections, the one of the top row's named over it unless
+       that row is selected */
     list_pin_sections(list, id3db && tagtree_sections(&tc) ? tree_section_of
                                                            : NULL);
     /* an album's header, its songs' lengths in a column as wide as the

@@ -999,7 +999,7 @@ void list_draw(struct screen *display, struct gui_synclist *list)
        is a row of a group whose name has gone up past the screen, that name
        is drawn there in the row's place (list_pinned_row()), over the
        group's last row too, the next name under it, so the group one is in
-       is always named. The list stays of whole rows: the name takes the
+       is named unless that row is the selected one. The list stays of whole rows: the name takes the
        row's place whole, and the next one takes it from it as whole, with
        nothing moved */
     const int pinned = screen == SCREEN_MAIN ? list_pinned_row(list, start) : -1;
