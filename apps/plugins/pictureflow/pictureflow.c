@@ -6592,10 +6592,6 @@ static int context_menu(void)
 
 
 
-/* the album played by Play on its cover, not from a track chosen: with
-   Shuffle on, from any of its tracks, as on a stock iPod */
-static bool play_whole_album;
-
 #ifdef ITUNESDB_HAVE_ART
 /* Opened again from the history by Menu, as it was left from an album's
    tracks (ITUNESDB_COVER_FLOW_BACK, back_to_tracks): those tracks shown at
@@ -6606,8 +6602,31 @@ static bool play_whole_album;
 static bool open_tracks_at_start;
 
 /* the music paused as Cover Flow opened (coverflow_pause), to play on as it
-   quits; not once a remote's Play played or paused it meanwhile */
+   quits; not once Play played or paused it meanwhile */
 static bool paused_music;
+
+/* Play on the covers, the iPod's and a remote's alike, and a remote's on an
+   album's tracks too: it only plays and pauses, as in a list where no row
+   plays. The radio, if it's on (as a remote's Play does it in the lists);
+   else the music, for good as Cover Flow quits. Stopped, true to go to Now
+   Playing, which plays it on from where it was, if it has a song */
+static bool play_pause(void)
+{
+#if CONFIG_TUNER
+    if (rb->radio_play_pause())
+        return false;
+#endif
+    const int status = rb->audio_status();
+    if (status & AUDIO_STATUS_PAUSE)
+        rb->audio_resume();
+    else if (status & AUDIO_STATUS_PLAY)
+        rb->audio_pause();
+    else
+        return rb->global_status->resume_index != -1
+               || rb->file_exists(PLAYLIST_CONTROL_FILE);
+    paused_music = false;
+    return false;
+}
 
 /* the track there as it was left, from the history (back_sel), unless the
    album's own is playing: that one */
@@ -6734,12 +6753,7 @@ static bool start_playback_(bool return_to_WPS)
 #endif
             return false;
         }
-        if (shuffle && play_whole_album)
-        {
-            rb->playlist_shuffle(0, -1);
-            start_index = 0;
-        }
-        else if (shuffle)
+        if (shuffle)
             start_index = rb->playlist_shuffle(0, pf_tracks.sel);
     }
     rb->playlist_start(start_index, 0, 0);
@@ -8023,32 +8037,21 @@ static int pictureflow_main(void)
 #ifdef ITUNESDB_HAVE_ART
         case ACTION_LIST_PLAYPAUSE:
 #if PF_PLAYBACK_CAPABLE
-            /* Play on an album plays it from its first track, or with Shuffle
-               on from any, and on a track from that one, as Select on a
-               track, as on a stock iPod; Now Playing comes as after Select
-               (auto_wps, never 0 here). Nothing while a cover turns */
-            if (pf_state == pf_scrolling)
-            {
-                set_current_slide(target);
-                pf_state = pf_idle;
-            }
-            if (pf_state == pf_idle
-                || (pf_state == pf_show_tracks && !show_tracks_while_browsing))
+            /* on an album's tracks, as in every list: the track selected
+               played, and the album on from it, as Select on it; Now Playing
+               comes as after Select (auto_wps, never 0 here) */
+            if (pf_state == pf_show_tracks && !show_tracks_while_browsing)
             {
                 drop_frame();
-                /* the album's tracks made for it on a cover, from its first
-                   (start_playback()), or with Shuffle on from any, and given
-                   back if it doesn't play, as after its menu
-                   (context_menu_cleanup()) */
-                play_whole_album = pf_state != pf_show_tracks;
-                const bool played = start_playback(true);
-                play_whole_album = false;
-                if (played)
+                if (start_playback(true))
                     return PLUGIN_GOTO_WPS;
-                if (pf_state != pf_show_tracks)
-                    free_borrowed_tracks();
+                break;
             }
 #endif
+            /* on the covers it only plays and pauses: an album plays from
+               its tracks, which Select shows, or from its menu */
+            if (play_pause())
+                return PLUGIN_GOTO_WPS;
             break;
         case ACTION_TREE_STOP:
             /* held, to Now Playing if it has a song, as from the lists:
@@ -8060,27 +8063,10 @@ static int pictureflow_main(void)
             break;
 #ifdef BUTTON_RC_PLAY
         case PF_REMOTE_PLAY:
-        {
-#if CONFIG_TUNER
-            /* a remote's Play with the radio on: the radio paused or played
-               on, as in the lists, rather than the music in Now Playing */
-            if (rb->radio_play_pause())
-                break;
-#endif
-            /* a remote's Play: the music paused or played on, for good as
-               Cover Flow quits; stopped, to Now Playing, which plays it on
-               from where it was, as Play in a list does, if it has a song */
-            const int status = rb->audio_status();
-            if (status & AUDIO_STATUS_PAUSE)
-                rb->audio_resume();
-            else if (status & AUDIO_STATUS_PLAY)
-                rb->audio_pause();
-            else if (rb->global_status->resume_index != -1
-                     || rb->file_exists(PLAYLIST_CONTROL_FILE))
+            /* a remote's, on the covers and the tracks alike */
+            if (play_pause())
                 return PLUGIN_GOTO_WPS;
-            paused_music = false;
             break;
-        }
 #endif
 #endif
         case PF_WPS:
