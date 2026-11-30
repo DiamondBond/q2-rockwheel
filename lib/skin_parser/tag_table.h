@@ -125,6 +125,11 @@ enum skin_token_type {
     SKIN_TOKEN_TRACK_TIME_LEFT,
     SKIN_TOKEN_TRACK_SPEED,
     SKIN_TOKEN_TRACK_PITCH,
+    /* the speed view's: Pitch's or a podcast's or an audiobook's speed, as
+       the wheel has it there; its bar and its knob */
+    SKIN_TOKEN_SPEED_VIEW_VALUE,
+    SKIN_TOKEN_SPEED_VIEW_BAR,
+    SKIN_TOKEN_SPEED_VIEW_KNOB,
     SKIN_TOKEN_CHAPTER_NAME,
     SKIN_TOKEN_CHAPTER_NUMBER,
     SKIN_TOKEN_CHAPTER_COUNT,

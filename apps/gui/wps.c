@@ -643,7 +643,8 @@ static int track_kind(const struct mp3entry *id3)
 static void set_display_mode(enum wps_display_mode mode);
 
 #ifdef HAVE_PITCHCONTROL
-/* the skin's viewport the speeds are drawn in */
+/* the first of the skin's viewports of its speed view, labelled "speed":
+   whether it has one */
 static struct viewport *speed_viewport(void)
 {
     struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
@@ -651,124 +652,51 @@ static struct viewport *speed_viewport(void)
     return svp ? &svp->vp : NULL;
 }
 
-#define SPEED_ROW_GAP 1 /* between "Speed" and the row */
-#define SPEED_BAR_PAD 3 /* of a speed's place left clear either side of the bar */
-/* Pitch's places: its value in the middle, two either side, or one where
-   their names don't fit; a name's room either side of it on the bar, and
-   between two beside it */
-#define PITCH_CELLS 5
-#define PITCH_NAME_PAD 6
-#define PITCH_NAME_GAP 6
-
 /* the Pitch the view shows: the wheel's, or the one set */
 static int pitch_shown(void)
 {
     return pitch_choice >= 0 ? pitch_choice : music_pitch_percent();
 }
 
-/* Pitch's places in the viewport's width, in its font: as many as fit, the
-   value's in the middle wide enough for the name of Normal on the bar, those
-   beside it for the widest of 200% and that name with room between them */
-static void pitch_cells(struct screen *display, int width, int *count,
-                        int *middle, int *side)
+/* The speed view, which the skin draws as its volume's (%kb, %kK, %kv): the
+   places on its scale, the first 0, of the value the wheel has it at, of
+   Normal and of the last. Music's Pitch MUSIC_PITCH_MIN to MUSIC_PITCH_MAX
+   by 1 %, or the speeds of the track's kind. False outside the view */
+bool wps_speed_view_place(int *at, int *normal, int *last)
 {
-    char value[8];
-    int name_w, number_w;
-    display->getstringsize(music_pitch_name(100, value, sizeof(value)), &name_w, NULL);
-    display->getstringsize(music_pitch_name(MUSIC_PITCH_MAX, value, sizeof(value)),
-                           &number_w, NULL);
-    const int bar_w = name_w + 2 * (SPEED_BAR_PAD + PITCH_NAME_PAD);
-    const int side_w = MAX(name_w, number_w) + PITCH_NAME_GAP;
-    for (*count = PITCH_CELLS; ; *count -= 2)
+    struct wps_state *state = get_wps_state();
+    if (state->display_mode != WPS_MODE_SPEED)
+        return false;
+    const int kind = track_kind(state->id3);
+    if (!kind)
     {
-        *middle = MAX(width / *count, bar_w);
-        *side = (width - *middle) / (*count - 1);
-        if (*side >= side_w || *count == 3)
-            return;
+        *at = pitch_shown() - MUSIC_PITCH_MIN;
+        *normal = 100 - MUSIC_PITCH_MIN;
+        *last = MUSIC_PITCH_MAX - MUSIC_PITCH_MIN;
+        return true;
     }
+    const int count = speech_speed_count(kind);
+    const int *speed = speech_speed_setting(kind);
+    if (count < 2 || !speed)
+        return false;
+    *at = speed_choice >= 0 && speed_choice_kind == kind ? speed_choice : *speed;
+    *normal = 0;
+    while (*normal < count - 1 && speech_speed_percent(kind, *normal) < 100)
+        (*normal)++;
+    *last = count - 1;
+    return true;
 }
 
-/* "Speed" over the speeds of the track's kind in a row, the one the wheel is on, or
-   the one set, on the selection's bar (the text's colour in the cover's colours); left
-   to right in any language. For music "Pitch" over its value and its neighbours, the
-   value on the bar in the middle and the row moving under it a step a wheel's step,
-   none past either end: of 151 values the eye stays on the one that changes; two
-   either side, or one where their names don't fit (pitch_cells()). */
-static void draw_speed(void)
+/* its value: "Normal", "85%", "1.5×" */
+const char *wps_speed_view_text(char *buf, size_t size)
 {
-    struct screen *display = &screens[SCREEN_MAIN];
-    struct viewport *vp = speed_viewport();
+    int at, normal, last;
+    if (!wps_speed_view_place(&at, &normal, &last))
+        return NULL;
     const int kind = track_kind(get_wps_state()->id3);
-    const bool pitch = !kind;
-    int count = pitch ? PITCH_CELLS : speech_speed_count(kind);
-    if (!vp || !count)
-        return;
-    struct viewport *last_vp = display->set_viewport_ex(vp,
-                                                        VP_FLAG_VP_SET_CLEAN);
-    int cell = vp->width / count, middle = cell;
-    if (pitch)
-        pitch_cells(display, vp->width, &count, &middle, &cell);
-    const int chosen = pitch ? count / 2
-                     : speed_choice >= 0 && speed_choice_kind == kind ?
-                       speed_choice : *speech_speed_setting(kind);
-    const int pitch_middle = pitch ? pitch_shown() : 0;
-    const unsigned fg = display->get_foreground();
-    const int text_h = font_get(vp->font)->height;
-    const int row_y = text_h + SPEED_ROW_GAP, row_h = vp->height - row_y;
-    const int left = (vp->width - cell * (count - 1) - middle) / 2;
-    const char *name = str(pitch ? LANG_MUSIC_PITCH : LANG_SPEED);
-    char value[8];
-    unsigned ground = vp->bg_pattern;
-    bool tinted = false;
-    int w;
-
-    /* a plain background: the backdrop has the empty progress bar here */
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-    const struct cover_palette *palette = cover_palette_get();
-    tinted = palette && palette->whole_screen;
-    if (tinted)
-        ground = palette->background;
-    if (!cover_palette_clear(display, vp))
-#endif
-    {
-        display->set_foreground(ground);
-        display->fillrect(0, 0, vp->width, vp->height);
-    }
-    display->set_foreground(fg);
-    display->set_drawmode(DRMODE_FG);
-    display->getstringsize(name, &w, NULL);
-    display->putsxy((vp->width - w) / 2, 0, name);
-    for (int i = 0; i < count; i++)
-    {
-        /* the chosen one's place as wide as middle */
-        const int x = left + i * cell + (i > chosen ? middle - cell : 0);
-        const int cell_w = i == chosen ? middle : cell;
-        const int percent = pitch_middle + i - chosen;
-        if (pitch && (percent < MUSIC_PITCH_MIN || percent > MUSIC_PITCH_MAX))
-            continue;
-        unsigned ink = fg;
-        if (i == chosen && tinted)
-        {
-            display->fillrect(x + SPEED_BAR_PAD, row_y,
-                              cell_w - 2 * SPEED_BAR_PAD, row_h);
-            ink = ground;
-        }
-        else if (i == chosen)
-            ink = line_selection_bar(display, x + SPEED_BAR_PAD, row_y,
-                                     cell_w - 2 * SPEED_BAR_PAD, row_h);
-        name = pitch ? music_pitch_name(percent, value, sizeof(value))
-                     : speech_speed_name(speech_speed_percent(kind, i), true);
-        display->getstringsize(name, &w, NULL);
-        display->set_foreground(ink);
-        display->set_drawmode(DRMODE_FG);
-        const int text_x = x + (cell_w - w) / 2;
-        display->putsxy(VP_IS_RTL(vp) ? vp->width - w - text_x : text_x,
-                        row_y + (row_h - text_h) / 2, name);
-    }
-    display->set_foreground(fg);
-    display->set_drawmode(DRMODE_SOLID);
-    display->update_viewport();
-    display->set_viewport_ex(last_vp, VP_FLAG_VP_SET_CLEAN);
+    if (!kind)
+        return music_pitch_name(MUSIC_PITCH_MIN + at, buf, size);
+    return speech_speed_name(speech_speed_percent(kind, at), false);
 }
 
 /* the Pitch the wheel is on, heard if it's another */
@@ -834,10 +762,6 @@ void wps_view_redraw(void)
 {
     if (get_wps_state()->display_mode == WPS_MODE_LYRICS)
         draw_lyrics();
-#ifdef HAVE_PITCHCONTROL
-    else if (get_wps_state()->display_mode == WPS_MODE_SPEED)
-        draw_speed();
-#endif
 }
 
 static bool display_mode_available(enum wps_display_mode mode)
@@ -1076,7 +1000,6 @@ static void display_mode_turn(int direction)
             pitch_choice = value;
             pitch_unheard = true;
             pitch_last_turn = current_tick;
-            draw_speed();
         }
     }
     else if (state->display_mode == WPS_MODE_SPEED)
@@ -1095,7 +1018,6 @@ static void display_mode_turn(int direction)
         {
             speed_choice = value;
             speed_choice_kind = kind;
-            draw_speed();
         }
     }
 #endif

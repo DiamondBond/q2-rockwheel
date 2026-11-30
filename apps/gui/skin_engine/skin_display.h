@@ -34,6 +34,10 @@ void draw_format_bitrate(struct gui_wps *gwps, struct skin_viewport *skin_viewpo
 void draw_disk_ring(struct gui_wps *gwps);
 /* %nK: the volume as Dieter's knob, in the middle of the current viewport */
 void draw_volume_knob(struct gui_wps *gwps);
+/* %kK: the speed view's value as the knob, a dot at Normal, the pictures at
+   its scale's ends */
+struct speed_knob;
+void draw_speed_view_knob(struct gui_wps *gwps, const struct speed_knob *sk);
 /* %nL: the right speaker's picture, or the lock's at a volume limit */
 struct volume_lock;
 void draw_volume_lock(struct gui_wps *gwps, const struct volume_lock *vl);

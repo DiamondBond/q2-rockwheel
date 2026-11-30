@@ -632,8 +632,26 @@ WPS = """\
 %xl(L,Note Large.bmp,{large_x},{large_y})
 %Vl(bignote,{big_x},{big_y},{big},{big},-)%Vb(TILE)
 %nc%xd(L)
-# the lyrics in the lists' font over a bar without a knob and its times; and
-# the speeds, under the reflection: the WPS code draws into these
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the value the wheel has it at (%kv) on the level's line, in the
+# middle between the two pictures, clear of Normal's mark at a book's fifth
+# of the bar and of the pictures' viewports, which its line would clear;
+# first, as the bar's mark goes over that line's room; the bar in its place
+# (%kb), the mark under it (its picture's y under the bar's top); a tortoise
+# for slower in the speaker's place and a hare for faster in the lock's,
+# under the bar's viewport, which its lines clear
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,{mark_y})
+%Vl(speed,{value_x},{times_y},{value_w},14,5)%Vf(SMALL)
+%ac%kv
+%Vl(speed,{margin},{bar_y},{bar_w},{speed_bar_h},-)
+%kb({speed_bar},mark,normal)
+%Vl(speed,{margin},{pitch_y},{slower_w},{slower_h},-)
+%xd(slower)
+%Vl(speed,{faster_x},{pitch_y},{faster_w},{faster_h},-)
+%xd(faster)
+# the lyrics in the lists' font over a bar without a knob and its times
 %Vl(lyrics,{margin},{lyrics_y},{grid},{lyrics_h},1)%Vf(INK)
 %xl(M,Thick Bar Track.bmp,0,0)
 %Vl(thick,0,{thick_y},{w},{thick_h},-)
@@ -642,7 +660,6 @@ WPS = """\
 %al%pc
 %Vl(lowtimes,{lowtimes_right},{lowtimes_y},{lowtime_w},14,5)%Vf(SMALL)
 %ar−%pr
-%Vl(speed,0,{speed_y},{w},{speed_h},5)%Vf(SMALL)
 """
 
 
@@ -845,6 +862,13 @@ def by_halves(whole, halves):
     return out
 
 
+def bmp_size(path):
+    """a BMP's width and height"""
+    with open(path, "rb") as f:
+        w, h = struct.unpack_from("<ii", f.read(26), 18)
+    return w, abs(h)
+
+
 def wps():
     M = NP_MARGIN
     vps, show = status()
@@ -962,7 +986,11 @@ def wps():
     # as far round the cover's place as a turned one goes (ART_SPILL in
     # skin_display.c), under the status bar
     spill_x, spill_y = max(M - 12, 0), max(COVER_TOP - 12, STATUS)
-    speed_y = reflection_foot
+    # the speed view's pictures (make_pitch_glyphs.py's): their sizes, and the
+    # bar's viewport down to its mark's foot, a row under the bar
+    slower, faster, mark = (bmp_size(os.path.join(OUT, "Modern", "Pitch %s.bmp" % n))
+                            for n in ("Slower", "Faster", "Normal"))
+    speed_bar_h = bar_h + 1 + mark[1]
     return fill(WPS, fonts=fonts(WPS_FONTS), w=W, cover=COVER, clock_w=CLOCK_W,
                 np_vps=np_vps, np_show=np_show,
                 title_x=TITLE_X, title_w=TITLE_W, time_w=TIME_W, volume_x=VOLUME_X,
@@ -988,7 +1016,12 @@ def wps():
                 lock_x=W - M - lock[0], lock_w=lock[0], lock_h=lock[1],
                 stars_n=stars[2], stars_x=(W - stars[0]) // 2, stars_w=stars[0],
                 stars_h=stars[1], rating_y=reflection_foot,
-                speed_y=speed_y, speed_h=H - speed_y,
+                mark_y=bar_h + 1, speed_bar_h=speed_bar_h, bar_w=bar_w,
+                speed_bar="0,0,%d,%d,Bar Fill.bmp,backdrop,K" % (bar_w, bar_h),
+                pitch_y=BAR_Y + speed_bar_h, slower_w=slower[0], slower_h=slower[1],
+                faster_x=W - M - faster[0], faster_w=faster[0], faster_h=faster[1],
+                value_x=M + slower[0] + 4,
+                value_w=W - 2 * M - slower[0] - faster[0] - 8,
                 half_stars=half_star_images(stars, False),
                 big_stars="%%?Sr<%s|%s>" % tuple(
                     "%%?rr<%s>" % "|".join(by_halves(f, h))

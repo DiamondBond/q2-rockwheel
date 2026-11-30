@@ -1517,6 +1517,52 @@ static int volume_share(void)
     return volume_bar_end(skin_volume_share());
 }
 
+#ifdef HAVE_PITCHCONTROL
+/* The speed view's bar's mark (%kb's "mark"): its picture at Normal's place
+   on the bar from x, its middle there, at its own y under the bar's top; in
+   a theme with a tone a grey one in the colour its text takes there, as a
+   slider's (draw_progressbar()) */
+static void draw_speed_view_mark(struct gui_wps *gwps, const struct progressbar *pb,
+                                 int x, int y, int width)
+{
+    struct gui_img *img = SKINOFFSETTOPTR(get_skin_buffer(gwps->data), pb->mark);
+    int at, normal, last;
+    if (!img || !img->loaded || !wps_speed_view_place(&at, &normal, &last) || last <= 0)
+        return;
+    struct screen *display = gwps->display;
+    img->bm.data = core_get_data(img->buflib_handle);
+    const int mx = x + skin_bar_place(width, normal, last) - img->bm.width / 2;
+    const int my = y + img->y;
+#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR) && LCD_DEPTH >= 16 \
+    && !defined(DISABLE_ALPHA_BITMAP)
+    if (img->bm.alpha_offset > 0 && img->bm.format != FORMAT_MONO
+        && display->screen_type == SCREEN_MAIN && ui_theme_current()->cover_tone
+        && !in_tone_fill(gwps, &img->bm))
+    {
+        const fb_data *const pixels = (const fb_data *)img->bm.data;
+        const unsigned plain = FB_UNPACK_SCALAR_LCD(
+            pixels[img->bm.height / 2 * img->bm.width + img->bm.width / 2]);
+        const unsigned colour = ui_theme_skin_text(plain);
+        if (colour != plain)
+        {
+            const unsigned old_fg = display->get_foreground();
+            display->set_foreground(colour);
+            display->set_drawmode(DRMODE_FG);
+            lcd_alpha_bitmap_part(img->bm.data + img->bm.alpha_offset, 0, 0,
+                                  ALIGN_UP(img->bm.width, 2), mx, my,
+                                  img->bm.width, img->bm.height);
+            display->set_drawmode(DRMODE_SOLID);
+            display->set_foreground(old_fg);
+            return;
+        }
+    }
+#endif
+    display->set_drawmode(DRMODE_FG);
+    draw_bmp_part(gwps, &img->bm, 0, 0, mx, my, img->bm.width, img->bm.height);
+    display->set_drawmode(DRMODE_SOLID);
+}
+#endif
+
 void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
                       int line, struct progressbar *pb)
 {
@@ -1598,6 +1644,17 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
         get_setting_info_for_bar(pb->setting, pb->setting_offset, &count, &val);
         length = count - 1;
         end = val;
+    }
+    else if (pb->type == SKIN_TOKEN_SPEED_VIEW_BAR)
+    {
+#ifdef HAVE_PITCHCONTROL
+        int at, normal, last;
+        if (wps_speed_view_place(&at, &normal, &last))
+        {
+            length = last;
+            end = at;
+        }
+#endif
     }
 #if CONFIG_TUNER
     else if (in_radio_screen() || (get_radio_status() != FMRADIO_OFF))
@@ -1974,6 +2031,11 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
         else
             draw_bmp_part(gwps, &img->bm, 0, 0, x + xoff, y + yoff, w, h);
     }
+
+#ifdef HAVE_PITCHCONTROL
+    if (pb->type == SKIN_TOKEN_SPEED_VIEW_BAR && (flags & HORIZONTAL))
+        draw_speed_view_mark(gwps, pb, x, y, width);
+#endif
 
     if (track_bar && pb->times_y >= 0 && id3)
     {
@@ -3260,19 +3322,19 @@ static void knob_stroke(struct viewport *vp, int x0, int y0, int x1, int y1, int
     }
 }
 
-/* Dieter's volume knob, the volume's share of the bar turning it through
-   270 degrees from the lower left: its body the masks of dieter_glyphs.h in
-   the signal colour (deeper in the dark look), its ticks round it in the
-   viewport's colour to the level and the minor ticks' past it, its pointer
-   of light. The viewport is drawn whole, its backdrop again under it */
-void draw_volume_knob(struct gui_wps *gwps)
+/* Dieter's knob, a share of 1000 turning it through 270 degrees from the
+   lower left: its body the masks of dieter_glyphs.h in the signal colour
+   (deeper in the dark look), its ticks round it in the viewport's colour to
+   the level and the minor ticks' past it, its pointer of light; a dot past
+   the ticks at the share normal, where it isn't -1. The viewport is drawn
+   whole, its backdrop again under it */
+static void draw_knob(struct gui_wps *gwps, int share, int normal)
 {
     struct screen *display = gwps->display;
     if (display->screen_type != SCREEN_MAIN)
         return;
     struct viewport *vp = *display->current_viewport;
     const bool dark = global_settings.dark_theme;
-    const int share = volume_share();
     const unsigned ink = vp->fg_pattern;
     const unsigned quiet = ui_colour(UI_COLOUR_RING_TICK_MINOR);
     const unsigned signal = ui_colour(UI_COLOUR_SIGNAL);
@@ -3297,6 +3359,15 @@ void draw_volume_knob(struct gui_wps *gwps)
                     major ? DIETER_KNOB_TICK_W : DIETER_KNOB_TICK_W_MINOR,
                     i * 100 <= share + 1 ? ink : quiet);
     }
+    if (normal >= 0)
+    {
+        /* a stroke a sixteenth of a pixel long: a dot as wide as it */
+        const int deg = 135 + 270 * normal / 1000;
+        const long c = fp14_cos(deg), sn = fp14_sin(deg);
+        const int dx = (cx << 4) + (int)(c * DIETER_KNOB_NORMAL_AT >> 14);
+        const int dy = (cy << 4) + (int)(sn * DIETER_KNOB_NORMAL_AT >> 14);
+        knob_stroke(vp, dx, dy, dx + 1, dy, DIETER_KNOB_NORMAL_W, quiet);
+    }
     /* the body */
     const unsigned fg = display->get_foreground();
     display->set_drawmode(DRMODE_FG);
@@ -3319,6 +3390,33 @@ void draw_volume_knob(struct gui_wps *gwps)
                 (cx << 4) + (int)(c * DIETER_KNOB_POINT_OUT >> 14),
                 (cy << 4) + (int)(sn * DIETER_KNOB_POINT_OUT >> 14),
                 DIETER_KNOB_POINT_W, pointer);
+}
+
+/* %nK: the volume */
+void draw_volume_knob(struct gui_wps *gwps)
+{
+    draw_knob(gwps, volume_share(), -1);
+}
+
+/* %kK: the speed view's value, Normal's dot, and the pictures at the scale's
+   ends drawn with the viewport's others, after its lines, as %nL's */
+void draw_speed_view_knob(struct gui_wps *gwps, const struct speed_knob *sk)
+{
+#ifdef HAVE_PITCHCONTROL
+    int at, normal, last;
+    if (!wps_speed_view_place(&at, &normal, &last) || last <= 0)
+        return;
+    draw_knob(gwps, at * 1000 / last, normal * 1000 / last);
+    char *buf = get_skin_buffer(gwps->data);
+    struct gui_img *slower = sk ? SKINOFFSETTOPTR(buf, sk->slower) : NULL;
+    struct gui_img *faster = sk ? SKINOFFSETTOPTR(buf, sk->faster) : NULL;
+    if (slower && slower->loaded)
+        slower->display = 0;
+    if (faster && faster->loaded)
+        faster->display = 0;
+#else
+    (void)gwps; (void)sk;
+#endif
 }
 
 /* a pixel darker by dark sixteenths, then lighter by light */
@@ -3454,6 +3552,11 @@ void cover_glass(int x0, int y0, int w, int h, unsigned flags)
 void draw_volume_knob(struct gui_wps *gwps)
 {
     (void)gwps;
+}
+
+void draw_speed_view_knob(struct gui_wps *gwps, const struct speed_knob *sk)
+{
+    (void)gwps; (void)sk;
 }
 
 void cover_glass(int x0, int y0, int w, int h, unsigned flags)

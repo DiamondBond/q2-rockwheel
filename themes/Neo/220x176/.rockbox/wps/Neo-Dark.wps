@@ -365,7 +365,22 @@
 %xN(L)
 %Vl(bignote,40,26,140,140,-)%Vb(312C29)
 %xd(L)%nc
-# the lyrics, lines of the text font, over the bar; and the speeds: the WPS
-# code draws into these
+# the lyrics, lines of the text font, over the bar
 %Vl(lyrics,6,22,208,115,3)%Vf(EFEBE7)
-%Vl(speed,0,138,220,38,4)%Vf(B5B2A5)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the value the wheel has it at (%kv) in the level's place, first,
+# as the bar's mark under it goes over that line's room; the bar in its place
+# (%kb), a mark under it at Normal (its picture's y under the bar's top); a
+# tortoise for slower and a hare for faster in the speakers' places, their ink
+# as far from the bar
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,12)
+%Vl(speed,6,154,208,14,4)%Vf(B5AEA5)
+%ac%kv
+%Vl(speed,30,142,160,15,-)
+%kb(0,0,160,11,Volume Fill.bmp,backdrop,W,mark,normal)
+%Vl(speed,12,144,13,9,-)
+%xd(slower)
+%Vl(speed,196,143,12,10,-)
+%xd(faster)

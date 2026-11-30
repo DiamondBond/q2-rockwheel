@@ -650,10 +650,25 @@ WPS = """\
 %xN(L)
 %Vl(bignote,{big_x},{big_y},{big},{big},-)%Vb(SELECTED)
 %xd(L)%nc
-# the lyrics, lines of the text font, over the bar; and the speeds: the WPS
-# code draws into these
+# the lyrics, lines of the text font, over the bar
 %Vl(lyrics,{margin},{lyrics_y},{grid},{lyrics_h},3)%Vf(PRIMARY)
-%Vl(speed,0,{speed_y},{w},{speed_h},4)%Vf(DENSE)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the value the wheel has it at (%kv) in the level's place, first,
+# as the bar's mark under it goes over that line's room; the bar in its place
+# (%kb), a mark under it at Normal (its picture's y under the bar's top); a
+# tortoise for slower and a hare for faster in the speakers' places, their ink
+# as far from the bar
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,{mark_y})
+%Vl(speed,{margin},{times_y},{grid},{time_rows},4)%Vf(NEUTRAL)
+%ac%kv
+%Vl(speed,{volume_x},{bar_y},{volume_w},{speed_bar_h},-)
+%kb({speed_bar},mark,normal)
+%Vl(speed,{slower_x},{slower_y},{slower_w},{slower_h},-)
+%xd(slower)
+%Vl(speed,{faster_x},{faster_y},{faster_w},{faster_h},-)
+%xd(faster)
 """
 
 
@@ -852,6 +867,13 @@ def by_halves(whole, halves):
     return out
 
 
+def bmp_size(path):
+    """a BMP's width and height"""
+    with open(path, "rb") as f:
+        w, h = struct.unpack_from("<ii", f.read(26), 18)
+    return w, abs(h)
+
+
 def wps():
     vps, show, _ = status(W)
     pvps, pshow, prooms = status(W, "p", pct=True, font=5, font_name=WPS_FONTS[3])
@@ -875,6 +897,9 @@ def wps():
     # before its picture does, the right one's starts a column in (the export)
     volume_x = (W - volume_w) // 2
     left_x = volume_x - 6 - (left[0] - 1)
+    # the speed view's pictures, make_pitch_glyphs.py's: their sizes
+    slower, faster, mark = (bmp_size(os.path.join(OUT, "Neo", "Pitch %s.bmp" % n))
+                            for n in ("Slower", "Faster", "Normal"))
     right_x = volume_x + volume_w + 6 - 1
     r, r_rtl = frames("G", ratings[2]), frames("g", ratings[2])
     t, t_rtl = frames("T", stars[2]), frames("t", stars[2])
@@ -992,7 +1017,7 @@ def wps():
                 np_vps=np_vps, np_show=np_show,
                 text_y=TEXT_Y, w=W, cell=CELL, clock_w=CLOCK_W, np_title_x=NP_TITLE_X,
                 np_title_w=NP_TITLE_W, time_w=TIME_W, time_rows=TIME_ROWS, big=BIG,
-                big_x=BIG_X, big_y=BIG_Y, lyrics_y=LYRICS_Y, speed_h=H - (COVER_Y + COVER + REFLECTION),
+                big_x=BIG_X, big_y=BIG_Y, lyrics_y=LYRICS_Y,
                 status=STATUS, block=block, block_vps="\n".join(block_vps),
                 show_modes="%Vd(mode1)%Vd(mode2)", mode_vps=mode_vps,
                 reflection=REFLECTION,
@@ -1005,9 +1030,14 @@ def wps():
                 bar="%d,0,%d,%d,Bar Fill.bmp,backdrop,K" % (NP_MARGIN, bar_w, bar_h),
                 volume_bar="%d,0,%d,%d,Volume Fill.bmp,backdrop,W" % (
                     volume_x, volume_w, bar_h),
-                # the speeds' rows under the reflection, as Modern's, to the
-                # screen's foot: the view fills its viewport with the ground
-                lyrics_h=BAR_Y - 5 - LYRICS_Y, speed_y=COVER_Y + COVER + REFLECTION,
+                lyrics_h=BAR_Y - 5 - LYRICS_Y,
+                mark_y=bar_h + 1, speed_bar_h=bar_h + 1 + mark[1], volume_x=volume_x,
+                volume_w=volume_w,
+                speed_bar="0,0,%d,%d,Volume Fill.bmp,backdrop,W" % (volume_w, bar_h),
+                slower_x=volume_x - 6 - (slower[0] - 1), slower_w=slower[0],
+                slower_h=slower[1], slower_y=BAR_Y + 1 + 10 - slower[1],
+                faster_x=volume_x + volume_w + 6, faster_w=faster[0],
+                faster_h=faster[1], faster_y=BAR_Y + 1 + 10 - faster[1],
                 bar_y=BAR_Y, bar_h=bar_h, times_y=TIMES_Y, times_right=W - NP_MARGIN - TIME_W,
                 under_x=NP_MARGIN + TIME_W + 4, under_w=grid - 2 * (TIME_W + 4),
                 marks_y=BAR_Y + 1, left_x=left_x, left_w=left[0], left_h=left[1],

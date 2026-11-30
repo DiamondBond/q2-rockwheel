@@ -218,6 +218,14 @@ static const struct tag_info legal_tags[] =
     /* music's Pitch where it isn't Normal, "85%", for a song; nothing in its
        own view, which shows it */
     TAG(SKIN_TOKEN_TRACK_PITCH,           "kp", "", SKIN_REFRESH_DYNAMIC),
+    /* Now Playing's speed view, drawn as the volume's: the value the wheel
+       has it at, "Normal", "85%" or "1.5×"; a bar of it, Normal's place
+       marked by the image of its option "mark" under it; Dieter's knob
+       turned to it, a dot at Normal (the firmware's, as %nK), and the two
+       images labelled, slower and faster, at its scale's ends */
+    TAG(SKIN_TOKEN_SPEED_VIEW_VALUE,      "kv", "", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_SPEED_VIEW_BAR,        "kb", BAR_PARAMS, SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_SPEED_VIEW_KNOB,       "kK", "SS", SKIN_REFRESH_DYNAMIC),
     /* the chapter's name, "Chapter 2" and how many there are: texts; drawn
        again with the progress bar */
     TAG(SKIN_TOKEN_CHAPTER_NAME,          "kc", "", SKIN_REFRESH_PLAYER_PROGRESS),

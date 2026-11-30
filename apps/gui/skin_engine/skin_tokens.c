@@ -2060,6 +2060,12 @@ const char *get_token_value(struct gui_wps *gwps,
 #else
             return NULL;
 #endif
+        case SKIN_TOKEN_SPEED_VIEW_VALUE:
+#ifdef HAVE_PITCHCONTROL
+            return wps_speed_view_text(buf, buf_size);
+#else
+            return NULL;
+#endif
         case SKIN_TOKEN_WPS_DISPLAY_MODE:
             numeric_ret = get_wps_state()->display_mode;
             itoa_buf(buf, buf_size, numeric_ret);

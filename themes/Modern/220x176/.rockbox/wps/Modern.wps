@@ -248,8 +248,26 @@
 %xl(L,Note Large.bmp,20,20)
 %Vl(bignote,40,26,140,140,-)%Vb(EFF3F7)
 %nc%xd(L)
-# the lyrics in the lists' font over a bar without a knob and its times; and
-# the speeds, under the reflection: the WPS code draws into these
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the value the wheel has it at (%kv) on the level's line, in the
+# middle between the two pictures, clear of Normal's mark at a book's fifth
+# of the bar and of the pictures' viewports, which its line would clear;
+# first, as the bar's mark goes over that line's room; the bar in its place
+# (%kb), the mark under it (its picture's y under the bar's top); a tortoise
+# for slower in the speaker's place and a hare for faster in the lock's,
+# under the bar's viewport, which its lines clear
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,12)
+%Vl(speed,24,152,173,14,5)%Vf(525152)
+%ac%kv
+%Vl(speed,7,140,206,15,-)
+%kb(0,0,206,11,Bar Fill.bmp,backdrop,K,mark,normal)
+%Vl(speed,7,155,13,9,-)
+%xd(slower)
+%Vl(speed,201,155,12,10,-)
+%xd(faster)
+# the lyrics in the lists' font over a bar without a knob and its times
 %Vl(lyrics,7,21,206,120,1)%Vf(000000)
 %xl(M,Thick Bar Track.bmp,0,0)
 %Vl(thick,0,143,220,9,-)
@@ -258,4 +276,3 @@
 %al%pc
 %Vl(lowtimes,133,154,80,14,5)%Vf(525152)
 %ar−%pr
-%Vl(speed,0,136,220,40,5)%Vf(525152)

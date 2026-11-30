@@ -310,6 +310,19 @@
 %Cd%xd(F)%xd(G)
 # lyrics view: the WPS code draws the lyrics into this viewport
 %Vl(lyrics,6,22,208,152,5)%Vf(F2F2F6)
-# speed view, of a podcast or an audiobook: the WPS code draws "Speed" and the
-# row of speeds into this viewport, under the cover's reflection
-%Vl(speed,0,141,220,35,2)%Vf(8E9094)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the bar in its place (%kb), the value the wheel has it at; a
+# tortoise for slower in the left speaker's place and a hare for faster in the
+# right one's; under the bar a mark at Normal (its picture's y under the
+# bar's top) and the value (%kv) where the volume's level is
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,14)
+%Vl(speed,33,143,154,23,-)
+%kb(7,0,140,23,PB.bmp,mark,normal)
+%Vl(speed,12,144,17,12,-)
+%xd(slower)
+%Vl(speed,191,142,19,16,-)
+%xd(faster)
+%Vl(speed,9,162,202,13,2)%Vf(F2F2F6)
+%ac%kv

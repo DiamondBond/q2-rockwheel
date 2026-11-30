@@ -266,6 +266,7 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
         case SKIN_TOKEN_PLAYLIST_PROGRESSBAR:
         case SKIN_TOKEN_TUNER_RSSI_BAR:
         case SKIN_TOKEN_LIST_SCROLLBAR:
+        case SKIN_TOKEN_SPEED_VIEW_BAR:
         {
             struct progressbar *bar = (struct progressbar*)SKINOFFSETTOPTR(skin_buffer, token->value.data);
             if (do_refresh)
@@ -286,6 +287,10 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
         case SKIN_TOKEN_VOLUME_KNOB:
             if (do_refresh)
                 draw_volume_knob(gwps);
+            break;
+        case SKIN_TOKEN_SPEED_VIEW_KNOB:
+            if (do_refresh)
+                draw_speed_view_knob(gwps, SKINOFFSETTOPTR(skin_buffer, token->value.data));
             break;
         case SKIN_TOKEN_VOLUME_LOCK:
             if (do_refresh)
@@ -1051,7 +1056,7 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
     const unsigned part = volume_only || refresh_mode == SKIN_REFRESH_LAMP
                           ? refresh_mode : 0;
     rendered_part = part != 0;
-    /* Now Playing's lyrics or speeds viewport cleared, as by any full update */
+    /* Now Playing's lyrics viewport cleared, as by any full update */
     const bool now_playing = get_current_activity() == ACTIVITY_WPS
                              && data == skin_get_gwps(WPS, SCREEN_MAIN)->data;
     bool view_cleared = false;
@@ -1137,8 +1142,7 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
             if (now_playing && skin_viewport->label != VP_DEFAULT_LABEL)
             {
                 const char *vplabel = SKINOFFSETTOPTR(skin_buffer, skin_viewport->label);
-                if (vplabel && (!strcmp(vplabel, "lyrics")
-                                || !strcmp(vplabel, "speed")))
+                if (vplabel && !strcmp(vplabel, "lyrics"))
                     view_cleared = true;
             }
         }
@@ -1204,7 +1208,7 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
     /* why a song has no cover, over its note, in this frame */
     cover_caution_render(gwps);
 
-    /* the WPS draws them: the skin can't wrap text or lay out a row */
+    /* the WPS draws them: the skin can't wrap text */
     if (view_cleared)
         wps_view_redraw();
 }

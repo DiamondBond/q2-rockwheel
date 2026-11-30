@@ -68,14 +68,17 @@ struct wps_state *get_wps_state(void);
 /* whether the wheel goes through the volume in Now Playing's view, and not the
    track, the lyrics, the rating or the speeds */
 bool wps_wheel_is_volume(void);
-/* the lyrics or the speeds drawn again in the view of them, from the skin,
-   after it drew their viewport afresh */
+/* the lyrics drawn again in their view, from the skin, after it drew their
+   viewport afresh */
 void wps_view_redraw(void);
 #ifdef HAVE_PITCHCONTROL
 /* Now Playing's menu: back in Now Playing, Pitch's view opens, if music
    plays in a skin with a place for it (wps_pitch_view_available()) */
 void wps_pitch_view_ask(void);
 bool wps_pitch_view_available(void);
+/* the speed view's value as the skin draws it (%kb, %kK, %kv) */
+bool wps_speed_view_place(int *at, int *normal, int *last);
+const char *wps_speed_view_text(char *buf, size_t size);
 #endif
 
 /* in milliseconds */

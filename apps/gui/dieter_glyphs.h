@@ -425,7 +425,8 @@ static const unsigned char dieter_usb_battery_alpha[] = {
     0x1b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0xfb, 0xff, 0xff, 0xff, 0xff,
     0xff, 0xff, 0xff, 0xff,
 };
-/* Now Playing's volume knob (%nK, skin_display.c): its body's masks, the
+/* Now Playing's volume knob (%nK, skin_display.c), and the speed view's
+   (%kK) with a dot at Normal: its body's masks, the
    disc, then by look (light, dark) its dark and its light, in a box of
    DIETER_KNOB_SIDE, its middle on the box's middle; its parts' radii and
    widths in sixteenths of a pixel; the body's colour by look, so many
@@ -441,6 +442,8 @@ static const unsigned char dieter_usb_battery_alpha[] = {
 #define DIETER_KNOB_POINT_IN 138
 #define DIETER_KNOB_POINT_OUT 396
 #define DIETER_KNOB_POINT_W 55
+#define DIETER_KNOB_NORMAL_AT 653
+#define DIETER_KNOB_NORMAL_W 41
 #define DIETER_KNOB_BODY_DARK 22
 #define DIETER_KNOB_POINTER_DARK 25
 static const unsigned char dieter_knob_disc_alpha[] = {
@@ -2596,7 +2599,8 @@ static const unsigned char dieter_usb_battery_alpha[] = {
     0x00, 0xf0, 0xf0, 0xc1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x1c,
     0xbf, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0xfb,
 };
-/* Now Playing's volume knob (%nK, skin_display.c): its body's masks, the
+/* Now Playing's volume knob (%nK, skin_display.c), and the speed view's
+   (%kK) with a dot at Normal: its body's masks, the
    disc, then by look (light, dark) its dark and its light, in a box of
    DIETER_KNOB_SIDE, its middle on the box's middle; its parts' radii and
    widths in sixteenths of a pixel; the body's colour by look, so many
@@ -2612,6 +2616,8 @@ static const unsigned char dieter_usb_battery_alpha[] = {
 #define DIETER_KNOB_POINT_IN 207
 #define DIETER_KNOB_POINT_OUT 594
 #define DIETER_KNOB_POINT_W 83
+#define DIETER_KNOB_NORMAL_AT 947
+#define DIETER_KNOB_NORMAL_W 54
 #define DIETER_KNOB_BODY_DARK 22
 #define DIETER_KNOB_POINTER_DARK 25
 static const unsigned char dieter_knob_disc_alpha[] = {

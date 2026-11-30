@@ -135,6 +135,12 @@ struct volume_lock {
     OFFSETTYPE(struct gui_img*) lock;
 };
 
+/* %kK: the pictures at the speed view's knob's scale's ends */
+struct speed_knob {
+    OFFSETTYPE(struct gui_img*) slower;
+    OFFSETTYPE(struct gui_img*) faster;
+};
+
 struct progressbar {
     enum skin_token_type type;
     bool  follow_lang_direction;
@@ -177,6 +183,9 @@ struct progressbar {
     int16_t inset, inset_long;
     /* the bar draws its times at this y, -1: none */
     int16_t times_y;
+    /* the speed view's bar (%kb): an image at Normal's place, its own y
+       under the bar's top (option "mark"); NULL: none */
+    OFFSETTYPE(struct gui_img *) mark;
 };
 
 struct draw_rectangle {

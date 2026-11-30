@@ -40,6 +40,7 @@ THEME = os.path.join(ROOT, "themes", "Dieter")
 HEADER = os.path.join(ROOT, "apps", "gui", "dieter_glyphs.h")
 sys.path.insert(0, HERE)
 import radio_layout  # noqa: E402
+import pitch_glyphs  # noqa: E402
 
 # --- colours -------------------------------------------------------------------
 # By look. The flat roles are RGB565's colours, as the firmware's table has
@@ -385,7 +386,7 @@ VIDEO = dict(
     F_LYRICS="17-Inter-Medium-13",
     ARTIST_GAP=3, PLACE_GAP=7, RATING_GAP=7, FORMAT_GAP=5,
     # the big cover in the middle of the rows under the status line
-    MODES_Y=27, BIG=200, BIG_X=60, BIG_Y=31, LYRICS_Y=35, SPEED_H=44, TITLE_LINES=2,
+    MODES_Y=27, BIG=200, BIG_X=60, BIG_Y=31, LYRICS_Y=35, TITLE_LINES=2,
     # the list marks the firmware draws (dieter_glyphs.h)
     RING_R=3.25, CHEV=(5, 9), ROW_COVER=36, HEADER_COVER=52,
     TW_R=14, USB_R=30, USB_W=4,
@@ -419,7 +420,7 @@ PHOTO = dict(
     F_LYRICS="14-Inter-Medium",
     ARTIST_GAP=2, PLACE_GAP=3, RATING_GAP=2, FORMAT_GAP=2,
     # the title on one line, scrolling, as the column is narrow
-    MODES_Y=20, BIG=140, BIG_X=40, BIG_Y=26, LYRICS_Y=22, SPEED_H=40, TITLE_LINES=1,
+    MODES_Y=20, BIG=140, BIG_X=40, BIG_Y=26, LYRICS_Y=22, TITLE_LINES=1,
     RING_R=3.0, CHEV=(4, 7), ROW_COVER=32, HEADER_COVER=38,
     TW_R=13, USB_R=22, USB_W=3,
 )
@@ -918,7 +919,41 @@ def knob_geometry():
     t0, t1 = r + 5 * s, r + 12 * s
     return dict(R=r, TICK_IN=t0, TICK_OUT=t1, TICK_MINOR=t0 + (t1 - t0) * 0.6,
                 TICK_W=1.2, TICK_W_MINOR=1.0, POINT_IN=0.30 * r, POINT_OUT=0.86 * r,
-                POINT_W=max(1.6, r * 0.12))
+                POINT_W=max(1.6, r * 0.12),
+                # the speed view's dot at Normal, past the ticks' ends (%kK)
+                NORMAL_AT=t1 + 4 * s, NORMAL_W=3.4 * s)
+
+
+# the speed view's tortoise and hare (pitch_glyphs.py's) at the knob's scale's
+# ends: their heights, as the lock's, and their middles' distance from the
+# knob's middle past the ticks' ends
+PITCH_HEIGHTS = (9, 10)
+
+
+def pitch_picture(p, shape, height):
+    """a tortoise or a hare in the ink"""
+    w, h, rows = pitch_glyphs.render(shape, height)
+    cv = Canvas(w, h)
+    for y in range(h):
+        for x in range(w):
+            cv.put(x, y, p["INK"], rows[y][x] / 255)
+    return cv
+
+
+def pitch_places():
+    """the tortoise's and the hare's top left in the knob's viewport, the
+    cover's place: their middles on the scale's ends' lines, 135 and 45
+    degrees, 8 px (on the photo 6) past the ticks"""
+    kg = knob_geometry()
+    c = L["COVER"] / 2
+    d = (kg["TICK_OUT"] + (8 if L is VIDEO else 6)) / math.sqrt(2)
+    out = []
+    for shape, height, sign in ((pitch_glyphs.TORTOISE, PITCH_HEIGHTS[0], -1),
+                                (pitch_glyphs.HARE, PITCH_HEIGHTS[1], 1)):
+        (uw, uh), _ = shape
+        w = max(1, round(uw * height / uh))
+        out.append((int(round(c + sign * d - w / 2)), int(round(c + d - height / 2))))
+    return out
 
 
 # Settings' On/Off: a small round push key in its hole, its lamp in its face
@@ -1491,7 +1526,8 @@ def header():
             out.append("#define DIETER_%s_W %d" % (up, cv.w))
             out.append("#define DIETER_%s_H %d" % (up, cv.h))
             out.append(c_table("dieter_%s_alpha" % name, alpha_table(cv)))
-        out.append("/* Now Playing's volume knob (%nK, skin_display.c): its body's masks, the")
+        out.append("/* Now Playing's volume knob (%nK, skin_display.c), and the speed view's")
+        out.append("   (%kK) with a dot at Normal: its body's masks, the")
         out.append("   disc, then by look (light, dark) its dark and its light, in a box of")
         out.append("   DIETER_KNOB_SIDE, its middle on the box's middle; its parts' radii and")
         out.append("   widths in sixteenths of a pixel; the body's colour by look, so many")
@@ -1503,7 +1539,7 @@ def header():
             if not dark:
                 out.append("#define DIETER_KNOB_SIDE %d" % (2 * khalf))
                 for key in ("R", "TICK_IN", "TICK_OUT", "TICK_MINOR", "TICK_W", "TICK_W_MINOR",
-                            "POINT_IN", "POINT_OUT", "POINT_W"):
+                            "POINT_IN", "POINT_OUT", "POINT_W", "NORMAL_AT", "NORMAL_W"):
                     out.append("#define DIETER_KNOB_%s %d" % (key, int(round(kg[key] * 16))))
                 out.append("#define DIETER_KNOB_BODY_DARK %d" % KNOB_LOOKS[True]["body"])
                 out.append("#define DIETER_KNOB_POINTER_DARK %d" % KNOB_LOOKS[True]["pointer"])
@@ -1970,14 +2006,14 @@ WPS = """\
 {images}
 # the views, cycled with the centre button:
 # normal | scrubber | album art | lyrics | rating | speed
-%?mw<%?mv(2.0)<{volume}|{bar}%Vd(times)>|{scrub}%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics){bar}|%Vd(rating)|%Vd(speed)>
+%?mw<%?mv(2.0)<{volume}|{bar}%Vd(times)>|{scrub}%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics){bar}|%Vd(rating)|{speed}>
 # The track's details beside the cover, one block in the middle of its
 # height, as Neo's (make_neo_theme.py): s<lines><rating><format>, e<lines>,
 # b<lines><speed>; a song's place with Pitch's mark or without it,
 # s<lines><rating><format>p or n; a song's speed view is its Pitch's
 {block}
 %?mw<{show_modes}|{show_modes}|||{show_modes}|{show_modes}>
-%?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|%?C<%Vd(art)|%Vd(noart)>>
+%?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|>
 {status_show}
 # the status line on the backdrop's strip: the clock, the title, the glyphs;
 # with Battery Percentage the level left of the battery, the glyphs left of
@@ -2050,9 +2086,19 @@ WPS = """\
 %Cd
 %Vl(bignote,{bignote_x},{bignote_y},{cover_h},{cover_h},-)
 %xd(O)
-# the lyrics over the window; and the speeds: the WPS code draws into these
+# the lyrics over the window
 %Vl(lyrics,{margin},{lyrics_y},{grid},{lyrics_h},{lyrics_font})%Vf(INK)
-%Vl(speed,0,{speed_y},{w},{speed_h},4)%Vf(SECOND)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: a knob in the cover's place turned to the value the wheel has it
+# at, a dot at Normal past its ticks, and a tortoise for slower and a hare for
+# faster at its scale's ends (%kK, the firmware's, as %nK), the window the
+# song's progress as ever; under it, in the times' place, the value (%kv)
+%xl(slower,Pitch Slower.bmp,{slower_x},{slower_y})
+%xl(faster,Pitch Faster.bmp,{faster_x},{faster_y})
+%Vl(speed,{margin},{cover_y},{cover},{cover},-)%Vf(INK)
+%kK(slower,faster)
+%Vl(speed,{margin},{times_y},{grid},{time_rows},4)%Vf(INK)
+%al%kv
 """
 
 SIGNAL_SETTING = "dieter colour"
@@ -2314,6 +2360,8 @@ def wps():
     bar = "%Vd(lip)" + pick("pb")
     scrub = "%Vd(lip)" + pick("sc") + "%Vd(times)"
     volume = bar + "%Vd(volume)"
+    speed = bar + "%Vd(speed)"
+    (slower_x, slower_y), (faster_x, faster_y) = pitch_places()
 
     # the rating's keys: each the key's picture, and over it its lamp lit
     kcy, kxs = key_place()
@@ -2363,6 +2411,8 @@ def wps():
                 block_vps="\n".join(block_vps), needles="\n".join(needles),
                 win_x=L["WIN"][0], lip_y=L["WIN"][3], win_w=L["WIN"][2] - L["WIN"][0],
                 bar_vps="\n".join(bar_vps), bar=bar, scrub=scrub, volume=volume,
+                speed=speed, slower_x=slower_x, slower_y=slower_y, faster_x=faster_x,
+                faster_y=faster_y,
                 times_y=L["TIMES_Y"], time_w=time_w, time_rows=fsm.height,
                 # Volume Lock.bmp, make_volume_lock.py's, is its Hold glyph
                 lock_x=W - M - SIZES["Hold"][0], lock_w=SIZES["Hold"][0],
@@ -2373,8 +2423,7 @@ def wps():
                 half_grid=grid // 2, level_x=W - M - grid // 2,
                 big=L["BIG"], big_x=L["BIG_X"], big_y=L["BIG_Y"], w=W,
                 bignote_x=big_no_cover_place()[0], bignote_y=big_no_cover_place()[1],
-                lyrics_y=L["LYRICS_Y"], lyrics_h=L["WIN"][1] - 5 - L["LYRICS_Y"],
-                speed_y=min(L["WIN"][1] - 3, H - L["SPEED_H"]), speed_h=L["SPEED_H"])
+                lyrics_y=L["LYRICS_Y"], lyrics_h=L["WIN"][1] - 5 - L["LYRICS_Y"])
     return text
 
 
@@ -2391,6 +2440,9 @@ def look_pictures(look, p):
     cv, x, y = grille_picture(p)
     write_bmp16(os.path.join(folder, "Grille.bmp"), cv, x, y)
     write_bmp32(os.path.join(folder, "Quick Scroll.bmp"), qs_key(p))
+    for name, shape, height in (("Pitch Slower", pitch_glyphs.TORTOISE, PITCH_HEIGHTS[0]),
+                                ("Pitch Faster", pitch_glyphs.HARE, PITCH_HEIGHTS[1])):
+        write_bmp32(os.path.join(folder, name + ".bmp"), pitch_picture(p, shape, height))
     bx, by, _, _ = bar_box()
     track, filled = window_pictures(p)
     write_bmp16(os.path.join(folder, "Window.bmp"), track, bx, by)
