@@ -153,7 +153,8 @@ void reset_battery_filter(int millivolts);
 /* Define this if the level shown holds still on battery (powermgmt.c): it
  * never rises there, and falls no faster than CURRENT_MAX_DRAW, the target's
  * largest draw in mA, would take a percent of Battery Capacity */
-#if defined(CURRENT_MAX_DRAW) && !defined(BOOTLOADER) && CONFIG_CHARGING && \
+#if defined(CURRENT_MAX_DRAW) && !defined(BOOTLOADER) && \
+    CONFIG_CHARGING >= CHARGING_MONITOR && \
     (CONFIG_BATTERY_MEASURE == VOLTAGE_MEASURE)
 #define HAVE_BATTERY_LEVEL_HOLD
 #endif
