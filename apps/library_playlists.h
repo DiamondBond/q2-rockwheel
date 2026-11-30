@@ -84,12 +84,13 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
 /* whether lp_merge() places songs by that column: title, album, artist,
    genre or composer */
 bool lp_column_orders(uint32_t sort);
-/* The songs after the first kept, which have no line in the file yet, among
-   those kept, which stay in their order. By a column lp_column_orders()
-   takes, as into a list in its order: the added ones sorted by it, each
-   placed before the first kept one still to come that the column puts
-   after it, so after those it's alike with. By another column, left after
-   them all as they are. Through spare, of count - kept words. */
+/* The songs after the first kept ones, which have no line in the file yet,
+   among those kept, which stay in their order. By a column
+   lp_column_orders() takes, as into a list in its order: the added ones
+   sorted by it, each placed before the first kept one still to come that
+   the column puts after it, so after those it's alike with. By another
+   column, left after them all as they are. Through spare, of count - kept
+   words. */
 void lp_merge(struct lp_song *songs, int kept, int count, uint32_t sort,
               uint32_t *spare);
 /* whether its file has these songs, in this order, and no others but those
@@ -101,7 +102,8 @@ bool lp_in_file_order(const struct lp_song *songs, int count,
    none) */
 bool lp_write_file(const char *file, struct lp_song *songs, int count,
                    struct lp_state *state, void *buf, size_t size);
-/* the import's, as it writes one again: its index no longer of it */
+/* the import's, as it writes one again, or one gone: its index no longer of
+   it, and the next Updating Library's pass not skipped */
 void lp_index_forget(const char *file);
 /* before its file is read for its songs on a screen of the user's: written
    from its index if that's ahead of it */

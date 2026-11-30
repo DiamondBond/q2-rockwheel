@@ -43,10 +43,11 @@
    songs copied outside Finder's folder too. Their rules are read at the import,
    and their songs worked out from the database as it is: those still in them
    where they were, those new placed among them by the column the Mac shows
-   it by, or at the end by another (lp_merge()), into their indexes, which
-   their screens show; their files are written from those after a sync, or
-   as one starts to play. A playlist with a rule of another kind, as of
-   names or the date added, stays as Finder wrote it. */
+   it by (lp_merge()); by another column, those new at the end, or a limited
+   one's all in the limit's order once its songs change. Into their indexes,
+   which their screens show; their files are written from those after a
+   sync, or as one starts to play. A playlist with a rule of another kind,
+   as of names or the date added, stays as Finder wrote it. */
 
 #define SMART_FILE    ROCKBOX_DIR "/itunesdb_smart.dat"
 #define SMART_MAGIC   0x534d5254 /* "SMRT" */

@@ -109,6 +109,8 @@ struct lp_head {
 /* headers left not made, as lookups couldn't tell: a pass that made one so
    leaves LP_COVERS_TODO for the next */
 static unsigned headers_unknown;
+/* What the last whole pass of Updating Library saw (below, struct lp_mark) */
+#define LP_MARK      LP_DIR "/catalog.dat"
 
 /* Playlists' rows with their covers (Playlist Covers), kept as an index's
    head is written (below, "Playlists' rows") */
@@ -574,6 +576,10 @@ void lp_index_forget(const char *file)
     index_path(itunesdb_path_hash(file), path, sizeof(path));
     remove(path);
     rows_forget(file);
+    /* and the mark, which a file written again at its size and time, as
+       the import's of the same songs in another order, would leave the
+       same: the next pass isn't skipped, and makes its index */
+    remove(LP_MARK);
 }
 
 /* Songs added at the end of a playlist made on the iPod, from old_size on:
@@ -1386,8 +1392,8 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
     return fw_close(&w, ok);
 }
 
-/* A playlist's index from its file, in the file's order: the import's is
-   iTunesDB's */
+/* A playlist's index from its file, in the file's order: the import's in
+   iTunesDB's, a live smart one's as the iPod last placed its songs */
 static int index_make(const char *file, struct lp_song *songs, int max,
                       char *buf, size_t size)
 {
@@ -2296,11 +2302,11 @@ static int index_folder(char *path, size_t len, int depth, bool mine)
     return playlists;
 }
 
-/* What the last whole pass saw: the database, and the catalogue's folder by
-   its playlists' and folders' names, sizes and times, which its listing has,
-   none opened. The same at the next boot, nothing to look at: each playlist's
-   head and index were read again, two reads each. */
-#define LP_MARK      LP_DIR "/catalog.dat"
+/* What the last whole pass saw, in LP_MARK: the database, and the
+   catalogue's folder by its playlists' and folders' names, sizes and times,
+   which its listing has, none opened. The same at the next boot, nothing to
+   look at: each playlist's head and index were read again, two reads each.
+   An index forgotten removes it (lp_index_forget()). */
 #define LP_MARK_MAGIC 0x504c4943 /* "PLIC" */
 struct lp_mark {
     uint32_t magic, version;

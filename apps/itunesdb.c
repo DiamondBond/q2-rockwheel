@@ -1852,8 +1852,13 @@ static void playlist_dir(char *buf, size_t size)
 /* A list before 3 is of files an older firmware wrote again in their
    column's order as lp_column_orders() takes it, over iTunesDB's: the same
    lines, as large, which the list can't tell from those it wrote. Those
-   written again from iTunesDB, once. */
+   written again from iTunesDB, once; one that can't be leaves the new list
+   at the version before (pls.order_lost) */
 #define PLAYLISTS_STORED_ORDER 3
+/* that version's line written over this one's: of one digit each */
+#if PLAYLISTS_VERSION > 9
+#error "the version's line written again over its place grows"
+#endif
 /* The size and time of the iTunesDB whose playlists the boot's pass
    (itunesdb_import_playlists()) couldn't read, or whose songs found no memory
    at any of its tries: not tried again over it, as it would fail the same
@@ -1903,6 +1908,10 @@ static struct {
        old folder, so none of them goes this time (remove_old_playlists()). The
        file in its place, if any, stays as it was, though it's another's. */
     bool lost;
+    /* of those, one by a column, of a list before PLAYLISTS_STORED_ORDER:
+       still in an older firmware's order, so the new list says the version
+       before, for the boot's pass to come again */
+    bool order_lost;
 } pls;
 
 /* the last import's list as found */
@@ -2966,6 +2975,8 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
         if (!fw_close(w, ok && pls.read_failed == read_failed))
         {
             pls.lost = true;
+            if (pls.version < PLAYLISTS_STORED_ORDER && lp_column_orders(sort))
+                pls.order_lost = true;
             if (!file_exists(file))
                 return;
             hash = 0;
@@ -3054,6 +3065,11 @@ static bool write_playlists(off_t list, off_t end, bool alone)
         /* the rules of all, or the old ones */
         smart_import_end(!pls.read_failed);
         readable = !pls.read_failed;
+        /* a column's file of an older list left in its old order: the
+           version before, over the first line, as the next boot's pass is
+           due then (itunesdb_playlists_due()); all else as this one's */
+        if (pls.order_lost && fw_seek(&list_out, 0))
+            list_line(&list_out, "version %d\n", PLAYLISTS_STORED_ORDER - 1);
         if (fw_close(&list_out, !pls.list_failed && !pls.read_failed))
             remove(PLAYLISTS_FAILED); /* of an iTunesDB before */
     }
