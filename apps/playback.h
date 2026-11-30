@@ -130,9 +130,14 @@ unsigned int playback_status(void);
 
 struct mp3entry* get_temp_mp3entry(struct mp3entry *free);
 
-/* started paused (audio_play_paused()), and nothing has sounded since: the
-   track that finishes was not played */
+/* started paused (audio_play_paused()), and nothing has sounded since, nor
+   before a reload that started it so: the track that finishes was not played */
 bool audio_paused_unheard(void);
+/* around a reload of what takes memory only with no music playing: the music
+   stops at the first, and goes on from its place at the second, playing or
+   paused, as the same play */
+void audio_reload_begin(void);
+void audio_reload_end(void);
 void allocate_playback_log(void);
 void add_playbacklog(struct mp3entry *id3);
 

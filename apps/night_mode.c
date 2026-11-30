@@ -26,6 +26,7 @@
 #include "backlight.h"
 #include "lcd.h"
 #include "misc.h"
+#include "playback.h"
 #include "splash.h"
 #include "status.h"
 #include "lang.h"
@@ -77,12 +78,20 @@ static void theme_apply(void)
     }
     /* whatever the screen shows is drawn anew when it's done */
     splash(0, ID2P(LANG_THEME_APPLYING));
+    /* The skins may need more memory than they had: playing, the buffer
+       gives way and the track starts again where it was; paused, it would
+       stay stopped, so it stops and starts again paused, unheard */
+    const bool paused = audio_status() & AUDIO_STATUS_PAUSE;
+    if (paused)
+        audio_reload_begin();
     cover_palette_theme_changed();
     theme_set_names(global_settings.dark_theme);
     screens[SCREEN_MAIN].set_foreground(global_settings.fg_color);
     screens[SCREEN_MAIN].set_background(global_settings.bg_color);
     skin_reload_while_playing();
     theme_changed = true;
+    if (paused)
+        audio_reload_end();
 }
 
 void night_mode_colours_changed(void)
@@ -404,13 +413,12 @@ void dark_theme_changed(bool dark)
 }
 
 /* Another theme, or skins that aren't the table's: other fonts, skins and
-   sizes of covers, so the music stops, and stays stopped; Now Playing takes
-   it up where it was, as after any stop */
+   sizes of covers, their memory taken with the music stopped, which then
+   goes on from where it was, playing or paused */
 void ui_theme_switch(void)
 {
     splash(0, ID2P(LANG_THEME_APPLYING));
-    if (audio_status() & AUDIO_STATUS_PLAY)
-        audio_stop();
+    audio_reload_begin();
     cover_palette_theme_changed();
     /* the old theme's go before the new one's come, for their places */
     list_unload_fonts();
@@ -424,6 +432,7 @@ void ui_theme_switch(void)
     settings_apply_skins();
     lyrics_forget();
     theme_changed = true;
+    audio_reload_end();
 }
 
 void ui_theme_changed(int theme)

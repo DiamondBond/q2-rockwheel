@@ -47,8 +47,9 @@ void tinted_background_changed(bool tinted);
 void classic_colour_changed(int colour);
 void dieter_colour_changed(int colour);
 void ui_theme_changed(int theme);
-/* the theme's files loaded anew with the music stopped: after the setting
-   changed otherwise than by its row, as by a config file */
+/* the theme's files loaded anew with the music stopped, which goes on after:
+   also after the setting changed otherwise than by its row, as by a config
+   file */
 void ui_theme_switch(void);
 void night_mode_changed(bool on);
 void night_action_changed(bool on);

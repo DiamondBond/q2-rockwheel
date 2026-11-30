@@ -511,17 +511,24 @@ bool settings_load_config(const char* file, bool apply)
     {
         night_mode_boot();
         settings_save();
-        /* another theme: all of it, the music stopped before anything loads */
+        /* another theme: all of it, the music stopped while it loads */
         if (global_settings.ui_theme != old_theme)
         {
             ui_theme_switch();
             return true;
         }
+        /* its fonts too taken with the music stopped: under music each
+           started the track again, and stopped a paused one */
+        const bool skins = theme_changed
+                           || global_settings.dark_theme != old_dark;
+        if (skins)
+            audio_reload_begin();
         settings_apply(true);
-        if (theme_changed || global_settings.dark_theme != old_dark)
+        if (skins)
         {
             settings_apply_skins();
             lyrics_forget(); /* wrapped again in the theme's fonts */
+            audio_reload_end();
         }
     }
     return true;

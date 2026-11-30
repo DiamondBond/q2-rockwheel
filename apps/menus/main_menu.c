@@ -32,6 +32,7 @@
 #include "menu.h"
 #include "photos_panel.h"
 #include "misc.h"
+#include "playback.h"
 #include "exported_menus.h"
 #include "scrobbler.h"
 #include "tree.h"
@@ -88,8 +89,12 @@ static int reset_settings(void)
        or none, in place of those of the theme left */
     night_mode_boot();
     settings_save();
+    /* the fonts too taken with the music stopped: under music each started
+       the track again, and stopped a paused one */
+    audio_reload_begin();
     settings_apply(true);
     settings_apply_skins();
+    audio_reload_end();
     language_screen();
     return 0;
 }
