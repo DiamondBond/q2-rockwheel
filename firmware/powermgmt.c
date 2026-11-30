@@ -203,6 +203,13 @@ static const char power_thread_name[] = "power";
 int _battery_level(void) { return -1; }
 #endif
 static int percent_now; /* Cached to avoid polling too often */
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+/* the level shown is percent_now (level_hold()); this one, voltage_now's,
+   the low-battery filter's at times, is the shutdown decisions' as before */
+static int percent_fast;
+#else
+#define percent_fast percent_now
+#endif
 
 #if !(CONFIG_BATTERY_MEASURE & TIME_MEASURE)
 int _battery_time(void) { return -1; }
@@ -360,10 +367,22 @@ static void average_init(void)
 #endif
 }
 
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+/* the samples the filter has taken since the boot, up to LEVEL_SETTLE: two
+   of its time constants, and a minute at least, by when the boot has
+   restored the level kept (the simulator's filter takes one sample) */
+static unsigned int level_samples;
+#define LEVEL_SETTLE (2 * BATT_AVE_SAMPLES > 120 ? 2 * BATT_AVE_SAMPLES : 120)
+#endif
+
 /* Sample the battery voltage/current and update the filters.
  * Updated once every POWER_THREAD_STEP_TICKS. */
 static void average_step(bool low_battery)
 {
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    if (level_samples < LEVEL_SETTLE)
+        level_samples++;
+#endif
 #if CONFIG_BATTERY_MEASURE & VOLTAGE_MEASURE
     int millivolts = _battery_voltage();
     voltage_read = millivolts;
@@ -454,6 +473,95 @@ static int voltage_to_battery_level(int millivolts)
 }
 #endif /* CONFIG_BATTERY_MEASURE & VOLTAGE_MEASURE */
 
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+/* The level shown (battery_level()) is the slow filter's, never the
+ * low-battery one's. On battery it never rises, and falls a percent each
+ * time the measurement has stayed below it for level_step_ticks(): the time
+ * the iPod's largest draw takes a percent of the battery. A load's dips and
+ * the relaxation after a charge are hidden so, and a real fall, which can't
+ * be faster, catches up. Below LEVEL_HONEST % as measured it follows at once,
+ * honest before the power-off. On a power input it is the measurement, rising
+ * too; at the unplug it goes on from there. At boot it is the level a clean
+ * shutdown kept (battery_level_restore()), else the measurement's until the
+ * filter, begun from one reading, has settled: a reading the boot's load
+ * pressed down isn't held for good. */
+#define LEVEL_HONEST  10 /* % */
+/* a measurement at boot this many % above the level kept: the battery was
+   charged elsewhere (Apple's firmware); below it, used there. The
+   measurement's then */
+#define LEVEL_KEPT_OFF 20
+
+int battery_level_kept = -1;
+static int level_kept = -1;   /* battery_level_restore()'s, for level_hold() */
+static bool level_held;       /* the hold begun: restored, settled or powered */
+static bool level_below;      /* the measurement below the level shown... */
+static long level_below_tick; /* ...since */
+
+/* a percent of Battery Capacity at CURRENT_MAX_DRAW, in ticks; a change of
+   the capacity counts at the next step */
+static long level_step_ticks(void)
+{
+    return (long)battery_capacity * 36 * HZ / CURRENT_MAX_DRAW;
+}
+
+/* the slow filter's level */
+static int level_measured(void)
+{
+    return voltage_to_battery_level(voltage_avg / BATT_AVE_SAMPLES);
+}
+
+/* the level to show, from the measured one and the one shown */
+static int level_hold(int measured)
+{
+    if (power_input_present())
+    {
+        level_held = true;
+        level_below = false;
+        level_kept = -1;
+        return measured;
+    }
+    if (!level_held)
+    {
+        /* the level kept, once the filter has begun, if the measurement is
+           near it */
+        if (level_kept >= 0 && voltage_avg > 0)
+        {
+            const int kept = level_kept;
+            level_kept = -1;
+            if (measured <= kept + LEVEL_KEPT_OFF
+                && measured >= kept - LEVEL_KEPT_OFF)
+            {
+                level_held = true;
+                level_below = false;
+                return kept;
+            }
+        }
+        level_held = level_samples >= LEVEL_SETTLE;
+        return measured;
+    }
+
+    int shown = percent_now;
+    if (measured >= shown)
+        level_below = false;
+    else if (measured < LEVEL_HONEST)
+    {
+        level_below = false;
+        shown = measured;
+    }
+    else if (!level_below)
+    {
+        level_below = true;
+        level_below_tick = current_tick;
+    }
+    else if (current_tick - level_below_tick >= level_step_ticks())
+    {
+        shown--;
+        level_below_tick = current_tick;
+    }
+    return shown;
+}
+#endif /* HAVE_BATTERY_LEVEL_HOLD */
+
 /* Update battery percentage and time remaining information.
  *
  * This will be called by the power thread after polling new battery data.
@@ -473,6 +581,11 @@ static void battery_status_update(void)
 #else
     /* This should be a compile time error? */
     int level = -1;
+#endif
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    percent_fast = level;
+    /* the time left too from the level shown, as the two are shown */
+    level = level_hold(level_measured());
 #endif
 
 #if CONFIG_BATTERY_MEASURE & TIME_MEASURE
@@ -526,6 +639,23 @@ static void battery_status_update(void)
     percent_now = level;
     send_battery_level_event(level);
 }
+
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+/* From the main thread: decided at once if the power thread has begun the
+   filter, as the disk's use at boot may hold its updates back; else by
+   level_hold() at its first */
+void battery_level_restore(bool crashed)
+{
+    const int kept = battery_level_kept;
+    battery_level_kept = -1;
+    /* none, or a crash's; not after a power input or the filter settled */
+    if (crashed || kept < 0 || kept > 100 || level_held)
+        return;
+    level_kept = kept;
+    if (voltage_avg > 0)
+        battery_status_update();
+}
+#endif
 
 void battery_read_info(int *voltage, int *level)
 {
@@ -828,7 +958,7 @@ static inline void power_thread_step(void)
         average_step(false);
         battery_status_update();
     }
-    else if (percent_now < 8) {
+    else if (percent_fast < 8) {
         average_step(true);
         battery_status_update();
 
@@ -1188,6 +1318,11 @@ static void sys_shutdown_common(void)
     /* the UI stops reading buttons for the power-off, and its flush takes
        what it takes: the hang catcher off until it's refused, at each try */
     hang_hold(HANG_HOLD_SHUTDOWN, true);
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    /* the level to begin from at the next boot, which the shutdown's status
+       save writes; none on a power input, where it is called off */
+    battery_level_kept = power_input_present() ? -1 : percent_now;
+#endif
     /* If the main thread fails to shut down the system, we will force a
        power off after an 20 second timeout - 28 seconds if recording */
     if (shutdown_timeout == 0) {
@@ -1238,6 +1373,11 @@ void cancel_shutdown(void)
 #endif
 
     shutdown_timeout = 0;
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    /* none from the next status save; a level the shutdown's save wrote
+       already counts until then, at a reset other than a recorded crash */
+    battery_level_kept = -1;
+#endif
     /* the light, locked for the power-off, by its timeout again */
     backlight_shutdown_cancelled();
     hang_hold(HANG_HOLD_SHUTDOWN, false);
@@ -1447,7 +1587,9 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
             return;
         const long slept = tick - sleep_since;
         const long most = sleep_poweroff_ticks();
-        const int level = battery_level();
+        /* voltage_now's, as the other power-off decisions, not the level
+           shown */
+        const int level = percent_fast;
         /* the low battery's 10 minutes whatever the setting, Never too; a
            held Play's at once */
         if ((sleep_off_requested

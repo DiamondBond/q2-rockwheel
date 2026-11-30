@@ -3351,6 +3351,13 @@ const struct settings_list settings[] = {
                    ID2P(LANG_CAR_STANDARD), ID2P(LANG_CAR_IPHONE),
                    ID2P(LANG_CAR_USB_DRIVE)),
 #endif
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    /* .resume.cfg's: the battery level shown at a power-off on battery, to
+       show again at the boot (powermgmt.c); -1 at every other save. Not in
+       system_status, which plugins see */
+    {F_RESUMESETTING|F_T_INT, &battery_level_kept, -1, INT(-1),
+     "battery shown", UNUSED},
+#endif
 };
 
 const int nb_settings = sizeof(settings)/sizeof(*settings);

@@ -191,6 +191,12 @@
 #if defined(HAVE_RECORDING)
 #define CURRENT_RECORD     35  /* FIXME: this needs adjusting */
 #endif
+/* The most the iPod draws from its battery, lit, playing at 80 MHz with the
+   hard disk seeking: the disk 350 (Toshiba's sheets of the 5G's drives, 1.1
+   to 1.15 W at 3.3 V), the rest about 90 (the dark idle's 22 mA and 80 MHz's
+   10, measured; playback and the light). The level shown on battery falls no
+   faster than this would take a percent (powermgmt.c). */
+#define CURRENT_MAX_DRAW  450
 
 /* Define Apple remote tuner */
 #define CONFIG_TUNER IPOD_REMOTE_TUNER

@@ -150,6 +150,24 @@ unsigned int input_millivolts(void); /* voltage that device is running from */
 void reset_battery_filter(int millivolts);
 #endif /* HAVE_BATTERY_SWITCH || HAVE_RESET_BATTERY_FILTER */
 
+/* Define this if the level shown holds still on battery (powermgmt.c): it
+ * never rises there, and falls no faster than CURRENT_MAX_DRAW, the target's
+ * largest draw in mA, would take a percent of Battery Capacity */
+#if defined(CURRENT_MAX_DRAW) && !defined(BOOTLOADER) && CONFIG_CHARGING && \
+    (CONFIG_BATTERY_MEASURE == VOLTAGE_MEASURE)
+#define HAVE_BATTERY_LEVEL_HOLD
+#endif
+
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+/* .resume.cfg's "battery shown": the level shown on battery when a power-off
+   or a restart was asked for, which the shutdown's status save writes; -1
+   for none, as at every other save */
+extern int battery_level_kept;
+/* At boot, .resume.cfg read: the level the shutdown kept is shown again if
+   it is plausible and the last session didn't end in a crash (crashed);
+   else the measurement's. battery_level_kept is -1 after. */
+void battery_level_restore(bool crashed);
+#endif
 
 /* read unfiltered battery info */
 void battery_read_info(int *voltage, int *level);
