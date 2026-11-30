@@ -375,10 +375,13 @@ static bool step(int steps)
 }
 
 /* the volume's step of the bar, the triangle's place before the wheel moves
-   it: 1% at the least, as the lowest limit */
+   it: 1% at the least, as the lowest limit; the limit itself at it, which a
+   bar of other than 100 steps would map back a step lower */
 static int volume_place(void)
 {
 #ifdef HAVE_PERCEPTUAL_VOLUME
+    if (volume_at_limit())
+        return volume_limit_step();
     int count;
     const int step = volume_get_step(&count);
     return MAX(step * VOLUME_LIMIT_NONE / MAX(count, 1), 1);
@@ -485,9 +488,10 @@ void volume_limit_screen(void)
                 break;
             case ACTION_NONE:
 #ifdef HAVE_BACKLIGHT
-                /* the screen gone dark while a limit is heard: out as by
-                   Menu, so that the volume heard isn't left playing unseen */
-                if (moved && !is_backlight_on(false))
+                /* the screen gone dark: out as by Menu, so that the volume
+                   heard isn't left playing unseen, nor a press that wakes it
+                   kept as a limit unseen */
+                if (!is_backlight_on(false))
                 {
                     done = true;
                     break;
