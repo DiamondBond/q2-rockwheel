@@ -401,11 +401,13 @@ bool itunesdb_covers_aside(void);
    iTunesDB links an image ArtworkDB hasn't wait for the sync that writes it:
    song_waiting() of one, in a making, says to make none of its own picture
    but one the computer's covers have (the inbox, below), and to keep its
-   record (song_keep()). A sync that brings none of those that waited ends
-   the wait, and they're made here then. covers_waiting() is how many wait:
-   0 with none, while the artwork is set aside, and before a sync listed
-   them. wait_begin() as the artwork is set aside; wait_end() to make them
-   here at the next Updating Library, or as the old artwork is put back. */
+   record (song_keep()). A sync that brings none of those that waited, once
+   ArtworkDB has had images, ends the wait, and they're made here then.
+   covers_waiting() is how many wait: 0 with none, while the artwork is set
+   aside, and before an import listed them (Rebuild's own lists them, while
+   it's set aside). wait_begin() as the artwork is set aside; wait_end() to
+   make them here at the next Updating Library, or as the old artwork is put
+   back. */
 bool itunesdb_song_waiting(uint64_t path);
 int itunesdb_covers_waiting(void);
 void itunesdb_covers_wait_begin(void);

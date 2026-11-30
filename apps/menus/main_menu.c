@@ -229,10 +229,10 @@ static NO_INLINE bool covers_ask(int waiting, bool put_back, bool playing)
                             LANG_COVERS_WAITING_FEW, LANG_COVERS_WAITING_MANY),
                  number);
         covers_text_add(&t, (const unsigned char *)text);
-        covers_text_add(&t, (const unsigned char *)
-                        plural_str(waiting, LANG_COVERS_WAITING_MAKE_ONE,
-                                   LANG_COVERS_WAITING_MAKE_MANY,
-                                   LANG_COVERS_WAITING_MAKE_MANY));
+        /* "it" for one cover alone: 21 has the singular noun in the
+           one-few-many languages, but not the pronoun */
+        covers_text_add(&t, str(waiting == 1 ? LANG_COVERS_WAITING_MAKE_ONE
+                                             : LANG_COVERS_WAITING_MAKE_MANY));
     }
     else if (put_back)
     {

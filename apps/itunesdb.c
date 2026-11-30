@@ -6325,8 +6325,8 @@ static void covers_said_cut(void);
 
 /* The track's cover Finder is yet to write: one it links, by id or by
    dbid, whose image ArtworkDB hasn't, or whose frames read_image() didn't
-   take. Not "not in the index": a song without an album tag, which isn't,
-   has its image all the same. */
+   take. By the image, not by the index: the photo's songs whose image lacks
+   the pane's frame have theirs. */
 static bool art_waiting(const struct track *t, struct art_image *images,
                         int count)
 {
@@ -6337,11 +6337,12 @@ static bool art_waiting(const struct track *t, struct art_image *images,
    left, it's over. A sync after which none of those listed before has its
    image ends it too, as it would hold for good with a computer that doesn't
    write them: their own pictures are made on the iPod then, the covers'
-   making said cut short for it. Not one before any image came, while the
-   old artwork is still set aside and its question offers it back. images
-   and count as read_images() gave them, none if it failed. Through no
-   memory of its own: the tracks by their hashes, the list in the same
-   order. */
+   making said cut short for it. Not one after a list made with no image in
+   ArtworkDB (h.images 0), as Rebuild's own import and a sync that wrote
+   none leave it: the old artwork is still set aside then, and its question
+   offers it back. images and count as read_images() gave them, none if it
+   failed. Through no memory of its own: the tracks by their hashes, the
+   list in the same order. */
 static void waiting_note(struct art_image *images, int count)
 {
     struct waiting_header h;
@@ -8929,8 +8930,8 @@ static void waiting_free(void)
     waiting_count = 0;
 }
 
-/* the list into the making's memory, if the wait holds after a sync began
-   the new artwork: none while it's set aside, as all of Finder's songs are
+/* the list into the making's memory, if the wait holds with an import's
+   list: none while the artwork is set aside, as all of Finder's songs are
    passed over then. Without the memory for it, they're made as before. */
 static void waiting_load(void)
 {

@@ -18802,7 +18802,7 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_NEXT_SYNC
-  desc: a message after Rebuild Synced Covers is confirmed: the user is to sync the iPod with the computer now (Finder or iTunes), which writes every cover again
+  desc: a message of Rebuild Synced Covers after it is confirmed, when there is no synced artwork to set aside, and when the old covers can't be put back as the computer has begun the new: the user is to sync the iPod with the computer now (Finder or iTunes), which writes every cover again
   user: core
   <source>
     *: "Now sync your iPod."
@@ -21805,7 +21805,7 @@
 </phrase>
 <phrase>
   id: LANG_COVERS_WAITING_MAKE_ONE
-  desc: the question after LANG_COVERS_WAITING_ONE on Rebuild Synced Covers' screen: Select makes that cover on the iPod now, from the picture in the song's file, rather than at the next sync; for one cover (21 in one-few-many languages)
+  desc: the question after LANG_COVERS_WAITING_ONE on Rebuild Synced Covers' screen: Select makes that cover on the iPod now, from the picture in the song's file, rather than at the next sync; for exactly one cover
   user: core
   <source>
     *: "Make it on this iPod instead?"
@@ -21819,7 +21819,7 @@
 </phrase>
 <phrase>
   id: LANG_COVERS_WAITING_MAKE_MANY
-  desc: as LANG_COVERS_WAITING_MAKE_ONE, after LANG_COVERS_WAITING_FEW and LANG_COVERS_WAITING_MANY: for the other counts
+  desc: as LANG_COVERS_WAITING_MAKE_ONE, for every other count, 21 too in one-few-many languages
   user: core
   <source>
     *: "Make them on this iPod instead?"
