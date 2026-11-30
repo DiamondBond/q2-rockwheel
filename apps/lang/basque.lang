@@ -21969,13 +21969,13 @@
 </phrase>
 <phrase>
   id: LANG_DIGIT_GROUP
-  desc: the number 12345 as the language writes a count, its digits in groups of three: what stands between 12 and 345 goes between the groups of every count of 1000 and more (5,677): '12,345' in English, '12.345' in German, a no-break space in French (U+202F) or Russian (U+00A0), never a plain space, at which a line could break; '12345' for none. Western digits only
+  desc: the numbers 1234 and 12345 as the language writes counts, a plain space between them: the first says whether a count of four digits is grouped, the second what goes between the groups of three of a larger one (12,345): '1,234 12,345' in English, '1.234 12.345' in German, '1234 12 345' in Russian, whose four digits stand together; a space in a number is a no-break space (U+00A0), never a plain one, at which a line could break. Western digits only
   user: core
   <source>
-    *: "12,345"
+    *: "1,234 12,345"
   </source>
   <dest>
-    *: "12.345"
+    *: "1.234 12.345"
   </dest>
   <voice>
     *: ""

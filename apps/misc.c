@@ -1659,21 +1659,23 @@ void format_count_grouped(char *buf, size_t size, unsigned long n)
 {
     char digits[24];
     const int len = snprintf(digits, sizeof(digits), "%lu", n);
-    /* the mark between "12" and "345" in the language's 12345, none for
+    /* the language's 1234 and 12345: four digits ungrouped if the first is
+       written so; the mark between "12" and "345" of the second, none for
        one of another shape */
-    const char *group = (const char *)str(LANG_DIGIT_GROUP);
-    const size_t form_len = strlen(group);
+    const char *form = (const char *)str(LANG_DIGIT_GROUP);
+    const char *large = strrchr(form, ' ');
+    large = large ? large + 1 : form;
+    const size_t large_len = strlen(large);
+    const char *group = large + 2;
     size_t group_len = 0;
-    if (form_len >= 5 && !strncmp(group, "12", 2)
-        && !strcmp(group + form_len - 3, "345"))
-    {
-        group += 2;
-        group_len = form_len - 5;
-    }
+    if (large_len >= 5 && !strncmp(large, "12", 2)
+        && !strcmp(large + large_len - 3, "345"))
+        group_len = large_len - 5;
+    const int least = strncmp(form, "1234 ", 5) ? 4 : 5;
     size_t at = 0;
     for (int i = 0; i < len && at + 1 < size; i++)
     {
-        if (i && group_len && len > 3 && (len - i) % 3 == 0)
+        if (i && group_len && len >= least && (len - i) % 3 == 0)
         {
             if (at + group_len + 1 >= size)
                 break;

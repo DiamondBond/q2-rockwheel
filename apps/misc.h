@@ -390,8 +390,8 @@ void format_sound_value_ex(char *buf, size_t buf_sz, int snd, int val, bool skin
 
 /* the phrase of one, few or many for n, in the forms the language has */
 const char *plural_str(long n, int one, int few, int many);
-/* n as the language writes a count: its digits in threes from 1000 up, with
-   the mark of LANG_DIGIT_GROUP's 12345 between them, as "5,677" */
+/* n as the language writes a count, by LANG_DIGIT_GROUP: its digits in
+   threes, from 1000 or from 10000 up, as "5,677" or "5677" and "12 345" */
 void format_count_grouped(char *buf, size_t size, unsigned long n);
 
 #ifndef PLUGIN
