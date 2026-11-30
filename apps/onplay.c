@@ -1800,12 +1800,8 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
            onplaymenu_callback, Icon_Audio,
            /* no rating, bookmarks or cuesheet: the rating is a view of the
               WPS, as on a stock iPod; the configurable items are off by
-              default. Up Next first, a Select away; the brightness under
-              it, the screen's own. */
+              default. Up Next first, a Select away. */
            &wps_view_cur_playlist_item,
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-           &wps_brightness_item,
-#endif
 #ifdef HAVE_TAGCACHE
            &cover_flow_item, &go_to_artist_item, &go_to_album_item,
 #endif
@@ -1828,6 +1824,10 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
            /* music's, not one of the rows Settings > Now Playing Menu shows
               or not */
            &wps_pitch_item,
+#endif
+           /* then the screen's own */
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+           &wps_brightness_item,
 #endif
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
            &wps_cover_colours_item,
