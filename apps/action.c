@@ -1260,8 +1260,9 @@ void action_volume_screen(bool on)
 
 /* A remote's volume buttons set the volume on any screen whose map has no
    use for them: Now Playing's, the radio's and the quick screen's have. Two
-   of the hundred steps a press or a repeat, as in Now Playing. On a screen
-   whose wheel is the volume's, its own, as ACTION_SETTINGS_INC and _DEC */
+   of the hundred steps a press or a repeat, as in Now Playing. On a lit
+   screen whose wheel is the volume's, its own, as ACTION_SETTINGS_INC and
+   _DEC */
 static inline void remote_volume(action_cur_t *cur)
 {
 #if defined(BUTTON_RC_VOL_UP) && defined(BUTTON_RC_VOL_DOWN)
@@ -1269,7 +1270,10 @@ static inline void remote_volume(action_cur_t *cur)
     if (cur->action != ACTION_UNKNOWN
         || (button != BUTTON_RC_VOL_UP && button != BUTTON_RC_VOL_DOWN))
         return;
-    if (volume_screen)
+    /* the screen's while it's lit: dark, as a remote is used without
+       looking, the volume, as elsewhere (a limit heard then would close as
+       the screen is dark, the press lost) */
+    if (volume_screen && is_backlight_on(false))
     {
         const bool repeat = cur->button & BUTTON_REPEAT;
         cur->action = button == BUTTON_RC_VOL_UP
@@ -1393,9 +1397,8 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     /* the wheel's steps half as far where they're the volume's, a step of its
        hundred each: Now Playing's, the radio's on the station's text, and a
        screen that asks for them with action_volume_screen(), as Volume
-       Limit's;
-       elsewhere as ever, in the screens opened from Now Playing too, as each
-       takes its actions */
+       Limit's; elsewhere as ever, in the screens opened from Now Playing too,
+       as each takes its actions */
     const int fine_context = cur->context & ~ALLOW_SOFTLOCK;
     button_wheel_fine(((fine_context == CONTEXT_WPS && wps_wheel_is_volume())
 #if CONFIG_TUNER

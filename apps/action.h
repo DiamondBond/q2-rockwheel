@@ -409,8 +409,8 @@ int action_last_action(void);
 bool action_waiting(void);
 /* a screen whose wheel is the volume's, as Now Playing's is, until false:
    the wheel's steps half as far, a step of the volume's hundred each, and a
-   remote's volume buttons its own, as ACTION_SETTINGS_INC and _DEC (with
-   _INCREPEAT and _DECREPEAT), rather than the volume's */
+   remote's volume buttons its own while it's lit, as ACTION_SETTINGS_INC and
+   _DEC (with _INCREPEAT and _DECREPEAT), rather than the volume's */
 void action_volume_screen(bool on);
 
 /* call this if you need to check for ACTION_STD_CANCEL only (i.e user abort! */

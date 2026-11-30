@@ -379,7 +379,7 @@ void volume_limit_screen(void)
     limit = volume_place();
     moved = false;
     /* the wheel's steps half as far, as in Now Playing, and a remote's
-       volume buttons this screen's */
+       volume buttons this screen's while it's lit */
     action_volume_screen(true);
 
     const bool was_wide = menu_wide();
