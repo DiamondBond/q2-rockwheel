@@ -482,7 +482,8 @@ static int voltage_to_battery_level(int millivolts)
 /* The level shown (battery_level()) is the slow filter's, never the
  * low-battery one's. On battery it never rises, and falls a percent each
  * time the measurement has stayed below it for level_step_ticks(): the time
- * the iPod's largest draw takes a percent of the battery. A load's dips
+ * the iPod's largest draw takes a percent of the battery, of no less than
+ * LEVEL_STEP_MIN_MAH. A load's dips
  * shorter than that are hidden so, and a real fall, which can't be faster,
  * catches up. Below LEVEL_HONEST % as measured it follows at once, honest
  * before the power-off.
@@ -530,11 +531,22 @@ static long level_full_since; /* the unplug */
 static long level_full_last;  /* the last step of it */
 static long level_full_used;  /* mA x ticks used since the unplug */
 
-/* a percent of Battery Capacity at CURRENT_MAX_DRAW, in ticks; a change of
-   the capacity counts at the next step */
+/* The rate limit's capacity, this many mAh at least: most never set Battery
+   Capacity, whose defaults (400 or 600, the photo's 700) understate the 2000
+   to 3000 mAh batteries fitted now, which would shrink the interval; a stock
+   battery in ordinary playback falls slower than 1 % per LEVEL_STEP_MIN_MAH x
+   36 / CURRENT_MAX_DRAW s anyway (120 s on the Video, 108 on the photo), and
+   under LEVEL_HONEST % the level follows the measurement. Only the interval:
+   the full hold's estimate and the rest read Battery Capacity as it is. */
+#define LEVEL_STEP_MIN_MAH 1500
+
+/* a percent of Battery Capacity, LEVEL_STEP_MIN_MAH at least, at
+   CURRENT_MAX_DRAW, in ticks; a change of the capacity counts at the next
+   step */
 static long level_step_ticks(void)
 {
-    return (long)battery_capacity * 36 * HZ / CURRENT_MAX_DRAW;
+    return (long)MAX(battery_capacity, LEVEL_STEP_MIN_MAH) * 36 * HZ
+           / CURRENT_MAX_DRAW;
 }
 
 /* the slow filter's level */
