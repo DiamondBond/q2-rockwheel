@@ -586,8 +586,8 @@ static bool menu_is_group(int item, void *data)
 }
 
 /* A line of "name\tvalue": the name as usual, then the value at the right end,
-   grey (in Classic's Settings its colour, menu_value_colour()), left of
-   where a chevron can come in a list that has them. The value
+   grey, or a setting's in the theme's colour for them (menu_value_colour()),
+   left of where a chevron can come in a list that has them. The value
    always whole: a name too long for the room before it ends in "…" there,
    and scrolls in it while selected. The name of a group has a bar of its
    own. */
@@ -825,39 +825,37 @@ static const char *menu_value_line(int selected_item, void *data, char *buffer,
     return tab + 1;
 }
 
-unsigned menu_value_colour(const struct gui_synclist *list)
+/* Whether a list's rows are settings: a do_menu() list made in Settings, not
+   another list there, as About's numbers or a folder's; or the menu over Now
+   Playing's or one of its own rows' menus, as the Equalizer's, while it is
+   open (menu_in_now_playing(): it is drawn only then) */
+static bool menu_of_settings(const struct gui_synclist *list)
 {
 #ifdef HAVE_LCD_COLOR
-    /* a do_menu() list made in Settings, not another list there, as About's
-       numbers or a folder's */
-    if (list->selection_look == LIST_SELECTION_SETTINGS
-        && list->callback_get_item_name == get_menu_item_name)
-        return ui_theme_settings_value();
+    return list->callback_get_item_name == get_menu_item_name
+        && (list->selection_look == LIST_SELECTION_SETTINGS
+            || menu_in_now_playing());
 #else
     (void)list;
+    return false;
 #endif
-    return VALUE_COLOUR;
 }
 
-/* and a row's: in Classic, Sort By in the menu of a held Select (onplay.c,
-   tree.c), the list's order as a setting, in Settings' colour as Settings'
-   values are; it has no row elsewhere. Found by its label on purpose: Cover
-   Flow's own menu (pictureflow.c) has the row too, a string of the plugin's
-   with no menu item the firmware could know it by, and its value has the
-   same colour so */
-static unsigned row_value_colour(const struct gui_synclist *list,
-                                 const char *text)
+unsigned menu_value_colour(const struct gui_synclist *list)
 {
-#ifdef HAVE_LCD_COLOR
+    return menu_of_settings(list) ? ui_theme_settings_value() : VALUE_COLOUR;
+}
+
+/* and whether a row's value is a setting's: also Sort By in the menu of a
+   held Select (onplay.c, tree.c), the list's order. Found by its label on
+   purpose: Cover Flow's own menu (pictureflow.c) has the row too, a string
+   of the plugin's with no menu item the firmware could know it by */
+static bool row_is_setting(const struct gui_synclist *list, const char *text)
+{
     const char *sort_by = str(LANG_SORT_BY);
     const size_t len = strlen(sort_by);
-    if (global_settings.ui_theme == UI_THEME_CLASSIC
-        && !strncmp(text, sort_by, len) && text[len] == '\t')
-        return ui_theme_settings_value();
-#else
-    (void)text;
-#endif
-    return menu_value_colour(list);
+    return (!strncmp(text, sort_by, len) && text[len] == '\t')
+           || menu_of_settings(list);
 }
 
 void menu_draw_value_line(struct list_putlineinfo_t *info)
@@ -1161,8 +1159,13 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
         end.x = end_x;
         end.dy = (info->linedes->height - height) / 2
                  + font_get(name_font)->ascent - font_get(end.font)->ascent;
-        end.colour = inked ? ui_colour(UI_COLOUR_VALUE_SELECTED)
-                           : row_value_colour(info->list, text);
+        /* a setting's in the theme's colour for them, and on the selected
+           row in its name's (Dieter's signal colour on its band); another
+           value grey, on the selected row the theme's for values there */
+        const bool setting = row_is_setting(info->list, text);
+        end.colour = !inked ? (setting ? ui_theme_settings_value() : VALUE_COLOUR)
+                   : setting ? (unsigned)info->linedes->text_color
+                   : ui_colour(UI_COLOUR_VALUE_SELECTED);
     }
     end.text = value;
 

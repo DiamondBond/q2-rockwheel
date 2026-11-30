@@ -176,9 +176,9 @@ void menu_set_wide(bool wide);
 void menu_set_wide_later(bool wide);
 void menu_draw_value_line(struct list_putlineinfo_t *info);
 /* the colour of a value in a list's rows not selected, beside its name
-   (menu_draw_value_line()) or under it (the iPod photo's Settings): a
-   value's grey; in Settings' own lists the theme's for them
-   (ui_theme_settings_value()) */
+   (menu_draw_value_line()) or under it (Settings' rows of two lines): a
+   value's grey; in the lists of settings, Settings' own and those of the
+   menu over Now Playing, the theme's for them (ui_theme_settings_value()) */
 unsigned menu_value_colour(const struct gui_synclist *list);
 /* in a row's text for that, before a lighter text drawn right after the
    name, as an album's artist in Search's list */

@@ -12,9 +12,9 @@ Quiet and precise, with a little depth:
 
 - Warm whites and light greys with near-black type; the dark version is the
   black of a device's body. The ground is lit from the top. Nothing is in
-  colour but the cover and one small signal: the cursor's dot, Now Playing's
-  needle, Search's caret and chosen key, Cover Flow's chosen track and the
-  rating's lit lamps.
+  colour but the cover and one small signal: the cursor's dot, settings'
+  values, Now Playing's needle, Search's caret and chosen key, Cover Flow's
+  chosen track and the rating's lit lamps.
 - One margin of 16 px (14 on the iPod photo) for the names, the covers and
   the scale; the status line's clock and glyphs 4 px from the screen's sides,
   where the menu's text starts.

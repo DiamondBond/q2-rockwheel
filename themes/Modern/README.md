@@ -16,11 +16,11 @@ Modern is a clean, flat list interface:
 - Rows 30 px high in Inter SemiBold, 35 px for a row of two lines, with no
   hairlines between them. The selected row is a flat band of the accent across
   the whole list, its text white. In Settings the band is a light grey and the
-  setting's name is in the accent.
-- A chevron on every row that leads on. Section headings, the marks before
-  names and the speaker of the song playing are in the accent; Music's rows
-  each have a mark. On and Off values are small capsule switches, green when
-  on. The scrollbar is a thin line.
+  setting's name and value are in the accent.
+- A chevron on every row that leads on. Section headings, settings' values,
+  the marks before names and the speaker of the song playing are in the
+  accent; Music's rows each have a mark. On and Off values are small capsule
+  switches, green when on. The scrollbar is a thin line.
 - A light grey status bar, 30 px with the hairline under it, on every screen,
   a list's first row right under it:
   the clock at the left, the screen's title in the middle, and at the right,

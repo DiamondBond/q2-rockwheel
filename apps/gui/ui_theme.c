@@ -1815,8 +1815,12 @@ unsigned ui_theme_settings_value(void)
     if (global_settings.ui_theme == UI_THEME_CLASSIC)
         return ui_colour(global_settings.dark_theme ? UI_COLOUR_SELECTOR_START
                                                     : UI_COLOUR_SELECTOR_END);
-#endif
+    if (ui_metric(UI_METRIC_SELECTION_SIGNAL))
+        return ui_colour(UI_COLOUR_SIGNAL);
+    return ui_colour(UI_COLOUR_ACCENT);
+#else
     return ui_colour(UI_COLOUR_VALUE);
+#endif
 }
 
 unsigned ui_theme_accent(unsigned colour, bool status)
