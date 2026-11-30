@@ -33,6 +33,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fnt_width  # noqa: E402
+from make_theme_glyphs import LARGE_STARS  # noqa: E402
 import radio_layout  # noqa: E402
 
 # the reflection's rows and its strength at the top, of 256: the firmware's
@@ -65,6 +66,7 @@ COLOURS = {
 # grey (Tinted Background off), and is the cover's second text under Cover
 # Colours as DENSE is
 
+THEME = "neo"
 SIZES = {}
 for line in open(os.path.join(HERE, "neo_glyph_sizes.txt"), encoding="utf-8"):
     if not line.startswith("#"):
@@ -629,13 +631,15 @@ WPS = """\
 %nL(V,lk)
 %Vl(volume,{margin},{times_y},{grid},{time_rows},4)%Vf(NEUTRAL)
 %ac%nv
-# rating: five large stars in the bar's place, a frame for each half star
-# (%rr: none, then by halves), the wheel sets them; right to left their
+# rating: five large stars in the bar's place, by the whole stars (%rr:
+# none, then by halves), and a half star's picture over the star after them
+# where the rating has a half; the wheel sets them; right to left their
 # mirror, set from the right
 %xl(T,Stars.bmp,0,0,{stars_n})
 %xC(T)
 %xl(t,Stars RTL.bmp,0,0,{stars_n})
 %xC(t)
+{half_stars}
 %Vl(rating,{stars_x},{rating_y},{stars_w},{stars_h},-)
 {big_stars}
 # the large cover, and the note in its place
@@ -816,6 +820,38 @@ def np_status(prooms):
     return "\n".join(out), show
 
 
+def half_labels(direction):
+    """the labels of the half star's picture at each star's place, left to
+    right (l) or right to left (r)"""
+    return ["%%xd(hs%s%d)" % (direction, n) for n in range(5)]
+
+
+def half_star_images(stars, tinted):
+    """the half star's picture, loaded once, at each star's place in the
+    rating view's viewport, as it is and mirrored for right to left"""
+    step = LARGE_STARS[THEME][0]
+    w = SIZES["Half_Star"][0]
+    out = []
+    for n in range(5):
+        for direction, name, x in (("l", "Half Star", n * step),
+                                   ("r", "Half Star RTL", stars[0] - n * step - w)):
+            out.append("%%xl(hs%s%d,%s.bmp,%d,0)" % (direction, n, name, x))
+            if tinted:
+                out.append("%%xC(hs%s%d)" % (direction, n))
+    return "\n".join(out)
+
+
+def by_halves(whole, halves):
+    """%rr's eleven branches: the whole stars' frame, and with a half the
+    half's picture over the star after them"""
+    out = []
+    for n, frame in enumerate(whole):
+        out.append(frame)
+        if n < len(halves):
+            out.append(frame + halves[n])
+    return out
+
+
 def wps():
     vps, show, _ = status(W)
     pvps, pshow, prooms = status(W, "p", pct=True, font=5, font_name=WPS_FONTS[3])
@@ -978,8 +1014,10 @@ def wps():
                 right_x=right_x, right_w=right[0], right_h=right[1],
                 stars_n=stars[2], stars_x=(W - stars[0]) // 2, stars_w=stars[0],
                 stars_h=stars[1], rating_y=BAR_Y - 1,
-                big_stars="%%?Sr<%s|%s>" % tuple("%%?rr<%s>" % "|".join(f)
-                                                  for f in (t_rtl, t)),
+                half_stars=half_star_images(stars, True),
+                big_stars="%%?Sr<%s|%s>" % tuple(
+                    "%%?rr<%s>" % "|".join(by_halves(f, h))
+                    for f, h in ((t_rtl, half_labels("r")), (t, half_labels("l")))),
                 large_x=(BIG - large[0]) // 2, large_y=(BIG - large[1]) // 2)
     return text.replace("%?nN<{show}", show)
 

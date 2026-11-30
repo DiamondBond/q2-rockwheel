@@ -170,9 +170,11 @@ The export's format:
 - The PNGs are 8-bit RGBA, not interlaced.
 - The stars are each frame of `Ratings` or `Stars` over the outlines in
   `Ratings Ground` or `Stars Ground`. The export's `Stars` are whole; the
-  script adds a frame of each half star between them, the next star's left
-  half and its right half faint, as the export's small halves are
-  (`with_halves()` in `make_theme_glyphs.py`).
+  script draws a half star too, the next star's left half and its right half
+  faint, as the export's small halves are, and writes that star's box alone
+  as `Half Star.bmp`, which the skin draws over the whole stars where the
+  rating has a half (`with_halves()` and `split_halves()` in
+  `make_theme_glyphs.py`).
 
 Some glyphs are drawn by code instead: Playlists' marks and the smart
 playlists' gear (`catalogue_marks()` and `smart_gear()` in

@@ -6,9 +6,10 @@ Plain Python, no imaging libraries. Usage:
     python3 themes/tools/make_assets.py
 
 writes into the image folder of each theme:
-  Stars.bmp        rating view, 11 frames (none to 5 stars by halves)
-                   stacked vertically, covering the progress bar trough of
-                   the backdrop
+  Stars.bmp        rating view, 6 frames (0..5 stars) stacked vertically,
+                   covering the progress bar trough of the backdrop
+  Half Star.bmp    a half star's box, drawn over the star after the whole
+                   ones where the rating has a half (HALF_BOX)
   Scrub Knob.bmp   scrubber slider, 32 bit with alpha, as tall as the bar
   Art Mask.bmp     album art view, hides the backdrop next to the art
 (the note on the menus' panel and Now Playing's placeholder are from
@@ -86,14 +87,23 @@ def diamond(cx, cy, a, b):
     return lambda x, y: abs(x - cx) / a + abs(y - cy) / b <= 1
 
 
+# the half star's box in the rating view's viewport, for the first star:
+# x, y, width, height; each star's is PITCH further. The skins place it so
+# (iClassic-Square.wps, either screen's)
+HALF_BOX = (42, 3, 10, 16)
+PITCH = 26
+
+
 def make_stars(folder, plain, cy):
-    """Rating view, drawn over plain: the backdrop without the trough. A
-    frame for each rating of the database's 0 to 10: a half star is the left
-    half of a star, nothing at its right, the dots of the unset ones after
-    it (the owner's pick, 2026-11-29)"""
+    """Rating view, drawn over plain: the backdrop without the trough. The
+    whole stars' frames, and a half star's box drawn over them where the
+    rating has a half: the left half of a star, nothing at its right, the
+    dots of the unset ones after it (the owner's pick, 2026-11-29). Each
+    half's frame is drawn whole as well and checked to be the whole one
+    with the box over it"""
     h, w = len(plain), len(plain[0])
     star_col, dot_col = (74, 74, 74), (140, 140, 140)
-    pitch, r_out = 26, 8.5
+    pitch, r_out = PITCH, 8.5
     first = w / 2 - 2 * pitch
     frames = []
     for rating in range(11):
@@ -117,8 +127,17 @@ def make_stars(folder, plain, cy):
                     a = coverage(inside, x, y)
                     if a:
                         frame[y][x] = blend(frame[y][x], col, a)
-        frames += frame
-    write_bmp(os.path.join(folder, 'Stars.bmp'), frames)
+        frames.append(frame)
+    x, y, bw, bh = HALF_BOX
+    half = [row[x:x + bw] for row in frames[1][y:y + bh]]
+    for n in range(5):
+        over = [row[:] for row in frames[2 * n]]
+        for yy in range(bh):
+            over[y + yy][x + n * pitch:x + n * pitch + bw] = half[yy]
+        assert over == frames[2 * n + 1], n
+    write_bmp(os.path.join(folder, 'Stars.bmp'),
+              [row for frame in frames[0::2] for row in frame])
+    write_bmp(os.path.join(folder, 'Half Star.bmp'), half)
 
 
 def make_knob(folder, h, cy, a, b):

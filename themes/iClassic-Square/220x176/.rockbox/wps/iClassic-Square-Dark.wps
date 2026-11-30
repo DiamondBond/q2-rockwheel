@@ -269,15 +269,37 @@
 %xd(Za)
 %Vl(hints,187,162,26,13,-)
 %xd(Zb)
-# rating: stars in place of the progress bar, a frame for each half star
-# (%rr: none, then by halves), the wheel sets them; right to left (%Sr)
-# their mirror, make_rtl_stars.py's, set from the right
-%xl(T,Stars.bmp,0,0,11)
+# rating: whole stars in place of the progress bar (%rr: none, then by
+# halves), and a half star's box over the star after them where the rating
+# has a half (make_assets.py's HALF_BOX, a star each 26 px); the wheel sets
+# them; right to left (%Sr) their mirror, make_rtl_stars.py's, set from the
+# right
+%xl(T,Stars.bmp,0,0,6)
 %xC(T)
-%xl(t,Stars RTL.bmp,0,0,11)
+%xl(t,Stars RTL.bmp,0,0,6)
 %xC(t)
+%xl(hsl0,Half Star.bmp,42,3)
+%xC(hsl0)
+%xl(hsr0,Half Star RTL.bmp,152,3)
+%xC(hsr0)
+%xl(hsl1,Half Star.bmp,68,3)
+%xC(hsl1)
+%xl(hsr1,Half Star RTL.bmp,126,3)
+%xC(hsr1)
+%xl(hsl2,Half Star.bmp,94,3)
+%xC(hsl2)
+%xl(hsr2,Half Star RTL.bmp,100,3)
+%xC(hsr2)
+%xl(hsl3,Half Star.bmp,120,3)
+%xC(hsl3)
+%xl(hsr3,Half Star RTL.bmp,74,3)
+%xC(hsr3)
+%xl(hsl4,Half Star.bmp,146,3)
+%xC(hsl4)
+%xl(hsr4,Half Star RTL.bmp,48,3)
+%xC(hsr4)
 %Vl(rating,8,143,204,24,-)
-%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tc)|%xd(td)|%xd(te)|%xd(tf)|%xd(tg)|%xd(th)|%xd(ti)|%xd(tj)|%xd(tk)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tc)|%xd(Td)|%xd(Te)|%xd(Tf)|%xd(Tg)|%xd(Th)|%xd(Ti)|%xd(Tj)|%xd(Tk)>>
+%?Sr<%?rr<%xd(ta)|%xd(ta)%xd(hsr0)|%xd(tb)|%xd(tb)%xd(hsr1)|%xd(tc)|%xd(tc)%xd(hsr2)|%xd(td)|%xd(td)%xd(hsr3)|%xd(te)|%xd(te)%xd(hsr4)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Ta)%xd(hsl0)|%xd(Tb)|%xd(Tb)%xd(hsl1)|%xd(Tc)|%xd(Tc)%xd(hsl2)|%xd(Td)|%xd(Td)%xd(hsl3)|%xd(Te)|%xd(Te)%xd(hsl4)|%xd(Tf)>>
 # album art view: a second, large album art; the small one above is
 # hidden with the rest of the "info" viewports
 %xl(F,Art Mask.bmp,0,0)

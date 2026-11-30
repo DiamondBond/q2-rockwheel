@@ -88,7 +88,8 @@ Changes from the originals:
 - The WPS follows the display mode (`%mw`) that the centre button cycles
   through: normal, scrubber, album art, lyrics, rating.
   - The scrubber and rating views replace the progress bar (`Scrub Knob.bmp`,
-    `Stars.bmp`).
+    `Stars.bmp`, with `Half Star.bmp` over the star after the whole ones
+    where the rating has a half).
   - The album art view is a second `%Cl` at a larger size; `Art Mask.bmp`
     hides the parts of the backdrop next to it.
   - The lyrics view is an empty viewport labelled `lyrics`, the WPS code
