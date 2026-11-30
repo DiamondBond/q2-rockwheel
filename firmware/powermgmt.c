@@ -370,9 +370,12 @@ static void average_init(void)
 }
 
 #ifdef HAVE_BATTERY_LEVEL_HOLD
-/* the samples the filter has taken since the boot, up to LEVEL_SETTLE: two
-   of its time constants, and a minute at least, by when the boot has
-   restored the level kept (the simulator's filter takes one sample) */
+/* the samples the filter has taken since the boot, or since an unplug
+   before the charge had finished (level_hold()), up to LEVEL_SETTLE: two of
+   its time constants, and a minute at least, by when the boot has restored
+   the level kept (the simulator's filter takes one sample). It times the
+   boot's settling, the check of the level restored and the follow down
+   after such an unplug */
 static unsigned int level_samples;
 #define LEVEL_SETTLE (2 * BATT_AVE_SAMPLES > 120 ? 2 * BATT_AVE_SAMPLES : 120)
 #endif
@@ -487,7 +490,8 @@ static int voltage_to_battery_level(int millivolts)
  * finished charge it holds full (LEVEL_FULL_TICKS), which defers the
  * relaxation after the charge to the hold's end; unplugged before, it
  * follows the measurement down, which the charge current no longer raises,
- * until the filter has settled (LEVEL_SETTLE samples), then as above.
+ * though not under the level shown as the input came, until the filter has
+ * settled (LEVEL_SETTLE samples), then as above.
  * At boot it is at once the level a clean shutdown kept
  * (battery_level_restore()), checked against the measurement once the
  * filter, begun from one reading the boot's offset raised, has settled;
@@ -518,6 +522,8 @@ static long level_below_tick; /* ...since */
 static int level_check = -1;  /* the level restored, to check once settled */
 static bool level_powered;    /* on a power input at the last step */
 static bool level_charged;    /* the charge finished then */
+static int level_at_plug;     /* shown as the input came; 0 before the hold
+                                 began, at boot */
 static bool level_follow;     /* down with the measurement after an unplug */
 static bool level_full;       /* the full hold after a finished charge */
 static long level_full_since; /* the unplug */
@@ -569,12 +575,17 @@ static int level_hold(int measured)
 {
     if (power_input_present())
     {
+        if (!level_powered)
+            level_at_plug = level_held ? percent_now : 0;
         level_held = level_powered = true;
         level_below = level_follow = level_full = false;
         level_kept = level_check = -1;
         /* finished: 100 % only when it no longer charges, the charge table
-           stopping at 99; a fall on the input takes it back */
-        level_charged = measured >= 100;
+           stopping at 99; still through a top-off after it, but a fall on
+           the input takes it back */
+        level_charged = measured >= 100
+                        || (level_charged && charging_state()
+                            && measured >= 98);
         return measured;
     }
     if (level_powered)
@@ -583,6 +594,8 @@ static int level_hold(int measured)
         level_below = false;
         if (level_charged)
         {
+            /* from the level shown: after a top-off's 99 % it holds 99,
+               never rising on battery */
             level_full = true;
             level_full_since = level_full_last = current_tick;
             level_full_used = 0;
@@ -605,8 +618,11 @@ static int level_hold(int measured)
     }
     if (level_follow)
     {
+        /* never under the level the input found, but under LEVEL_HONEST: a
+           charge can't leave less, and a load's sag meanwhile isn't kept */
         if (level_samples < LEVEL_SETTLE)
-            return MIN(percent_now, measured);
+            return MIN(percent_now, measured < LEVEL_HONEST ? measured
+                                    : MAX(measured, level_at_plug));
         level_follow = false;
     }
     if (!level_held)
