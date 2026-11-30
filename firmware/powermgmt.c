@@ -481,7 +481,8 @@ static int voltage_to_battery_level(int millivolts)
  * the relaxation after a charge are hidden so, and a real fall, which can't
  * be faster, catches up. Below LEVEL_HONEST % as measured it follows at once,
  * honest before the power-off. On a power input it is the measurement, rising
- * too; at the unplug it goes on from there. At boot it is the level a clean
+ * too; at the unplug it goes on from there, or holds full after a finished
+ * charge (LEVEL_FULL_TICKS). At boot it is the level a clean
  * shutdown kept (battery_level_restore()), else the measurement's until the
  * filter, begun from one reading, has settled: a reading the boot's load
  * pressed down isn't held for good. */
@@ -490,12 +491,27 @@ static int voltage_to_battery_level(int millivolts)
    charged elsewhere (Apple's firmware); below it, used there. The
    measurement's then */
 #define LEVEL_KEPT_OFF 20
+/* Full after a charge: unplugged once the charge had finished (the
+   measurement 100 % on the power input, as it is only when not charging), it
+   shows 100 % and then falls by the use battery_current() estimates, not by
+   the voltage, whose relaxation and the table's top would take 5 % off in
+   minutes. For LEVEL_FULL_TICKS, or until the measurement stays more than
+   LEVEL_FULL_DRAIN % below the estimate for level_step_ticks(), a real fast
+   use, or is under LEVEL_HONEST %; then on as above from the estimate. */
+#define LEVEL_FULL_TICKS (60 * 60 * HZ)
+#define LEVEL_FULL_DRAIN 10 /* % */
 
 int battery_level_kept = -1;
 static int level_kept = -1;   /* battery_level_restore()'s, for level_hold() */
 static bool level_held;       /* the hold begun: restored, settled or powered */
-static bool level_below;      /* the measurement below the level shown... */
+static bool level_below;      /* the measurement below the level shown (or
+                                 the full hold's bound)... */
 static long level_below_tick; /* ...since */
+static bool level_charged;    /* on the power input, the charge finished */
+static bool level_full;       /* the full hold after it */
+static long level_full_since; /* the unplug */
+static long level_full_last;  /* the last step of it */
+static long level_full_used;  /* mA x ticks used since the unplug */
 
 /* a percent of Battery Capacity at CURRENT_MAX_DRAW, in ticks; a change of
    the capacity counts at the next step */
@@ -510,6 +526,28 @@ static int level_measured(void)
     return voltage_to_battery_level(voltage_avg / BATT_AVE_SAMPLES);
 }
 
+/* the full hold's level, its estimate; false once it ends */
+static bool level_full_step(int measured, int *estimate)
+{
+    const long now = current_tick;
+    const long current = MAX(battery_current(), 0); /* mA */
+    level_full_used += current * (now - level_full_last);
+    level_full_last = now;
+    *estimate = 100 - level_full_used / ((long)battery_capacity * 36 * HZ);
+    if (now - level_full_since >= LEVEL_FULL_TICKS || measured < LEVEL_HONEST)
+        return false;
+    if (measured >= *estimate - LEVEL_FULL_DRAIN)
+        level_below = false;
+    else if (!level_below)
+    {
+        level_below = true;
+        level_below_tick = now;
+    }
+    else if (now - level_below_tick >= level_step_ticks())
+        return false;
+    return true;
+}
+
 /* the level to show, from the measured one and the one shown */
 static int level_hold(int measured)
 {
@@ -518,7 +556,28 @@ static int level_hold(int measured)
         level_held = true;
         level_below = false;
         level_kept = -1;
+        level_full = false;
+        if (measured >= 100)
+            level_charged = true;
         return measured;
+    }
+    if (level_charged)
+    {
+        level_charged = false;
+        level_full = true;
+        level_full_since = level_full_last = current_tick;
+        level_full_used = 0;
+        level_below = false;
+    }
+    if (level_full)
+    {
+        int estimate;
+        if (level_full_step(measured, &estimate))
+            /* never up, a larger capacity set meanwhile too */
+            return MIN(estimate, percent_now);
+        /* on from the estimate, as after any unplug */
+        level_full = false;
+        level_below = false;
     }
     if (!level_held)
     {
