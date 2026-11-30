@@ -483,7 +483,8 @@ static int voltage_to_battery_level(int millivolts)
  * low-battery one's. On battery it never rises, and falls a percent each
  * time the measurement has stayed below it for level_step_ticks(): the time
  * the iPod's largest draw takes a percent of the battery, of no less than
- * LEVEL_STEP_MIN_MAH. A load's dips
+ * LEVEL_STEP_MIN_MAH; faster when a real fall outruns that (LEVEL_CATCH_GAP).
+ * A load's dips
  * shorter than that are hidden so, and a real fall, which can't be faster,
  * catches up. Below LEVEL_HONEST % as measured it follows at once, honest
  * before the power-off.
@@ -525,6 +526,11 @@ static bool level_powered;    /* on a power input at the last step */
 static bool level_charged;    /* the charge finished then */
 static int level_at_plug;     /* shown as the input came; 0 before the hold
                                  began, at boot */
+static bool level_win;        /* an interval looked at for a real fall... */
+static long level_win_tick;   /* ...since, */
+static int level_win_from;    /* ...from this measurement, */
+static bool level_win_wide;   /* ...the gap wider than LEVEL_CATCH_GAP in it */
+static bool level_catch;      /* a real fall caught up with */
 static bool level_follow;     /* down with the measurement after an unplug */
 static bool level_full;       /* the full hold after a finished charge */
 static long level_full_since; /* the unplug */
@@ -539,6 +545,18 @@ static long level_full_used;  /* mA x ticks used since the unplug */
    under LEVEL_HONEST % the level follows the measurement. Only the interval:
    the full hold's estimate and the rest read Battery Capacity as it is. */
 #define LEVEL_STEP_MIN_MAH 1500
+/* A real fall faster than the interval allows, as a stock battery's under a
+   heavy use: the measurement more than LEVEL_CATCH_GAP % below the level
+   shown throughout an interval, falling LEVEL_CATCH_FALL % more in it. The
+   level then falls a percent each interval / (2 x gap), no faster than the
+   set capacity at CURRENT_MAX_DRAW, for as long as the measurement goes on
+   falling that fast an interval: behind a fall of a percent a minute the gap
+   settles near 1 %, rather than snapping at the LEVEL_HONEST line. A gap
+   that stays still, as the full hold's deferred relaxation or a load's sag,
+   keeps the interval. (interval x 5 / gap would settle where the drops keep
+   pace with such a fall, 10 % behind it.) */
+#define LEVEL_CATCH_GAP  5 /* % */
+#define LEVEL_CATCH_FALL 2 /* % */
 
 /* a percent of Battery Capacity, LEVEL_STEP_MIN_MAH at least, at
    CURRENT_MAX_DRAW, in ticks; a change of the capacity counts at the next
@@ -547,6 +565,31 @@ static long level_step_ticks(void)
 {
     return (long)MAX(battery_capacity, LEVEL_STEP_MIN_MAH) * 36 * HZ
            / CURRENT_MAX_DRAW;
+}
+
+/* the interval while catching up a real fall, gap % behind */
+static long level_catch_ticks(int gap)
+{
+    const long fastest = (long)battery_capacity * 36 * HZ / CURRENT_MAX_DRAW;
+    return MAX(fastest, level_step_ticks() / (2 * gap));
+}
+
+/* whether the level shown, gap % above the measurement, catches up: an
+   interval at a time, the fall in it deciding for the next */
+static bool level_catching(int measured, int gap)
+{
+    if (gap <= LEVEL_CATCH_GAP)
+        level_win_wide = false;
+    if (level_win && current_tick - level_win_tick < level_step_ticks())
+        return level_catch;
+    if (level_win)
+        level_catch = measured <= level_win_from - LEVEL_CATCH_FALL
+                      && (level_catch || level_win_wide);
+    level_win = true;
+    level_win_tick = current_tick;
+    level_win_from = measured;
+    level_win_wide = gap > LEVEL_CATCH_GAP;
+    return level_catch;
 }
 
 /* the slow filter's level */
@@ -591,6 +634,7 @@ static int level_hold(int measured)
             level_at_plug = level_held ? percent_now : 0;
         level_held = level_powered = true;
         level_below = level_follow = level_full = false;
+        level_win = level_catch = false;
         level_kept = level_check = -1;
         /* finished: 100 % only when it no longer charges, the charge table
            stopping at 99; still through a top-off after it, but a fall on
@@ -665,6 +709,7 @@ static int level_hold(int measured)
     }
 
     int shown = percent_now;
+    const bool catching = level_catching(measured, shown - measured);
     if (measured >= shown)
         level_below = false;
     else if (measured < LEVEL_HONEST)
@@ -677,7 +722,9 @@ static int level_hold(int measured)
         level_below = true;
         level_below_tick = current_tick;
     }
-    else if (current_tick - level_below_tick >= level_step_ticks())
+    else if (current_tick - level_below_tick
+             >= (catching ? level_catch_ticks(shown - measured)
+                          : level_step_ticks()))
     {
         shown--;
         level_below_tick = current_tick;
