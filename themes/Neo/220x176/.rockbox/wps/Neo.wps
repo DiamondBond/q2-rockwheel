@@ -378,8 +378,8 @@
 %xl(normal,Pitch Normal.bmp,0,12)
 %Vl(speed,6,154,208,14,4)%Vf(524D4A)
 %ac%kv
-%Vl(speed,30,142,160,15,-)
-%kb(0,0,160,11,Volume Fill.bmp,backdrop,W,mark,normal)
+%Vl(speed,27,142,163,15,-)
+%kb(3,0,160,11,Volume Fill.bmp,backdrop,W,mark,normal)
 %Vl(speed,12,144,13,9,-)
 %xd(slower)
 %Vl(speed,196,143,12,10,-)

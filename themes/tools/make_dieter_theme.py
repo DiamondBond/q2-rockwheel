@@ -943,10 +943,11 @@ def pitch_picture(p, shape, height):
 def pitch_places():
     """the tortoise's and the hare's top left in the knob's viewport, the
     cover's place: their middles on the scale's ends' lines, 135 and 45
-    degrees, 8 px (on the photo 6) past the ticks"""
+    degrees, 16 px (on the photo 14) past the ticks, clear of the dot a
+    podcast's Normal, its first speed, has past the tortoise's end"""
     kg = knob_geometry()
     c = L["COVER"] / 2
-    d = (kg["TICK_OUT"] + (8 if L is VIDEO else 6)) / math.sqrt(2)
+    d = (kg["TICK_OUT"] + (16 if L is VIDEO else 14)) / math.sqrt(2)
     out = []
     for shape, height, sign in ((pitch_glyphs.TORTOISE, PITCH_HEIGHTS[0], -1),
                                 (pitch_glyphs.HARE, PITCH_HEIGHTS[1], 1)):

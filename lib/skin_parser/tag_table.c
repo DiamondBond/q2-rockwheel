@@ -220,7 +220,8 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_TRACK_PITCH,           "kp", "", SKIN_REFRESH_DYNAMIC),
     /* Now Playing's speed view, drawn as the volume's: the value the wheel
        has it at, "Normal", "85%" or "1.5×"; a bar of it, Normal's place
-       marked by the image of its option "mark" under it; Dieter's knob
+       marked by the image of its option "mark" under it, its rows outside
+       the bar's cleared to the backdrop before it is drawn; Dieter's knob
        turned to it, a dot at Normal (the firmware's, as %nK), and the two
        images labelled, slower and faster, at its scale's ends */
     TAG(SKIN_TOKEN_SPEED_VIEW_VALUE,      "kv", "", SKIN_REFRESH_DYNAMIC),

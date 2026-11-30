@@ -1521,9 +1521,11 @@ static int volume_share(void)
 /* The speed view's bar's mark (%kb's "mark"): its picture at Normal's place
    on the bar from x, its middle there, at its own y under the bar's top; in
    a theme with a tone a grey one in the colour its text takes there, as a
-   slider's (draw_progressbar()) */
+   slider's (draw_progressbar()). Its rows outside the bar's, which nothing
+   else may draw again, are cleared first: blended over itself at each
+   update, a mark of alpha went to its full ink */
 static void draw_speed_view_mark(struct gui_wps *gwps, const struct progressbar *pb,
-                                 int x, int y, int width)
+                                 int x, int y, int width, int height)
 {
     struct gui_img *img = SKINOFFSETTOPTR(get_skin_buffer(gwps->data), pb->mark);
     int at, normal, last;
@@ -1533,6 +1535,12 @@ static void draw_speed_view_mark(struct gui_wps *gwps, const struct progressbar 
     img->bm.data = core_get_data(img->buflib_handle);
     const int mx = x + skin_bar_place(width, normal, last) - img->bm.width / 2;
     const int my = y + img->y;
+    const int w = img->bm.width, h = img->bm.height;
+    if (my < y)
+        screen_clear_area(display, mx, my, w, MIN(y, my + h) - my);
+    if (my + h > y + height)
+        screen_clear_area(display, mx, MAX(my, y + height), w,
+                          my + h - MAX(my, y + height));
 #if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR) && LCD_DEPTH >= 16 \
     && !defined(DISABLE_ALPHA_BITMAP)
     if (img->bm.alpha_offset > 0 && img->bm.format != FORMAT_MONO
@@ -2034,7 +2042,7 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
 
 #ifdef HAVE_PITCHCONTROL
     if (pb->type == SKIN_TOKEN_SPEED_VIEW_BAR && (flags & HORIZONTAL))
-        draw_speed_view_mark(gwps, pb, x, y, width);
+        draw_speed_view_mark(gwps, pb, x, y, width, height);
 #endif
 
     if (track_bar && pb->times_y >= 0 && id3)

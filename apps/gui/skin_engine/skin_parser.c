@@ -1100,8 +1100,11 @@ static int parse_progressbar_tag(struct skin_element* element,
     char *touchregion_label = NULL;
 #endif
 
+    /* a bare %kb is a bar too, a default one, as %pb's: its token has no
+       text form to fall back on */
     if (element->params_count == 0 &&
-        element->tag->type != SKIN_TOKEN_PROGRESSBAR)
+        element->tag->type != SKIN_TOKEN_PROGRESSBAR &&
+        element->tag->type != SKIN_TOKEN_SPEED_VIEW_BAR)
         return 0; /* nothing to do */
     pb = skin_buffer_alloc(sizeof(*pb));
 

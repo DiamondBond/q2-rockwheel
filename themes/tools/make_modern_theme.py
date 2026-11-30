@@ -645,7 +645,7 @@ WPS = """\
 %xl(normal,Pitch Normal.bmp,0,{mark_y})
 %Vl(speed,{value_x},{times_y},{value_w},14,5)%Vf(SMALL)
 %ac%kv
-%Vl(speed,{margin},{bar_y},{bar_w},{speed_bar_h},-)
+%Vl(speed,{speed_bar_x},{bar_y},{speed_bar_w},{speed_bar_h},-)
 %kb({speed_bar},mark,normal)
 %Vl(speed,{margin},{pitch_y},{slower_w},{slower_h},-)
 %xd(slower)
@@ -991,6 +991,9 @@ def wps():
     slower, faster, mark = (bmp_size(os.path.join(OUT, "Modern", "Pitch %s.bmp" % n))
                             for n in ("Slower", "Faster", "Normal"))
     speed_bar_h = bar_h + 1 + mark[1]
+    # the viewport wider at the left by the mark's half, which a podcast's
+    # Normal, its first speed, has at the bar's start
+    mark_room = (mark[0] + 1) // 2
     return fill(WPS, fonts=fonts(WPS_FONTS), w=W, cover=COVER, clock_w=CLOCK_W,
                 np_vps=np_vps, np_show=np_show,
                 title_x=TITLE_X, title_w=TITLE_W, time_w=TIME_W, volume_x=VOLUME_X,
@@ -1017,7 +1020,8 @@ def wps():
                 stars_n=stars[2], stars_x=(W - stars[0]) // 2, stars_w=stars[0],
                 stars_h=stars[1], rating_y=reflection_foot,
                 mark_y=bar_h + 1, speed_bar_h=speed_bar_h, bar_w=bar_w,
-                speed_bar="0,0,%d,%d,Bar Fill.bmp,backdrop,K" % (bar_w, bar_h),
+                speed_bar="%d,0,%d,%d,Bar Fill.bmp,backdrop,K" % (mark_room, bar_w, bar_h),
+                speed_bar_x=M - mark_room, speed_bar_w=bar_w + mark_room,
                 pitch_y=BAR_Y + speed_bar_h, slower_w=slower[0], slower_h=slower[1],
                 faster_x=W - M - faster[0], faster_w=faster[0], faster_h=faster[1],
                 value_x=M + slower[0] + 4,

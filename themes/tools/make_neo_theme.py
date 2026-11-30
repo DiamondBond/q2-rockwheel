@@ -663,7 +663,7 @@ WPS = """\
 %xl(normal,Pitch Normal.bmp,0,{mark_y})
 %Vl(speed,{margin},{times_y},{grid},{time_rows},4)%Vf(NEUTRAL)
 %ac%kv
-%Vl(speed,{volume_x},{bar_y},{volume_w},{speed_bar_h},-)
+%Vl(speed,{speed_bar_x},{bar_y},{speed_bar_w},{speed_bar_h},-)
 %kb({speed_bar},mark,normal)
 %Vl(speed,{slower_x},{slower_y},{slower_w},{slower_h},-)
 %xd(slower)
@@ -1033,7 +1033,12 @@ def wps():
                 lyrics_h=BAR_Y - 5 - LYRICS_Y,
                 mark_y=bar_h + 1, speed_bar_h=bar_h + 1 + mark[1], volume_x=volume_x,
                 volume_w=volume_w,
-                speed_bar="0,0,%d,%d,Volume Fill.bmp,backdrop,W" % (volume_w, bar_h),
+                # the bar's viewport wider at the left by the mark's half, which
+                # a podcast's Normal, its first speed, has at the bar's start
+                speed_bar="%d,0,%d,%d,Volume Fill.bmp,backdrop,W" % (
+                    (mark[0] + 1) // 2, volume_w, bar_h),
+                speed_bar_x=volume_x - (mark[0] + 1) // 2,
+                speed_bar_w=volume_w + (mark[0] + 1) // 2,
                 slower_x=volume_x - 6 - (slower[0] - 1), slower_w=slower[0],
                 slower_h=slower[1], slower_y=BAR_Y + 1 + 10 - slower[1],
                 faster_x=volume_x + volume_w + 6, faster_w=faster[0],

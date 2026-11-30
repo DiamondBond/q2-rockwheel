@@ -261,8 +261,8 @@
 %xl(normal,Pitch Normal.bmp,0,12)
 %Vl(speed,24,152,173,14,5)%Vf(B4B6BD)
 %ac%kv
-%Vl(speed,7,140,206,15,-)
-%kb(0,0,206,11,Bar Fill.bmp,backdrop,K,mark,normal)
+%Vl(speed,4,140,209,15,-)
+%kb(3,0,206,11,Bar Fill.bmp,backdrop,K,mark,normal)
 %Vl(speed,7,155,13,9,-)
 %xd(slower)
 %Vl(speed,201,155,12,10,-)

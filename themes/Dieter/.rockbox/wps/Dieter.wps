@@ -360,8 +360,8 @@
 # at, a dot at Normal past its ticks, and a tortoise for slower and a hare for
 # faster at its scale's ends (%kK, the firmware's, as %nK), the window the
 # song's progress as ever; under it, in the times' place, the value (%kv)
-%xl(slower,Pitch Slower.bmp,21,112)
-%xl(faster,Pitch Faster.bmp,111,112)
+%xl(slower,Pitch Slower.bmp,15,118)
+%xl(faster,Pitch Faster.bmp,116,117)
 %Vl(speed,16,33,144,144,-)%Vf(211C18)
 %kK(slower,faster)
 %Vl(speed,16,215,288,14,4)%Vf(211C18)

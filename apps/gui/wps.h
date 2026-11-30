@@ -36,7 +36,8 @@ enum wps_display_mode
     WPS_MODE_LYRICS,     /* the wheel scrolls the lyrics */
     WPS_MODE_RATING,     /* the wheel sets the rating */
     WPS_MODE_SPEED,      /* the wheel sets a podcast's or an audiobook's speed,
-                            or music's Pitch, opened from the menu */
+                            or music's Pitch, opened from the menu or, with
+                            Pitch in Now Playing, by Select */
     WPS_MODE_COUNT
 };
 
