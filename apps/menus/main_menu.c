@@ -778,6 +778,8 @@ MAKE_MENU(settings_sound, ID2P(LANG_SOUND_SETTINGS), NULL, Icon_NOICON,
 /* music's Pitch: its values in a list, the one chosen with Select heard at
    once; Now Playing's menu has it too, in a view of its own (wps.c) */
 MENUITEM_SETTING(music_pitch_item, &global_settings.music_pitch, NULL);
+/* and with it On its view in Now Playing's Select cycle too */
+MENUITEM_SETTING(music_pitch_view_item, &global_settings.music_pitch_view, NULL);
 #endif
 
 /* the speeds of podcasts and audiobooks not here: Now Playing's speed view
@@ -787,7 +789,7 @@ MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
           &crossfade,
 #endif
 #ifdef HAVE_PITCHCONTROL
-          &music_pitch_item,
+          &music_pitch_item, &music_pitch_view_item,
 #endif
           &resume_rewind,
 #ifdef HAVE_HEADPHONE_DETECTION

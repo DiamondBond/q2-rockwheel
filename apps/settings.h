@@ -1252,6 +1252,13 @@ struct user_settings
        half stars; off at first, by whole ones. Either way a half from the
        Mac is shown as it is (wps.c display_mode_turn()) */
     bool half_stars;
+#ifdef HAVE_PITCHCONTROL
+    /* Settings > Playback > Pitch in Now Playing: music's Pitch a view of
+       Now Playing's cycle by Select too, after the scrubber, as a podcast's
+       or an audiobook's speed is (wps.c); Off at first, its view then only
+       from Now Playing's menu */
+    bool music_pitch_view;
+#endif
 };
 
 /* the times the hint of where Sort By is shows at most (sort_by_hints) */

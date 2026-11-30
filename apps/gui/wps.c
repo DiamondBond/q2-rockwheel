@@ -588,8 +588,9 @@ static bool scrub_pending = false;
    again from where it is at each change. */
 static int speed_choice = -1;
 static int speed_choice_kind;
-/* Music's Pitch in the same view, opened from Now Playing's menu: the value
-   the wheel moved it to, -1 until it does, the view showing the setting then.
+/* Music's Pitch in the same view, opened from Now Playing's menu, or with
+   Pitch in Now Playing in the Select cycle: the value the wheel moved it to,
+   -1 until it does, the view showing the setting then.
    Heard once the wheel has been still for PITCH_HEARD_DELAY, as each change
    has the track decoded again from where it is; saved as the view is left.
    pitch_view_asked: the menu's row chosen, the view to open as the menu
@@ -798,9 +799,12 @@ static bool display_mode_available(enum wps_display_mode mode)
         }
         case WPS_MODE_SPEED:
 #ifdef HAVE_PITCHCONTROL
-            /* a podcast's or an audiobook's, in a skin with a place for it */
-            return track_kind(id3) && dsp_timestretch_available()
-                   && speed_viewport();
+            /* a podcast's or an audiobook's speed, and with Pitch in Now
+               Playing music's Pitch, in a skin with a place for it */
+            if (!id3 || !speed_viewport())
+                return false;
+            return track_kind(id3) ? dsp_timestretch_available()
+                                   : global_settings.music_pitch_view;
 #else
             return false;
 #endif
@@ -843,7 +847,8 @@ static void set_display_mode(enum wps_display_mode mode)
 }
 
 /* in the stock iPod's order: the scrubber, the rating, the large cover, the
-   lyrics; a podcast's or an audiobook's speeds after the scrubber */
+   lyrics; a podcast's or an audiobook's speeds after the scrubber, and with
+   Pitch in Now Playing a song's Pitch */
 static void next_display_mode(void)
 {
     static const enum wps_display_mode order[WPS_MODE_COUNT] = {
@@ -1549,9 +1554,11 @@ long gui_wps_show(void)
                     set_display_mode(WPS_MODE_VOLUME);
 #ifdef HAVE_PITCHCONTROL
                 /* Pitch's view, opened from the menu, isn't one of the
-                   track's views Select goes through */
+                   track's views Select goes through, but with Pitch in
+                   Now Playing */
                 else if (state->display_mode == WPS_MODE_SPEED
-                         && !track_kind(state->id3))
+                         && !track_kind(state->id3)
+                         && !global_settings.music_pitch_view)
                     set_display_mode(WPS_MODE_VOLUME);
 #endif
                 else

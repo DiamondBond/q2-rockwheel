@@ -3221,6 +3221,10 @@ const struct settings_list settings[] = {
                 LANG_MUSIC_PITCH, 100, "music pitch", UNIT_PERCENT,
                 MUSIC_PITCH_MIN, MUSIC_PITCH_MAX, 1, formatter_music_pitch,
                 getlang_music_pitch, music_pitch_changed),
+    /* Settings > Playback > Pitch in Now Playing: Pitch's view in Now
+       Playing's Select cycle, after the scrubber (wps.c) */
+    OFFON_SETTING(0, music_pitch_view, LANG_MUSIC_PITCH_VIEW, false,
+                  "pitch in now playing", NULL),
 #endif
    CUSTOM_SETTING(0, root_menu_customized,
                   LANG_ROCKBOX_TITLE, /* lang string here is never actually used */

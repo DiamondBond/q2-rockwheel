@@ -168,6 +168,7 @@ static const struct {
 #endif
 #ifdef HAVE_PITCHCONTROL
     { &global_settings.music_pitch, LANG_HINT_MUSIC_PITCH },
+    { &global_settings.music_pitch_view, LANG_HINT_MUSIC_PITCH_VIEW },
 #endif
 #ifdef HAVE_TAGCACHE
     { &global_settings.album_artists, LANG_HINT_ARTISTS_IN_ALBUMS },
