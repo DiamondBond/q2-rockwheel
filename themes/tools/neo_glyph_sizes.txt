@@ -13,6 +13,6 @@ Note_Large 84 84 1
 Note_Pane 84 84 1
 Photos_Pane 56 44 1
 Ratings 76 12 11
-Stars 121 17 6
+Stars 121 17 11
 Bar 292 11 1
 Volume_Bar 256 11 1

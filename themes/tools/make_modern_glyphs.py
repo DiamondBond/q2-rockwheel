@@ -29,7 +29,8 @@ import os
 import sys
 
 from make_theme_glyphs import (HERE, ROOT, bmp, capsule, catalogue_marks, disc, ident,
-                               playing_status, read_png, rgb, smart_gear, table)
+                               playing_status, read_png, rgb, smart_gear, table,
+                               with_halves)
 
 # "Catalogue Marks", Playlists' marks, are drawn by catalogue_marks(), 13 px wide,
 # and the smart playlists' by smart_gear()
@@ -69,7 +70,8 @@ SHUFFLE_SONGS = (
 )
 # the set stars over the five unset ones' outlines, in one bitmap: name -> its
 # ground, the set ones' colour, and whether a first frame of the ground alone
-# is added (the small ones have no frame of none)
+# is added (the small ones have no frame of none). The rating view's get a
+# frame of each half star between the export's (with_halves())
 STARS = {"Ratings": ("Ratings Ground", "SMALL", True),
          "Stars": ("Stars Ground", "ACCENT", False)}
 # Now Playing's bars, track and fill: a capsule 9 px thick in a box as high as
@@ -191,6 +193,8 @@ def main():
         # the stars: each frame's set ones over the ground's
         for name, (ground_name, role, none) in STARS.items():
             g, rows = load(name)
+            if name == "Stars":
+                g, rows = with_halves("modern", g, rows)
             gg, ground = load(ground_name)
             assert (gg["width"], gg["height"]) == (g["width"], g["height"]), name
             h = g["height"]

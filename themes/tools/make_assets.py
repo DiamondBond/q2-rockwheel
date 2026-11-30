@@ -6,8 +6,9 @@ Plain Python, no imaging libraries. Usage:
     python3 themes/tools/make_assets.py
 
 writes into the image folder of each theme:
-  Stars.bmp        rating view, 6 frames (0..5 stars) stacked vertically,
-                   covering the progress bar trough of the backdrop
+  Stars.bmp        rating view, 11 frames (none to 5 stars by halves)
+                   stacked vertically, covering the progress bar trough of
+                   the backdrop
   Scrub Knob.bmp   scrubber slider, 32 bit with alpha, as tall as the bar
   Art Mask.bmp     album art view, hides the backdrop next to the art
 (the note on the menus' panel and Now Playing's placeholder are from
@@ -86,18 +87,27 @@ def diamond(cx, cy, a, b):
 
 
 def make_stars(folder, plain, cy):
-    """Rating view, drawn over plain: the backdrop without the trough"""
+    """Rating view, drawn over plain: the backdrop without the trough. A
+    frame for each rating of the database's 0 to 10: a half star is the left
+    half of a star, nothing at its right, the dots of the unset ones after
+    it (the owner's pick, 2026-11-29)"""
     h, w = len(plain), len(plain[0])
     star_col, dot_col = (74, 74, 74), (140, 140, 140)
     pitch, r_out = 26, 8.5
     first = w / 2 - 2 * pitch
     frames = []
-    for n in range(6):
+    for rating in range(11):
+        n, half = divmod(rating, 2)
         shapes = []
         for i in range(5):
             cx = first + i * pitch
+            whole = star(cx, cy, r_out, r_out * 0.4)
             if i < n:
-                shapes.append((star(cx, cy, r_out, r_out * 0.4), star_col))
+                shapes.append((whole, star_col))
+            elif i == n and half:
+                # its middle on a column's edge: the cut is sharp
+                shapes.append((lambda x, y, s=whole, cx=cx: x < cx and s(x, y),
+                               star_col))
             else:
                 shapes.append((disc(cx, cy, 1.8), dot_col))
         frame = [row[:] for row in plain]

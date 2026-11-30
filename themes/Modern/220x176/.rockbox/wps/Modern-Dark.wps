@@ -223,12 +223,13 @@
 %nL(-,lk)
 %Vl(volume,26,152,140,14,5)%Vf(B4B6BD)
 %al%nv
-# rating: five large stars in the bar's place, under the reflection; the
-# wheel sets them; right to left their mirror, set from the right
-%xl(T,Stars.bmp,0,0,6)
-%xl(t,Stars RTL.bmp,0,0,6)
+# rating: five large stars in the bar's place, under the reflection, a frame
+# for each half star (%rr: none, then by halves); the wheel sets them; right
+# to left their mirror, set from the right
+%xl(T,Stars.bmp,0,0,11)
+%xl(t,Stars RTL.bmp,0,0,11)
 %Vl(rating,39,136,142,22,-)
-%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tb)|%xd(tc)|%xd(tc)|%xd(td)|%xd(td)|%xd(te)|%xd(te)|%xd(tf)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tb)|%xd(Tc)|%xd(Tc)|%xd(Td)|%xd(Td)|%xd(Te)|%xd(Te)|%xd(Tf)|%xd(Tf)>>
+%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tc)|%xd(td)|%xd(te)|%xd(tf)|%xd(tg)|%xd(th)|%xd(ti)|%xd(tj)|%xd(tk)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tc)|%xd(Td)|%xd(Te)|%xd(Tf)|%xd(Tg)|%xd(Th)|%xd(Ti)|%xd(Tj)|%xd(Tk)>>
 # the large cover, and the note in its place
 %Vl(bigart,40,26,140,140,-)
 %Cl(0,0,140,140,c,c)

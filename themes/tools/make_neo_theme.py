@@ -629,8 +629,9 @@ WPS = """\
 %nL(V,lk)
 %Vl(volume,{margin},{times_y},{grid},{time_rows},4)%Vf(NEUTRAL)
 %ac%nv
-# rating: five large stars in the bar's place, the wheel sets them; right to
-# left their mirror, set from the right
+# rating: five large stars in the bar's place, a frame for each half star
+# (%rr: none, then by halves), the wheel sets them; right to left their
+# mirror, set from the right
 %xl(T,Stars.bmp,0,0,{stars_n})
 %xC(T)
 %xl(t,Stars RTL.bmp,0,0,{stars_n})
@@ -950,7 +951,7 @@ def wps():
 
     # the firmware's ART_SPILL round the cover, on the screen
     spill_x, spill_y = max(NP_MARGIN - 12, 0), max(COVER_Y - 12, STATUS + 1)
-    # %rr: none, then by half stars; the rating view has whole stars
+    # %rr: none, then by half stars, in the line and the rating view
     text = fill(WPS, fonts=fonts(WPS_FONTS), images=images(True), vps=vps, margin=NP_MARGIN,
                 np_vps=np_vps, np_show=np_show,
                 text_y=TEXT_Y, w=W, cell=CELL, clock_w=CLOCK_W, np_title_x=NP_TITLE_X,
@@ -977,9 +978,8 @@ def wps():
                 right_x=right_x, right_w=right[0], right_h=right[1],
                 stars_n=stars[2], stars_x=(W - stars[0]) // 2, stars_w=stars[0],
                 stars_h=stars[1], rating_y=BAR_Y - 1,
-                big_stars="%%?Sr<%s|%s>" % tuple(
-                    "%%?rr<%s>" % "|".join([f[0]] + [f[(i + 1) // 2] for i in range(1, 11)])
-                    for f in (t_rtl, t)),
+                big_stars="%%?Sr<%s|%s>" % tuple("%%?rr<%s>" % "|".join(f)
+                                                  for f in (t_rtl, t)),
                 large_x=(BIG - large[0]) // 2, large_y=(BIG - large[1]) // 2)
     return text.replace("%?nN<{show}", show)
 

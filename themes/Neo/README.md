@@ -208,7 +208,9 @@ The export's format:
   `Ratings Ground` or `Stars Ground`. The small stars' outline is drawn in a
   grey (`UNSET` in `LOOKS`) by which the firmware knows it and draws it in
   the colour. The script stops if any other pixel of those pictures comes to
-  that grey on the screen.
+  that grey on the screen. The export's `Stars` are whole; the script adds a
+  frame of each half star between them, the next star's left half and its
+  right half faint over the unset one, as Modern's (`with_halves()`).
 
 Some glyphs are drawn by code instead: Playlists' marks and the smart
 playlists' gear (`catalogue_marks()` and `smart_gear()`), and the bars'

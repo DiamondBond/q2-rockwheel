@@ -614,8 +614,9 @@ WPS = """\
 %nL(-,lk)
 %Vl(volume,{volume_x},{times_y},{volume_w},14,5)%Vf(SMALL)
 %al%nv
-# rating: five large stars in the bar's place, under the reflection; the
-# wheel sets them; right to left their mirror, set from the right
+# rating: five large stars in the bar's place, under the reflection, a frame
+# for each half star (%rr: none, then by halves); the wheel sets them; right
+# to left their mirror, set from the right
 %xl(T,Stars.bmp,0,0,{stars_n})
 %xl(t,Stars RTL.bmp,0,0,{stars_n})
 %Vl(rating,{stars_x},{rating_y},{stars_w},{stars_h},-)
@@ -952,10 +953,8 @@ def wps():
                 stars_n=stars[2], stars_x=(W - stars[0]) // 2, stars_w=stars[0],
                 stars_h=stars[1], rating_y=reflection_foot,
                 speed_y=speed_y, speed_h=H - speed_y,
-                # the rating view has whole stars
-                big_stars="%%?Sr<%s|%s>" % tuple(
-                    "%%?rr<%s>" % "|".join([f[0]] + [f[(i + 1) // 2] for i in range(1, 11)])
-                    for f in (t_rtl, t)),
+                big_stars="%%?Sr<%s|%s>" % tuple("%%?rr<%s>" % "|".join(f)
+                                                  for f in (t_rtl, t)),
                 large_x=(BIG - large[0]) // 2, large_y=(BIG - large[1]) // 2)
 
 

@@ -289,14 +289,15 @@
 %xd(Za)
 %Vl(hints,278,225,26,13,-)
 %xd(Zb)
-# rating: whole stars in place of the progress bar, the wheel sets them;
-# right to left (%Sr) their mirror, make_rtl_stars.py's, set from the right
-%xl(T,Stars.bmp,0,0,6)
+# rating: stars in place of the progress bar, a frame for each half star
+# (%rr: none, then by halves), the wheel sets them; right to left (%Sr)
+# their mirror, make_rtl_stars.py's, set from the right
+%xl(T,Stars.bmp,0,0,11)
 %xC(T)
-%xl(t,Stars RTL.bmp,0,0,6)
+%xl(t,Stars RTL.bmp,0,0,11)
 %xC(t)
 %Vl(rating,58,206,204,24,-)
-%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tb)|%xd(tc)|%xd(tc)|%xd(td)|%xd(td)|%xd(te)|%xd(te)|%xd(tf)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tb)|%xd(Tc)|%xd(Tc)|%xd(Td)|%xd(Td)|%xd(Te)|%xd(Te)|%xd(Tf)|%xd(Tf)>>
+%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tc)|%xd(td)|%xd(te)|%xd(tf)|%xd(tg)|%xd(th)|%xd(ti)|%xd(tj)|%xd(tk)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tc)|%xd(Td)|%xd(Te)|%xd(Tf)|%xd(Tg)|%xd(Th)|%xd(Ti)|%xd(Tj)|%xd(Tk)>>
 # album art view: a second, large album art; the small one above is
 # hidden with the rest of the "info" viewports
 %xl(F,Art Mask.bmp,0,0)

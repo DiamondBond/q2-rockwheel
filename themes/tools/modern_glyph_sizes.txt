@@ -12,7 +12,7 @@ Volume_Left 12 10 1
 Note_Playing 58 58 1
 Note_Large 100 100 1
 Ratings 76 12 11
-Stars 142 22 6
+Stars 142 22 11
 Knob_Small 9 9 1
 Bar 296 11 1
 Thick_Bar 296 9 1
