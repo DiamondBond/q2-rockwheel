@@ -77,8 +77,9 @@ void itunesdb_write_playcounts(void);
    its own: written so again from the iPod's own changes to them */
 #define ITUNESDB_PLAYLIST_HEAD "#EXTM3U\n"
 #define ITUNESDB_PLAYLIST_MARK "# From the iPod's library, written again after each sync"
-/* and after them, the column it's sorted by on the Mac, as iTunesDB numbers
-   them, if not its own order */
+/* and after them, the column the Mac shows it by, as iTunesDB numbers them,
+   if not its own order: the songs stay in iTunesDB's order, the column
+   places those a live smart one gains on the iPod (lp_merge()) */
 #define ITUNESDB_PLAYLIST_SORT "# Sorted by "
 #define ITUNESDB_SORT_MANUAL   1
 #define ITUNESDB_SORT_TITLE    3

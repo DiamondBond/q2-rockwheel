@@ -26,8 +26,10 @@
 /* The playlists of the library, those the import writes, as Songs is: an
    index of each one's songs, by their entries in the database, made at
    Updating Library, their titles from memory as the list opens, no line of
-   the file read as it scrolls. In the order the Mac shows them in, as a
-   stock iPod has them, the file written in it too, which plays in it. */
+   the file read as it scrolls. In iTunesDB's order, as the program that
+   synced them wrote it, whatever column the Mac shows them by: that column
+   only places the songs a live smart one gains on the iPod (lp_merge()).
+   The file, which plays, is in the same order. */
 
 #define LP_NO_LINE 0xffffffffu
 /* songs in one, as many as the Songs of a full iPod */
@@ -50,7 +52,7 @@ struct lp_song {
 struct lp_state {
     uint32_t lines; /* of songs in its file */
     uint32_t unmatched; /* of those, the database hasn't: kept but not shown */
-    uint32_t sort;  /* the column it's shown by, as ITUNESDB_SORT_* */
+    uint32_t sort;  /* the column the Mac shows it by, as ITUNESDB_SORT_* */
     bool pending;   /* its file is still to be written from its index: other
                        songs, or in another order */
     /* What its header shows, made as its index is written (lp_index_write()):
@@ -73,14 +75,23 @@ int lp_index_read(const char *file, struct lp_song *songs, int max,
    header shows: from the database in memory, a few covers looked up there */
 bool lp_index_write(const char *file, const struct lp_song *songs, int count,
                     struct lp_state *state);
-/* from its file, the songs of its lines that the database has, its lines
-   and the column it's sorted by, in a buffer of so many bytes for reading
-   it; -1 if it can't be read, or the database isn't in memory to find them
-   in */
+/* from its file, the songs of its lines that the database has, in its
+   order, its lines and the column its head names, in a buffer of so many
+   bytes for reading it; -1 if it can't be read, or the database isn't in
+   memory to find them in */
 int lp_index_build(const char *file, struct lp_song *songs, int max,
                    char *buf, size_t size, struct lp_state *state);
-/* in the order of that column, the songs alike as they were */
-void lp_sort(struct lp_song *songs, int count, uint32_t sort);
+/* whether lp_merge() places songs by that column: title, album, artist,
+   genre or composer */
+bool lp_column_orders(uint32_t sort);
+/* The songs after the first kept, which have no line in the file yet, among
+   those kept, which stay in their order. By a column lp_column_orders()
+   takes, as into a list in its order: the added ones sorted by it, each
+   placed before the first kept one still to come that the column puts
+   after it, so after those it's alike with. By another column, left after
+   them all as they are. Through spare, of count - kept words. */
+void lp_merge(struct lp_song *songs, int kept, int count, uint32_t sort,
+              uint32_t *spare);
 /* whether its file has these songs, in this order, and no others but those
    the database hasn't */
 bool lp_in_file_order(const struct lp_song *songs, int count,
@@ -116,8 +127,8 @@ int lp_insert_playlist(const char *file, int position, bool queue,
                        bool progress);
 
 /* each of the library's playlists without an index of the database as it is,
-   one made, and its file in the order shown: before the menu, on Updating
-   Library, for as long as go_on says */
+   one made from its file: before the menu, on Updating Library, for as long
+   as go_on says */
 void lp_index_all(bool (*go_on)(void));
 /* At boot, before anything reads or moves them: the playlists in the
    catalogue's folder as a cut left them (fw_recover()), only if a reading of

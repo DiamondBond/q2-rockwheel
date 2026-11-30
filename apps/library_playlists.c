@@ -813,9 +813,12 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
     return count;
 }
 
-/* What each column is sorted by, as on the Mac: a column's tag, then those
-   that order songs alike in it. The strings by their places in the
-   database's files, which go as the alphabet. */
+/* What each column orders songs by, as on the Mac: a column's tag, then
+   those that order songs alike in it. The strings by their places in the
+   database's files, which go as the alphabet. Only for the songs a live
+   smart playlist gains (lp_merge()): a playlist is shown in iTunesDB's
+   order, which Finder writes in the column's order, as the Mac's own
+   collation has it, where these keys may part from it. */
 #define END 0xff
 /* an album's artist after its title, as two of one title are each a whole */
 static const unsigned char by_artist[] = {
@@ -843,37 +846,73 @@ static inline long song_key(const int32_t *px, uint32_t idx, int tag)
     return TAGCACHE_IS_NUMERIC(tag) || TAGCACHE_IS_SORTED(tag) ? px[tag] : 0;
 }
 
-static int cmp_song(const void *a, const void *b)
-{
-    const struct lp_song *x = a, *y = b;
-    /* each one's entry looked up once, not at each tag */
-    const int32_t *px = tagcache_sort_keys(x->idx);
-    const int32_t *py = tagcache_sort_keys(y->idx);
-    for (const unsigned char *t = sort_tags; *t != END; t++)
-    {
-        const long kx = song_key(px, x->idx, *t);
-        const long ky = song_key(py, y->idx, *t);
-        if (kx != ky)
-            return kx < ky ? -1 : 1;
-    }
-    /* those alike as the file had them, any new after */
-    if (x->line != y->line)
-        return x->line < y->line ? -1 : 1;
-    return (x->idx > y->idx) - (x->idx < y->idx);
-}
-
-void lp_sort(struct lp_song *songs, int count, uint32_t sort)
+static const unsigned char *column_tags(uint32_t sort)
 {
     switch (sort)
     {
-        case ITUNESDB_SORT_ARTIST:   sort_tags = by_artist; break;
-        case ITUNESDB_SORT_ALBUM:    sort_tags = by_album; break;
-        case ITUNESDB_SORT_TITLE:    sort_tags = by_title; break;
-        case ITUNESDB_SORT_GENRE:    sort_tags = by_genre; break;
-        case ITUNESDB_SORT_COMPOSER: sort_tags = by_composer; break;
-        default:                     return; /* as the file has them */
+        case ITUNESDB_SORT_ARTIST:   return by_artist;
+        case ITUNESDB_SORT_ALBUM:    return by_album;
+        case ITUNESDB_SORT_TITLE:    return by_title;
+        case ITUNESDB_SORT_GENRE:    return by_genre;
+        case ITUNESDB_SORT_COMPOSER: return by_composer;
+        default:                     return NULL;
     }
-    qsort(songs, count, sizeof(*songs), cmp_song);
+}
+
+bool lp_column_orders(uint32_t sort)
+{
+    return column_tags(sort) != NULL;
+}
+
+/* two entries by sort_tags alone */
+static int cmp_keys(uint32_t x, uint32_t y)
+{
+    /* each one's entry looked up once, not at each tag */
+    const int32_t *px = tagcache_sort_keys(x);
+    const int32_t *py = tagcache_sort_keys(y);
+    for (const unsigned char *t = sort_tags; *t != END; t++)
+    {
+        const long kx = song_key(px, x, *t);
+        const long ky = song_key(py, y, *t);
+        if (kx != ky)
+            return kx < ky ? -1 : 1;
+    }
+    return 0;
+}
+
+/* the songs added, among themselves: those alike by their entries, the
+   same order each time */
+static int cmp_added(const void *a, const void *b)
+{
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    const int c = cmp_keys(x, y);
+    return c ? c : (x > y) - (x < y);
+}
+
+void lp_merge(struct lp_song *songs, int kept, int count, uint32_t sort,
+              uint32_t *spare)
+{
+    const int added = count - kept;
+    sort_tags = column_tags(sort);
+    if (!sort_tags || added <= 0)
+        return;
+    for (int j = 0; j < added; j++)
+        spare[j] = songs[kept + j].idx;
+    qsort(spare, added, sizeof(*spare), cmp_added);
+    /* the kept ones moved up past room for the added, then merged down
+       from there: none is written over before it's read */
+    memmove(songs + added, songs, kept * sizeof(*songs));
+    const struct lp_song *next = songs + added, *end = songs + count;
+    struct lp_song *out = songs;
+    for (int j = 0; j < added; j++)
+    {
+        while (next < end && cmp_keys(next->idx, spare[j]) <= 0)
+            *out++ = *next++;
+        out->idx = spare[j];
+        out->line = LP_NO_LINE;
+        out++;
+    }
+    /* the kept ones after the last added are where they go already */
 }
 
 /* a line into the block written, which goes to the disk as it fills */
@@ -1347,17 +1386,18 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
     return fw_close(&w, ok);
 }
 
-/* A playlist's index from its file, in the order it's shown by, and its file
-   in that order too if rewrite, else to be written yet */
+/* A playlist's index from its file, in the file's order: the import's is
+   iTunesDB's */
 static int index_make(const char *file, struct lp_song *songs, int max,
-                      char *buf, size_t size, bool rewrite)
+                      char *buf, size_t size)
 {
     struct lp_state state;
     int n = lp_index_build(file, songs, max, buf, size, &state);
     if (n < 0)
         return n;
-    /* one made on the iPod in its own order, whatever its head says, as it
-       was copied from one of the import's; without the songs gone */
+    /* one made on the iPod of no column, whatever its head says, as it was
+       copied from one of the import's: no letters, songs added at its end
+       (lp_index_appended()); without the songs gone */
     if (!itunesdb_own_playlist(file))
     {
         /* not under the music playing straight from it, which keeps its
@@ -1370,13 +1410,7 @@ static int index_make(const char *file, struct lp_song *songs, int max,
                 return n;
         }
         state.sort = ITUNESDB_SORT_MANUAL;
-        rewrite = false;
     }
-    lp_sort(songs, n, state.sort);
-    /* through the block it was read with, free again */
-    if (rewrite && !lp_in_file_order(songs, n, &state)
-        && !playing_from(file))
-        lp_write_file(file, songs, n, &state, buf, size);
     lp_index_write(file, songs, n, &state);
     return n;
 }
@@ -2238,7 +2272,7 @@ static int index_folder(char *path, size_t len, int depth, bool mine)
             int n = lp_index_read(path, NULL, 0, &state);
             if (n < 0 || index_has_gone(path))
             {
-                index_make(path, all.songs, all.max, all.buf, all.size, true);
+                index_make(path, all.songs, all.max, all.buf, all.size);
                 n = lp_index_read(path, NULL, 0, &state);
             }
             else if (all.covers)
@@ -2547,7 +2581,7 @@ void lp_index_all(bool (*go_on)(void))
         int n = lp_index_read(OTG_FILE, NULL, 0, &state);
         if (n < 0 || index_has_gone(OTG_FILE))
         {
-            index_make(OTG_FILE, all.songs, all.max, all.buf, all.size, false);
+            index_make(OTG_FILE, all.songs, all.max, all.buf, all.size);
             n = lp_index_read(OTG_FILE, NULL, 0, &state);
         }
         else if (covers)
@@ -2573,7 +2607,7 @@ void lp_index_all(bool (*go_on)(void))
         if (headers_unknown == unknown_before)
             remove(LP_COVERS_TODO);
         remove_gone();
-        /* as the pass left it, files it wrote again in their order too */
+        /* as the pass left it, files it wrote again too */
         mark_now(&now, path);
         whole_file_write(LP_MARK, &now, sizeof(now));
         pass_write();
@@ -2652,11 +2686,10 @@ static bool lp_load(void)
     int n = lp_index_read(lp.file, lp.songs, max, &lp.state);
     if (n < 0)
     {
-        /* none yet, as after Rockbox's own update of the database: made now,
-           its file written as it plays */
+        /* none yet, as after Rockbox's own update of the database: made now */
         splash(0, ID2P(LANG_WAIT));
         lp.waited = true;
-        n = index_make(lp.file, lp.songs, max, lp.pool, pool_size, false);
+        n = index_make(lp.file, lp.songs, max, lp.pool, pool_size);
         if (n < 0)
             return false;
         n = lp_index_read(lp.file, lp.songs, max, &lp.state);
@@ -2947,8 +2980,11 @@ static const char *lp_name(int row, void *data, char *buf, size_t size)
     return lp.pool + lp.names[song_of(row)];
 }
 
-/* Quick Scroll's letter of a song's row, in a playlist sorted by a column:
-   of the place of its name for the column's tag, as its songs go by them */
+/* Quick Scroll's letter of a song's row, in a playlist the Mac shows by a
+   column: of the place of its name for the column's tag. Its songs go in
+   iTunesDB's order, which Finder writes in the column's: in another
+   program's, a letter's songs may not be together, and a step by the
+   letters goes by its runs (list.c initial_step()). */
 static const char *lp_initial(int row, void *data, char *buf, size_t size)
 {
     (void)data;

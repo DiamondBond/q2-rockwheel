@@ -1842,12 +1842,18 @@ static void playlist_dir(char *buf, size_t size)
    has no path where a playlist's has one. */
 
 /* What the list has, which the lists go by: 2, the smart ones' lines, and
-   Music's folders apart from the user's of the same name (1.4.1). A list of
-   an older version, or of none as 1.4.0 and before wrote it, has the
-   playlists made again at each boot without a sync until one of this version
-   is written (itunesdb_playlists_due()). The version's line is too short for
-   a playlist's, and 1.4.0's readers pass over it. */
-#define PLAYLISTS_VERSION 2
+   Music's folders apart from the user's of the same name (1.4.1); 3, files
+   in iTunesDB's order (2.2.0). A list of an older version, or of none as
+   1.4.0 and before wrote it, has the playlists made again at each boot
+   without a sync until one of this version is written
+   (itunesdb_playlists_due()). The version's line is too short for a
+   playlist's, and 1.4.0's readers pass over it. */
+#define PLAYLISTS_VERSION 3
+/* A list before 3 is of files an older firmware wrote again in their
+   column's order as lp_column_orders() takes it, over iTunesDB's: the same
+   lines, as large, which the list can't tell from those it wrote. Those
+   written again from iTunesDB, once. */
+#define PLAYLISTS_STORED_ORDER 3
 /* The size and time of the iTunesDB whose playlists the boot's pass
    (itunesdb_import_playlists()) couldn't read, or whose songs found no memory
    at any of its tries: not tried again over it, as it would fail the same
@@ -1891,6 +1897,7 @@ static struct {
     /* a record of the playlists in iTunesDB couldn't be read, as of one cut
        short by a sync left off: the playlists after it would have looked gone */
     bool read_failed;
+    uint32_t version;           /* of the old list, 0 for none */
     /* one of iTunesDB's couldn't be written, as with the disk full: its old
        one may be any of those not written again, under its old name or in its
        old folder, so none of them goes this time (remove_old_playlists()). The
@@ -1972,8 +1979,13 @@ static enum old_list load_old_playlists(int playlists)
     {
         char *file = line;
         /* none of one too long, nor the version's */
-        if (line[0] == '\0' || !strncmp(line, "version ", 8))
+        if (line[0] == '\0')
             continue;
+        if (!strncmp(line, "version ", 8))
+        {
+            pls.version = strtoul(line + 8, NULL, 10);
+            continue;
+        }
         if (!strncmp(line, "smart /", 7))
         {
             /* the mark of the playlist on the line before */
@@ -2453,9 +2465,9 @@ static void playlist_head(struct fw *w, uint32_t sort, uint64_t *hash,
 
 /* the lines of a playlist's items from child on, to its end at end, into w
    if there is one, and their hash and size; the videos are left out. How many
-   are written, and how many videos there were. Its order as Finder shows it,
-   if not its own, on a line of the head. Without w, their tracks are kept
-   (items_kept) if there's room. */
+   are written, and how many videos there were. The column the Mac shows it
+   by, if not its own order, on a line of the head. Without w, their tracks
+   are kept (items_kept) if there's room. */
 static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
                           struct fw *w, uint64_t *hash, uint32_t *size,
                           int *videos)
@@ -2854,7 +2866,8 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
     uint32_t header_len = le32(p + 4);
     int mhods = le32(p + 12);
     int items = le32(p + 16);
-    /* the column it's sorted by on the Mac, which a stock iPod shows it by */
+    /* the column the Mac shows it by, which places the songs a live smart
+       one gains on the iPod: its songs go in iTunesDB's order */
     const uint32_t sort = whole ? le32(p + 0x2c) : ITUNESDB_SORT_MANUAL;
     bool hidden = le32(p + 20) != 0;   /* the library itself */
     bool podcasts = (p[42] | p[43] << 8) != 0;
@@ -2913,7 +2926,10 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
         return;
     struct old_playlist *o = find_old_playlist(file);
     bool same = false;
-    if (o && o->hash == hash && o->size == size)
+    /* not by a column an older firmware wrote it again in
+       (PLAYLISTS_STORED_ORDER) */
+    if (o && o->hash == hash && o->size == size
+        && (pls.version >= PLAYLISTS_STORED_ORDER || !lp_column_orders(sort)))
     {
         int fd = open(file, O_RDONLY);
         if (fd >= 0)

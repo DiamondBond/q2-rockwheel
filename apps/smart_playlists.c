@@ -42,10 +42,11 @@
    stars on the iPod is in "5 Stars" at once, one played in "Recently Played",
    songs copied outside Finder's folder too. Their rules are read at the import,
    and their songs worked out from the database as it is: those still in them
-   where they were, those new at the end, into their indexes, which their
-   screens show; their files are written from those after a sync, or as one
-   starts to play. A playlist with a rule of another kind, as of names or the
-   date added, stays as Finder wrote it. */
+   where they were, those new placed among them by the column the Mac shows
+   it by, or at the end by another (lp_merge()), into their indexes, which
+   their screens show; their files are written from those after a sync, or
+   as one starts to play. A playlist with a rule of another kind, as of
+   names or the date added, stays as Finder wrote it. */
 
 #define SMART_FILE    ROCKBOX_DIR "/itunesdb_smart.dat"
 #define SMART_MAGIC   0x534d5254 /* "SMRT" */
@@ -334,10 +335,14 @@ static int64_t limit_whole(const struct smart_rules *r)
 }
 
 /* The songs a playlist has, by the database as it is, from the n it had in
-   sp.songs: those still in it where they were, the new ones at the end, with
-   no line in its file; a limit's, if others than it had, in its order, by
-   chance those it had first. How many. */
-static int choose(const struct smart_rules *r, int n)
+   sp.songs: those still in it where they were, as many as *kept, then the
+   new ones, with no line in its file, which lp_merge() places by sort, the
+   column the Mac shows it by. A limit's are chosen in its order, a random
+   one's from those it had first; if they're others than it had and
+   lp_merge() doesn't take the column, all go in the limit's order, none
+   kept. How many. */
+static int choose(const struct smart_rules *r, int n, uint32_t sort,
+                  int *kept)
 {
     const int most = MIN(sp.max, LP_MAX);
     for (int i = 0; i < sp.count; i++)
@@ -354,6 +359,7 @@ static int choose(const struct smart_rules *r, int n)
                 sp.songs[out++] = sp.songs[i];
             }
         }
+        *kept = out;
         for (int e = 0; e < sp.count && out < most; e++)
         {
             if (sp.flags[e] == FLAG_MATCH)
@@ -368,7 +374,7 @@ static int choose(const struct smart_rules *r, int n)
 
     limit_sort = r->limit_sort;
     const bool random = (r->limit_sort & ~SORT_REVERSE) == SORT_RANDOM;
-    int chosen = 0, kept = 0;
+    int chosen = 0, had = 0;
     if (random)
     {
         /* those it has first, so that it doesn't change each time */
@@ -381,7 +387,7 @@ static int choose(const struct smart_rules *r, int n)
                 sp.chosen[chosen++] = e;
             }
         }
-        kept = chosen;
+        had = chosen;
     }
     for (int e = 0; e < sp.count; e++)
     {
@@ -390,9 +396,9 @@ static int choose(const struct smart_rules *r, int n)
     }
     if (random)
     {
-        for (int i = chosen - 1; i > kept; i--)
+        for (int i = chosen - 1; i > had; i--)
         {
-            const int j = kept + rand() % (i - kept + 1);
+            const int j = had + rand() % (i - had + 1);
             const uint32_t t = sp.chosen[i];
             sp.chosen[i] = sp.chosen[j];
             sp.chosen[j] = t;
@@ -415,29 +421,37 @@ static int choose(const struct smart_rules *r, int n)
         used += part;
         sp.chosen[fit++] = sp.chosen[i];
     }
-    /* the same songs, whose order the column it's shown by gives: as they
-       were, their lines with them */
+    /* those it had among them as they were, their lines with them */
     for (int i = 0; i < sp.count; i++)
         sp.flags[i] &= ~FLAG_KEPT;
     for (int i = 0; i < fit; i++)
         sp.flags[sp.chosen[i]] |= FLAG_KEPT;
-    bool same = fit == n;
-    for (int i = 0; i < n && same; i++)
+    int out = 0;
+    for (int i = 0; i < n; i++)
     {
         const int e = entry_of(sp.songs[i].idx);
-        same = e >= 0 && (sp.flags[e] & FLAG_KEPT);
-        if (same)
-            sp.flags[e] &= ~FLAG_KEPT; /* once */
-    }
-    if (!same)
-    {
-        for (int i = 0; i < fit; i++)
+        if (e >= 0 && (sp.flags[e] & FLAG_KEPT))
         {
-            sp.songs[i].idx = sp.entries[sp.chosen[i]].idx;
-            sp.songs[i].line = LP_NO_LINE;
+            sp.flags[e] &= ~FLAG_KEPT; /* once */
+            sp.songs[out++] = sp.songs[i];
         }
     }
-    return fit;
+    *kept = out;
+    if (out == fit && out == n)
+        return fit; /* the same songs */
+    const bool by_column = lp_column_orders(sort);
+    if (!by_column)
+        out = *kept = 0;
+    for (int i = 0; i < fit; i++)
+    {
+        if (!by_column || (sp.flags[sp.chosen[i]] & FLAG_KEPT))
+        {
+            sp.songs[out].idx = sp.entries[sp.chosen[i]].idx;
+            sp.songs[out].line = LP_NO_LINE;
+            out++;
+        }
+    }
+    return out;
 }
 
 /* a hash of the songs in their order, for whether they changed */
@@ -612,8 +626,10 @@ static void run_rules(char *buf, size_t size, const char *only, bool files,
             if (n < 0)
                 continue;
             const uint64_t before = songs_hash(n);
-            n = choose(&rec.rules, n);
-            lp_sort(sp.songs, n, state.sort);
+            int kept;
+            n = choose(&rec.rules, n, state.sort, &kept);
+            /* through the limit's list, free after the choice */
+            lp_merge(sp.songs, kept, n, state.sort, sp.chosen);
             if (fresh || songs_hash(n) != before || (files && state.pending))
             {
                 /* through the limit's list, free until the next one's
