@@ -55,11 +55,13 @@ void night_mode_changed(bool on);
 void night_action_changed(bool on);
 void night_brightness_changed(int value);
 #ifdef HAVE_LCD_TINT
-/* Warm Screen's values: Night Mode's (warm_screen) and Settings > Display's
-   (display_warm_screen) */
-enum { WARM_OFF, WARM_LOW, WARM_MEDIUM, WARM_HIGH, WARM_LEVELS };
-void warm_screen_changed(int value);
-void display_warm_screen_changed(int value);
+/* Night Shift's values, Settings > Display's (night_shift) and Night Mode's
+   (night_night_shift): Off, or the strength in percent, 10 to 100 by 10 */
+#define NIGHT_SHIFT_OFF  0
+#define NIGHT_SHIFT_STEP 10
+#define NIGHT_SHIFT_MAX  100
+void night_shift_changed(int value);
+void night_night_shift_changed(int value);
 #endif
 void night_schedule_changed(bool on);
 const char *night_time_format(char *buffer, size_t buffer_size, int value,

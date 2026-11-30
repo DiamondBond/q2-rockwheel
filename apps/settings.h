@@ -1213,10 +1213,11 @@ struct user_settings
     int car_mode;
 #endif
 #ifdef HAVE_LCD_TINT
-    /* Night Mode's Warm Screen: while it is on, the screen warmer, less blue
-       (lcd_set_tint()); 0 off, at first, then Low, Medium, High: WARM_*.
-       Off, Settings > Display's display_warm_screen is in effect */
-    int warm_screen;
+    /* Night Mode's Night Shift: while the mode is on, the screen warmer,
+       less blue (lcd_set_tint()), by this strength in percent, 10 to 100 by
+       NIGHT_SHIFT_STEP; NIGHT_SHIFT_OFF (0) at first, Settings > Display's
+       night_shift then in effect (night_mode.h) */
+    int night_night_shift;
 #endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
     /* Settings > Brightness Shortcut: Select and Menu pressed together open
@@ -1243,10 +1244,11 @@ struct user_settings
     int night_old_limit_step;
 #endif
 #ifdef HAVE_LCD_TINT
-    /* Settings > Display > Warm Screen: the screen warmer all the time, in
-       warm_screen's WARM_* values; Off at first. Night Mode's warm_screen is
-       in effect instead while the mode is on and it isn't Off (night_mode.c) */
-    int display_warm_screen;
+    /* Settings > Display > Night Shift: the screen warmer all the time, in
+       night_night_shift's values; NIGHT_SHIFT_OFF at first. Night Mode's
+       night_night_shift is in effect instead while the mode is on and it
+       isn't Off (night_mode.c) */
+    int night_shift;
 #endif
     /* Settings > Appearance > Half Stars: Now Playing's rating view steps by
        half stars; off at first, by whole ones. Either way a half from the

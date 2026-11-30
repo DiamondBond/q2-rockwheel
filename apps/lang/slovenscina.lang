@@ -21131,56 +21131,14 @@
   </voice>
 </phrase>
 <phrase>
-  id: LANG_WARM_SCREEN
-  desc: in Settings > Display, and in the Night Mode screen: warmer colours, less blue, on the whole screen, all the time or while Night Mode is on; Off or how strong
+  id: LANG_NIGHT_SHIFT
+  desc: in Settings > Display, and in the Night Mode screen: warmer colours, less blue, on the whole screen, all the time or while Night Mode is on; Off or its strength in percent. Apple's own name for iOS's Night Shift in the language, as Apple's support pages write it: kept in English in most languages, 夜览 in Simplified Chinese, 夜覽 in Traditional Chinese, الإضاءة الدافئة in Arabic; Night Shift where Apple has none
   user: core
   <source>
-    *: "Warm Screen"
+    *: "Night Shift"
   </source>
   <dest>
-    *: "Topel zaslon"
-  </dest>
-  <voice>
-    *: ""
-  </voice>
-</phrase>
-<phrase>
-  id: LANG_WARM_LOW
-  desc: a value of Warm Screen, in Settings > Display and in the Night Mode screen: slightly warmer colours
-  user: core
-  <source>
-    *: "Low"
-  </source>
-  <dest>
-    *: "Šibko"
-  </dest>
-  <voice>
-    *: ""
-  </voice>
-</phrase>
-<phrase>
-  id: LANG_WARM_MEDIUM
-  desc: a value of Warm Screen, in Settings > Display and in the Night Mode screen: warmer colours
-  user: core
-  <source>
-    *: "Medium"
-  </source>
-  <dest>
-    *: "Srednje"
-  </dest>
-  <voice>
-    *: ""
-  </voice>
-</phrase>
-<phrase>
-  id: LANG_WARM_HIGH
-  desc: a value of Warm Screen, in Settings > Display and in the Night Mode screen: the warmest colours, the least blue
-  user: core
-  <source>
-    *: "High"
-  </source>
-  <dest>
-    *: "Močno"
+    *: "Night Shift"
   </dest>
   <voice>
     *: ""
@@ -21578,8 +21536,8 @@
   </voice>
 </phrase>
 <phrase>
-  id: LANG_HINT_WARM_SCREEN
-  desc: the hint under the Night Mode screen while Warm Screen is selected, in three lines at most: the whole screen gets warmer, less blue colours while Night Mode is on, with its name as translated (LANG_NIGHT_MODE). Its Off leaves Settings > Display's Warm Screen in effect, which this hint needn't say
+  id: LANG_HINT_NIGHT_SHIFT
+  desc: the hint under the Night Mode screen while Night Shift is selected, in three lines at most: the whole screen gets warmer, less blue colours while Night Mode is on, with its name as translated (LANG_NIGHT_MODE). Its Off leaves Settings > Display's Night Shift in effect, which this hint needn't say
   user: core
   <source>
     *: "Tints the screen warmer while Night Mode is on."
@@ -21816,8 +21774,8 @@
   </voice>
 </phrase>
 <phrase>
-  id: LANG_HINT_DISPLAY_WARM_SCREEN
-  desc: the hint under Settings > Display's rows while Warm Screen is selected, in three lines at most: the whole screen gets warmer, less blue colours all the time, day and night (Night Mode has a Warm Screen of its own)
+  id: LANG_HINT_DISPLAY_NIGHT_SHIFT
+  desc: the hint under Settings > Display's rows while Night Shift is selected, in three lines at most: the whole screen gets warmer, less blue colours all the time, day and night (Night Mode has a Night Shift of its own)
   user: core
   <source>
     *: "Tints the screen warmer, less blue, all the time."

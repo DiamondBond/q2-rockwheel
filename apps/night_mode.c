@@ -173,26 +173,36 @@ static void night_settings_off(bool by_schedule)
 }
 
 #ifdef HAVE_LCD_TINT
-/* Warm Screen's green and blue, /256, from Low to High: about 5000, 4000 and
-   3000 K of a blackbody's colour, red as it is. The blackbody's sRGB values
-   looked red rather than orange on the iPod Video's panel, so each was set
-   again by the same rule, chosen by eye at High: green to the power 0.73,
-   blue to 1.07, of its share. One table, to tune by eye */
-static const unsigned char warm_gains[WARM_LEVELS - 1][2] =
+/* Night Shift's green and blue, /256, from 10 to 100 %, red as it is. The
+   percent runs evenly in mired from 6500 K at 0 % to 2500 K at 100 %: a
+   blackbody's colour there (CIE 1964 10-degree observer, sRGB, gamma 2.2)
+   over 6500 K's. A blackbody's values looked red rather than orange on the
+   iPod Video's panel, so each is set again by the rule chosen there by eye
+   at about 3000 K: green to the power 0.73, blue to 1.07, of its share. One
+   table for both iPods */
+static const unsigned char night_shift_gains[NIGHT_SHIFT_MAX / NIGHT_SHIFT_STEP][2] =
 {
-    { 235, 202 },
-    { 220, 156 },
-    { 198, 102 },
+    { 247, 227 }, /*  10 %, 5600 K */
+    { 239, 201 }, /*  20 %, 4900 K */
+    { 231, 178 }, /*  30 %, 4400 K */
+    { 224, 157 }, /*  40 %, 4000 K */
+    { 217, 138 }, /*  50 %, 3600 K */
+    { 210, 121 }, /*  60 %, 3300 K */
+    { 203, 106 }, /*  70 %, 3100 K */
+    { 197,  92 }, /*  80 %, 2900 K */
+    { 191,  80 }, /*  90 %, 2700 K */
+    { 185,  68 }, /* 100 %, 2500 K */
 };
 
-/* The screen at this strength, at once if now: the framebuffer's picture
-   sent again, as the display took the last one at the old tint. Otherwise
-   from the next update on, which goes out whole (lcd_set_tint()) */
-static void warm_screen_set(int level, bool now)
+/* The screen at this strength in percent, at once if now: the framebuffer's
+   picture sent again, as the display took the last one at the old tint.
+   Otherwise from the next update on, which goes out whole (lcd_set_tint()) */
+static void night_shift_set(int percent, bool now)
 {
     const unsigned int old = lcd_tint;
-    if (level > WARM_OFF && level < WARM_LEVELS)
-        lcd_set_tint(warm_gains[level - 1][0], warm_gains[level - 1][1]);
+    const int step = percent / NIGHT_SHIFT_STEP;
+    if (step > 0 && step <= (int)ARRAYLEN(night_shift_gains))
+        lcd_set_tint(night_shift_gains[step - 1][0], night_shift_gains[step - 1][1]);
     else
         lcd_set_tint(256, 256);
     if (now && lcd_tint != old)
@@ -201,20 +211,20 @@ static void warm_screen_set(int level, bool now)
 
 /* The strength in effect: Night Mode's own while the mode is on and it isn't
    Off, Settings > Display's otherwise */
-static int warm_screen_level(int night_level, int display_level)
+static int night_shift_in_effect(int night_percent, int display_percent)
 {
-    return global_settings.night_mode && night_level != WARM_OFF ? night_level
-                                                                 : display_level;
+    return global_settings.night_mode && night_percent != NIGHT_SHIFT_OFF
+           ? night_percent : display_percent;
 }
 
 /* as the settings say */
-static void warm_screen_apply(bool now)
+static void night_shift_apply(bool now)
 {
-    warm_screen_set(warm_screen_level(global_settings.warm_screen,
-                                      global_settings.display_warm_screen), now);
+    night_shift_set(night_shift_in_effect(global_settings.night_night_shift,
+                                          global_settings.night_shift), now);
 }
 #else
-#define warm_screen_apply(now) do { } while (0)
+#define night_shift_apply(now) do { } while (0)
 #endif
 
 /* Whether the theme on the screen is the dark one, while a change of it the
@@ -248,7 +258,7 @@ static void night_apply_settings(bool old_dark, int old_volume, bool theme_now)
     }
     /* everywhere, a plugin's screen too, from its next update on; at once
        where the theme would change */
-    warm_screen_apply(theme_now);
+    night_shift_apply(theme_now);
     settings_save();
 }
 
@@ -319,7 +329,7 @@ void night_mode_boot(void)
     album_header_forget_cover();
     theme_set_names(s->dark_theme);
     /* drawn whole after this, at boot or with the settings */
-    warm_screen_apply(false);
+    night_shift_apply(false);
     settings_loaded = true;
 }
 
@@ -516,23 +526,24 @@ void night_brightness_changed(int value)
 }
 
 #ifdef HAVE_LCD_TINT
-/* From its list, as the cursor passes each value: seen at once while the mode
-   is on, Off as Display's strength, and put back by Menu; while it's off, the
-   screen stays as it is, as with Dim Screen. Tried out with the mode off, it
-   would flash on and off */
-void warm_screen_changed(int value)
+/* Display's, from its list, as the cursor passes each value: seen at once
+   and put back by Menu, except while Night Mode's own strength is in effect,
+   which the screen keeps rather than flash */
+void night_shift_changed(int value)
 {
     if (settings_loaded)
-        warm_screen_set(warm_screen_level(value, global_settings.display_warm_screen),
-                        true);
+        night_shift_set(night_shift_in_effect(global_settings.night_night_shift,
+                                              value), true);
 }
 
-/* Display's, from its list as well: seen at once but while Night Mode's own
-   strength is in effect, which the screen keeps, for the same reason */
-void display_warm_screen_changed(int value)
+/* Night Mode's, from its list as well: seen at once while the mode is on,
+   Off as Display's strength; while it's off, the screen stays as it is, as
+   with Dim Screen. Tried out with the mode off, it would flash on and off */
+void night_night_shift_changed(int value)
 {
     if (settings_loaded)
-        warm_screen_set(warm_screen_level(global_settings.warm_screen, value), true);
+        night_shift_set(night_shift_in_effect(value, global_settings.night_shift),
+                        true);
 }
 #endif
 

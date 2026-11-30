@@ -849,10 +849,10 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 MENUITEM_SETTING(brightness_shortcut_item, &global_settings.brightness_shortcut,
                  NULL);
 #endif
-/* Warm Screen under them, the screen warmer all the time: right above Night
-   Mode, whose menu has a Warm Screen of its own for the night */
+/* Night Shift under them, the screen warmer all the time: right above Night
+   Mode, whose menu has a Night Shift of its own for the night */
 #ifdef HAVE_LCD_TINT
-MENUITEM_SETTING(warm_screen_item, &global_settings.display_warm_screen, NULL);
+MENUITEM_SETTING(night_shift_item, &global_settings.night_shift, NULL);
 #endif
 
 /* About, then sections: the music's settings with the sleep timer, which
@@ -885,7 +885,7 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &brightness_item, &brightness_shortcut_item,
 #endif
 #ifdef HAVE_LCD_TINT
-        &warm_screen_item,
+        &night_shift_item,
 #endif
         &night_row, &appearance_menu,
         &settings_group_menus,

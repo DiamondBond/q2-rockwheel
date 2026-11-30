@@ -656,6 +656,27 @@ static int32_t getlang_brightness(int value, int unit)
 }
 #endif
 
+#ifdef HAVE_LCD_TINT
+/* Night Shift's strength: Off, or a percent written as Brightness's */
+static const char* formatter_night_shift(char *buffer, size_t buffer_size,
+                                         int val, const char *unit)
+{
+    (void)unit;
+    if (val == NIGHT_SHIFT_OFF)
+        return str(LANG_OFF);
+    snprintf(buffer, buffer_size, "%d%%", val);
+    return buffer;
+}
+
+static int32_t getlang_night_shift(int value, int unit)
+{
+    (void)unit;
+    if (value == NIGHT_SHIFT_OFF)
+        return LANG_OFF;
+    return TALK_ID(value, UNIT_PERCENT);
+}
+#endif
+
 #ifdef HAVE_BACKLIGHT
 /* The stock iPod's Backlight Timer: Off, a few seconds, and Always last. Only "off"
    is a word in the config, so that an "on" saved by Rockbox, which was always on,
@@ -1868,12 +1889,13 @@ const struct settings_list settings[] = {
                   "brightness shortcut", NULL),
 #endif
 #ifdef HAVE_LCD_TINT
-    /* Settings > Display's, all the time, from its list; Night Mode's own
-       below is in effect over it while the mode is on and it isn't Off */
-    CHOICE_SETTING(F_BANFROMQS, display_warm_screen, LANG_WARM_SCREEN, WARM_OFF,
-                   "warm screen", "off,low,medium,high", display_warm_screen_changed,
-                   WARM_LEVELS, ID2P(LANG_OFF), ID2P(LANG_WARM_LOW),
-                   ID2P(LANG_WARM_MEDIUM), ID2P(LANG_WARM_HIGH)),
+    /* Settings > Display's, all the time, from its list of Off and 10 to
+       100 %; Night Mode's own below is in effect over it while the mode is
+       on and it isn't Off. A value not in the list reads as Off */
+    TABLE_SETTING(F_BANFROMQS, night_shift, LANG_NIGHT_SHIFT, NIGHT_SHIFT_OFF,
+                  "night shift", "off", UNIT_PERCENT, formatter_night_shift,
+                  getlang_night_shift, night_shift_changed, 11,
+                  0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100),
 #endif
     OFFON_SETTING(0, dark_theme, LANG_DARK_THEME, false, "dark theme", dark_theme_changed),
     OFFON_SETTING(0, night_mode, LANG_NIGHT_MODE, false, "night mode", night_mode_changed),
@@ -1890,10 +1912,10 @@ const struct settings_list settings[] = {
 #endif
 #ifdef HAVE_LCD_TINT
     /* from its list in Night Mode's menu, the row that alone shows it */
-    CHOICE_SETTING(F_BANFROMQS, warm_screen, LANG_WARM_SCREEN, WARM_OFF, "night warm screen",
-                   "off,low,medium,high", warm_screen_changed, WARM_LEVELS,
-                   ID2P(LANG_OFF), ID2P(LANG_WARM_LOW), ID2P(LANG_WARM_MEDIUM),
-                   ID2P(LANG_WARM_HIGH)),
+    TABLE_SETTING(F_BANFROMQS, night_night_shift, LANG_NIGHT_SHIFT, NIGHT_SHIFT_OFF,
+                  "night night shift", "off", UNIT_PERCENT, formatter_night_shift,
+                  getlang_night_shift, night_night_shift_changed, 11,
+                  0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100),
 #endif
     OFFON_SETTING(0, night_limit, LANG_NIGHT_LIMIT, true, "night limit", night_action_changed),
     /* by the volume bar's table of 5% (volume_steps), without its Off */
