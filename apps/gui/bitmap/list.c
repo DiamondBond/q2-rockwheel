@@ -282,10 +282,8 @@ int list_pinned_row(const struct gui_synclist *list, int start)
         || (start >= list->selected_item
             && start < list->selected_item + list->selected_size))
         return -1;
-    /* not over a group's or a section's last row: the next one's name,
-       under it, is the only one shown */
-    if (start + 1 < list->nb_items && list->callback_is_group(start + 1, list->data))
-        return -1;
+    /* over a group's or a section's last row too, the next one's name under
+       it: two names in a row for that step, rather than one that vanishes */
     if (list == pinned_sections)
         return pinned_section_of(start, list->data);
     int pinned = start - 1;
@@ -999,10 +997,11 @@ void list_draw(struct screen *display, struct gui_synclist *list)
 
     /* A list that pins its groups' or its sections' names: where the top row
        is a row of a group whose name has gone up past the screen, that name
-       is drawn there in the row's place (list_pinned_row()), but not over
-       the group's last row, the next name under it. The list stays of whole
-       rows: the name takes the row's place whole, and the next one takes it
-       from it as whole, with nothing moved */
+       is drawn there in the row's place (list_pinned_row()), over the
+       group's last row too, the next name under it, so the group one is in
+       is always named. The list stays of whole rows: the name takes the
+       row's place whole, and the next one takes it from it as whole, with
+       nothing moved */
     const int pinned = screen == SCREEN_MAIN ? list_pinned_row(list, start) : -1;
     /* Up Next's light groups' names (list_light_groups()), drawn here; none
        pinned there */
