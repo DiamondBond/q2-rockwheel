@@ -89,8 +89,8 @@ static int reset_settings(void)
        or none, in place of those of the theme left */
     night_mode_boot();
     settings_save();
-    /* the fonts too taken with the music stopped: under music each started
-       the track again, and stopped a paused one */
+    /* the fonts too taken with the music stopped: under music each would
+       start the track again */
     audio_reload_begin();
     settings_apply(true);
     settings_apply_skins();

@@ -78,20 +78,14 @@ static void theme_apply(void)
     }
     /* whatever the screen shows is drawn anew when it's done */
     splash(0, ID2P(LANG_THEME_APPLYING));
-    /* The skins may need more memory than they had: playing, the buffer
-       gives way and the track starts again where it was; paused, it would
-       stay stopped, so it stops and starts again paused, unheard */
-    const bool paused = audio_status() & AUDIO_STATUS_PAUSE;
-    if (paused)
-        audio_reload_begin();
+    /* skins that need more memory than they had: the audio buffer gives way,
+       and the track starts again where it was, playing or paused */
     cover_palette_theme_changed();
     theme_set_names(global_settings.dark_theme);
     screens[SCREEN_MAIN].set_foreground(global_settings.fg_color);
     screens[SCREEN_MAIN].set_background(global_settings.bg_color);
     skin_reload_while_playing();
     theme_changed = true;
-    if (paused)
-        audio_reload_end();
 }
 
 void night_mode_colours_changed(void)

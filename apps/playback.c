@@ -354,15 +354,17 @@ static bool paused_unheard = false;
    its place as at any start paused, though the track was played. (A) */
 static bool paused_sounded = false;
 
-/* Q_AUDIO_STOP's data: 1 for a hard stop, which clears the queue, this for a
-   reload's (audio_reload_begin()), whose play goes on after it: it doesn't
-   end there, which stop_goes_on says while it stops. (A) */
+/* Q_AUDIO_STOP's data: 1 for a hard stop, which clears the queue; a reload's
+   (audio_reload_begin()), and the audio buffer's as it gives way, which
+   clears it too (shrink_callback()), stop a play that goes on after them:
+   it doesn't end there, which stop_goes_on says while it stops. (A) */
 #define AUDIO_STOP_RELOAD 2
+#define AUDIO_STOP_GIVE_WAY 3
 static bool stop_goes_on = false;
-/* What a reload's stop held, taken as it stopped: where it goes on from, until
-   it starts again (audio_reload_end()), or a stop, USB or other music leaves
-   it stopped. (A; read elsewhere: whether it holds, and the place once the
-   stop has replied) */
+/* What a stop that goes on held, a reload's or the audio buffer's, taken as
+   it stopped: where it goes on from, until it starts again, or a stop, USB
+   or other music leaves it stopped. (A; read elsewhere: whether it holds,
+   and the place once the stop has replied) */
 static bool reload_held = false;
 static struct audio_resume_info reload_resume;
 
@@ -439,6 +441,7 @@ enum audio_start_playback_flags
 static void audio_start_playback(const struct audio_resume_info *resume_info,
                                  unsigned int flags);
 static void audio_stop_playback(void);
+static bool audio_stop_to_go_on(void);
 /* the stop asked for is without the fade (audio_stop_at_once()) */
 static volatile bool stop_at_once = false;
 static void buffer_event_buffer_low_callback(unsigned short id, void *data, void *user_data);
@@ -1061,8 +1064,6 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
         { Q_AUDIO_PLAY, Q_AUDIO_PLAY },
     };
 
-    static struct audio_resume_info resume;
-
     bool give_up = false;
 
     /* filebuflen is, at this point, the buffering.c buffer size,
@@ -1085,48 +1086,32 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
 
 
     /* TODO: Do it without stopping playback, if possible */
-    struct mp3entry *id3 = audio_current_track();
-    unsigned long elapsed = id3->elapsed;
-    unsigned long offset = id3->offset;
-    /* resume if playing */
-    bool playing = (audio_status() == AUDIO_STATUS_PLAY);
-    /* There's one problem with stoping and resuming: If it happens in a too
-     * frequent fashion, the codecs lose the resume postion and playback
-     * begins from the beginning.
-     * To work around use queue_post() to effectively delay the resume in case
-     * we're called another time. However this has another problem: id3->offset
-     * gets zero since playback is stopped. Therefore, try to peek at the
-     * queue_post from the last call to get the correct offset. This also
-     * lets us conviniently remove the queue event so Q_AUDIO_PLAY is only
-     * processed once. */
+    /* The music stops, playing or paused, and unless the buffer is given up
+     * goes on after from its place as it was, as the same play: the stop
+     * takes the place (audio_stop_to_go_on()). The start is posted, not
+     * sent: a call again before it's taken finds it and posts it again, so
+     * that it comes once, after the last call, from the place the first
+     * stop took; stopped meanwhile, the track's id3 has no place left. */
     bool play_queued = queue_peek_ex(&audio_queue, &ev, QPEEK_REMOVE_EVENTS,
                                      filter_list);
-    /* a start asked for paused stays so; music playing goes on playing */
-    resume.paused = play_queued
-                    && ((struct audio_resume_info *)ev.data)->paused;
-
-    if (playing && (elapsed > 0 || offset > 0))
-    {
-        if (play_queued)
-            resume = *(struct audio_resume_info *)ev.data;
-
-        /* current id3->elapsed/offset are king */
-        if (elapsed > 0)
-            resume.elapsed = elapsed;
-
-        if (offset > 0)
-            resume.offset = offset;
-    }
+    bool stopped = false;
 
     /* don't call audio_hard_stop() as it frees this handle */
     if (thread_self() == audio_thread_id)
     {   /* inline case Q_AUDIO_STOP (audio_hard_stop() response
          * if we're in the audio thread */
-        audio_stop_playback();
+        if (give_up)
+        {
+            reload_held = false;
+            audio_stop_playback();
+        }
+        else
+            stopped = audio_stop_to_go_on();
         queue_clear(&audio_queue);
     }
     else
-        audio_queue_send(Q_AUDIO_STOP, 1);
+        stopped = audio_queue_send(Q_AUDIO_STOP,
+                                   give_up ? 1 : AUDIO_STOP_GIVE_WAY);
 #ifdef PLAYBACK_VOICE
     voice_stop();
 #endif
@@ -1152,10 +1137,10 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
             audio_reset_buffer_noalloc(start + wanted_size);
             break;
     }
-    if (playing || play_queued)
+    if (stopped || (play_queued && reload_held))
     {
         /* post, to make subsequent calls not break the resume position */
-        audio_queue_post(Q_AUDIO_PLAY, (intptr_t)&resume);
+        audio_queue_post(Q_AUDIO_PLAY, (intptr_t)&reload_resume);
     }
 
     return BUFLIB_CB_OK;
@@ -3754,25 +3739,24 @@ static void audio_stop_playback(void)
     scrobbler_stopped();
 }
 
-/* A reload's stop (audio_reload_begin()): what it stops, and where, taken
-   here, where no track's end or pause can come between. Replies whether
-   anything stopped, for audio_reload_end() to start it again (A) */
-static void audio_on_reload_stop(void)
+/* The music stopped to go on after, as the same play, by a reload
+   (audio_reload_end()) or the audio buffer once it has given way
+   (shrink_callback()): what it stops, and where, taken here, where no
+   track's end or pause can come between. True if anything stopped (A) */
+static bool audio_stop_to_go_on(void)
 {
-    const bool held = play_status != PLAY_STOPPED;
-    if (held)
-    {
-        const struct mp3entry *id3 = id3_get(PLAYING_ID3);
-        reload_resume = (struct audio_resume_info){
-            .elapsed = id3->elapsed, .offset = id3->offset,
-            .paused = play_status == PLAY_PAUSED, .goes_on = true,
-            .sounded = !audio_paused_unheard() };
-        reload_held = true;
-        stop_goes_on = true;
-        audio_stop_playback();
-        stop_goes_on = false;
-    }
-    queue_reply(&audio_queue, held);
+    if (play_status == PLAY_STOPPED)
+        return false;
+    const struct mp3entry *id3 = id3_get(PLAYING_ID3);
+    reload_resume = (struct audio_resume_info){
+        .elapsed = id3->elapsed, .offset = id3->offset,
+        .paused = play_status == PLAY_PAUSED, .goes_on = true,
+        .sounded = !audio_paused_unheard() };
+    reload_held = true;
+    stop_goes_on = true;
+    audio_stop_playback();
+    stop_goes_on = false;
+    return true;
 }
 
 /* Taken while stopped, outside the playback's loop (audio_thread.c): a pause
@@ -3784,7 +3768,8 @@ void audio_stopped_event(const struct queue_event *ev)
         return;
     if (ev->id == Q_AUDIO_PAUSE)
         reload_resume.paused = ev->data;
-    else if (ev->id != Q_AUDIO_STOP || ev->data != AUDIO_STOP_RELOAD)
+    else if (ev->id != Q_AUDIO_STOP || (ev->data != AUDIO_STOP_RELOAD
+                                        && ev->data != AUDIO_STOP_GIVE_WAY))
         reload_held = false;
 }
 
@@ -4458,9 +4443,17 @@ void audio_playback_handler(struct queue_event *ev)
         case SYS_USB_CONNECTED:
         case Q_AUDIO_STOP:
             LOGFQUEUE("playback < Q_AUDIO_STOP");
-            if (ev->id == Q_AUDIO_STOP && ev->data == AUDIO_STOP_RELOAD)
+            if (ev->id == Q_AUDIO_STOP && (ev->data == AUDIO_STOP_RELOAD
+                                           || ev->data == AUDIO_STOP_GIVE_WAY))
             {
-                audio_on_reload_stop();
+                /* replied whether anything stopped, for it to go on */
+                const bool stopped = audio_stop_to_go_on();
+                if (ev->data == AUDIO_STOP_GIVE_WAY)
+                {
+                    queue_clear(&audio_queue);
+                    seeks_taken = seeks_posted; /* and any seek with it */
+                }
+                queue_reply(&audio_queue, stopped);
                 return; /* no more playback */
             }
             reload_held = false; /* what a reload held stays stopped */

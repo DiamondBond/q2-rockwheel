@@ -522,7 +522,7 @@ bool settings_load_config(const char* file, bool apply)
             return true;
         }
         /* its fonts too taken with the music stopped: under music each
-           started the track again, and stopped a paused one */
+           would start the track again */
         const bool skins = theme_changed
                            || global_settings.dark_theme != old_dark;
         if (skins)

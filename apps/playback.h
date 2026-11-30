@@ -138,8 +138,8 @@ bool audio_paused_unheard(void);
    paused, as the same play */
 void audio_reload_begin(void);
 void audio_reload_end(void);
-/* the music stopped by a reload, to go on after it: a resume asked for
-   meanwhile is what it goes on as (audio_resume()) */
+/* the music stopped by a reload, or by the audio buffer giving way, to go on
+   after it: a resume asked for meanwhile is what it goes on as */
 bool audio_reload_held(void);
 void allocate_playback_log(void);
 void add_playbacklog(struct mp3entry *id3);
