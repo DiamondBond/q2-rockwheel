@@ -818,6 +818,9 @@ int ft_enter(struct tree_context* c)
                 set_file(buf, (char *)global_settings.lang_file);
                 talk_init(); /* use voice of same language */
                 viewportmanager_theme_changed(THEME_LANGUAGE);
+#ifdef HAVE_TAGCACHE
+                library_language_stop_music();
+#endif
                 settings_apply_skins();
 #ifdef HAVE_TAGCACHE
                 /* the library in its alphabets' order at once */

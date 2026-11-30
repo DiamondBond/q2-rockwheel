@@ -1224,6 +1224,9 @@ int language_screen(void)
         set_file(path, (char *)global_settings.lang_file);
         talk_init();
         viewportmanager_theme_changed(THEME_LANGUAGE);
+#ifdef HAVE_TAGCACHE
+        library_language_stop_music();
+#endif
         settings_apply_skins();
 #ifdef HAVE_TAGCACHE
         /* the library in its alphabets' order at once, Updating Library

@@ -511,6 +511,10 @@ bool settings_load_config(const char* file, bool apply)
     {
         night_mode_boot();
         settings_save();
+#ifdef HAVE_TAGCACHE
+        /* of a language its caller sorts the library for */
+        library_language_stop_music();
+#endif
         /* another theme: all of it, the music stopped while it loads */
         if (global_settings.ui_theme != old_theme)
         {

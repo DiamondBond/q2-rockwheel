@@ -309,9 +309,9 @@ static bool setting_changes_in_place(const struct settings_list *setting)
     return setting && (HASFLAG(setting, F_BOOL_SETTING)
                        || (HASFLAG(setting, F_CHOICE_SETTING)
                            && setting->choice_setting->count <= IN_PLACE_CHOICES
-                           /* but the theme, whose every change stops the
-                              music and loads one: its list, to choose the
-                              one wanted at once */
+                           /* but the theme, whose every change loads one,
+                              the music stopping for it: its list, to
+                              choose the one wanted at once */
                            && setting->setting != &global_settings.ui_theme
 #ifdef HAVE_CAR_SETTING
                            /* nor Car, whose list has a hint for each value */

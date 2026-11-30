@@ -2933,10 +2933,10 @@ static bool library_update_pending = false;
 
 #ifdef HAVE_TAGCACHE
 /* The menu language chosen has other alphabets first than the library was
-   sorted with: sorted again for it at once, the music stopped as for another
-   theme, on Updating Library's screen, and what's made of the order made
-   again, as after a sync. True if it was. One that can't be now, with
-   another import, waits for the next boot or Updating Library. */
+   sorted with: sorted again for it at once, the music stopped for it, on
+   Updating Library's screen, and what's made of the order made again, as
+   after a sync. True if it was. One that can't be now, with another import,
+   waits for the next boot or Updating Library. */
 bool library_language_changed(void)
 {
     if (!tagcache_language_resort_due())
@@ -2953,6 +2953,15 @@ bool library_language_changed(void)
     menu_cover_resume_look();
 #endif
     return true;
+}
+
+/* Before the skins of a language that library_language_changed() will sort
+   the library for: the music stopped for good now, not started again after
+   the skins (audio_reload_end()) only for the sort to stop it */
+void library_language_stop_music(void)
+{
+    if (tagcache_language_resort_due() && (audio_status() & AUDIO_STATUS_PLAY))
+        audio_stop();
 }
 #endif
 

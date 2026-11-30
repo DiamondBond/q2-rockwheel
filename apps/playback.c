@@ -354,11 +354,17 @@ static bool paused_unheard = false;
    its place as at any start paused, though the track was played. (A) */
 static bool paused_sounded = false;
 
-/* Q_AUDIO_STOP's data: 1 for audio_hard_stop()'s, this for a reload's
-   (audio_reload_begin()), whose play goes on after it: it doesn't end there,
-   which stop_goes_on says while it stops. (A) */
+/* Q_AUDIO_STOP's data: 1 for a hard stop, which clears the queue, this for a
+   reload's (audio_reload_begin()), whose play goes on after it: it doesn't
+   end there, which stop_goes_on says while it stops. (A) */
 #define AUDIO_STOP_RELOAD 2
 static bool stop_goes_on = false;
+/* What a reload's stop held, taken as it stopped: where it goes on from, until
+   it starts again (audio_reload_end()), or a stop, USB or other music leaves
+   it stopped. (A; read elsewhere: whether it holds, and the place once the
+   stop has replied) */
+static bool reload_held = false;
+static struct audio_resume_info reload_resume;
 
 /* Pending manual track skip offset */
 static int skip_offset = 0; /* (A, O) */
@@ -1796,7 +1802,7 @@ static void resume_rewind_adjust_progress(const struct mp3entry *id3,
                                           unsigned long *elapsed,
                                           unsigned long *offset)
 {
-    unsigned int rewind = paused_unheard ? 0
+    unsigned int rewind = audio_paused_unheard() ? 0
                           : MAX(global_settings.resume_rewind, 0);
     unsigned long d_e = rewind*1000;
     *elapsed = id3->elapsed - MIN(id3->elapsed, d_e);
@@ -3512,6 +3518,16 @@ static void audio_start_playback(const struct audio_resume_info *resume_info,
         return;
     }
 #endif
+    /* a reload's (audio_reload_end()) only while its stop holds the music:
+       a stop, USB or other music meanwhile has left it stopped */
+    if (resume_info && resume_info->goes_on && !reload_held)
+    {
+        queue_reply(&audio_queue, 0);
+        return;
+    }
+    if (!(flags & AUDIO_START_RESTART))
+        reload_held = false;
+
     static struct audio_resume_info resume = { 0, 0, false, false, false };
     enum play_status old_status = play_status;
 
@@ -3738,13 +3754,53 @@ static void audio_stop_playback(void)
     scrobbler_stopped();
 }
 
+/* A reload's stop (audio_reload_begin()): what it stops, and where, taken
+   here, where no track's end or pause can come between. Replies whether
+   anything stopped, for audio_reload_end() to start it again (A) */
+static void audio_on_reload_stop(void)
+{
+    const bool held = play_status != PLAY_STOPPED;
+    if (held)
+    {
+        const struct mp3entry *id3 = id3_get(PLAYING_ID3);
+        reload_resume = (struct audio_resume_info){
+            .elapsed = id3->elapsed, .offset = id3->offset,
+            .paused = play_status == PLAY_PAUSED, .goes_on = true,
+            .sounded = !audio_paused_unheard() };
+        reload_held = true;
+        stop_goes_on = true;
+        audio_stop_playback();
+        stop_goes_on = false;
+    }
+    queue_reply(&audio_queue, held);
+}
+
+/* Taken while stopped, outside the playback's loop (audio_thread.c): a pause
+   or a resume is what the music a reload holds goes on as; another stop, USB
+   or recording leaves it stopped (A) */
+void audio_stopped_event(const struct queue_event *ev)
+{
+    if (!reload_held)
+        return;
+    if (ev->id == Q_AUDIO_PAUSE)
+        reload_resume.paused = ev->data;
+    else if (ev->id != Q_AUDIO_STOP || ev->data != AUDIO_STOP_RELOAD)
+        reload_held = false;
+}
+
 /* Pause the playback of the current track
    (Q_AUDIO_PAUSE) */
 static void audio_on_pause(bool pause)
 {
     logf("%s(%s)", __func__, pause ? "true" : "false");
 
-    if (play_status == PLAY_STOPPED || pause == (play_status == PLAY_PAUSED))
+    if (play_status == PLAY_STOPPED)
+    {
+        if (reload_held)
+            reload_resume.paused = pause; /* what it goes on as */
+        return;
+    }
+    if (pause == (play_status == PLAY_PAUSED))
         return;
 
     play_status = pause ? PLAY_PAUSED : PLAY_PLAYING;
@@ -4402,14 +4458,16 @@ void audio_playback_handler(struct queue_event *ev)
         case SYS_USB_CONNECTED:
         case Q_AUDIO_STOP:
             LOGFQUEUE("playback < Q_AUDIO_STOP");
-            stop_goes_on = ev->id == Q_AUDIO_STOP
-                           && ev->data == AUDIO_STOP_RELOAD;
+            if (ev->id == Q_AUDIO_STOP && ev->data == AUDIO_STOP_RELOAD)
+            {
+                audio_on_reload_stop();
+                return; /* no more playback */
+            }
+            reload_held = false; /* what a reload held stays stopped */
             audio_stop_playback();
-            stop_goes_on = false;
             /* Unplug can queue the disconnect while playback stops.
              * Leave it for usb_wait_for_disconnect() to consume. */
-            if (ev->data != 0 && ev->data != AUDIO_STOP_RELOAD
-                && ev->id != SYS_USB_CONNECTED)
+            if (ev->data != 0 && ev->id != SYS_USB_CONNECTED)
             {
                 queue_clear(&audio_queue);
                 seeks_taken = seeks_posted; /* and any seek with it */
@@ -4831,11 +4889,10 @@ void audio_stop_at_once(void)
     stop_at_once = false;
 }
 
-/* The outer reload under way, if any: whether it stopped the music, and the
-   place to go on from. (O) */
+/* The outer reload under way, if any, and whether its stop stopped the
+   music. (O) */
 static int reload_depth;
 static bool reload_stopped;
-static struct audio_resume_info reload_resume;
 
 /* For memory taken and given back with no music playing, as by another
    theme's fonts and skins: the music stops, and at audio_reload_end() goes on
@@ -4845,17 +4902,9 @@ void audio_reload_begin(void)
 {
     if (reload_depth++ > 0)
         return;
-    const unsigned int status = playback_status();
-    reload_stopped = status & AUDIO_STATUS_PLAY;
-    if (!reload_stopped)
-        return;
-    const struct mp3entry *id3 = audio_current_track();
-    reload_resume = (struct audio_resume_info){
-        .elapsed = id3->elapsed, .offset = id3->offset,
-        .paused = status & AUDIO_STATUS_PAUSE, .goes_on = true,
-        .sounded = !audio_paused_unheard() };
-    LOGFQUEUE("audio >| audio Q_AUDIO_STOP: reload");
-    audio_queue_send(Q_AUDIO_STOP, AUDIO_STOP_RELOAD);
+    /* none sent with nothing playing, as at boot, before the audio thread */
+    reload_stopped = playback_status() != PLAY_STOPPED
+                     && audio_queue_send(Q_AUDIO_STOP, AUDIO_STOP_RELOAD);
 }
 
 void audio_reload_end(void)
@@ -4863,11 +4912,14 @@ void audio_reload_end(void)
     if (reload_depth <= 0 || --reload_depth > 0 || !reload_stopped)
         return;
     reload_stopped = false;
-    if (playback_status() != PLAY_STOPPED)
-        return; /* other music begun meanwhile */
     LOGFQUEUE("audio >| audio Q_AUDIO_PLAY: reload %lu %lX",
               reload_resume.elapsed, reload_resume.offset);
     audio_queue_send(Q_AUDIO_PLAY, (intptr_t)&reload_resume);
+}
+
+bool audio_reload_held(void)
+{
+    return reload_held;
 }
 
 /* Pause playback if playing */

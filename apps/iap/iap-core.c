@@ -1260,7 +1260,9 @@ bool iap_play_or_resume(void)
 {
     int index;
 
-    if (audio_status() & AUDIO_STATUS_PLAY)
+    /* or stopped while the skins load, to go on after (audio_reload_held()):
+       from its place, not started afresh */
+    if ((audio_status() & AUDIO_STATUS_PLAY) || audio_reload_held())
     {
         resume_playlist_loaded = false;
         audio_resume();
