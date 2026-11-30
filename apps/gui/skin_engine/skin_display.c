@@ -390,12 +390,19 @@ static void lamp_area_add(int x, int y, int width, int height)
    picture that changed put on the screen, as the volume's bar is, not all
    of it for each step: the screen's hash taken again after, so that Now
    Playing's next update doesn't send all of it for the lamp. Between Now
-   Playing's own updates, which have put the rest on the screen */
+   Playing's own updates, which have put the rest on the screen; all of it
+   drawn where a full update is asked for; nothing with the screen off */
 void skin_update_lamp(enum skinnable_screens skin, enum screen_type screen)
 {
     struct gui_wps *gwps = skin_get_gwps(skin, screen);
+#if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
+    if (screen == SCREEN_MAIN && !lcd_active())
+        return;
+#endif
     if (skin_do_full_update(skin, screen) || kept_art_expired(skin, screen))
     {
+        /* asked again, as the call above takes the asking */
+        skin_request_full_update(skin);
         skin_update(skin, screen, SKIN_REFRESH_NON_STATIC);
         return;
     }

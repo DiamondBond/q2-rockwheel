@@ -1491,10 +1491,15 @@ long gui_wps_show(void)
 
         if (!lamp_wake)
             update_due = current_tick + HZ/5;
-        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK,
-                     rating_lamp_wait(state->id3,
-                                      MAX(1, update_due - current_tick)));
-        lamp_wake = button == ACTION_NONE && TIME_BEFORE(current_tick, update_due);
+        const int normal_wait = MAX(1, update_due - current_tick);
+        const int timeout = rating_lamp_wait(state->id3, normal_wait);
+        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK, timeout);
+        /* woken for the lamp: a wait it shortened, run out at its step;
+           not a BUTTON_NONE posted for a full update (the screen woken, a
+           track's cover), which takes the update below */
+        lamp_wake = button == ACTION_NONE && timeout < normal_wait
+                    && TIME_BEFORE(current_tick, update_due)
+                    && rating_lamp_due(state->id3);
 
         /* Exit if audio has stopped playing. This happens e.g. at end of
            playlist or if using the sleep timer. */

@@ -24,17 +24,18 @@
 /* Dieter's lamp of a half star, a lamp with a loose contact (the owner's
    pick, 2026-11-29): lit, and now and then, at a random 20 to 60 s, it goes
    out and flickers through Quake's light style "fluorescent flicker", a
-   filament lagging at each change, then is lit again. A skin asks for it with
-   %rl (1 lit, 2 dim, 3 out) in the branch of a half star alone; nothing else
-   draws it, and between flickers nothing runs for it. */
+   filament lagging at each change, then is lit again; only while it is
+   drawn, with the backlight on. A skin asks for it with %rl (1 lit, 2 dim,
+   3 out) in the branch of a half star alone; nothing else draws it, and
+   between flickers nothing runs for it. */
 enum { RATING_LAMP_LIT, RATING_LAMP_DIM, RATING_LAMP_OUT };
 
 /* the lamp as it is now, for %rl */
 int rating_lamp_state(void);
 
 /* Now Playing's wait for a key: timeout, or less to wake for the lamp's next
-   change, where Now Playing's skin has %rl, the song's rating is a half and
-   the screen is on */
+   change, where Now Playing's skin has drawn %rl lately, the song's rating is
+   a half and the screen is on and lit */
 int rating_lamp_wait(const struct mp3entry *id3, int timeout);
 
 /* the lamp's change is due: drawn alone before Now Playing's own update,

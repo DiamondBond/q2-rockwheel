@@ -21,6 +21,7 @@
 #include "system.h"
 #include "kernel.h"
 #include "lcd.h"
+#include "backlight.h"
 #include "tagcache.h"
 #include "skin_engine.h"
 #include "wps_internals.h"
@@ -46,6 +47,7 @@ static int step = -1;   /* the step shown; -1 lit, between flickers */
 static long step_end;   /* while one is shown: when the next one is */
 static long next_flicker;
 static long last_asked;
+static long last_drawn; /* when a drawing last asked for the lamp (%rl) */
 
 static void add(int state, int ticks)
 {
@@ -100,10 +102,24 @@ static void asked(void)
     last_asked = current_tick;
 }
 
+/* whether the backlight is on; off, the lamp stays lit, nothing flickers,
+   and a new wait begins once it is on again */
+static bool lit_screen(void)
+{
+    if (is_backlight_on(true))
+        return true;
+    step = -1;
+    last_asked = current_tick - HZ - 1;
+    return false;
+}
+
 /* The steps go on as the lamp is drawn, one a drawing: each is shown, the
    next counted from then */
 int rating_lamp_state(void)
 {
+    if (!lit_screen())
+        return RATING_LAMP_LIT;
+    last_drawn = current_tick;
     asked();
     if (!TIME_BEFORE(current_tick, next_change()))
     {
@@ -118,18 +134,22 @@ int rating_lamp_state(void)
     return step < 0 ? RATING_LAMP_LIT : steps[step].state;
 }
 
-/* Now Playing's skin has the lamp, the song's rating is a half and the
-   screen is on */
+/* Now Playing's skin has the lamp and has drawn it lately (not in a view or
+   a line without it, as the large cover, the lyrics, Rating set to Never, an
+   episode), the song's rating is a half, the screen is on and lit */
 static bool flickers(const struct mp3entry *id3)
 {
 #ifdef HAVE_TAGCACHE
     const struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
-    if (!data->rating_lamp || !id3 || !(tagcache_track_rating(id3) & 1))
+    if (!data->rating_lamp || !id3 || !(tagcache_track_rating(id3) & 1)
+        || TIME_AFTER(current_tick, last_drawn + HZ / 2))
         return false;
 #if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
     if (!lcd_active())
         return false;
 #endif
+    if (!lit_screen())
+        return false;
     asked();
     return true;
 #else
