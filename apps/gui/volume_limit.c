@@ -509,12 +509,12 @@ void volume_limit_screen(void)
         }
     }
 
-    /* kept, a limit moved to: one not moved is the setting as it is now.
-       The volume as it was set again under it, which sound_set_volume() caps
-       and keeps, before the one heard goes, so that a louder one is never
-       heard for a moment. Any other way out, the volume and the limit as they
-       were: the volume heard was the codec's alone */
-    if (set && moved && limit != volume_limit_step())
+    /* kept by Select, the limit the triangle is at, moved or not: the one
+       the screen shows. The volume as it was set again under it, which
+       sound_set_volume() caps and keeps, before the one heard goes, so that a
+       louder one is never heard for a moment. Any other way out, the volume
+       and the limit as they were: the volume heard was the codec's alone */
+    if (set && limit != volume_limit_step())
     {
         volume_limit_set(limit);
         settings_save();
