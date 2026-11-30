@@ -49,7 +49,7 @@ import radio_layout  # noqa: E402
 # times, the chevron, major ticks and the needle while paused; QUIET minor
 # ticks; RULE hairlines; BAND the selected row. The ground is lit from the
 # top (G_TOP to G_FOOT), the status line a strip (STRIP) with a hairline
-# (HAIR) and a lit lip (LIP) under it; the pane is a recess (P_TOP to P_FOOT)
+# (HAIR) and, on the iPod photo, a lit lip (LIP) under it; the pane is a recess (P_TOP to P_FOOT)
 # with its left wall's shadow (P_SHADE); the grille's punched holes have a
 # dark near wall (HOLE_DEEP) and a lit far rim (HOLE_RIM); the scale lies in
 # a window (W_IN, its top wall W_SHADE, its lit lip W_RIM) with ticks
@@ -358,15 +358,17 @@ class Font:
 # The Video's, the mockups' grid: one margin of 16 px; the status line's
 # clock and glyphs at the lists' text inset (SM = UI_METRIC_TEXT_INSET in
 # apps/gui/ui_theme.c), so that the clock starts where the menu's text does;
-# the status line's 22 rows, its hairline and lip under them, the lists
-# from 24 right under the lip, as Classic's first row starts right under its
-# status line (owner, 2026-11-29), rows of 27 and of 36 with covers of 32, so
+# the status line's 23 rows and its hairline under them, the lists from 24
+# right under the hairline, as Classic's first row starts right under its
+# status line (owner, 2026-11-29); no lip under the hairline, which with the
+# selected row's lit top row read as a gap over the list (owner,
+# 2026-11-30), rows of 27 and of 36 with covers of 32, so
 # that 8 or 6 fill them (the owner's rule: equal rows, a whole number of
 # them); the main menu's pane from column 160; Now Playing's cover of 144 at
 # (16, 33), its details from 176, the scale's window across the margin under
 # it, the times under the window.
 VIDEO = dict(
-    NAME="video", W=320, H=240, OUT=THEME, M=16, SM=4, STATUS=22, TOP=24, ROW=27,
+    NAME="video", W=320, H=240, OUT=THEME, M=16, SM=4, STATUS=23, LIP=0, TOP=24, ROW=27,
     PANE=160, BATT=(20, 10), GAP=6, PCT_GAP=3, PLAY_H=9,
     # the clock's width, the title's place and width; Now Playing's title's
     CLOCK=(64, 84, 152), NP_TITLE=(100, 120),
@@ -399,7 +401,7 @@ VIDEO = dict(
 # from the right, the scale's window and the times as wide.
 PHOTO = dict(
     NAME="photo", W=220, H=176, OUT=os.path.join(THEME, "220x176"), M=14, SM=4, STATUS=16,
-    TOP=16, ROW=20, PANE=110, BATT=(17, 8), GAP=5, PCT_GAP=2, PLAY_H=8,
+    LIP=1, TOP=16, ROW=20, PANE=110, BATT=(17, 8), GAP=5, PCT_GAP=2, PLAY_H=8,
     # the clock short of the title's viewport: right to left its text ends
     # at its viewport's end, which the title's drew over
     CLOCK=(42, 58, 104), NP_TITLE=(62, 96),
@@ -462,7 +464,8 @@ def grille_ink(r, pitch, hr):
 
 
 def backdrop(p, wide):
-    """the lit ground, the status line's strip with its hairline and lip;
+    """the lit ground, the status line's strip with its hairline and lip (the
+    iPod photo's; L["LIP"]);
     and but where a screen takes the whole width, the main menu's pane,
     from the screen's top: a skin's text over a picture has the backdrop
     for its ground, so the pane's floor, under its texts, is the backdrop's"""
@@ -471,7 +474,8 @@ def backdrop(p, wide):
     cv.vgrad(0, 0, W, L["H"], p["G_TOP"], p["G_FOOT"])
     cv.rect(0, 0, X, L["STATUS"], p["STRIP"])
     cv.rect(0, L["STATUS"], X, L["STATUS"] + 1, p["HAIR"])
-    cv.rect(0, L["STATUS"] + 1, X, L["STATUS"] + 2, p["LIP"])
+    if L["LIP"]:
+        cv.rect(0, L["STATUS"] + 1, X, L["STATUS"] + 2, p["LIP"])
     if not wide:
         pn = pane(p)
         for y in range(L["H"]):
@@ -1805,7 +1809,7 @@ SBS = """\
 %Vl(a,{cover_x},0,{cover_w},{h},-)
 %Cd
 %Vl(a,{cover_x},0,{cut},{h},-)
-# the lists: under the status line, its hairline and its lip; beside the
+# the lists: under the status line{lists_under}; beside the
 # pane as wide as the list is to the pane's wall. The ground is the
 # backdrop's (Dieter.bmp), lit from the top
 %Vi(wide,0,{top},{w},{rows},1)%Vf(INK)%Vb(GROUND)
@@ -1936,6 +1940,7 @@ def sbs():
                 wide=wide, half=half, music=music,
                 cover_size=cover_size, cover_x=X - cut, cover_w=W - (X - cut), cut=cut,
                 h=H, w=W, pane=X, pane_w=pane_w, top=L["TOP"], rows=H - L["TOP"],
+                lists_under=", its hairline and its lip" if L["LIP"] else " and its hairline",
                 margin=L["SM"], text_y=text_y, cell=cell, clock_w=clock_w, clock=CLOCK,
                 title_x=title_x, title_w=title_w, long_vps=long_vps,
                 wide_vps="\n".join(wide_out), half_vps="\n".join(half_out),
@@ -2181,7 +2186,7 @@ def wps():
         total = sum(r + g for _, r, g in parts)
         under = L["MODES_Y"] + rep[1] + 2
         y = max(int(cy0 + C / 2 - total / 2), under)
-        y = max(min(y, L["WIN"][1] - 2 - total), L["STATUS"] + 2)
+        y = max(min(y, L["WIN"][1] - 2 - total), L["STATUS"] + 1 + L["LIP"])
         if y < under:
             raise ValueError("the details reach the modes' glyphs: %d rows over" % (under - y))
         res = []

@@ -1996,7 +1996,7 @@ static const unsigned char dieter_switch_core_alpha[] = {
    ring's centre, a pixel's cover in sixteenths, 16 more for a major one */
 #define DIETER_TICKS_Q 49
 /* the status line's rows, its glyphs' frames' height and their middles */
-#define DIETER_STATUS 22
+#define DIETER_STATUS 23
 #define DIETER_GLYPH_H 10
 #define DIETER_GLYPH_MID 5
 #define DIETER_MARGIN 16

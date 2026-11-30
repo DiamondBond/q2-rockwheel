@@ -16,24 +16,24 @@
 %Vl(a,120,0,200,240,-)
 %Cd
 %Vl(a,120,0,40,240,-)
-# the lists: under the status line, its hairline and its lip; beside the
+# the lists: under the status line and its hairline; beside the
 # pane as wide as the list is to the pane's wall. The ground is the
 # backdrop's (Dieter.bmp), lit from the top
 %Vi(wide,0,24,320,216,1)%Vf(EFEFEF)%Vb(181818)
 %Vi(half,0,24,160,216,1)%Vf(EFEFEF)%Vb(181818)
 # a screen of the whole width: the clock, its title, the glyphs; a title
 # wider than its place between them takes the clock's too
-%Vl(clockwide,4,3,64,15,3)%Vf(EFEFEF)
+%Vl(clockwide,4,4,64,15,3)%Vf(EFEFEF)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(titlewide,84,3,152,15,3)%Vf(EFEFEF)
+%Vl(titlewide,84,4,152,15,3)%Vf(EFEFEF)
 %ac%Lt
-%Vl(longn0p,4,3,273,15,3)%Vf(EFEFEF)
+%Vl(longn0p,4,4,273,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(longn0,4,3,286,15,3)%Vf(EFEFEF)
+%Vl(longn0,4,4,286,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(longn1p,4,3,257,15,3)%Vf(EFEFEF)
+%Vl(longn1p,4,4,257,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(longn1,4,3,270,15,3)%Vf(EFEFEF)
+%Vl(longn1,4,4,270,15,3)%Vf(EFEFEF)
 %al%nx%Lt
 %Vl(bat,296,6,19,10,-)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
@@ -43,23 +43,23 @@
 %xd(N)
 %Vl(playn1,265,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(ptitlewide0,84,3,152,15,3)%Vf(EFEFEF)
+%Vl(ptitlewide0,84,4,152,15,3)%Vf(EFEFEF)
 %ac%Lt
-%Vl(proomwide0,84,3,157,15,3)%Vf(EFEFEF)
+%Vl(proomwide0,84,4,157,15,3)%Vf(EFEFEF)
 %ac%Lt
-%Vl(ptitlewide1,95,3,130,15,3)%Vf(EFEFEF)
+%Vl(ptitlewide1,95,4,130,15,3)%Vf(EFEFEF)
 %ac%Lt
-%Vl(proomwide1,84,3,141,15,3)%Vf(EFEFEF)
+%Vl(proomwide1,84,4,141,15,3)%Vf(EFEFEF)
 %ac%Lt
-%Vl(plongn0p,4,3,237,15,3)%Vf(EFEFEF)
+%Vl(plongn0p,4,4,237,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(plongn0,4,3,250,15,3)%Vf(EFEFEF)
+%Vl(plongn0,4,4,250,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(plongn1p,4,3,221,15,3)%Vf(EFEFEF)
+%Vl(plongn1p,4,4,221,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(plongn1,4,3,234,15,3)%Vf(EFEFEF)
+%Vl(plongn1,4,4,234,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(ppct,260,3,33,15,3)%Vf(EFEFEF)
+%Vl(ppct,260,4,33,15,3)%Vf(EFEFEF)
 %aR%?bl<|%bl%%>
 %Vl(pplayn0,245,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
@@ -80,7 +80,7 @@
 %Vl(pplayn11,242,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
 # beside the pane: the clock in the main menu, a menu's title in any other
-%Vl(hclock,4,3,64,15,3)%Vf(EFEFEF)
+%Vl(hclock,4,4,64,15,3)%Vf(EFEFEF)
 %al%?cf<%cH:%cM|%cl:%cM>
 %Vl(hbat,136,6,19,10,-)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
@@ -90,25 +90,25 @@
 %xd(N)
 %Vl(hplayn1,105,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(hnamen0p,4,3,113,15,3)%Vf(EFEFEF)
+%Vl(hnamen0p,4,4,113,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hnamen0,4,3,126,15,3)%Vf(EFEFEF)
+%Vl(hnamen0,4,4,126,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hnamen1p,4,3,97,15,3)%Vf(EFEFEF)
+%Vl(hnamen1p,4,4,97,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hnamen1,4,3,110,15,3)%Vf(EFEFEF)
+%Vl(hnamen1,4,4,110,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hpclock,4,3,36,15,3)%Vf(EFEFEF)
+%Vl(hpclock,4,4,36,15,3)%Vf(EFEFEF)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(hpnamen0p,4,3,77,15,3)%Vf(EFEFEF)
+%Vl(hpnamen0p,4,4,77,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hpnamen0,4,3,90,15,3)%Vf(EFEFEF)
+%Vl(hpnamen0,4,4,90,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hpnamen1p,4,3,61,15,3)%Vf(EFEFEF)
+%Vl(hpnamen1p,4,4,61,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hpnamen1,4,3,74,15,3)%Vf(EFEFEF)
+%Vl(hpnamen1,4,4,74,15,3)%Vf(EFEFEF)
 %al%nx%Lt
-%Vl(hppct,100,3,33,15,3)%Vf(EFEFEF)
+%Vl(hppct,100,4,33,15,3)%Vf(EFEFEF)
 %aR%?bl<|%bl%%>
 %Vl(hpplayn0,85,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>

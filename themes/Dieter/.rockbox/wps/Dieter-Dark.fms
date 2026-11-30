@@ -21,9 +21,9 @@
 %Vd(freq)
 %?mv(2.0)<%Vd(volume)|%?tv<%Vd(dial)|%?if(%mp, =, 9)<%Vd(rdsdim)|%Vd(rds)>>>
 # the status line on the backdrop's strip: the clock, the title, the glyphs
-%Vl(npclock,4,3,64,15,5)%Vf(EFEFEF)
+%Vl(npclock,4,4,64,15,5)%Vf(EFEFEF)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(nptitle,100,3,120,15,5)%Vf(EFEFEF)
+%Vl(nptitle,100,4,120,15,5)%Vf(EFEFEF)
 %s%ac%Sx(Radio)
 %Vl(bat,296,6,19,10,-)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
@@ -33,7 +33,7 @@
 %xd(N)
 %Vl(playn1,265,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(ppct,260,3,33,15,5)%Vf(EFEFEF)
+%Vl(ppct,260,4,33,15,5)%Vf(EFEFEF)
 %aR%?bl<|%bl%%>
 %Vl(pplayn0,245,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
