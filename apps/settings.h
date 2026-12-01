@@ -361,6 +361,12 @@ void settings_apply_skins(void);
 
 void settings_apply(bool read_disk);
 void settings_apply_pm_range(void);
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+/* the timeout on external power from Backlight's and Always On When
+   Charging's values, which may be ones being chosen, to the backlight and
+   to backlight_timeout_plugged */
+void settings_backlight_plugged(int timeout, bool always_on);
+#endif
 #ifdef HAVE_IDLE_SLEEP
 /* Turn Off After Sleep's choice to the power management */
 void sleep_poweroff_apply(int choice);
@@ -818,6 +824,10 @@ struct user_settings
     int  return_to_wps; /* the screen gone dark during music opens Now Playing:
                            RETURN_WPS_* */
 #if CONFIG_CHARGING
+    /* on external power: not a row of its own but backlight_timeout, or 0
+       (always on) with backlight_always_on_charging, set as either changes
+       and by settings_apply() (settings_backlight_plugged()); plugins'
+       helpers put it back */
     int backlight_timeout_plugged;
 #endif
 #ifndef HAS_BUTTON_HOLD
@@ -1260,6 +1270,13 @@ struct user_settings
        or an audiobook's speed is (wps.c); Off at first, its view then only
        from Now Playing's menu */
     bool music_pitch_view;
+#endif
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+    /* Settings > Always On When Charging, under Backlight: the screen lit
+       all the time on external power, a charger, a computer, a dock or a
+       car; Off at first, Backlight's timer then on power too, as a stock
+       iPod's single timer (backlight_timeout_plugged) */
+    bool backlight_always_on_charging;
 #endif
 };
 

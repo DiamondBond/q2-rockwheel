@@ -1071,6 +1071,14 @@ void sleep_poweroff_apply(int choice)
 }
 #endif
 
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+void settings_backlight_plugged(int timeout, bool always_on)
+{
+    global_settings.backlight_timeout_plugged = always_on ? 0 : timeout;
+    backlight_set_timeout_plugged(global_settings.backlight_timeout_plugged);
+}
+#endif
+
 void settings_apply(bool read_disk)
 {
     logf("%s", __func__);
@@ -1142,7 +1150,8 @@ void settings_apply(bool read_disk)
 #ifdef HAVE_BACKLIGHT
     backlight_set_timeout(global_settings.backlight_timeout);
 #if CONFIG_CHARGING
-    backlight_set_timeout_plugged(global_settings.backlight_timeout_plugged);
+    settings_backlight_plugged(global_settings.backlight_timeout,
+                               global_settings.backlight_always_on_charging);
 #endif
 #if    defined(HAVE_BACKLIGHT_FADING_INT_SETTING) \
     || defined(HAVE_BACKLIGHT_FADING_BOOL_SETTING)

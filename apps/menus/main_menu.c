@@ -889,6 +889,11 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #endif
           &ipod_keyclick_menu);
 
+/* right under Backlight: on external power, the screen lit all the time */
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+MENUITEM_SETTING(backlight_always_on_charging_item,
+                 &global_settings.backlight_always_on_charging, NULL);
+#endif
 /* Display's row beside Brightness */
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
 MENUITEM_SETTING(brightness_shortcut_item, &global_settings.brightness_shortcut,
@@ -925,6 +930,9 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &settings_group_display,
 #ifdef HAVE_BACKLIGHT
         &backlight_timeout,
+#if CONFIG_CHARGING
+        &backlight_always_on_charging_item,
+#endif
 #endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
         &brightness_item, &brightness_shortcut_item,

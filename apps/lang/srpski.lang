@@ -25721,3 +25721,20 @@
     *: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_BACKLIGHT_ALWAYS_ON_CHARGING
+  desc: in Settings, under Display, the row right under Backlight, Off or On: on, the screen stays lit all the time while the iPod has external power (a charger, a computer, a dock, a car); off, Backlight's timer applies on power too. Short, as Off or On goes beside it on the same row
+  user: core
+  <source>
+    *: none
+    charging: "Always On When Charging"
+  </source>
+  <dest>
+    *: none
+    charging: "Увек укључено при пуњењу"
+  </dest>
+  <voice>
+    *: none
+    charging: ""
+  </voice>
+</phrase>

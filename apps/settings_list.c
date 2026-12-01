@@ -499,8 +499,8 @@ static const char graphic_numeric[] = "graphic,numeric";
 #ifdef SIMULATOR
 #define DEFAULT_BACKLIGHT_TIMEOUT 0
 #else
-/* the stock iPod's Backlight Timer, on battery and, with no row of its own,
-   on power too (backlight_timeout_plugged) */
+/* the stock iPod's Backlight Timer, on battery and on power too unless
+   Always On When Charging is on (backlight_timeout_plugged) */
 #define DEFAULT_BACKLIGHT_TIMEOUT 10
 #endif
 #endif /* HAVE_BACKLIGHT */
@@ -694,6 +694,23 @@ static const char* formatter_backlight(char *buffer, size_t buffer_size,
         return str(LANG_ALWAYS);
     return buffer;
 }
+
+/* Backlight's row: on power too, unless Always On When Charging is on */
+static void backlight_timeout_changed(int value)
+{
+    backlight_set_timeout(value);
+#if CONFIG_CHARGING
+    settings_backlight_plugged(value,
+                               global_settings.backlight_always_on_charging);
+#endif
+}
+
+#if CONFIG_CHARGING
+static void backlight_always_on_charging_changed(bool on)
+{
+    settings_backlight_plugged(global_settings.backlight_timeout, on);
+}
+#endif
 
 static int32_t getlang_backlight(int value, int unit)
 {
@@ -1584,8 +1601,14 @@ const struct settings_list settings[] = {
                     backlight_timeout, LANG_BACKLIGHT,
                     DEFAULT_BACKLIGHT_TIMEOUT, "backlight timeout",
                     "off", UNIT_SEC, formatter_backlight,
-                    getlang_backlight, backlight_set_timeout,
+                    getlang_backlight, backlight_timeout_changed,
                     ARRAYLEN(backlight_timeouts), backlight_timeouts),
+#if CONFIG_CHARGING
+    OFFON_SETTING(0, backlight_always_on_charging,
+                  LANG_BACKLIGHT_ALWAYS_ON_CHARGING, false,
+                  "backlight always on when charging",
+                  backlight_always_on_charging_changed),
+#endif
     /* Stock by default, as Apple's firmware: with the screen dark a press
        acts at once and lights it. Wheel & Buttons ("any" in config.cfg, as
        before): the wheel and the buttons light it, a first press only that
@@ -1606,6 +1629,7 @@ const struct settings_list settings[] = {
                    ID2P(LANG_RETURN_WPS_NO), ID2P(LANG_RETURN_SCREEN_OFF),
                    ID2P(LANG_RETURN_10S), ID2P(LANG_RETURN_30S)),
 #if CONFIG_CHARGING
+    /* no row: settings_apply() sets it from the two above */
     TABLE_SETTING_LIST(F_TIME_SETTING,
                     backlight_timeout_plugged, LANG_BACKLIGHT_ON_WHEN_CHARGING,
                     DEFAULT_BACKLIGHT_TIMEOUT, "backlight timeout plugged",
