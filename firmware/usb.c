@@ -130,7 +130,8 @@ static bool usb_host_present = false;
 static int usb_num_acks_to_expect = 0;
 #if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
 /* Why a host has the iPod in charge-only, for the UI's screens
-   (usb_screen.c): set at each connection, a soft reconnect's included */
+   (usb_screen.c): set at each connection, the disk's soft reconnects
+   included; Car's keeps it, as its host's (usb_reconnect()) */
 static enum {
     CHARGE_FOR_NONE,    /* Sync: the disk offered */
     CHARGE_FOR_SETTING, /* Charge Only, or Sync with a button held */
@@ -484,15 +485,30 @@ bool usb_charge_host_asks(void)
     return usb_charge_reason == CHARGE_FOR_ASK;
 }
 
+/* USB_RECONNECT's reasons */
+enum
+{
+    RECONNECT_HAND_BACK,  /* the disk given back after an eject */
+    RECONNECT_OFFER_DISK, /* Ask Every Time answered Sync */
+    RECONNECT_CAR,        /* Car's offer changed (usb_car_changed()) */
+};
+
 void usb_offer_disk(void)
 {
-    queue_post(&usb_queue, USB_RECONNECT, 1);
+    queue_post(&usb_queue, USB_RECONNECT, RECONNECT_OFFER_DISK);
 }
 
 void usb_hand_back(void)
 {
-    queue_post(&usb_queue, USB_RECONNECT, 0);
+    queue_post(&usb_queue, USB_RECONNECT, RECONNECT_HAND_BACK);
 }
+
+#ifdef HAVE_USB_IAP2
+void usb_car_changed(void)
+{
+    queue_post(&usb_queue, USB_RECONNECT, RECONNECT_CAR);
+}
+#endif
 
 /* The disk offered after Ask Every Time's Sync, or given back to the player
    after the host ejected it, the cable still in: the bus let go as an unplug
@@ -500,16 +516,38 @@ void usb_hand_back(void)
    (usb_core_exit(): its drivers' disconnect, usb_release_exclusive_storage(),
    SYS_USB_DISCONNECTED), and taken again a moment later in the new mode, so
    that the host enumerates the iPod anew: the disk then, or charge-only with
-   no disk at all, which no command of the host's can reach. */
-static void usb_reconnect(bool offer_disk)
+   no disk at all, which no command of the host's can reach.
+   Or Car changed with a host that has the iPod, which only a new
+   enumeration shows it: the same way, the mode, the charge-only screen's
+   reason and its host counted kept, as for the same host, so that it is
+   neither asked again nor shown that screen again. A car's session ends as
+   at an unplug (usb_iap.c's disconnect: the music paused as an iPod taken
+   off its dock, the sink given back), and the next is as at a plug-in. Not
+   with the disk handed over or about to be, nor without a host. */
+static void usb_reconnect(int why)
 {
     /* the cable out meanwhile, or the state not what was asked for by now */
     if(usb_state != USB_INSERTED && usb_state != USB_POWERED)
         return;
-    if(offer_disk ? !usb_power_only || usb_charge_reason != CHARGE_FOR_ASK
-                    || usb_charge_host_is_car()
-                  : !exclusive_storage_enabled || !usb_storage_ejected())
-        return;
+    switch(why)
+    {
+    case RECONNECT_OFFER_DISK:
+        if(!usb_power_only || usb_charge_reason != CHARGE_FOR_ASK
+           || usb_charge_host_is_car())
+            return;
+        break;
+    case RECONNECT_HAND_BACK:
+        if(!exclusive_storage_enabled || !usb_storage_ejected())
+            return;
+        break;
+    default:
+        /* a host's first request sets usb_host_present (ARC detects by
+           request): a charger's is never */
+        if(!usb_host_present || exclusive_storage_requested
+           || exclusive_storage_enabled)
+            return;
+        break;
+    }
 
     usb_stack_enable(false);
     usb_set_host_present(false);
@@ -521,8 +559,12 @@ static void usb_reconnect(bool offer_disk)
        before it shows itself again */
     sleep(HZ/2);
 
-    usb_power_only = !offer_disk;
-    usb_charge_connection(offer_disk ? CHARGE_FOR_NONE : CHARGE_FOR_EJECT);
+    if(why != RECONNECT_CAR)
+    {
+        usb_power_only = why == RECONNECT_HAND_BACK;
+        usb_charge_connection(why == RECONNECT_OFFER_DISK ? CHARGE_FOR_NONE
+                                                          : CHARGE_FOR_EJECT);
+    }
     usb_state = USB_POWERED;
     usb_stack_enable(true);
 }
@@ -682,7 +724,7 @@ static void NORETURN_ATTR usb_thread(void)
 
 #if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
         case USB_RECONNECT:
-            usb_reconnect(ev.data != 0);
+            usb_reconnect(ev.data);
             break;
 #endif
 

@@ -63,7 +63,11 @@ struct usb_string_descriptor;
 
 /* The setting at boot and as a .cfg is loaded (settings_apply()), and its
  * change on its row, the library's table made at once then. UI thread.
- * Configuration 2's offer follows at the next USB connection. */
+ * Configuration 2's offer follows at the next USB connection; but a change
+ * on the row that changes it, with a host that has the iPod and not its
+ * disk (a car or a dock on configuration 2, a computer on charge-only's),
+ * makes the iPod leave the bus and come back, for the host to enumerate it
+ * anew (usb_car_changed()). */
 void car_mode_apply(int mode);
 void car_mode_setting(int mode);
 /* configuration 2, iAP, offered: not in USB Drive (usb.c) */

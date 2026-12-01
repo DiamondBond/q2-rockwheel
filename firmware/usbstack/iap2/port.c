@@ -30,6 +30,7 @@
 #include "config.h"
 #include "system.h"
 #include "kernel.h"
+#include "usb.h"
 #include "usb_ch9.h"
 #include "usb_core.h"
 #include "usb_drv.h"
@@ -67,10 +68,20 @@ void car_mode_apply(int mode)
     iap2_apply(car_mode == CAR_MODE_IAP2);
 }
 
+/* What a host enumerates changes with the iAP configuration offered, or
+ * with iPhone Mode's answers had or not (its memory refused, it is
+ * Standard's offer): a host the iPod has is shown it at once (usb.c), else
+ * it applies at the next connection */
 void car_mode_setting(int mode)
 {
+    const bool offered = usb_iap_offered();
+    const bool iphone = usb_iap2_enabled();
     car_mode = (unsigned)mode < CAR_MODES ? mode : CAR_MODE_IAP;
     iap2_setting(car_mode == CAR_MODE_IAP2);
+#ifdef HAVE_USB_ASK
+    if (usb_iap_offered() != offered || usb_iap2_enabled() != iphone)
+        usb_car_changed();
+#endif
 }
 
 /* As USB connects (usb.c): configuration 2 is iAP's but in USB Drive, in
