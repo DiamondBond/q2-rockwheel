@@ -31,7 +31,10 @@
  * - iPhone Mode (iAP 2): iAP1's configuration 2, also answering a car
  *   that takes only an iPhone in an iPhone's place, as below; experimental;
  * - USB Drive: no configuration 2: a device descriptor of one
- *   configuration, so a car reads the iPod as a USB drive.
+ *   configuration, so a car reads the iPod as a USB drive; one that turns
+ *   down an iPod's IDs, choosing no configuration, is shown a plain
+ *   drive's a few seconds later, until the cable is pulled
+ *   (usb_fallback.h).
  * iAP2's code is firmware/usbstack/iap2/.
  *
  * Without iPhone Mode, every iAP2 hook below is false or does nothing. With

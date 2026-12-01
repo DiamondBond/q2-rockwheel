@@ -308,7 +308,9 @@ void usb_host_configured(int config);
 /* Car's value changed what configuration 2 offers (usb_iap2.h): a host that
  * has the iPod, the disk not handed over nor about to be, sees it leave the
  * bus and come back, and enumerates the new offer, by a soft reconnect that
- * keeps the USB row's mode; nothing without a host. From the UI thread. */
+ * keeps the USB row's mode; so does the plain drive of USB Drive's fallback,
+ * its host quiet or not, which gets the iPod's IDs back (usb_fallback.h);
+ * nothing without a host. From the UI thread. */
 void usb_car_changed(void);
 #endif
 #endif

@@ -219,6 +219,12 @@ void usb_acclog_catch_up(void)
     }
 }
 
+void usb_acclog_keep(void)
+{
+    marked = true;
+    acclog_mark();
+}
+
 /* a computer's repeats, unmarked, would only be dropped at the flush */
 void usb_acclog_ended(void)
 {

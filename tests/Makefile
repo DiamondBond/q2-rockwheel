@@ -33,6 +33,9 @@
 #   make -C tests check-iap2     iAP2's link layer and control session
 #                                against a car the test plays
 #   make -C tests check-usblog   a host's USB requests in the accessory log
+#   make -C tests check-usbfallback
+#                                USB Drive's fallback to a plain drive, its
+#                                clock and its notes
 #   make -C tests clean
 #
 # Built under tests/build. The sources are built with the simulator's
@@ -94,15 +97,17 @@ LIB_OBJ := $(OBJ)/lib/check.o $(OBJ)/lib/stubs.o $(OBJ)/lib/simfs.o \
 .PHONY: all check check-keys check-itunesdb check-covers check-codecs \
 	check-wheel check-disk check-lines check-panic check-hang check-fw \
 	check-orders check-bar check-iap check-iap2 check-usblog \
-	check-compilations clean
+	check-usbfallback check-compilations clean
 all: $(BUILD)/test_keys $(BUILD)/test_itunesdb $(BUILD)/test_covers \
 	$(BUILD)/test_wheel $(BUILD)/test_panic_record $(BUILD)/test_hang \
 	$(BUILD)/test_fw $(BUILD)/test_orders $(BUILD)/test_skin_ratio \
-	$(BUILD)/test_iap $(BUILD)/test_iap2 $(BUILD)/test_usb_acclog
+	$(BUILD)/test_iap $(BUILD)/test_iap2 $(BUILD)/test_usb_acclog \
+	$(BUILD)/test_usb_fallback
 
 check: check-keys check-itunesdb check-covers check-wheel check-codecs \
 	check-compilations check-disk check-lines check-panic check-hang \
-	check-fw check-orders check-bar check-iap check-iap2 check-usblog
+	check-fw check-orders check-bar check-iap check-iap2 check-usblog \
+	check-usbfallback
 
 $(OBJ)/%.o: $(ROOT)/%.c
 	@mkdir -p $(dir $@)
@@ -520,10 +525,11 @@ check-iap2: $(BUILD)/test_iap2
 	@$(BUILD)/test_iap2
 
 # A host's USB requests in the accessory log: usb_acclog.c and acclog.c as
-# they are, built as the iPod builds them (HAVE_ACCLOG and HAVE_USB_ACCLOG,
-# which the simulator's configuration lacks), the log written over simfs.c
+# they are, built as the iPod builds them (HAVE_ACCLOG, HAVE_USB_ACCLOG and
+# HAVE_USB_FALLBACK, which the simulator's configuration lacks), the log
+# written over simfs.c
 USBLOG_CFLAGS := $(CFLAGS) -DHAVE_ACCLOG -DHAVE_USB_ACCLOG \
-	-I$(ROOT)/firmware/usbstack -Wall -Wextra
+	-DHAVE_USB_FALLBACK -I$(ROOT)/firmware/usbstack -Wall -Wextra
 USBLOG_OBJ := $(OBJ)/usblog/usb_acclog.o $(OBJ)/usblog/acclog.o \
 	$(OBJ)/usblog/test_usb_acclog.o
 
@@ -551,6 +557,32 @@ USBLOG_RUN := $(BUILD)/usblog
 check-usblog: $(BUILD)/test_usb_acclog
 	@rm -rf $(USBLOG_RUN)
 	@$(BUILD)/test_usb_acclog $(USBLOG_RUN)
+
+# USB Drive's fallback: usb_fallback.c as the iPod builds it
+# (HAVE_USB_FALLBACK), with usb_acclog.c and acclog.c, the stack's calls
+# played by the test
+USBFALLBACK_OBJ := $(OBJ)/usblog/usb_fallback.o $(OBJ)/usblog/usb_acclog.o \
+	$(OBJ)/usblog/acclog.o $(OBJ)/usblog/test_usb_fallback.o
+
+$(OBJ)/usblog/usb_fallback.o: $(ROOT)/firmware/usbstack/usb_fallback.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/usblog/test_usb_fallback.o: $(TESTS)/usblog/test_usb_fallback.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(BUILD)/test_usb_fallback: $(USBFALLBACK_OBJ) $(OBJ)/lib/simfs.o \
+		$(OBJ)/lib/stubs.o $(OBJ)/lib/check.o $(FIRMWARE_OBJ)
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+USBFALLBACK_RUN := $(BUILD)/usbfallback
+check-usbfallback: $(BUILD)/test_usb_fallback
+	@rm -rf $(USBFALLBACK_RUN)
+	@$(BUILD)/test_usb_fallback $(USBFALLBACK_RUN)
 
 clean:
 	rm -rf $(BUILD)

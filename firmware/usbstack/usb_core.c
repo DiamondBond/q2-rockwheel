@@ -57,6 +57,7 @@
 #endif
 #include "iap-usb.h"
 #include "usb_acclog.h"
+#include "usb_fallback.h"
 
 /* include order matters, include driver header before usb_drv.h */
 #if CONFIG_USBOTG == USBOTG_DESIGNWARE
@@ -100,6 +101,17 @@
 /*-------------------------------------------------------------------------*/
 /* USB protocol descriptors: */
 
+#ifdef USB_IPOD_IDENTITY
+#define BCD_DEVICE 0x0002 /* Apple's */
+#else
+#define BCD_DEVICE 0x0100
+#endif
+
+/* The IDs and names a host reads are the iPod's own, but after USB Drive's
+   fallback, until the cable or Car, the plain drive's: its IDs, and
+   "RockWheel" and "USB Drive" for the manufacturer's and product's names,
+   also given for Microsoft's string 0xEE (usb_fallback.h). The serial
+   number, the configurations and the endpoints are the same for both. */
 static struct usb_device_descriptor __attribute__((aligned(2)))
                                           device_descriptor=
 {
@@ -116,11 +128,7 @@ static struct usb_device_descriptor __attribute__((aligned(2)))
     .bMaxPacketSize0    = 64,
     .idVendor           = USB_VENDOR_ID,
     .idProduct          = USB_PRODUCT_ID,
-#ifdef USB_IPOD_IDENTITY
-    .bcdDevice          = 0x0002, /* Apple's */
-#else
-    .bcdDevice          = 0x0100,
-#endif
+    .bcdDevice          = BCD_DEVICE,
     .iManufacturer      = USB_STRING_INDEX_MANUFACTURER,
     .iProduct           = USB_STRING_INDEX_PRODUCT,
     .iSerialNumber      = USB_STRING_INDEX_SERIAL,
@@ -185,6 +193,29 @@ static const struct usb_string_descriptor* const usb_strings[USB_STRING_INDEX_MA
     [USB_STRING_INDEX_PRODUCT] = &usb_string_iProduct,
     [USB_STRING_INDEX_SERIAL] = &usb_string_iSerial,
 };
+
+#ifdef HAVE_USB_FALLBACK
+static const struct usb_string_descriptor usb_string_plain_manufacturer =
+USB_STRING_INITIALIZER(u"RockWheel");
+
+static const struct usb_string_descriptor usb_string_plain_product =
+USB_STRING_INITIALIZER(u"USB Drive");
+#endif
+
+/* a string below USB_STRING_INDEX_MAX, the plain drive's names in place of
+   the iPod's after USB Drive's fallback */
+static const struct usb_string_descriptor* usb_string_at(int index)
+{
+#ifdef HAVE_USB_FALLBACK
+    if(usb_fallback_plain()) {
+        if(index == USB_STRING_INDEX_MANUFACTURER)
+            return &usb_string_plain_manufacturer;
+        if(index == USB_STRING_INDEX_PRODUCT)
+            return &usb_string_plain_product;
+    }
+#endif
+    return usb_strings[index];
+}
 
 static int usb_address = 0;
 static int usb_config = 0;
@@ -850,6 +881,15 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
     switch(type) {
         case USB_DT_DEVICE:
             device_descriptor.bNumConfigurations = num_configs();
+#ifdef HAVE_USB_FALLBACK
+            device_descriptor.idVendor = usb_fallback_plain()
+                                         ? USB_PLAIN_VENDOR_ID : USB_VENDOR_ID;
+            device_descriptor.idProduct = usb_fallback_plain()
+                                          ? USB_PLAIN_PRODUCT_ID
+                                          : USB_PRODUCT_ID;
+            device_descriptor.bcdDevice = usb_fallback_plain()
+                                          ? USB_PLAIN_BCD_DEVICE : BCD_DEVICE;
+#endif
             ptr = &device_descriptor;
             size = sizeof(struct usb_device_descriptor);
             break;
@@ -905,8 +945,8 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
         case USB_DT_STRING:
             logf("STRING %d", index);
             if((unsigned)index < USB_STRING_INDEX_MAX) {
-                size = usb_strings[index]->bLength;
-                ptr = usb_strings[index];
+                size = usb_string_at(index)->bLength;
+                ptr = usb_string_at(index);
             }
 #ifdef HAVE_USB_IAP2
             else if(index == USB_STRING_INDEX_IAP2_CONFIG
@@ -920,8 +960,8 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
                  * STALL correctly on some devices, so we return any valid
                  * string (we arbitrarily pick the manufacturer name)
                  */
-                size = usb_string_iManufacturer.bLength;
-                ptr = &usb_string_iManufacturer;
+                size = usb_string_at(USB_STRING_INDEX_MANUFACTURER)->bLength;
+                ptr = usb_string_at(USB_STRING_INDEX_MANUFACTURER);
             }
             else {
                 logf("bad string id %d", index);
@@ -983,6 +1023,7 @@ static void usb_core_set_address(uint8_t address)
       * the driver answers SET_ADDRESS itself, so nothing has been
       * allocated yet. */
     usb_core_init_interfaces();
+    usb_fallback_addressed();
     usb_address = address;
     usb_state = ADDRESS;
 }
@@ -1007,6 +1048,10 @@ static int usb_core_do_set_config(uint8_t new_config)
         usb_acclog_config(new_config, new_config == usb_cdrv_iap.config,
                           usb_drv_port_speed());
 #endif
+    /* a host that chose one: never USB Drive's fallback in this
+       connection, bus resets after it or not */
+    if(new_config != 0)
+        usb_fallback_configured(new_config);
 
     /* deactivate old config */
     if(usb_config != 0) {
@@ -1276,6 +1321,7 @@ static void usb_core_control_request_handler(struct usb_ctrlrequest* req, uint8_
 #endif
     usb_core_init_interfaces();
     usb_acclog_request(req);
+    usb_fallback_request(req);
 #ifdef IAP_TRACE
     /* on the USB thread, as the accessory log takes notes only from threads;
        HID SET_REPORT carries the iAP packets, which the log has already */
@@ -1319,6 +1365,7 @@ void usb_core_bus_reset(void)
     if(bus_reset_pending) {
         return;
     }
+    usb_fallback_bus_reset();
     bus_reset_pending = true;
     if(usb_config == 0) {
         do_bus_reset();

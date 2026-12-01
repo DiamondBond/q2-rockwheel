@@ -31,6 +31,7 @@
 /* Needed to get at the audio buffer */
 #include "audio.h"
 #include "usb_storage.h"
+#include "usb_fallback.h"
 #if CONFIG_RTC
 #include "timefuncs.h"
 #endif
@@ -1540,6 +1541,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                 tb.capacity_data_10->block_size[1] = (bsize & 0x00ff0000)>>16;
                 tb.capacity_data_10->block_size[2] = (bsize & 0x0000ff00)>>8;
                 tb.capacity_data_10->block_size[3] = (bsize & 0x000000ff);
+                usb_fallback_capacity(bsize);
 
                 send_command_result(tb.capacity_data_10,
                     MIN(sizeof(struct capacity_10), length));
@@ -1587,6 +1589,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                 tb.capacity_data_16->block_size[1] = (bsize & 0x00ff0000)>>16;
                 tb.capacity_data_16->block_size[2] = (bsize & 0x0000ff00)>>8;
                 tb.capacity_data_16->block_size[3] = (bsize & 0x000000ff);
+                usb_fallback_capacity(bsize);
 
                 uint16_t flags = htobe16((1<<12) | find_first_set_bit(block_size_mult));
                 memcpy(tb.capacity_data_16->flags, &flags, sizeof(flags));
@@ -1996,6 +1999,8 @@ static void receive_block_data(void *data,int size)
 
 static void send_csw(int status)
 {
+    /* the plain drive's commands, counted for the accessory log */
+    usb_fallback_scsi(cur_cmd.cur_cmd, status == UMS_STATUS_GOOD);
     csw_buffer->signature = htole32(CSW_SIGNATURE);
     csw_buffer->tag = cur_cmd.tag;
     csw_buffer->data_residue = htole32(cur_cmd.data_residue);
@@ -2346,7 +2351,14 @@ static int fill_ipod_vpd(int page)
     int pages = (ipod_xml_size + IPOD_XML_PAGE - 1) / IPOD_XML_PAGE;
     int n = 0;
 
-    if(page == 0x00 || page == 0xc0) {
+    /* USB Drive's plain drive (usb_fallback.h) describes no iPod: its list
+       of pages, which names itself alone */
+    if(usb_fallback_plain()) {
+        if(page != 0x00)
+            return -1;
+        p[4 + n++] = 0x00;
+    }
+    else if(page == 0x00 || page == 0xc0) {
         /* the pages there are: all of them, or those of the XML */
         if(page == 0x00) {
             p[4 + n++] = 0x00;
@@ -2389,11 +2401,20 @@ static void fill_inquiry(IF_MD_NONVOID(int lun))
     memset(tb.inquiry, 0, sizeof(struct inquiry_data));
     storage_get_info(lun,&info);
 #if defined(USB_IPOD_IDENTITY) && !defined(BOOTLOADER)
-    /* the names Apple's firmware gives, not the disk's */
     (void)info;
-    copy_padded(tb.inquiry->VendorId,"Apple",sizeof(tb.inquiry->VendorId));
-    copy_padded(tb.inquiry->ProductId,"iPod",sizeof(tb.inquiry->ProductId));
-    copy_padded(tb.inquiry->ProductRevisionLevel,ipod_revision,sizeof(tb.inquiry->ProductRevisionLevel));
+    if(usb_fallback_plain()) {
+        /* USB Drive's plain drive (usb_fallback.h): Rockbox's name and
+           RockWheel's, never Apple's */
+        copy_padded(tb.inquiry->VendorId,"Rockbox",sizeof(tb.inquiry->VendorId));
+        copy_padded(tb.inquiry->ProductId,"RockWheel Drive",sizeof(tb.inquiry->ProductId));
+        copy_padded(tb.inquiry->ProductRevisionLevel,"1.00",sizeof(tb.inquiry->ProductRevisionLevel));
+    }
+    else {
+        /* the names Apple's firmware gives, not the disk's */
+        copy_padded(tb.inquiry->VendorId,"Apple",sizeof(tb.inquiry->VendorId));
+        copy_padded(tb.inquiry->ProductId,"iPod",sizeof(tb.inquiry->ProductId));
+        copy_padded(tb.inquiry->ProductRevisionLevel,ipod_revision,sizeof(tb.inquiry->ProductRevisionLevel));
+    }
 #else
     copy_padded(tb.inquiry->VendorId,info.vendor,sizeof(tb.inquiry->VendorId));
     copy_padded(tb.inquiry->ProductId,info.product,sizeof(tb.inquiry->ProductId));

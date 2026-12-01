@@ -1000,6 +1000,7 @@ usbstack/iap/notification.c
 usbstack/iap/platform.c
 usbstack/usb_iap.c
 usbstack/usb_acclog.c
+usbstack/usb_fallback.c
 usbstack/iap2/artwork.c
 usbstack/iap2/control.c
 usbstack/iap2/library.c

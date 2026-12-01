@@ -63,6 +63,7 @@
 #ifdef USB_ENABLE_IAP
 #include "usb_iap2.h"
 #endif
+#include "usb_fallback.h"
 
 #if (!defined(BOOTLOADER) || defined(HAVE_BOOTLOADER_USB_MODE))
 #define USB_FULL_INIT
@@ -427,11 +428,19 @@ static void usb_set_host_present(bool present)
     {
         /* Only charging is desired */
         usb_configure_drivers(USB_POWERED);
-        return;
     }
+    else
 #endif
+    {
+        usb_configure_drivers(USB_INSERTED);
+    }
 
-    usb_configure_drivers(USB_INSERTED);
+#ifdef HAVE_USB_FALLBACK
+    /* A host's first request (ARC detects by request), the drivers set for
+       it: with Car's USB Drive, no iAP offered, the clock for a host that
+       takes no configuration (usb_fallback.h) */
+    usb_fallback_host(!usb_core_driver_enabled(USB_DRIVER_IAP));
+#endif
 }
 
 #if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
@@ -485,12 +494,15 @@ bool usb_charge_host_asks(void)
     return usb_charge_reason == CHARGE_FOR_ASK;
 }
 
-/* USB_RECONNECT's reasons */
+/* usb_reconnect()'s reasons, USB_RECONNECT's but the last */
 enum
 {
     RECONNECT_HAND_BACK,  /* the disk given back after an eject */
     RECONNECT_OFFER_DISK, /* Ask Every Time answered Sync */
     RECONNECT_CAR,        /* Car's offer changed (usb_car_changed()) */
+    RECONNECT_FALLBACK,   /* USB Drive's host took no configuration: the
+                             plain drive (usb_fallback.h), by the USB
+                             thread itself */
 };
 
 void usb_offer_disk(void)
@@ -522,8 +534,12 @@ void usb_car_changed(void)
    reason and its host counted kept, as for the same host, so that it is
    neither asked again nor shown that screen again. A car's session ends as
    at an unplug (usb_iap.c's disconnect: the music paused as an iPod taken
-   off its dock, the sink given back), and the next is as at a plug-in. Not
-   with the disk handed over or about to be, nor without a host. */
+   off its dock, the sink given back), and the next is as at a plug-in.
+   Or USB Drive's host has chosen no configuration in time: the same way,
+   the mode kept as for Car's, the iPod back with the plain drive's IDs
+   (usb_fallback.h), which the disk's two reconnects keep and Car's gives
+   up. Not with the disk handed over or about to be, nor without a host;
+   but Car's change reaches a plain drive whose host is quiet. */
 static void usb_reconnect(int why)
 {
     /* the cable out meanwhile, or the state not what was asked for by now */
@@ -542,13 +558,25 @@ static void usb_reconnect(int why)
         break;
     default:
         /* a host's first request sets usb_host_present (ARC detects by
-           request): a charger's is never */
-        if(!usb_host_present || exclusive_storage_requested
-           || exclusive_storage_enabled)
+           request): a charger's is never. The plain drive's host may be
+           quiet, as it was on the iPod's IDs: Car's change, which gives
+           the iPod's back, reaches it all the same. */
+        if((!usb_host_present
+            && !(why == RECONNECT_CAR && usb_fallback_plain()))
+           || exclusive_storage_requested || exclusive_storage_enabled)
             return;
         break;
     }
 
+#ifdef HAVE_USB_FALLBACK
+    /* the connection ending, and the IDs of those to come */
+    if(why == RECONNECT_FALLBACK)
+        usb_fallback_take();
+    else
+        usb_fallback_ended(why == RECONNECT_CAR ? USB_FALLBACK_CAR
+                           : why == RECONNECT_HAND_BACK ? USB_FALLBACK_EJECTED
+                           : USB_FALLBACK_SYNC);
+#endif
     usb_stack_enable(false);
     usb_set_host_present(false);
     /* what the bus left queued belongs to the connection just ended */
@@ -559,7 +587,7 @@ static void usb_reconnect(int why)
        before it shows itself again */
     sleep(HZ/2);
 
-    if(why != RECONNECT_CAR)
+    if(why != RECONNECT_CAR && why != RECONNECT_FALLBACK)
     {
         usb_power_only = why == RECONNECT_HAND_BACK;
         usb_charge_connection(why == RECONNECT_OFFER_DISK ? CHARGE_FOR_NONE
@@ -577,8 +605,13 @@ static void NORETURN_ATTR usb_thread(void)
 
     while(1)
     {
+#ifdef HAVE_USB_FALLBACK
+        /* woken too as USB Drive's clock runs out (usb_fallback.h) */
+        queue_wait_w_tmo(&usb_queue, &ev, usb_fallback_wait());
+        if(ev.id != SYS_TIMEOUT)
+#else
         queue_wait(&usb_queue, &ev);
-
+#endif
         reset_poweroff_timer(); /* Any USB event counts */
 
         switch(ev.id)
@@ -676,8 +709,10 @@ static void NORETURN_ATTR usb_thread(void)
 #if defined(USB_APPLE_DISK_MODE) && !defined(BOOTLOADER)
             /* Playback has stopped and everything is saved and closed, as for
                our own USB mode, so Apple's disk mode can have the disk, when
-               our own can't pass for an iPod */
+               our own can't pass for an iPod; never for USB Drive's plain
+               drive, which passes for none */
             if(usb_host_present && exclusive_storage_requested
+               && !usb_fallback_plain()
 #ifdef USB_IPOD_IDENTITY
                && !usb_storage_load_ipod_xml()
 #endif
@@ -693,6 +728,7 @@ static void NORETURN_ATTR usb_thread(void)
             if(usb_host_present && exclusive_storage_requested) {
                 usb_slave_mode(true);
                 exclusive_storage_enabled = true;
+                usb_fallback_disk();
 #ifdef USB_ENABLE_STORAGE
                 usb_signal_class_notify(USB_DRIVER_MASS_STORAGE, 0);
 #endif
@@ -704,6 +740,8 @@ static void NORETURN_ATTR usb_thread(void)
             if(usb_state == USB_EXTRACTED)
                 break;
 
+            /* noted if the plain drive's, whose IDs go with the cable */
+            usb_fallback_ended(USB_FALLBACK_UNPLUGGED);
             if(usb_state == USB_POWERED || usb_state == USB_INSERTED)
                 usb_stack_enable(false);
 
@@ -763,6 +801,14 @@ static void NORETURN_ATTR usb_thread(void)
             break;
 #endif
         } /* switch */
+
+#ifdef HAVE_USB_FALLBACK
+        /* After each event, so that a host that keeps asking can't hold the
+           clock off, and one whose configuration came in time, queued, has
+           stopped it. Once a connection: then the plain drive's IDs. */
+        if(usb_fallback_due())
+            usb_reconnect(RECONNECT_FALLBACK);
+#endif
     } /* while */
 }
 
@@ -1073,6 +1119,7 @@ void usb_request_exclusive_storage(void)
     if(usb_num_acks_to_expect == 0 && usb_host_present) {
         usb_slave_mode(true);
         exclusive_storage_enabled = true;
+        usb_fallback_disk();
 #ifdef USB_ENABLE_STORAGE
         usb_signal_class_notify(USB_DRIVER_MASS_STORAGE, 0);
 #endif
