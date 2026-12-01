@@ -46,7 +46,9 @@
  *   transfer;
  * - the car's buttons: its HID report descriptor read for the consumer
  *   controls, and a control's press posted as the multimedia button the
- *   iPod's own remotes use. */
+ *   iPod's own remotes use;
+ * - what waits for room: the answers and the changes told once that find
+ *   the link full go as it empties, in order, none lost. */
 
 #include <stdio.h>
 #include <string.h>
@@ -382,6 +384,36 @@ static bool report_ids;
 static uint8_t last_report[4][16];
 static uint8_t last_report_id[4];
 
+/* the answers waiting for room, oldest first: see what waits for room */
+enum
+{
+    OWE_POWER,          /* PowerUpdate: its attribute */
+    OWE_AVAILABILITY,   /* CarPlayAvailability */
+    OWE_BT_UPDATE,      /* BluetoothConnectionUpdate: the component */
+    OWE_LIBRARY_INFO,   /* MediaLibraryInformation */
+    OWE_LIBRARY_FLAG,   /* a library update of a flag: its ID << 8, value */
+    OWE_LIBRARY_NOW,    /* the one of the playing track, without the table */
+    OWE_LIBRARY_KEPT,   /* the one of the revision the car holds */
+    OWE_FILE_END,       /* a file transfer's empty last piece: its ID */
+    OWE_FILE_CANCEL,    /* a file transfer cancelled: its ID */
+};
+#define OWED_MAX 24 /* every kind at once, with room to spare */
+static struct
+{
+    uint8_t what;
+    uint16_t arg;
+} owed[OWED_MAX];
+static unsigned owed_first, owed_n;
+static void owe(uint8_t what, uint16_t arg);
+static void owed_pump(void);
+
+/* The slots the library, the playlists, the cover, now playing and the
+ * stream's rate may take: none while an answer waits, which goes first */
+static size_t free_slots(void)
+{
+    return owed_n ? 0 : iap2_room();
+}
+
 static bool car_takes(uint16_t id)
 {
     for (size_t i = 0; i < car_receives_n; i++)
@@ -399,6 +431,7 @@ static uint8_t transfer_id(void)
 
 void iap2_control_reset(void)
 {
+    owed_first = owed_n = 0;
     identified = false;
     availability_due = 0;
     car_current = 0;
@@ -438,12 +471,14 @@ static const unsigned long rates[] = {
     8000, 11025, 12000, 16000, 22050, 24000, 32000, 44100, 48000,
 };
 
+/* not while the link is full or an answer waits: the tick sends it then,
+ * the rate sent not being the stream's */
 static void send_rate(unsigned long rate)
 {
     size_t i = 0;
     while (i < ARRAYLEN(rates) - 1 && rates[i] != rate)
         i++;
-    if (!msg_start(USB_AUDIO_INFORMATION))
+    if (!free_slots() || !msg_start(USB_AUDIO_INFORMATION))
         return;
     param_u8(0, i);
     param_u32(1, 0);
@@ -453,16 +488,18 @@ static void send_rate(unsigned long rate)
 }
 
 /* The rate is the stream's own, the sink's as playback sets it (the
- * Playback Frequency setting and the track), told now and again whenever it
- * changes; the car then sets the stream to it, 44.1 kHz said while the
- * rate is not known. Then the music resumes as
- * an iAP1 car's would at its session's start: at the first connection, and
- * after a bus reset that paused it (iap2_player_autoplay()). */
+ * Playback Frequency setting and the track), told at each start, by the
+ * tick if the link has no room now, and again whenever it changes; the car
+ * then sets the stream to it, 44.1 kHz said while the rate is not known.
+ * Then the music resumes as an iAP1 car's would at its session's start: at
+ * the first connection, and after a bus reset that paused it
+ * (iap2_player_autoplay()). */
 static void start_audio(void)
 {
     audio_on = true;
     iap2_port_audio(true);
     const unsigned long rate = iap2_port_rate();
+    rate_sent = 0;
     send_rate(rate ? rate : 44100);
     iap2_player_autoplay();
 }
@@ -484,25 +521,30 @@ static void stop_audio(void)
  * 0 `uint16` 1500; 1 `01`; 6 `uint16` 100 at full charge, read as the
  * battery percentage. Attribute 0 is never more than the car's
  * PowerSourceUpdate offers: an iPhone gives a Lexus offering 1000 mA 1000,
- * and PodBox's Mazda, offering 3000, 1500. */
+ * and PodBox's Mazda, offering 3000, 1500. Each waits for room, the values
+ * read as it goes: the Honda Civic asked behind its library's first
+ * updates, and lost the battery's two to a full link. */
+static void power_update(unsigned a)
+{
+    if (!msg_start(POWER_UPDATE))
+        return;
+    if (a == 5) /* on the car's power, not charging means charged */
+        param_u8(a, iap2_player_charging() == 1 ? 1 : 2);
+    else if (a == 0)
+        param_u16(a, car_current ? MIN(car_current, 1500u) : 1500);
+    else if (a == 6)
+        param_u16(a, iap2_player_battery());
+    else
+        param_u8(a, 1);
+    msg_send();
+}
+
 static void send_power_update(uint32_t wanted_mask)
 {
     static const uint8_t order[] = {4, 5, 0, 1, 6};
     for (size_t i = 0; i < ARRAYLEN(order); i++)
-    {
-        const unsigned a = order[i];
-        if (!(wanted_mask & 1u << a) || !msg_start(POWER_UPDATE))
-            continue;
-        if (a == 5) /* on the car's power, not charging means charged */
-            param_u8(a, iap2_player_charging() == 1 ? 1 : 2);
-        else if (a == 0)
-            param_u16(a, car_current ? MIN(car_current, 1500u) : 1500);
-        else if (a == 6)
-            param_u16(a, iap2_player_battery());
-        else
-            param_u8(a, 1);
-        msg_send();
-    }
+        if (wanted_mask & 1u << order[i])
+            owe(OWE_POWER, order[i]);
 }
 
 /* ---- media library ------------------------------------------------------ */
@@ -626,10 +668,36 @@ static void library_flag(unsigned id, uint8_t value)
 
 static void lists_start(void);
 
+/* without the table, the playing track: always revision 1, as the track
+ * goes again at every connection */
+static void library_now(void)
+{
+    struct iap2_track t;
+    if (!msg_start(LIBRARY_UPDATE))
+        return;
+    param_str(0, library_id);
+    if (track_now(&t))
+        put_track(&t, lib.mask);
+    param_str(1, "1");
+    param_u8(7, 100);
+    msg_send();
+}
+
+/* the revision the car holds, now complete with the playlists that follow */
+static void library_kept(void)
+{
+    if (!msg_start(LIBRARY_UPDATE))
+        return;
+    param_str(0, library_id);
+    param_str(1, lib.rev);
+    param_u8(7, 100);
+    msg_send();
+}
+
 /* updates while there is room, each as many tracks as a packet holds */
 static void library_pump(void)
 {
-    while (lib.active && iap2_room() > 2 && msg_start(LIBRARY_UPDATE))
+    while (lib.active && free_slots() > 2 && msg_start(LIBRARY_UPDATE))
     {
         int items = 0;
         param_str(0, library_id);
@@ -686,30 +754,22 @@ static void library_pump(void)
 static void library_start(uint32_t revision, uint32_t mask,
                           const char *car_revision);
 
+/* Each of the answer's own messages waits for room, and the tracks or the
+ * playlists after them */
 static void send_library_updates(uint32_t mask, const char *car_revision)
 {
     const uint32_t revision = iap2_lib_revision();
 
-    library_flag(8, 0);
-    library_flag(9, 1);
+    owe(OWE_LIBRARY_FLAG, 8 << 8 | 0);
+    owe(OWE_LIBRARY_FLAG, 9 << 8 | 1);
     if (!revision)
     {
-        if (msg_start(LIBRARY_UPDATE))
-        {
-            struct iap2_track t;
-            param_str(0, library_id);
-            if (track_now(&t))
-                put_track(&t, mask);
-            /* always revision 1: the track goes again at every connection */
-            param_str(1, "1");
-            param_u8(7, 100);
-            msg_send();
-        }
         /* The table may come later (Updating Library at a start); the car's
          * request is a subscription, so the whole library follows unasked
          * when it can, as an iPhone sends a change. */
         lib.waiting = true;
         lib.mask = mask;
+        owe(OWE_LIBRARY_NOW, 0);
         return;
     }
     library_start(revision, mask, car_revision);
@@ -732,13 +792,7 @@ static void library_start(uint32_t revision, uint32_t mask,
     if (car_revision && !strncmp(car_revision, tracks, n) &&
         (car_revision[n] == '\0' || car_revision[n] == '.'))
     {
-        if (msg_start(LIBRARY_UPDATE))
-        {
-            param_str(0, library_id);
-            param_str(1, lib.rev);
-            param_u8(7, 100);
-            msg_send();
-        }
+        owe(OWE_LIBRARY_KEPT, 0);
         event("library kept by the car, revision", revision, 0);
         lists_start();
         return;
@@ -790,7 +844,7 @@ static bool send_records(const struct iap2_list *all)
     char rev[sizeof(lib.rev) + 6];
     int records = 0;
 
-    if (iap2_room() < 3 || !msg_start(LIBRARY_UPDATE))
+    if (free_slots() < 3 || !msg_start(LIBRARY_UPDATE))
         return false;
     param_str(0, library_id);
     while (lib.rec < lib.n)
@@ -851,16 +905,16 @@ static void list_pump(void)
             event("playlists sent", lib.n, 0);
             lib.lists = LS_IDLE;
         }
-        else if (iap2_room() > 0)
+        else if (free_slots() > 0)
             start_transfer(list_ids[lib.xfer], &all[lib.xfer]);
     }
     /* a car that never answers the setup does not hold up the rest */
     if (lx.phase == LX_ANNOUNCED && TIME_AFTER(current_tick, lx.since + 5 * HZ))
     {
-        file_packet(lx.id, 0x02, NULL, 0);
+        owe(OWE_FILE_CANCEL, lx.id);
         list_done();
     }
-    while (lx.phase == LX_SENDING && iap2_room() > 1)
+    while (lx.phase == LX_SENDING && free_slots() > 1)
     {
         const struct iap2_list *l = lx.l;
         size_t room;
@@ -895,7 +949,7 @@ static void lists_stop(void)
 {
     if (lx.phase != LX_IDLE)
     {
-        file_packet(lx.id, 0x02, NULL, 0);
+        owe(OWE_FILE_CANCEL, lx.id);
         lx.phase = LX_IDLE;
     }
     lib.lists = LS_IDLE;
@@ -916,6 +970,7 @@ static void artwork_pump(void);
 
 void iap2_control_room(void)
 {
+    owed_pump();
     artwork_pump();
     library_pump();
     list_pump();
@@ -1023,14 +1078,14 @@ static size_t file_room(void)
     return iap2_message_start(&room) && room > 2 ? room - 2 : 0;
 }
 
-/* A setup that finds no free slot is ART_SETUP, sent again by the pump for
- * five seconds (PodBox df287ce13f) */
+/* A setup that finds no free slot, or an answer waiting, is ART_SETUP, sent
+ * again by the pump for five seconds (PodBox df287ce13f) */
 static void announce_artwork(uint32_t size)
 {
     const uint8_t setup[10] = {0, 0, 0, 0, size >> 24, size >> 16,
                                size >> 8, size, 0, 2};
     aw.size = size;
-    if (!file_packet(aw.id, 0x04, setup, sizeof(setup)))
+    if (!free_slots() || !file_packet(aw.id, 0x04, setup, sizeof(setup)))
     {
         if (no_file_session)
         {
@@ -1055,7 +1110,7 @@ static void start_artwork(uint8_t id)
     {
         iap2_art_stop();
         if (aw.id)
-            file_packet(aw.id, 0x02, NULL, 0);
+            owe(OWE_FILE_CANCEL, aw.id);
         aw.phase = ART_IDLE;
     }
     /* no cover goes without a file transfer session */
@@ -1095,7 +1150,7 @@ static bool announce_late_artwork(uint32_t size)
         aw.phase = ART_IDLE;
         return true;
     }
-    if (iap2_room() < 3 || !msg_start(NOW_PLAYING_UPDATE))
+    if (free_slots() < 3 || !msg_start(NOW_PLAYING_UPDATE))
         return false;
     aw.id = transfer_id();
     group_start(0);
@@ -1136,7 +1191,7 @@ static void artwork_pump(void)
             else if (!announce_late_artwork(size))
                 return;
         }
-        else if (!aw.late && iap2_room() > 0 &&
+        else if (!aw.late && free_slots() > 0 &&
                  TIME_AFTER(current_tick, aw.started + HZ * 3 / 10))
             blank_artwork();
     }
@@ -1144,18 +1199,18 @@ static void artwork_pump(void)
     if (aw.phase == ART_ANNOUNCED &&
         TIME_AFTER(current_tick, aw.started + 5 * HZ))
     {
-        file_packet(aw.id, 0x02, NULL, 0);
+        owe(OWE_FILE_CANCEL, aw.id);
         iap2_art_stop();
         aw.phase = ART_IDLE;
     }
-    while (aw.phase == ART_SENDING && iap2_room() > 1)
+    while (aw.phase == ART_SENDING && free_slots() > 1)
     {
         const uint8_t *data;
         const size_t size = iap2_art_data(&data);
         if (size != aw.size)
         {
             /* made again for another track meanwhile */
-            file_packet(aw.id, 0x02, NULL, 0);
+            owe(OWE_FILE_CANCEL, aw.id);
             aw.phase = ART_IDLE;
             break;
         }
@@ -1194,7 +1249,7 @@ void iap2_control_file(const uint8_t *data, size_t len)
     if (aw.blank && data[0] == aw.blank)
     {
         if (data[1] == 0x01)
-            file_packet(aw.blank, 0xC0, NULL, 0);
+            owe(OWE_FILE_END, aw.blank);
         if (data[1] == 0x01 || data[1] == 0x02)
             aw.blank = 0;
         return;
@@ -1210,7 +1265,7 @@ void iap2_control_file(const uint8_t *data, size_t len)
         }
         else
         {
-            file_packet(aw.id, 0xC0, NULL, 0);
+            owe(OWE_FILE_END, aw.id);
             aw.phase = ART_IDLE;
         }
     }
@@ -1300,7 +1355,7 @@ static bool send_position(unsigned long elapsed)
 {
     if (!(playback_mask & 1u << PB_POSITION))
         return true;
-    if (iap2_room() < 2 || !msg_start(NOW_PLAYING_UPDATE))
+    if (free_slots() < 2 || !msg_start(NOW_PLAYING_UPDATE))
         return false;
     group_start(1);
     param_u32(PB_POSITION, elapsed);
@@ -1335,8 +1390,9 @@ static void poll_now_playing(void)
         }
         return;
     }
-    /* not with no free slot: what changed is still to send at the next */
-    if (!iap2_room())
+    /* not with no free slot, or an answer waiting: what changed is still to
+     * send at the next */
+    if (!free_slots())
         return;
     np_hash = key;
     np_state = state;
@@ -1506,9 +1562,8 @@ static void send_challenge(size_t cert_len)
 /* CarPlay is never available: an iPhone with it switched off, for a car to
  * fall back to plain USB audio. Groups 0 (wired) and 1 (wireless) each hold
  * Available, a bool in sub-parameter 0. */
-static void send_carplay_availability(void)
+static void carplay_availability(void)
 {
-    availability_due = 0;
     if (!msg_start(CARPLAY_AVAILABILITY))
         return;
     group_start(0);
@@ -1517,6 +1572,23 @@ static void send_carplay_availability(void)
     group_start(1);
     param_u8(0, 0);
     group_end();
+    msg_send();
+}
+
+static void send_carplay_availability(void)
+{
+    availability_due = 0;
+    owe(OWE_AVAILABILITY, 0);
+}
+
+/* an iPhone answers StartBluetoothConnectionUpdates with the component and
+ * an empty parameter 1, no Bluetooth profile connected */
+static void bt_connection_update(uint16_t component)
+{
+    if (!msg_start(BT_CONNECTION_UPDATE))
+        return;
+    param_u16(0, component);
+    param(1, NULL, 0);
     msg_send();
 }
 
@@ -1644,18 +1716,11 @@ void iap2_control_receive(const uint8_t *msg, size_t len)
             availability_due = current_tick + HZ / 20;
         break;
     case START_BT_CONNECTION:
-        /* an iPhone answers with the component and an empty parameter 1, no
-         * Bluetooth profile connected */
-        if ((v = find(p, plen, 0, &n)) && n == 2 &&
-            msg_start(BT_CONNECTION_UPDATE))
-        {
-            param_u16(0, get_be(v, 2));
-            param(1, NULL, 0);
-            msg_send();
-        }
+        if ((v = find(p, plen, 0, &n)) && n == 2)
+            owe(OWE_BT_UPDATE, get_be(v, 2));
         break;
     case START_LIBRARY_INFORMATION:
-        send_library_information();
+        owe(OWE_LIBRARY_INFO, 0);
         break;
     case START_LIBRARY_UPDATES:
         {
@@ -1733,6 +1798,7 @@ void iap2_control_receive(const uint8_t *msg, size_t len)
 
 void iap2_control_tick(void)
 {
+    owed_pump();
     if (auth_due && !TIME_BEFORE(current_tick, auth_due))
     {
         auth_due = 0;
@@ -1762,4 +1828,104 @@ void iap2_control_tick(void)
             library_start(revision, lib.mask, NULL);
     }
     library_pump();
+}
+
+/* ---- what waits for room ------------------------------------------------ */
+
+/* An answer to the car's request, or a change it is told once, that finds
+ * the link full waits here and goes as the link has room again, in the
+ * order owed, ahead of what the library, the playlists, the cover, now
+ * playing and the stream's rate send, which wait while one does
+ * (free_slots()): the car gets every one. The Honda Civic lost two
+ * PowerUpdates to a full link, behind its library's first updates. Each is
+ * built as it goes, from the state then; one owed again while it waits goes
+ * once. PodBox df287ce13f's idea, the state kept and sent again, as the
+ * cover's setup has it.
+ *
+ * The conversation's start, from the certificate's request to what follows
+ * IdentificationAccepted, is sent without: the car answers each of the
+ * iPod's messages there before the next, its answer acknowledging them, so
+ * the link holds the six after identification at most, of its eight. */
+
+static void send_owed(uint8_t what, uint16_t arg)
+{
+    switch (what)
+    {
+    case OWE_POWER:
+        power_update(arg);
+        break;
+    case OWE_AVAILABILITY:
+        carplay_availability();
+        break;
+    case OWE_BT_UPDATE:
+        bt_connection_update(arg);
+        break;
+    case OWE_LIBRARY_INFO:
+        send_library_information();
+        break;
+    case OWE_LIBRARY_FLAG:
+        library_flag(arg >> 8, arg & 0xff);
+        break;
+    case OWE_LIBRARY_NOW:
+        library_now();
+        break;
+    case OWE_LIBRARY_KEPT:
+        library_kept();
+        break;
+    case OWE_FILE_END:
+        file_packet(arg, 0xC0, NULL, 0);
+        break;
+    case OWE_FILE_CANCEL:
+        file_packet(arg, 0x02, NULL, 0);
+        break;
+    }
+}
+
+/* the oldest first, while there is room */
+static void owed_pump(void)
+{
+    while (owed_n && iap2_room())
+    {
+        const uint8_t what = owed[owed_first].what;
+        const uint16_t arg = owed[owed_first].arg;
+        owed_first = (owed_first + 1) % OWED_MAX;
+        owed_n--;
+        send_owed(what, arg);
+    }
+}
+
+/* Sent now if nothing waits and there is room, else as there is. Lost, and
+ * logged as before, only past OWED_MAX waiting: more than every kind owed
+ * at once, as a car that has stopped reading its link might make. */
+static void owe(uint8_t what, uint16_t arg)
+{
+    for (unsigned i = 0; i < owed_n; i++)
+    {
+        const unsigned k = (owed_first + i) % OWED_MAX;
+        if (owed[k].what == what && owed[k].arg == arg)
+            return;
+    }
+    if (owed_n == OWED_MAX)
+    {
+        static const uint16_t ids[] = {
+            [OWE_POWER] = POWER_UPDATE,
+            [OWE_AVAILABILITY] = CARPLAY_AVAILABILITY,
+            [OWE_BT_UPDATE] = BT_CONNECTION_UPDATE,
+            [OWE_LIBRARY_INFO] = LIBRARY_INFORMATION,
+            [OWE_LIBRARY_FLAG] = LIBRARY_UPDATE,
+            [OWE_LIBRARY_NOW] = LIBRARY_UPDATE,
+            [OWE_LIBRARY_KEPT] = LIBRARY_UPDATE,
+        };
+        if (what >= OWE_FILE_END)
+            event("file packet dropped", arg,
+                  what == OWE_FILE_END ? 0xC0 : 0x02);
+        else
+            event("dropped", ids[what], arg);
+        return;
+    }
+    const unsigned k = (owed_first + owed_n) % OWED_MAX;
+    owed[k].what = what;
+    owed[k].arg = arg;
+    owed_n++;
+    owed_pump();
 }
