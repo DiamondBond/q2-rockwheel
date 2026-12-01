@@ -783,12 +783,17 @@ bool about_screen(void)
         }
         keyclick_set_callback(click, NULL);
         const int action = get_action(CONTEXT_TREE | ALLOW_SOFTLOCK, HZ / 2);
+        /* a remote's Next and Previous, a dock's or the Radio Remote's, the
+           music's as in a list: its user isn't looking at the screen */
+        if ((get_action_statuscode(NULL) & ACTION_REMOTE)
+            && gui_list_skip_track(action))
+            continue;
         switch (action)
         {
-            /* Select and the Next key the next card, Previous the one
-               before, round as Select goes: the 6G/7G's way (the 5G's
-               only Select's). Here, not the music's previous and next as in
-               a list */
+            /* Select and the iPod's own Next the next card, its Previous the
+               one before, round as Select goes, as the iPod classic's later
+               software has them. Not the music's previous and next here, as
+               in a list */
             case ACTION_STD_OK:
             case ACTION_LIST_SKIPNEXT:
                 card = (card + 1) % CARDS;

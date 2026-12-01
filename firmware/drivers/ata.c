@@ -55,6 +55,7 @@
 #define CMD_SMART                  0xB0
 #endif
 #define CMD_STANDBY_IMMEDIATE      0xE0
+#define CMD_IDLE_IMMEDIATE         0xE1
 #define CMD_STANDBY                0xE2
 #define CMD_IDENTIFY               0xEC
 #define CMD_SLEEP                  0xE6
@@ -370,6 +371,23 @@ static int ata_perform_sleep(void)
 
     return 0;
 }
+
+#ifdef HAVE_ATA_POWER_OFF
+/* IDLE IMMEDIATE: a disk spun up with nothing read. A reset alone leaves one
+   in standby as it was (ATA), and one powered on may not spin up by itself.
+   The command ends once the disk has spun up, the wait after it the
+   spin-up's */
+static int ata_perform_idle(void)
+{
+    ATA_OUT8(ATA_SELECT, ata_device);
+    if (!wait_for_rdy())
+        return -1;
+    ATA_OUT8(ATA_COMMAND, CMD_IDLE_IMMEDIATE);
+    if (!wait_for_rdy())
+        return -2;
+    return 0;
+}
+#endif
 
 static int ata_perform_flush_cache(void)
 {
@@ -1524,17 +1542,21 @@ int ata_event(long id, intptr_t data)
     else if (id == Q_STORAGE_WAKE_AHEAD) {
         /* the screen has lit: flash comes on now, while it's looked at, rather
            than with what is read next. With data set (storage_wake_disk()) a
-           hard disk spins up too, this thread waiting for it and a reader
-           meanwhile waiting on the mutex as for its own spin-up; a drive
-           already on has its idle time counted from now. */
+           hard disk spins up too, this thread waiting for it, the disk marked
+           spinning up as for a read's spin-up (ata_troubled_since()), which
+           flash isn't; a drive already on has its idle time counted from
+           now. */
         mutex_lock(&ata_mutex);
+        const bool flash = ata_disk_isssd();
         if ((ata_state == ATA_OFF || ata_state == ATA_SLEEPING)
-            && (ata_disk_isssd() || data)) {
+            && (flash || data)) {
             const int state = ata_state;
             const long start = current_tick;
-            ata_state = ATA_SPINUP;
-            ata_troubled();
-            if (!ata_perform_wakeup(state)) {
+            if (!flash) {
+                ata_state = ATA_SPINUP;
+                ata_troubled();
+            }
+            if (!ata_perform_wakeup(state) && (flash || !ata_perform_idle())) {
                 ata_state = ATA_ON;
                 spinup_time = current_tick - start;
                 keep_ata_active();
