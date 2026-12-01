@@ -56,6 +56,7 @@
 #include "usb_iap2.h"
 #endif
 #include "iap-usb.h"
+#include "usb_acclog.h"
 
 /* include order matters, include driver header before usb_drv.h */
 #if CONFIG_USBOTG == USBOTG_DESIGNWARE
@@ -527,6 +528,8 @@ void usb_core_init(void)
 
 void usb_core_exit(void)
 {
+    /* the connection's requests, counted, in the accessory log */
+    usb_acclog_ended();
 #ifdef HAVE_USB_IAP2
     /* the cable gone: the next host is not known to be a car */
     usb_iap2_host_new();
@@ -562,6 +565,7 @@ void usb_core_handle_transfer_completion(
     int num = EP_NUM(event->ep);
     int dir = EP_DIR(event->ep);
 
+    usb_acclog_catch_up();
     if(num == EP_CONTROL) {
         logf("ctrl handled %ld req=0x%x", current_tick,event->req->bRequest);
         usb_core_control_request_handler(event->req, usb_control_data, sizeof(usb_control_data));
@@ -998,6 +1002,11 @@ static int usb_core_do_set_config(uint8_t new_config)
         logf("usb_core: invalid config number");
         return -1;
     }
+#ifdef HAVE_USB_ACCLOG
+    if(new_config != 0)
+        usb_acclog_config(new_config, new_config == usb_cdrv_iap.config,
+                          usb_drv_port_speed());
+#endif
 
     /* deactivate old config */
     if(usb_config != 0) {
@@ -1266,6 +1275,7 @@ static void usb_core_control_request_handler(struct usb_ctrlrequest* req, uint8_
     }
 #endif
     usb_core_init_interfaces();
+    usb_acclog_request(req);
 #ifdef IAP_TRACE
     /* on the USB thread, as the accessory log takes notes only from threads;
        HID SET_REPORT carries the iAP packets, which the log has already */
@@ -1291,6 +1301,7 @@ static void usb_core_control_request_handler(struct usb_ctrlrequest* req, uint8_
             usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
             break;
     }
+    usb_acclog_handled();
 }
 
 static void do_bus_reset(void) {
@@ -1340,6 +1351,7 @@ static void process_setup_request(struct usb_ctrlrequest* req) {
     /* start control out data phase without usb thread interaction */
     if(req->wLength > sizeof(usb_control_data)) {
         logf("usb_core: control write too large %u > %u", req->wLength, sizeof(usb_control_data));
+        usb_acclog_too_long(req);
         usb_drv_stall(EP_CONTROL, true, false);
         set_ep0_state(EP0_READY);
         return;
@@ -1424,6 +1436,7 @@ void usb_core_transfer_complete(int ep, int dir, int status, int length) {
 
 void usb_core_handle_notify(long id, intptr_t data)
 {
+    usb_acclog_catch_up();
     switch(id)
     {
         case USB_NOTIFY_SET_ADDR:
@@ -1492,6 +1505,8 @@ void usb_core_setup_received(struct usb_ctrlrequest* req) {
 
 void usb_core_control_response(enum usb_control_response response, const void* data, size_t size) {
     logf("usb_core: response ack=%d size=%u ep0_state=%d tick=%lu", response, size, ep0_state, current_tick);
+    /* the request being handled, its answer */
+    usb_acclog_answer(response == USB_CONTROL_STALL, data, size);
 
     int oldlevel = disable_irq_save();
     if(bus_reset_pending) {

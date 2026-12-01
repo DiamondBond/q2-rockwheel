@@ -671,7 +671,6 @@ static int usb_iap_init_connection(void) {
     timeout_register(&tick_tmo, tick_callback, HZ / 10, 0);
     iap_worker_wake();
 
-    acclog_note("iap usb: configuration 2 at %s speed", session_highspeed ? "high" : "full");
     iap_trace_logf("iap init iface=%d,%d,%d", ctrl.interface, stream.interface, hid.interface);
     LOG("initialized");
     return 0;

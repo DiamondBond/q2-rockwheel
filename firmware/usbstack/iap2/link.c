@@ -68,6 +68,13 @@ static const uint8_t probe[] = {0xFF, 0x55, 0x02, 0x00, 0xEE, 0x10};
 
 static bool seen;           /* the probe has been answered */
 
+/* The probe and its echo in the log as Standard's libiap logs the probe and
+ * its answer, an iAP1 packet from its lingo on: 00 EE */
+static void log_probe(bool out)
+{
+    iap2_log_packet(out, probe + 3, 2);
+}
+
 /* ---- link state --------------------------------------------------------- */
 
 static bool synced;         /* the car's SYN has been answered */
@@ -215,6 +222,7 @@ static void send_next(void)
             pending &= ~SEND_ECHO;
             tx = probe;
             tx_len = sizeof(probe);
+            log_probe(true);
         }
         else if (pending & SEND_SYN_ACK)
         {
@@ -620,6 +628,7 @@ bool iap2_link_report(const uint8_t *r, size_t len)
 
     if (is_probe)
     {
+        log_probe(false);
         if (!seen)
             iap2_log("iap2 probe answered");
         seen = true;

@@ -79,9 +79,13 @@ static unsigned long sink_rate = 44100;
 unsigned long iap2_port_rate(void) { return sink_rate; }
 unsigned long iap2_device_id(void) { return 0x1234ABCD; }
 
+/* the packets logged as the probe's, 00 EE as libiap logs it: in, and out */
+static int probe_logged[2];
+
 void iap2_log_packet(bool out, const uint8_t *p, size_t len)
 {
-    (void)out; (void)p; (void)len;
+    if (len == 2 && p[0] == 0x00 && p[1] == 0xEE)
+        probe_logged[out]++;
 }
 
 /* lines saying a message was lost */
@@ -436,13 +440,16 @@ static void connect_car(uint8_t window, uint8_t retries, uint16_t rto_ms,
     CHECK(!iap2_link_report(r, sizeof(r)));
     CHECK(!iap2_link_seen());
 
-    /* the probe, echoed */
+    /* the probe, echoed; both in the log as Standard logs the probe */
     const uint8_t probe[] = {0x15, 0x00, 0xFF, 0x55, 0x02, 0x00, 0xEE, 0x10,
                              0, 0, 0, 0};
+    memset(probe_logged, 0, sizeof(probe_logged));
     CHECK(iap2_link_report(probe, sizeof(probe)));
     drain();
     CHECK(echo_seen);
     CHECK(iap2_link_seen());
+    CHECK_EQ(probe_logged[0], 1);
+    CHECK_EQ(probe_logged[1], 1);
 
     /* the SYN: the window, 1024 bytes, the timeouts, the sessions */
     const uint8_t syn_now[] = {1, window, 0x04, 0x00, rto_ms >> 8, rto_ms,

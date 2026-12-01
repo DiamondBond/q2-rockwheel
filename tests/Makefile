@@ -32,6 +32,7 @@
 #                                percentages, against the old 32-bit maths
 #   make -C tests check-iap2     iAP2's link layer and control session
 #                                against a car the test plays
+#   make -C tests check-usblog   a host's USB requests in the accessory log
 #   make -C tests clean
 #
 # Built under tests/build. The sources are built with the simulator's
@@ -92,15 +93,16 @@ LIB_OBJ := $(OBJ)/lib/check.o $(OBJ)/lib/stubs.o $(OBJ)/lib/simfs.o \
 
 .PHONY: all check check-keys check-itunesdb check-covers check-codecs \
 	check-wheel check-disk check-lines check-panic check-hang check-fw \
-	check-orders check-bar check-iap check-iap2 check-compilations clean
+	check-orders check-bar check-iap check-iap2 check-usblog \
+	check-compilations clean
 all: $(BUILD)/test_keys $(BUILD)/test_itunesdb $(BUILD)/test_covers \
 	$(BUILD)/test_wheel $(BUILD)/test_panic_record $(BUILD)/test_hang \
 	$(BUILD)/test_fw $(BUILD)/test_orders $(BUILD)/test_skin_ratio \
-	$(BUILD)/test_iap $(BUILD)/test_iap2
+	$(BUILD)/test_iap $(BUILD)/test_iap2 $(BUILD)/test_usb_acclog
 
 check: check-keys check-itunesdb check-covers check-wheel check-codecs \
 	check-compilations check-disk check-lines check-panic check-hang \
-	check-fw check-orders check-bar check-iap check-iap2
+	check-fw check-orders check-bar check-iap check-iap2 check-usblog
 
 $(OBJ)/%.o: $(ROOT)/%.c
 	@mkdir -p $(dir $@)
@@ -515,6 +517,39 @@ $(BUILD)/test_iap2: $(OBJ)/iap2/test_iap2.o $(IAP2_OBJ) $(OBJ)/lib/check.o
 
 check-iap2: $(BUILD)/test_iap2
 	@$(BUILD)/test_iap2
+
+# A host's USB requests in the accessory log: usb_acclog.c and acclog.c as
+# they are, built as the iPod builds them (HAVE_ACCLOG and HAVE_USB_ACCLOG,
+# which the simulator's configuration lacks), the log written over simfs.c
+USBLOG_CFLAGS := $(CFLAGS) -DHAVE_ACCLOG -DHAVE_USB_ACCLOG \
+	-I$(ROOT)/firmware/usbstack -Wall -Wextra
+USBLOG_OBJ := $(OBJ)/usblog/usb_acclog.o $(OBJ)/usblog/acclog.o \
+	$(OBJ)/usblog/test_usb_acclog.o
+
+$(OBJ)/usblog/usb_acclog.o: $(ROOT)/firmware/usbstack/usb_acclog.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/usblog/acclog.o: $(ROOT)/firmware/common/acclog.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/usblog/test_usb_acclog.o: $(TESTS)/usblog/test_usb_acclog.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(BUILD)/test_usb_acclog: $(USBLOG_OBJ) $(OBJ)/lib/simfs.o $(OBJ)/lib/stubs.o \
+		$(OBJ)/lib/check.o $(FIRMWARE_OBJ)
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+USBLOG_RUN := $(BUILD)/usblog
+check-usblog: $(BUILD)/test_usb_acclog
+	@rm -rf $(USBLOG_RUN)
+	@$(BUILD)/test_usb_acclog $(USBLOG_RUN)
 
 clean:
 	rm -rf $(BUILD)
