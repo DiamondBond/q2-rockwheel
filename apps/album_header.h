@@ -61,6 +61,13 @@ void album_header_forget_cover(void);
    starts, which may want every thread slot there is; the covers of lists'
    rows asked for (list_covers.h) left unread */
 void album_header_reader_wait(void);
+/* The same as a plugin starts (plugin.c), the thread then kept from a car's
+   cover until release, as the plugin has ended: not to take a slot it wants
+   (Cover Flow's two, with a voice file, are the last). Held, a car's cover
+   is made without the reader (usbstack/iap2/artwork.c). */
+void album_header_reader_hold(void);
+void album_header_reader_release(void);
+bool album_header_reader_held(void);
 /* The reader's thread reads the covers of lists' rows too: started, if it
    isn't on, false if it couldn't be. And where an album's cover is, by one
    of its songs' number in the database, for a read on that thread: 1 found,

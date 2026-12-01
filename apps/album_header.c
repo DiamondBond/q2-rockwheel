@@ -448,6 +448,28 @@ static void NO_INLINE read_collage(unsigned wanted, const int32_t *songs,
     }
 }
 
+/* a plugin starting (album_header_reader_wait()): a car's cover on its way
+   keeps the thread no more */
+static volatile bool reader_ending;
+/* the thread resting for a car's cover's next piece, woken as anything is
+   asked of it (reader_start()) or it is to end */
+static struct semaphore reader_wake;
+static bool reader_wake_ready;
+/* a plugin runs (album_header_reader_hold()): a car's cover starts the
+   thread no more */
+static volatile bool car_held;
+#ifdef HAVE_USB_IAP2
+/* none while a plugin runs (car_held): the worker makes a car's cover then */
+#define car_cover_to_read() (iap2_cover_to_read() && !car_held)
+#define car_cover_read()    iap2_cover_read()
+#define car_cover_waits()   (iap2_cover_waits() && !reader_ending \
+                             && !car_held)
+#else
+#define car_cover_to_read() false
+#define car_cover_read()    do { } while (0)
+#define car_cover_waits()   false
+#endif
+
 /* The reader: each cover asked for, until none is, shown if it's still the
    one wanted; then its thread ends. One it couldn't look for or read, as
    with USB coming or a disk's error, is looked for again the next time the
@@ -461,21 +483,9 @@ static void NO_INLINE read_collage(unsigned wanted, const int32_t *songs,
    file's head, a piece of it, a band of a picture made), back here between
    them, so that a header asked for meanwhile is read after one step at
    most (firmware/usbstack/iap2/artwork.c); while a car's song's JPEG is on
-   its way, the thread is kept, resting between its pieces, rather than
-   made again for each. Last, the menus' cover from its song's own picture
-   (menu_cover.c) */
-#ifdef HAVE_USB_IAP2
-#define car_cover_to_read() iap2_cover_to_read()
-#define car_cover_read()    iap2_cover_read()
-#define car_cover_waits()   (iap2_cover_waits() && !reader_ending)
-#else
-#define car_cover_to_read() false
-#define car_cover_read()    do { } while (0)
-#define car_cover_waits()   false
-#endif
-/* a plugin starting (album_header_reader_wait()): a car's cover on its way
-   keeps the thread no more */
-static volatile bool reader_ending;
+   its way, the thread is kept, resting between its pieces until woken,
+   rather than made again for each; none of a car's while a plugin runs.
+   Last, the menus' cover from its song's own picture (menu_cover.c) */
 static void cover_reader(void)
 {
     while (cover.to_read || car_cover_to_read() || list_covers_to_read()
@@ -491,8 +501,10 @@ static void cover_reader(void)
                 menu_cover_read();
             else
                 /* a car's cover on its way, its ring full until the car
-                   takes a piece: the thread kept for the next */
-                sleep(HZ / 50);
+                   takes a piece: the thread kept for the next, woken as it
+                   is taken, or a header, a list's or the menus' cover is
+                   asked; a second at most, in case */
+                semaphore_wait(&reader_wake, HZ);
             continue;
         }
 #ifdef HAVE_PRIORITY_SCHEDULING
@@ -556,8 +568,17 @@ static void cover_reader(void)
 
 static bool reader_start(bool give_slot)
 {
+    if (!reader_wake_ready)
+    {
+        semaphore_init(&reader_wake, 1, 0);
+        reader_wake_ready = true;
+    }
     if (cover.reading)
+    {
+        /* resting, perhaps: on at once */
+        semaphore_release(&reader_wake);
         return true;
+    }
     cover.reading = true;
     if (give_slot)
         menu_cover_give_slot();
@@ -976,10 +997,36 @@ void album_header_reader_wait(void)
     list_covers_cancel();
     menu_cover_read_cancel();
     reader_ending = true;
+    if (reader_wake_ready)
+        semaphore_release(&reader_wake);
     /* the flag drops just before the thread ends, without a yield between */
     while (cover.reading)
         sleep(1);
     reader_ending = false;
+#endif
+}
+
+void album_header_reader_hold(void)
+{
+#ifdef ITUNESDB_HAVE_ART
+    car_held = true;
+#endif
+    album_header_reader_wait();
+}
+
+void album_header_reader_release(void)
+{
+#ifdef ITUNESDB_HAVE_ART
+    car_held = false;
+#endif
+}
+
+bool album_header_reader_held(void)
+{
+#ifdef ITUNESDB_HAVE_ART
+    return car_held;
+#else
+    return false;
 #endif
 }
 

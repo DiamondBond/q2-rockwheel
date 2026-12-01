@@ -327,12 +327,17 @@ static void run_reader(void)
         iap2_cover_read();
     reader_on = false;
 }
+static int reader_starts;
 bool album_header_reader_start_beside(void)
 {
+    reader_starts++;
     reader_on = true;
     run_reader();
     return true;
 }
+/* a plugin running, which the reader is held from a car's cover for */
+static bool plugin_held;
+bool album_header_reader_held(void) { return plugin_held; }
 void iap2_jobs_reset(void) { }
 
 /* ---- the car's side ----------------------------------------------------- */
@@ -1658,6 +1663,43 @@ static void covers(uint16_t max, bool hs)
     CHECK(bytes_sent(mark, cut) <= 30000);
     CHECK_EQ(open_files, 0);
 
+    /* A plugin starting in the middle of a transfer: the reader held, the
+     * transfer cancelled, the file closed by the worker; then a change of
+     * track meanwhile, its cover made on the worker from the buffer's
+     * picture, the reader never started; then the plugin gone, a file's
+     * JPEG as before */
+    logs = log_n;
+    const uint8_t cutp = start_big("p.mp3", big, sizeof(big), &mark);
+    plugin_held = true;
+    const int starts = reader_starts;
+    car_catch_up(10);
+    CHECK(logged_since(logs, "a plugin started"));
+    CHECK(find_file(mark, cutp, 0x02) >= 0);
+    CHECK_EQ(open_files, 0);
+    buffer_has = true;
+    const int held_mark = got_n;
+    play("q.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg));
+    tick_for(6);
+    const uint8_t made = named_transfer(held_mark);
+    const long made_size = setup_size(held_mark, made, &at);
+    CHECK(made_size > 0);
+    if (made_size > 0)
+    {
+        static uint8_t out[8192];
+        size_t longest;
+        int fw = 0, fh = 0;
+        const size_t n = take_transfer(at, made, out, sizeof(out), &longest);
+        CHECK_EQ(n, made_size);
+        CHECK(frame_size(out, n, &fw, &fh) && fw == 64 && fh == 48);
+    }
+    CHECK(logged_since(logs, "a plugin runs"));
+    CHECK_EQ(reader_starts, starts);
+    plugin_held = false;
+    buffer_has = false;
+    release_reader();
+    change_to("r.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 5, jpeg, 0, 0,
+              "the file's JPEG");
+
     /* The session ending in the middle of a transfer: the file closed */
     start_big("x.mp3", big, sizeof(big), &mark);
     CHECK_EQ(open_files, 1);
@@ -1734,6 +1776,7 @@ int main(int argc, char **argv)
         static const char *const names[] = {
             "a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.m4a", "f.mp3", "g.flac",
             "h.mp3", "s.mp3", "u.mp3", "v.mp3", "w.mp3", "x.mp3", "m.mp3",
+            "p.mp3", "q.mp3", "r.mp3",
         };
         for (size_t i = 0; i < ARRAYLEN(names); i++)
         {

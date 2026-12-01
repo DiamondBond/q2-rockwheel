@@ -1055,6 +1055,13 @@ bool plugin_is_game(void)
    writing anywhere else would leave */
 static unsigned int plugin_buffer_generation;
 
+/* the covers' reader given back to a car's cover, as plugin_load() leaves */
+#ifdef HAVE_TAGCACHE
+#define reader_release() album_header_reader_release()
+#else
+#define reader_release() do { } while (0)
+#endif
+
 int plugin_load(const char* plugin, const void* parameter)
 {
     plugin_buffer_generation++;
@@ -1083,8 +1090,9 @@ int plugin_load(const char* plugin, const void* parameter)
     menu_cover_end();
 #ifdef HAVE_TAGCACHE
     /* every thread slot it had before, as Cover Flow's two: not one taken by
-       an album's cover being read meanwhile */
-    album_header_reader_wait();
+       an album's cover being read meanwhile, nor by a car's until the plugin
+       has ended (reader_release() at each way out) */
+    album_header_reader_hold();
 #endif
 #ifdef HAVE_WHEEL_ACCELERATION
     /* and the wheel's steps whole, as from Now Playing's volume by a hotkey:
@@ -1109,6 +1117,7 @@ int plugin_load(const char* plugin, const void* parameter)
         {
             /* not allowing another plugin to load */
             logf("Attempt to load plugin `%s` while another non-TSR plugin `%s` is running.", plugin, current_plugin);
+            reader_release();
             return PLUGIN_OK;
         }
 
@@ -1118,6 +1127,7 @@ int plugin_load(const char* plugin, const void* parameter)
         if (exit_status == PLUGIN_TSR_CONTINUE)
         {
             /* not allowing another plugin to load */
+            reader_release();
             return PLUGIN_OK;
         }
         else
@@ -1129,7 +1139,10 @@ int plugin_load(const char* plugin, const void* parameter)
             if (!reenter)
                 resume_plugin = strdupa(current_plugin);
             else if (exit_status == PLUGIN_TSR_TERMINATE)
+            {
+                reader_release();
                 return PLUGIN_OK; /* don't even load the new plugin either */
+            }
         }
     }
 
@@ -1149,6 +1162,7 @@ int plugin_load(const char* plugin, const void* parameter)
         }
         /* (voiced above) */
         splashf(HZ*2, str(LANG_PLUGIN_CANT_OPEN), plugin);
+        reader_release();
         return -1;
     }
 
@@ -1174,6 +1188,7 @@ int plugin_load(const char* plugin, const void* parameter)
         current_plugin_handle = NULL;
         splash(HZ*2, hdr ? ID2P(LANG_PLUGIN_WRONG_VERSION)
                          : ID2P(LANG_PLUGIN_WRONG_MODEL));
+        reader_release();
         return -1;
     }
 
@@ -1258,6 +1273,7 @@ int plugin_load(const char* plugin, const void* parameter)
     plugin_running = true;
     int rc = p_hdr->entry_point(parameter); /* run the loaded plugin */
     plugin_running = false;
+    reader_release();
 #ifdef HAVE_DISK_STORAGE
     splash_keep_size(false); /* dropped if the plugin drew no splash */
 #endif

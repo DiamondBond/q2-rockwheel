@@ -40,7 +40,10 @@
  * The reading and the making are the covers' reader thread's
  * (album_header.c), which may wait for the disk, never the worker's, whose
  * link must go on answering the car: the worker asks, and sends what has
- * come. The reader takes a step at a time (the head and the checks, a piece
+ * come. While a plugin runs the reader is held from a car's cover, as the
+ * plugin may want every thread slot: the playback buffer's picture is made
+ * into a cover on the worker then, a few bands a tick and no disk, as 2.2.0
+ * made every one, and a file's JPEG on its way is cancelled. The reader takes a step at a time (the head and the checks, a piece
  * of the file, a band of the picture) and goes back to its loop between
  * them, which serves an album's header first: a header opened meanwhile
  * gets its cover after one step at most. Nothing is allocated, and nothing
@@ -528,6 +531,7 @@ static struct
     /* the worker's */
     uint32_t now;               /* the playing track's, as asked for */
     bool told;                  /* its note written */
+    bool on_worker;             /* this ask made on the worker, held */
 } cv = { .fd = -1 };
 
 static uint32_t path_hash(const char *p)
@@ -538,10 +542,13 @@ static uint32_t path_hash(const char *p)
     return h ? h : 1;
 }
 
-/* the reader on, noted once a cover if it can't be: no thread slot free */
+/* the reader on, noted once a cover if it can't be: no thread slot free;
+ * not while a plugin runs */
 static bool reader_noted;
 static bool start_reader(void)
 {
+    if (album_header_reader_held())
+        return false;
     if (album_header_reader_start_beside())
     {
         reader_noted = false;
@@ -558,17 +565,20 @@ static bool ask(uint32_t hash)
 {
     cv.want_hash = hash;
     cv.want++;
+    cv.on_worker = false;
     return start_reader();
 }
 
 bool iap2_cover_waits(void)
 {
-    return cv.want == cv.doing && cv.step == R_STREAM && !cv.failed
-           && cv.filled < cv.size;
+    return !cv.on_worker && cv.want == cv.doing && cv.step == R_STREAM
+           && !cv.failed && cv.filled < cv.size;
 }
 
 bool iap2_cover_to_read(void)
 {
+    if (cv.on_worker)
+        return false;
     if (cv.want != cv.doing)
         return true;
     if (cv.step == R_ASKED || cv.step == R_ENCODE)
@@ -923,11 +933,82 @@ bool iap2_cover_reading(void)
 
 /* ---- the worker's side -------------------------------------------------- */
 
+/* the bands made a tick on the worker, as 2.2.0 made its rows */
+#define WORKER_BANDS 3
+
+/* Held (a plugin runs), the reader out of its step: the playing track's
+ * cover made on the worker from the playback buffer's picture, with no
+ * disk. The reader neither runs nor starts meanwhile, so the state is the
+ * worker's; a file the reader had open, read-only, is closed here. */
+static bool make_on_worker(const struct mp3entry *id3)
+{
+    struct iap2_cover_mem *mem = iap2_cover_mem();
+    struct mp3entry *copy = iap2_reader_id3();
+    close_file();
+    cv.want_hash = cv.now;
+    cv.doing = ++cv.want;
+    cv.on_worker = true;
+    cv.size = 0;
+    cv.source = SRC_NONE;
+    cv.failed = false;
+    cv.filled = cv.taken = 0;
+    cv.why = "a plugin runs";
+    if (!mem || !copy)
+        return false;
+    snprintf(copy->path, sizeof(copy->path), "%s", id3->path);
+    const struct bitmap *bmp = playback_largest_art_at(0, id3->path);
+    if (!bmp || !bmp->data || bmp->width <= 0
+        || bmp->width > IAP2_BAND_WIDTH || bmp->height <= 0)
+    {
+        answer(SRC_NONE, 0, R_DONE);
+        return true;
+    }
+    making = SRC_BUFFER;
+    cv.w = bmp->width;
+    cv.h = bmp->height;
+    if (start_encode(mem, 85))
+        cv.step = R_ENCODE;
+    else
+        answer(SRC_NONE, 0, R_DONE);
+    return true;
+}
+
+/* Held and the reader out of its step: what it was asked and can't answer
+ * now taken over: the playing track's cover made here, unless it has come
+ * already; else the cover before let go, its file closed */
+static void take_over(void)
+{
+    if (!album_header_reader_held() || cv.reading || cv.on_worker)
+        return;
+    if (cv.now)
+    {
+        const struct mp3entry *id3 = audio_current_track();
+        if ((cv.done != cv.want || cv.want_hash != cv.now) && id3
+            && id3->path[0] && path_hash(id3->path) == cv.now)
+            make_on_worker(id3);
+    }
+    else if (cv.fd >= 0 || cv.done != cv.want)
+    {
+        close_file();
+        cv.want_hash = 0;
+        cv.doing = ++cv.want;
+        cv.on_worker = true;
+        answer(SRC_NONE, 0, R_DONE);
+    }
+}
+
 bool iap2_art_start(void)
 {
     const struct mp3entry *id3 = audio_current_track();
     cv.now = id3 && id3->path[0] ? path_hash(id3->path) : 0;
     cv.told = false;
+    if (cv.now && album_header_reader_held())
+    {
+        /* made here, now or once the reader's step is over (the tick) */
+        if (!cv.reading)
+            return make_on_worker(id3);
+        return iap2_cover_mem() != NULL;
+    }
     if (!cv.now || !iap2_cover_mem() || !ask(cv.now))
     {
         iap2_log("iap2 cover: none, %s", cv.now ? "the reader not on"
@@ -981,7 +1062,13 @@ long iap2_art_piece(size_t at, size_t most, const uint8_t **data)
     const size_t n = MIN(MIN(cv.filled - at, most), IAP2_COVER_RING - off);
     if (!n)
     {
-        /* the next piece not read yet: the reader on for it */
+        /* the next piece not read yet: the reader on for it, but while a
+         * plugin runs, which has its thread: the transfer cut */
+        if (album_header_reader_held() && cv.filled < cv.size)
+        {
+            iap2_log("iap2 cover: the file's reading cut, a plugin started");
+            return -1;
+        }
         if (iap2_cover_to_read())
             start_reader();
         return 0;
@@ -1007,12 +1094,28 @@ void iap2_art_stop(void)
     if (!cv.now && cv.done == cv.want && cv.step == R_DONE && cv.fd < 0)
         return;
     cv.now = 0;
-    /* the cover let go: the reader closes what it had open */
+    /* the cover let go: the reader closes what it had open; held, the
+     * worker does, once the reader's step is over */
+    if (album_header_reader_held())
+    {
+        cv.on_worker = false;
+        take_over();
+        return;
+    }
     ask(0);
 }
 
 void iap2_art_work(void)
 {
+    take_over();
+    if (cv.on_worker)
+    {
+        struct iap2_cover_mem *mem = iap2_cover_mem();
+        for (int i = 0; mem && i < WORKER_BANDS && cv.step == R_ENCODE
+                        && cv.want == cv.doing; i++)
+            encode_band(mem);
+        return;
+    }
     /* the reader started again if it couldn't be, or has work again */
     if (iap2_cover_to_read())
         start_reader();
