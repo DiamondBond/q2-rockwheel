@@ -24,7 +24,9 @@
  * soft reconnects and the cable. A host that configures the iPod in time
  * never sees the plain drive, and leaves no file; one that doesn't is shown
  * it USB_FALLBACK_AFTER after its first request, bus resets and repeated
- * reads or not, until the cable or Car; and the log tells what happened. */
+ * reads or not, until the cable or Car, never with iAP offered; and the log
+ * tells what happened. usb.c's guards (a refused reconnect) are played as
+ * the calls they leave out. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -544,6 +546,74 @@ static void kept(void)
     CHECK(!log_exists());
 }
 
+/* Car = Standard by settings loaded (a .cfg, Reset Settings: car_mode_apply()
+ * posts no reconnect) on a plain drive in Ask Every Time, then Sync
+ * answered: that reconnect keeps the plain drive, but the connection after
+ * it offers iAP, and its first request, before any answer, gives the plain
+ * drive's IDs up */
+static void car_by_settings(void)
+{
+    fallbacks = 0;
+    read_descriptors(true);
+    idle(USB_FALLBACK_AFTER);
+    CHECK_EQ(fallbacks, 1);
+    read_descriptors(true);
+    configure(true, 1);
+    /* Car changed here, nothing told */
+    reconnect(USB_FALLBACK_SYNC);
+    CHECK(usb_fallback_plain());
+    request(false, 0x80, 0x06, 0x0100, 0, 64, false);
+    CHECK(!usb_fallback_plain());
+    CHECK_EQ(usb_fallback_wait(), TIMEOUT_BLOCK);
+    read_descriptors(false);
+    configure(false, 2);
+    idle(60 * HZ);
+    CHECK_EQ(fallbacks, 1);
+    CHECK(!usb_fallback_plain());
+    unplug();
+    const char *t = flushed();
+    CHECK_EQ(count_of(t, "usb plain drive: Sync chosen; configuration 1 at "),
+             1);
+    CHECK_EQ(count_of(t, "usb plain drive: given up, Car no longer USB"
+                         " Drive\n"), 1);
+    CHECK_EQ(count_of(t, "usb plain drive: unplugged"), 0);
+}
+
+/* Car changed on the plain drive's row with its disk handed over: usb.c
+ * refuses Car's reconnect (SET_CONFIG came first), so nothing reaches the
+ * fallback; the eject's hand-back keeps the plain drive, and the next
+ * connection, iAP's, gives it up at its first event, SET_ADDRESS here */
+static void car_refused(void)
+{
+    fallbacks = 0;
+    read_descriptors(true);
+    idle(USB_FALLBACK_AFTER);
+    CHECK_EQ(fallbacks, 1);
+    read_descriptors(true);
+    configure(true, 1);
+    disk_read(3);
+    /* RECONNECT_CAR refused here */
+    reconnect(USB_FALLBACK_EJECTED);
+    CHECK(usb_fallback_plain());
+    addressed(false);
+    CHECK(!usb_fallback_plain());
+    read_descriptors(false);
+    CHECK_EQ(usb_fallback_wait(), TIMEOUT_BLOCK);
+    idle(60 * HZ);
+    CHECK_EQ(fallbacks, 1);
+    unplug();
+    const char *t = flushed();
+    CHECK_EQ(count_of(t, "usb plain drive: ejected; configuration 1 at "), 1);
+    CHECK_EQ(count_of(t, "usb plain drive: given up, Car no longer USB"
+                         " Drive\n"), 1);
+    /* and a USB Drive connection after it is the iPod's, with its clock */
+    read_descriptors(true);
+    CHECK(usb_fallback_wait() > 0);
+    configure(true, 1);
+    unplug();
+    flushed();
+}
+
 /* n times the descriptors and the address, and a reset, all at once */
 static void burst(int n)
 {
@@ -631,6 +701,8 @@ int main(int argc, char **argv)
         {"Car on the iPod's IDs", car_on_ipod_ids},
         {"Car on the plain drive", car_on_plain},
         {"kept", kept},
+        {"Car by settings, then Sync", car_by_settings},
+        {"Car refused, then the hand-back", car_refused},
         {"long notes", long_notes},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

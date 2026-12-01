@@ -537,9 +537,10 @@ void usb_car_changed(void)
    off its dock, the sink given back), and the next is as at a plug-in.
    Or USB Drive's host has chosen no configuration in time: the same way,
    the mode kept as for Car's, the iPod back with the plain drive's IDs
-   (usb_fallback.h), which the disk's two reconnects keep and Car's gives
-   up. Not with the disk handed over or about to be, nor without a host;
-   but Car's change reaches a plain drive whose host is quiet. */
+   (usb_fallback.h), which the disk's two reconnects keep, unless Car has
+   left USB Drive meanwhile, and Car's gives up. Not with the disk handed
+   over or about to be, nor without a host; but Car's change reaches a
+   plain drive whose host is quiet. */
 static void usb_reconnect(int why)
 {
     /* the cable out meanwhile, or the state not what was asked for by now */
@@ -579,7 +580,9 @@ static void usb_reconnect(int why)
 #endif
     usb_stack_enable(false);
     usb_set_host_present(false);
-    /* what the bus left queued belongs to the connection just ended */
+    /* what the bus left queued belongs to the connection just ended: the
+       filter is a range, the transfers through the class drivers' notices,
+       SET_ADDRESS's, SET_CONFIG's and bus resets' with them (usb.h) */
     while(queue_peek_ex(&usb_queue, NULL, QPEEK_REMOVE_EVENTS,
                         QPEEK_FILTER2(USB_TRANSFER_COMPLETION,
                                       USB_NOTIFY_CLASS_DRIVER)));

@@ -36,9 +36,12 @@
  *   before.
  * It stays so, through bus resets and the disk's soft reconnects (the
  * hand-back after an eject, Ask Every Time's Sync), until the cable is
- * pulled or Car is changed, either of which gives the iPod its own IDs
- * again. Standard and iPhone Mode never fall back; nor does a charger,
- * which asks nothing.
+ * pulled or Car is changed. Car's own reconnect gives the iPod its IDs
+ * again at once; a change without one (settings loaded, or Car's reconnect
+ * refused with the disk handed over) at the next connection's first
+ * request, so that the plain drive never goes with iAP's configuration.
+ * Standard and iPhone Mode never fall back; nor does a charger, which asks
+ * nothing.
  *
  * The fallback and each connection of the plain drive mark the accessory
  * log (acclog.h), with notes of what the host asked before it went quiet;
@@ -82,7 +85,8 @@ bool usb_fallback_plain(void);
 
 /* A host's first request of a connection (usb.c, as the drivers are set
  * for it): with Car's USB Drive, usb_drive, the clock starts, but for the
- * plain drive, whose connection marks the log */
+ * plain drive, whose connection marks the log; without it, iAP offered,
+ * the plain drive's IDs are given up first */
 void usb_fallback_host(bool usb_drive);
 /* its requests, as usb_core.c handles them, and SET_ADDRESS, which the
  * controller answers: counted, for the notes */

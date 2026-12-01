@@ -80,6 +80,16 @@ void usb_fallback_host(bool usb_drive)
     forget_connection();
     c.heard = true;
     c.first = c.last = current_tick;
+    /* Car left USB Drive with no reconnect of its own (settings loaded, or
+       Car's refused with the disk handed over), and a disk's reconnect kept
+       the plain drive: its IDs given up before this host reads any, so that
+       they never go with iAP's configuration */
+    if (plain && !usb_drive)
+    {
+        plain = false;
+        acclog_mark();
+        acclog_note("usb plain drive: given up, Car no longer USB Drive");
+    }
     running = usb_drive && !plain;
     /* what the plain drive's host asks is the log's, as a car's */
     if (plain)

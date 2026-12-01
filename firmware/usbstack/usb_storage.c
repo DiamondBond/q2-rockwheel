@@ -1159,6 +1159,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
         logf("ums: no lun %d", lun);
         cur_cmd.data_residue = letoh32(cbw->data_transfer_length);
         cur_cmd.tag = cbw->tag;
+        cur_cmd.cur_cmd = cbw->command_block[0];
         reject_command(cbw);
         return;
     }
