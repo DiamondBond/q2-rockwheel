@@ -460,19 +460,26 @@ static void NO_INLINE read_collage(unsigned wanted, const int32_t *songs,
    iPhone Mode car's cover of the track just begun, a step at a time (its
    file's head, a piece of it, a band of a picture made), back here between
    them, so that a header asked for meanwhile is read after one step at
-   most (firmware/usbstack/iap2/artwork.c). Last, the menus' cover from its
-   song's own picture (menu_cover.c) */
+   most (firmware/usbstack/iap2/artwork.c); while a car's song's JPEG is on
+   its way, the thread is kept, resting between its pieces, rather than
+   made again for each. Last, the menus' cover from its song's own picture
+   (menu_cover.c) */
 #ifdef HAVE_USB_IAP2
 #define car_cover_to_read() iap2_cover_to_read()
 #define car_cover_read()    iap2_cover_read()
+#define car_cover_waits()   (iap2_cover_waits() && !reader_ending)
 #else
 #define car_cover_to_read() false
 #define car_cover_read()    do { } while (0)
+#define car_cover_waits()   false
 #endif
+/* a plugin starting (album_header_reader_wait()): a car's cover on its way
+   keeps the thread no more */
+static volatile bool reader_ending;
 static void cover_reader(void)
 {
     while (cover.to_read || car_cover_to_read() || list_covers_to_read()
-           || menu_cover_to_read())
+           || menu_cover_to_read() || car_cover_waits())
     {
         if (!cover.to_read)
         {
@@ -480,8 +487,12 @@ static void cover_reader(void)
                 car_cover_read();
             else if (list_covers_to_read())
                 list_covers_read();
-            else
+            else if (menu_cover_to_read())
                 menu_cover_read();
+            else
+                /* a car's cover on its way, its ring full until the car
+                   takes a piece: the thread kept for the next */
+                sleep(HZ / 50);
             continue;
         }
 #ifdef HAVE_PRIORITY_SCHEDULING
@@ -960,12 +971,15 @@ bool album_header_cover_came(void)
 void album_header_reader_wait(void)
 {
 #ifdef ITUNESDB_HAVE_ART
-    /* the rows' asked for not read: lists' covers wait for the wheel again */
+    /* the rows' asked for not read: lists' covers wait for the wheel again;
+       a car's cover on its way starts the thread again as it needs */
     list_covers_cancel();
     menu_cover_read_cancel();
+    reader_ending = true;
     /* the flag drops just before the thread ends, without a yield between */
     while (cover.reading)
         sleep(1);
+    reader_ending = false;
 #endif
 }
 

@@ -243,8 +243,8 @@ const char *iap2_art_source(void);
 void iap2_art_stop(void);
 /* from the tick: the reader started again if it couldn't be */
 void iap2_art_work(void);
-/* the reader at work on a car's cover, with the reserved block's tags: the
- * block is given back only once it isn't (library.c) */
+/* the reader in a step of a car's cover, using the reserved block's cover
+ * room and tags: the block is given back only once it isn't (library.c) */
 bool iap2_cover_reading(void);
 
 /* ---- jobs ------------------------------------------------------------------ */

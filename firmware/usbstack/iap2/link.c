@@ -326,8 +326,9 @@ uint8_t *iap2_message_start(size_t *room)
 }
 
 /* At full speed no longer than a control message: a piece goes in 62-byte
- * reports, one a frame, and 4 KB would take long enough to come near a
- * car's shortest retransmission timeout (100 ms) before its last report */
+ * reports, one a frame, and 4 KB would take long enough to come near the
+ * shortest retransmission timeout the iPod takes of a car (100 ms, as
+ * take_syn() floors it) before its last report */
 uint8_t *iap2_file_start(size_t *room)
 {
     return packet_start(room, iap2_port_highspeed() ? IAP2_MAX_PACKET

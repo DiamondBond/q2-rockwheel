@@ -163,8 +163,9 @@ static void free_table(void)
 static void free_blocks(void)
 {
     free_table();
-    /* the covers' reader done with the block's tags (artwork.c): it may
-     * wait for the disk, and reads the block no more once it's gone */
+    /* the covers' reader out of its step (artwork.c), which may wait for
+     * the disk and reads or writes the block's cover room and tags: it
+     * takes the block again at each step, and finds none once it's gone */
     while (iap2_cover_reading())
         sleep(1);
     take_lock();

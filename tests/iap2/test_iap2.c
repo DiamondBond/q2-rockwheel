@@ -1571,6 +1571,16 @@ static void covers(uint16_t max, bool hs)
     art_found = large_found = true;
     change_to("d.mp3", AA_TYPE_JPG, prog, sizeof(prog), 20, NULL, 240, 240,
               "progressive");
+    /* 70 empty segments before the frame: past the walk's 64 */
+    static uint8_t segs[6000];
+    make_jpeg(segs, sizeof(segs), false);
+    memmove(segs + 2 + 70 * 4, segs + 2, sizeof(segs) - 2 - 70 * 4 - 2);
+    for (int k = 0; k < 70; k++)
+        memcpy(segs + 2 + k * 4, "\xFF\xE1\x00\x02", 4);
+    segs[sizeof(segs) - 2] = 0xFF;
+    segs[sizeof(segs) - 1] = 0xD9;
+    change_to("m.mp3", AA_TYPE_JPG, segs, sizeof(segs), 20, NULL, 240, 240,
+              "too many segments");
     large_found = false;
     change_to("e.m4a", AA_TYPE_PNG, jpeg, sizeof(jpeg), 20, NULL, 200, 200,
               "ArtworkDB 200");
@@ -1610,6 +1620,8 @@ static void covers(uint16_t max, bool hs)
     const size_t before = bytes_sent(mark, old);
     CHECK(before > 0 && before < sizeof(big));
     CHECK_EQ(open_files, 1);
+    /* on its way: the reader's thread kept for it */
+    CHECK(iap2_cover_waits());
     int at, later = got_n;
     play("v.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg));
     tick_for(1);
@@ -1630,6 +1642,7 @@ static void covers(uint16_t max, bool hs)
     }
     tick_for(2);
     CHECK_EQ(open_files, 0);
+    CHECK(!iap2_cover_waits());
 
     /* A read that fails on its way: the transfer cancelled, noted, the file
      * closed */
@@ -1720,7 +1733,7 @@ int main(int argc, char **argv)
     {
         static const char *const names[] = {
             "a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.m4a", "f.mp3", "g.flac",
-            "h.mp3", "s.mp3", "u.mp3", "v.mp3", "w.mp3", "x.mp3",
+            "h.mp3", "s.mp3", "u.mp3", "v.mp3", "w.mp3", "x.mp3", "m.mp3",
         };
         for (size_t i = 0; i < ARRAYLEN(names); i++)
         {

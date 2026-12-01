@@ -110,9 +110,13 @@ const struct usb_string_descriptor *usb_iap2_config_string(void);
 #define USB_STRING_INDEX_IAP2_CONFIG USB_STRING_INDEX_MAX
 
 /* The covers' reader's (album_header.c): an iPhone Mode car's cover to
- * read, and its read, which may wait for the disk (artwork.c) */
+ * read, and a step of its read, which may wait for the disk (artwork.c);
+ * and whether one is on its way, its ring full for now, for which the
+ * reader's thread is kept rather than ended and made again for each
+ * piece */
 bool iap2_cover_to_read(void);
 void iap2_cover_read(void);
+bool iap2_cover_waits(void);
 
 /* The iAP driver's (usb_iap.c), on its worker, "iap usb", without
  * libiap's lock: a session's start and end, as the worker opens and closes

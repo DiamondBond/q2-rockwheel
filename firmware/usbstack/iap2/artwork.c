@@ -538,12 +538,33 @@ static uint32_t path_hash(const char *p)
     return h ? h : 1;
 }
 
+/* the reader on, noted once a cover if it can't be: no thread slot free */
+static bool reader_noted;
+static bool start_reader(void)
+{
+    if (album_header_reader_start_beside())
+    {
+        reader_noted = false;
+        return true;
+    }
+    if (!reader_noted)
+        iap2_log("iap2 cover: the reader not started, no thread free");
+    reader_noted = true;
+    return false;
+}
+
 /* the worker's: an ask, and the reader on for it */
 static bool ask(uint32_t hash)
 {
     cv.want_hash = hash;
     cv.want++;
-    return album_header_reader_start_beside();
+    return start_reader();
+}
+
+bool iap2_cover_waits(void)
+{
+    return cv.want == cv.doing && cv.step == R_STREAM && !cv.failed
+           && cv.filled < cv.size;
 }
 
 bool iap2_cover_to_read(void)
@@ -594,8 +615,11 @@ static bool peek(const uint8_t *head, size_t have, size_t at, uint8_t *b,
 }
 
 /* Why its bytes aren't sent: SOI first, EOI last, and a baseline frame
- * before the scan, SOF0 or SOF1 of 8 bits, no other frame. The head the
- * ring has is looked at, the segments past it read from the file. */
+ * before the scan, SOF0 or SOF1 of 8 bits, no other frame, within
+ * SEGMENTS_MOST segments (a real JPEG has fewer than 20 before its scan,
+ * and each past the head is a read of its own). The head the ring has is
+ * looked at, the segments past it read from the file. */
+#define SEGMENTS_MOST 64
 static const char *refused_by_bytes(const uint8_t *head, size_t have,
                                     size_t n)
 {
@@ -604,8 +628,11 @@ static const char *refused_by_bytes(const uint8_t *head, size_t have,
         || !peek(head, have, n - 2, b, 2) || b[0] != 0xFF || b[1] != 0xD9)
         return "the file's is no JPEG by its bytes";
     bool frame = false;
+    int segments = 0;
     for (size_t at = 2; at + 4 <= n; )
     {
+        if (++segments > SEGMENTS_MOST)
+            return "the file's has too many segments before its scan";
         if (!peek(head, have, at, b, 4) || b[0] != 0xFF)
             break;
         const uint8_t marker = b[1];
@@ -956,7 +983,7 @@ long iap2_art_piece(size_t at, size_t most, const uint8_t **data)
     {
         /* the next piece not read yet: the reader on for it */
         if (iap2_cover_to_read())
-            album_header_reader_start_beside();
+            start_reader();
         return 0;
     }
     *data = mem->ring + off;
@@ -967,7 +994,7 @@ void iap2_art_taken(size_t upto)
 {
     cv.taken = upto;
     if (cv.source == SRC_FILE && iap2_cover_to_read())
-        album_header_reader_start_beside();
+        start_reader();
 }
 
 const char *iap2_art_source(void)
@@ -988,5 +1015,5 @@ void iap2_art_work(void)
 {
     /* the reader started again if it couldn't be, or has work again */
     if (iap2_cover_to_read())
-        album_header_reader_start_beside();
+        start_reader();
 }

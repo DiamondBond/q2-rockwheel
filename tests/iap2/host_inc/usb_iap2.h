@@ -5,3 +5,4 @@
 #define IAP2_COVER_FILE_MAX (512 * 1024)
 bool iap2_cover_to_read(void);
 void iap2_cover_read(void);
+bool iap2_cover_waits(void);
