@@ -76,12 +76,27 @@ struct iap2_link_mem
     struct iap2_slot slots[IAP2_SLOTS];
 };
 
-/* The reserved memory (library.c): the link's, the cover's JPEG, then the
+/* The reserved memory (library.c): the link's, the cover's room, then the
  * library's tables. NULL while iAP2 is off. */
 struct iap2_link_mem *iap2_link_mem(void);
 /* the input report buffer, uncached, IAP2_REPORT_MAX bytes */
 uint8_t *iap2_report_buf(void);
-/* the covers' reader's copy of the playing track's tags (artwork.c) */
+/* A car's cover's room (artwork.c), fixed in the reserved block: the
+ * song's own JPEG passes through a ring of pieces, the covers' reader
+ * filling it and the worker sending from it; one made is encoded a band of
+ * the picture's rows at a time into the coder's room, the JPEG kept there
+ * while it is sent. And the reader's copy of the playing track's tags. */
+#define IAP2_COVER_RING  (8 * 1024)     /* two of the longest pieces */
+#define IAP2_COVER_OUT   (48 * 1024)    /* the coder, and a 240x240 JPEG */
+#define IAP2_BAND_ROWS   16             /* a row of macroblocks */
+#define IAP2_BAND_WIDTH  320            /* the widest picture made */
+struct iap2_cover_mem
+{
+    uint8_t ring[IAP2_COVER_RING];
+    uint32_t out[IAP2_COVER_OUT / sizeof(uint32_t)];
+    uint16_t band[IAP2_BAND_ROWS * IAP2_BAND_WIDTH];    /* RGB565 */
+};
+struct iap2_cover_mem *iap2_cover_mem(void);
 struct mp3entry;
 struct mp3entry *iap2_reader_id3(void);
 /* A car's connection holds the memory from its start to its end: false at
@@ -128,6 +143,9 @@ int iap2_port_send(const uint8_t *report, size_t len);
 bool iap2_port_highspeed(void);
 /* a tick in that many ticks, ahead of the next tenth of a second */
 void iap2_port_tick_soon(long ticks);
+/* a tick for the worker at once, from any thread of the CPU: the covers'
+ * reader has read more */
+void iap2_port_wake(void);
 /* the iAP sink takes playback, or gives it back to the iPod's own output */
 void iap2_port_audio(bool on);
 /* the rate the stream runs at: the iAP sink's, as playback sets it (from
@@ -209,14 +227,18 @@ int iap2_player_battery(void);
 
 /* The playing track's cover as a JPEG (artwork.c), its file's own or one
  * made, fetched on the covers' reader thread, which may wait for the disk:
- * start asks for it, false when it can't be had; ready is false until it
- * has come, or none has; data its bytes, 0 for none or when they have gone
- * from the playback buffer, good until the caller yields; source what it was
- * made from, for the log; stop lets it go, sent or not, and its memory with
- * it. */
+ * start asks for it, false when it can't be had; ready is false until it is
+ * known, the file's checked or one made, or none; size its bytes then, 0 for
+ * none. Piece gives the bytes from at on, up to most, as they have come: 0
+ * while the next have yet to, -1 if they can't (a read failed, or the cover
+ * was let go); good until the caller yields; taken gives back the room of
+ * those up to upto, once sent. Source is what it is, for the log; stop lets
+ * it go, sent or not. */
 bool iap2_art_start(void);
 bool iap2_art_ready(void);
-size_t iap2_art_data(const uint8_t **data);
+size_t iap2_art_size(void);
+long iap2_art_piece(size_t at, size_t most, const uint8_t **data);
+void iap2_art_taken(size_t upto);
 const char *iap2_art_source(void);
 void iap2_art_stop(void);
 /* from the tick: the reader started again if it couldn't be */

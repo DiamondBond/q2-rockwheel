@@ -325,9 +325,13 @@ uint8_t *iap2_message_start(size_t *room)
     return packet_start(room, IAP2_CONTROL_PACKET);
 }
 
+/* At full speed no longer than a control message: a piece goes in 62-byte
+ * reports, one a frame, and 4 KB would take long enough to come near a
+ * car's shortest retransmission timeout (100 ms) before its last report */
 uint8_t *iap2_file_start(size_t *room)
 {
-    return packet_start(room, IAP2_MAX_PACKET);
+    return packet_start(room, iap2_port_highspeed() ? IAP2_MAX_PACKET
+                                                    : IAP2_CONTROL_PACKET);
 }
 
 static void message_send(size_t n, uint8_t session)

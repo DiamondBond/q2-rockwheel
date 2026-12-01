@@ -23,7 +23,7 @@ bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
                              struct itunesdb_art *art);
 bool itunesdb_find_large_of(const char *path, const struct itunesdb_art *art,
                             struct itunesdb_large_art *large);
-int itunesdb_load_large_art(const struct itunesdb_large_art *art,
-                            void *pixels);
-int itunesdb_load_art(const struct itunesdb_art *art, struct bitmap *bm,
-                      int max_size);
+int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
+                                 int y, int rows, void *pixels);
+int itunesdb_load_art_rows(const struct itunesdb_art *art, int y, int rows,
+                           void *pixels);

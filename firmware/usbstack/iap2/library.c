@@ -27,9 +27,8 @@
  * (iAP 2) and given back when it is not, or as a car's session that holds
  * them ends; nothing is allocated as a car connects, which it may do while
  * music plays:
- * - one of a fixed size, the link's buffers and the playlists, taken as the
- *   mode is chosen and at boot while it is on (a car's cover is held in the
- *   playback buffer, only while it is sent: artwork.c);
+ * - one of a fixed size, the link's buffers, a car's cover's room and the
+ *   playlists, taken as the mode is chosen and at boot while it is on;
  * - the table of songs, 12 bytes a database entry, taken as the mode is
  *   chosen and at Updating Library, music stopped, when the database has
  *   outgrown it.
@@ -92,8 +91,9 @@ struct block
 {
     struct iap2_link_mem link;
     uint8_t report[IAP2_REPORT_MAX + 32];
-    /* the covers' reader's copy of the playing track's tags (artwork.c);
-     * the cover itself is held in the playback buffer while it is sent */
+    /* a car's cover's room, and the covers' reader's copy of the playing
+     * track's tags (artwork.c) */
+    struct iap2_cover_mem cover;
     struct mp3entry reader_id3;
     struct iap2_list lists[IAP2_LISTS_MAX];
     uint32_t list_first[IAP2_LISTS_MAX];   /* its first song in pool */
@@ -323,6 +323,11 @@ struct mp3entry *iap2_reader_id3(void)
     return blk ? &blk->reader_id3 : NULL;
 }
 
+struct iap2_cover_mem *iap2_cover_mem(void)
+{
+    return blk ? &blk->cover : NULL;
+}
+
 /* A car's session holds the memory for its length: switched off meanwhile,
  * it is given back once the session ends, on the UI thread, which the
  * end asks with SYS_IAP2_FREE (iap2_session_ended()); a plugin that keeps
@@ -342,8 +347,9 @@ void iap2_session_end(void)
     session = false;
     const bool owed = free_at_end;
     give_lock();
+    /* kept in the UI's queue whatever else waits there, one of it */
     if (owed)
-        button_queue_try_post(SYS_IAP2_FREE, 0);
+        button_queue_post_remove_head(SYS_IAP2_FREE, 0);
 }
 
 void iap2_session_ended(void)

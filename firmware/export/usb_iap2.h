@@ -59,10 +59,10 @@ enum { CAR_MODE_IAP, CAR_MODE_IAP2, CAR_MODE_USB_DRIVE, CAR_MODES };
 
 #ifdef HAVE_USB_IAP2
 /* The largest JPEG of a song's own that an iPhone Mode car is sent as it
- * is (artwork.c), held in the playback buffer while it is sent: covers of
- * 480, 600 and 1000 pixels a side pass; a larger one, the car gets one made
- * from ArtworkDB. To be tuned from the first cars' logs, which note each
- * cover's bytes. */
+ * is (artwork.c), read a piece at a time as it is sent: covers of 480, 600
+ * and 1000 pixels a side pass; a larger one, the car gets one made from
+ * ArtworkDB. To be tuned from the first cars' logs, which note each cover's
+ * bytes. */
 #define IAP2_COVER_FILE_MAX (512 * 1024)
 
 struct usb_ctrlrequest;

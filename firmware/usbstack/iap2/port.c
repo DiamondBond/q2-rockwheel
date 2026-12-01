@@ -208,6 +208,11 @@ void iap2_port_tick_soon(long ticks)
     timeout_register(&soon_tmo, soon_callback, MAX(ticks, 1), 0);
 }
 
+void iap2_port_wake(void)
+{
+    iap_worker_tick();
+}
+
 void iap2_port_audio(bool on)
 {
     if (on)

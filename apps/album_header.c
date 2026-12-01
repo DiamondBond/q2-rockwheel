@@ -457,9 +457,11 @@ static void NO_INLINE read_collage(unsigned wanted, const int32_t *songs,
    after the header's, which its screen waits for.
    Behind the UI, which has the CPU at each of a read's yields before it, as
    a wheel's step comes; the header's as the UI, which waits for it. Then an
-   iPhone Mode car's cover of the track just begun, which the car waits a
-   second for at most (firmware/usbstack/iap2/artwork.c). Last, the menus'
-   cover from its song's own picture (menu_cover.c) */
+   iPhone Mode car's cover of the track just begun, a step at a time (its
+   file's head, a piece of it, a band of a picture made), back here between
+   them, so that a header asked for meanwhile is read after one step at
+   most (firmware/usbstack/iap2/artwork.c). Last, the menus' cover from its
+   song's own picture (menu_cover.c) */
 #ifdef HAVE_USB_IAP2
 #define car_cover_to_read() iap2_cover_to_read()
 #define car_cover_read()    iap2_cover_read()

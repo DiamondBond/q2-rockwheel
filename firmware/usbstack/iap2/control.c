@@ -332,11 +332,13 @@ static struct
     long started;           /* when the making, or the setup, began */
 } aw;
 /* How long a cover is waited for, mid-session, before its track's transfer
- * goes empty and the cover late, as at a session's start after 300 ms: one
- * from a song's file or a flash disk comes in tens of milliseconds, one made
- * in about half a second. Not longer: a car may hold its Now Playing screen
- * while a transfer it was told of isn't open, or time it out; each cover's
- * note gives the time it took, to tune this by. */
+ * goes empty and the cover late, as at a session's start after 300 ms. A
+ * song's JPEG's head comes in tens of milliseconds from a disk that spins or
+ * a flash one, a cover made in about half a second; a hard disk asleep
+ * takes 1 to 2 s to spin up, longer than this, and its cover goes late. Not
+ * longer: a car may hold its Now Playing screen while a transfer it was
+ * told of isn't open, or time it out. Each cover's note gives the time it
+ * took, to tune this by (the owner's choice, 1 s). */
 #define COVER_WAIT HZ
 static bool no_file_session;      /* a file packet found the link without one */
 /* the library on its way to the car: see the media library part */
@@ -1064,9 +1066,10 @@ static uint32_t wanted(const uint8_t *g, size_t len, uint32_t fallback)
  * empty one follows as an iPhone sends one: the track's attribute 26 again,
  * naming a new transfer, and the cover in that. Trap: a track left with only
  * the empty one shows the car's own picture, often the artist's. The pieces
- * are as long as the car takes packets, up to IAP2_MAX_PACKET. Each cover's
- * setup is noted with what it is and how long it took, and the car's answers
- * to it. Op values for pieces after the first from Nocturne
+ * are as long as the car takes packets, up to IAP2_MAX_PACKET at high speed
+ * and a control message's at full speed (link.c). Each cover's setup is
+ * noted with what it is and how long it took, and the car's answers to
+ * it. Op values for pieces after the first from Nocturne
  * (session/file_transfer.rs), facts only. */
 
 /* False when it did not go: no free slot, more than a packet holds, or no
@@ -1205,10 +1208,9 @@ static void artwork_pump(void)
     }
     if (aw.phase == ART_MAKING)
     {
-        const uint8_t *data;
         if (iap2_art_ready())
         {
-            const size_t size = iap2_art_data(&data);
+            const size_t size = iap2_art_size();
             if (!size)
             {
                 if (aw.late)
@@ -1238,32 +1240,39 @@ static void artwork_pump(void)
         iap2_art_stop();
         aw.phase = ART_IDLE;
     }
+    /* each piece as it has come: a file's JPEG is read as it goes, and the
+     * reader wakes the worker as it has read more */
     while (aw.phase == ART_SENDING && free_slots() > 1)
     {
         const uint8_t *data;
-        const size_t size = iap2_art_data(&data);
-        if (size != aw.size)
+        const size_t room = file_room();
+        const long take = room ? iap2_art_piece(aw.sent,
+                                                MIN(aw.size - aw.sent, room),
+                                                &data) : 0;
+        if (take < 0)
         {
-            /* gone from the playback buffer, as the buffer was made again */
+            /* the file's read failed on its way: the transfer cancelled */
+            iap2_log("iap2 cover %02x: read short, at %lu of %lu bytes",
+                     aw.id, (unsigned long)aw.sent, (unsigned long)aw.size);
             owe(OWE_FILE_CANCEL, aw.id);
             iap2_art_stop();
             aw.phase = ART_IDLE;
             break;
         }
-        const size_t take = MIN(aw.size - aw.sent, file_room());
         if (!take)
             break;
         const bool first = !aw.sent, last = aw.sent + take >= aw.size;
         if (!file_packet(aw.id,
                          first ? (last ? 0xC0 : 0x80) : (last ? 0x40 : 0x00),
-                         data + aw.sent, take))
+                         data, take))
             break;
         aw.sent += take;
+        iap2_art_taken(aw.sent);
         if (last)
         {
             aw.phase = ART_IDLE;    /* the car's 05 needs no answer */
             event("cover sent, bytes", aw.size, 0);
-            iap2_art_stop();        /* its memory given back */
+            iap2_art_stop();        /* its file closed */
         }
     }
 }

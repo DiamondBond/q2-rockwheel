@@ -7163,6 +7163,65 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
     return ok ? (int)(art->width * art->height * sizeof(fb_data)) : -1;
 }
 
+/* Rows y to y + rows - 1 of the larger frame, upright, into pixels, its
+   width a row, through the covers' own room: a band of it at a time, for a
+   car's cover (usbstack/iap2/artwork.c). A frame stored turned is read
+   whole for each band, its rows being the band's columns. The bytes, or
+   -1. */
+int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
+                                 int y, int rows, void *pixels)
+{
+    const size_t row = art->pitch * sizeof(fb_data);
+    const int rows_most = (sizeof(frame_raw) - 2 * READ_ALIGN) / row;
+    const int n = art->width;
+    if (rows_most < 1 || y < 0 || rows < 1 || y + rows > art->height
+        || (art->turned && art->width != art->height))
+        return -1;
+    lock_art();
+    frame_path[0] = '\0';
+    const int fd = open(art->path, O_RDONLY);
+    bool ok = fd >= 0;
+    /* the stored rows wanted: the band's, or all of a turned frame's */
+    const int first = art->turned ? 0 : y;
+    const int last = art->turned ? art->height : y + rows;
+    for (int r = first; ok && r < last; r += rows_most)
+    {
+        const int count = MIN(rows_most, last - r);
+        const off_t from = (off_t)art->offset + (off_t)(art->y + r) * row;
+        const off_t start = from & ~(off_t)(READ_ALIGN - 1);
+        const size_t skip = from - start, size = count * row;
+        const size_t want = (skip + size + READ_ALIGN - 1)
+                            & ~(size_t)(READ_ALIGN - 1);
+        /* the last frame of a file may end before the sector does */
+        ok = lseek(fd, start, SEEK_SET) == start
+             && read(fd, frame_raw, want) >= (ssize_t)(skip + size);
+        for (int k = 0; ok && k < count; k++)
+        {
+            const fb_data *src =
+                (const fb_data *)(frame_raw + skip + k * row) + art->x;
+            if (!art->turned)
+                memcpy((fb_data *)pixels + (r + k - y) * n, src,
+                       n * sizeof(fb_data));
+            else
+            {
+                /* upright (i, j) is stored (n - 1 - j, i), as turn_square()
+                   has it: this stored row is the band's column n - 1 - r */
+                const int j = n - 1 - (r + k);
+                for (int i = y; i < y + rows; i++)
+                    ((fb_data *)pixels)[(i - y) * n + j] = src[i];
+            }
+        }
+    }
+    if (fd >= 0)
+    {
+        if (!ok)
+            health_tally("pane frames read short");
+        close(fd);
+    }
+    mutex_unlock(&art_lock);
+    return ok ? (int)(rows * n * sizeof(fb_data)) : -1;
+}
+
 /* the frame read into raw, from the sector it starts in */
 static const fb_data *read_frame(const struct itunesdb_art *art,
                                  unsigned char *raw, size_t room)
@@ -7474,6 +7533,21 @@ static int scale_art(const struct bitmap *src, struct bitmap *bm, int max_size,
        in scale_frame's or shrink_frame's rows along with another thread */
     return art_put((const fb_data *)src->data, src->width, src->height, bm, w, h,
                    average, false);
+}
+
+int itunesdb_load_art_rows(const struct itunesdb_art *art, int y, int rows,
+                           void *pixels)
+{
+    if (y < 0 || rows < 1 || y + rows > art->height)
+        return -1;
+    lock_art();
+    /* the frame kept for the next band, unless another's is read between */
+    const fb_data *frame = get_frame(art);
+    if (frame)
+        memcpy(pixels, frame + y * art->width,
+               rows * art->width * sizeof(fb_data));
+    mutex_unlock(&art_lock);
+    return frame ? (int)(rows * art->width * sizeof(fb_data)) : -1;
 }
 
 int itunesdb_load_art(const struct itunesdb_art *art, struct bitmap *bm,

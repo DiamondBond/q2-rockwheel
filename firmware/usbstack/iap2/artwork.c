@@ -21,30 +21,34 @@
  ****************************************************************************/
 
 /* The playing track's cover for an iAP2 car, as a JPEG, fetched at each
- * change of track (a next, a back, a jump) and held only while it is sent:
+ * change of track (a next, a back, a jump):
  * - the song's own JPEG, as the file has it, when its tags say it is one of
  *   IAP2_COVER_FILE_MAX at most, not behind ID3 unsynchronisation nor in
- *   base 64, and its bytes run from SOI to EOI with no frame but a baseline
- *   one: a progressive JPEG is what a car's decoder may not take, an iPhone
- *   sending baseline ones;
- * - else one made from ArtworkDB: Finder's large frame (the Video's 240x240,
- *   the photo's own), else its 200 px frame; else, for a song with nothing
- *   there, the largest picture the playback buffer holds of it. Made at the
- *   picture's own size, a baseline JPEG, a segment per table, as libjpeg
- *   writes them and a car's decoder is made against (PodBox's car needed it
- *   so); a car scales a cover as it scales a song's own of any size.
- * Both are read on the covers' reader thread (album_header.c), which may wait
- * for the disk, never on the worker, whose link must go on answering the
- * car: the worker asks, and sends what has come, a piece at a time. The
- * cover is held in a handle of the playback buffer, as a track's cuesheet
- * is, from its read until it is sent or let go, and the reader closes it
- * then: up to IAP2_COVER_FILE_MAX for a song's JPEG, about 180 KB for
- * ArtworkDB's 240x240 one. Nothing is allocated otherwise.
+ *   base 64, and its bytes run from SOI to EOI with a baseline frame (SOF0,
+ *   or SOF1 of 8 bits) before the scan: a progressive JPEG is what a car's
+ *   decoder may not take, an iPhone sending baseline ones. Its head is read
+ *   and checked first, its size known from the tags; then it passes through
+ *   a ring of a few pieces in the reserved block, read as the car takes it;
+ * - else one made from ArtworkDB: Finder's large frame (240x240 on the
+ *   Video, the photo's own), else its 200 px frame; else, for a song with
+ *   nothing there, the largest picture the playback buffer holds of it. Made
+ *   at the picture's own size, a baseline JPEG, a segment per table, as
+ *   libjpeg writes them and a car's decoder is made against (PodBox's car
+ *   needed it so); a car scales a cover as it scales a song's own of any
+ *   size. The picture is read a band of rows at a time, and the JPEG made in
+ *   the reserved block, where it stays while it is sent.
+ * The reading and the making are the covers' reader thread's
+ * (album_header.c), which may wait for the disk, never the worker's, whose
+ * link must go on answering the car: the worker asks, and sends what has
+ * come. The reader takes a step at a time (the head and the checks, a piece
+ * of the file, a band of the picture) and goes back to its loop between
+ * them, which serves an album's header first: a header opened meanwhile
+ * gets its cover after one step at most. Nothing is allocated, and nothing
+ * of the playback buffer is held.
  *
  * A baseline JPEG, small rather than fast: one 16x16 macroblock at a time,
  * four luminance blocks and one of each chrominance, through a fixed-point
- * DCT, quantisation and the standard Huffman tables, a row of macroblocks
- * at a time, the reader giving the CPU up between them. */
+ * DCT, quantisation and the standard Huffman tables. */
 
 #include <stdio.h>
 #include <string.h>
@@ -55,7 +59,6 @@
 #include "lcd.h"
 #include "audio.h"
 #include "metadata.h"
-#include "buffering.h"
 #include "playback.h"
 #include "itunesdb.h"
 #include "album_header.h"
@@ -160,12 +163,13 @@ struct huff
     uint8_t len[256];
 };
 
-/* The making's state, at the head of the cover's handle: the picture it is
- * made from (at the handle's end), the tables and the coder, then the JPEG */
+/* The making's state, at the head of the reserved block's coder's room: the
+ * band of the picture's rows it codes, the tables and the coder, then the
+ * JPEG */
 struct enc
 {
     int w, h;
-    const fb_data *px;
+    const fb_data *px;          /* the band, from row y0 on */
     struct huff tables[2][2];   /* DC and AC, luminance then chrominance */
     uint8_t quant[2][64];
     uint32_t recip[2][64];
@@ -392,8 +396,8 @@ static void put_headers(struct enc *e)
     put_byte(e, 0); put_byte(e, 63); put_byte(e, 0);
 }
 
-/* The coder at a quality in buf, for w by h pixels at px, its headers
- * written: false without the room */
+/* The coder at a quality, its JPEG up to end, for a picture of w by h
+ * coded from the band at px, its headers written: false without the room */
 static bool enc_begin(struct enc *e, uint8_t *end, int w, int h,
                       const fb_data *px, int quality)
 {
@@ -429,8 +433,8 @@ static bool enc_begin(struct enc *e, uint8_t *end, int w, int h,
     return !e->full;
 }
 
-/* one row of macroblocks; past the picture's edge, its last row and column
- * repeat */
+/* one row of macroblocks, from the band; past the picture's edge, its last
+ * row and column repeat */
 static void code_row(struct enc *e)
 {
     int16_t y_blk[4][64], cb_blk[64], cr_blk[64];
@@ -443,7 +447,7 @@ static void code_row(struct enc *e)
         memset(cr_sum, 0, sizeof(cr_sum));
         for (int j = 0; j < 16; j++)
         {
-            const int y = MIN(y0 + j, e->h - 1);
+            const int y = MIN(y0 + j, e->h - 1) - y0;
             for (int i = 0; i < 16; i++)
             {
                 const fb_data p = e->px[y * e->w + MIN(x0 + i, e->w - 1)];
@@ -480,30 +484,51 @@ static void code_row(struct enc *e)
 enum { SRC_NONE, SRC_FILE, SRC_LARGE, SRC_FRAME, SRC_BUFFER };
 static const char *const source_names[] = {
     [SRC_NONE] = "none", [SRC_FILE] = "the file's JPEG",
-    [SRC_LARGE] = "ArtworkDB 240", [SRC_FRAME] = "ArtworkDB 200",
+    [SRC_LARGE] = "ArtworkDB large", [SRC_FRAME] = "ArtworkDB 200",
     [SRC_BUFFER] = "the buffer's picture",
 };
 
+/* the reader's steps for an ask */
+enum { R_ASKED, R_STREAM, R_ENCODE, R_DONE };
+
+/* the most of the file read in a step */
+#define READ_PIECE 4096
+
 /* Between the worker and the reader, each of whose steps runs without a
- * yield on the one core: the worker asks, by a count and the track's path's
- * hash (0 for none, which lets the last cover go); the reader answers the
- * latest ask, closing the cover before, and its answer is the worker's to
- * send from once done equals want */
+ * yield but at its reads, on the one core. The worker asks, by a count and
+ * the track's path's hash (0 for none, which lets the last cover go); the
+ * reader works on the latest ask, letting the one before go, and its
+ * answer is the worker's to send once done equals want. A file's JPEG's
+ * bytes come as the reader puts them in the ring (filled), and the worker
+ * gives their room back as it sends them (taken). */
 static struct
 {
     volatile unsigned want;     /* asks, counted */
     volatile uint32_t want_hash;
-    volatile unsigned done;     /* the ask answered last */
-    volatile int hid;           /* the cover's handle, < 0 for none */
-    volatile size_t off, size;  /* the JPEG in it */
+    /* the reader's */
+    unsigned doing;             /* the ask worked on */
+    int step;                   /* R_* */
+    int fd;                     /* the song's file, while its JPEG goes */
+    off_t pos;                  /* the JPEG's place in it */
+    int quality;
+#ifdef ITUNESDB_HAVE_ART
+    struct itunesdb_art art;
+    struct itunesdb_large_art large;
+#endif
+    volatile bool reading;      /* the reader in a step */
+    /* the answer, once done equals want */
+    volatile unsigned done;
     volatile int source;        /* SRC_* */
+    volatile size_t size;       /* the JPEG's bytes, 0 for none */
     const char *volatile why;   /* why not the file's own, NULL if it is */
-    volatile int w, h;          /* the picture encoded */
-    volatile bool reading;      /* the reader in iap2_cover_read() */
+    volatile int w, h;          /* the picture made */
+    const uint8_t *volatile made; /* where a JPEG made starts */
+    volatile size_t filled, taken;
+    volatile bool failed;       /* the file's read failed on its way */
     /* the worker's */
     uint32_t now;               /* the playing track's, as asked for */
     bool told;                  /* its note written */
-} cv = { .hid = -1 };
+} cv = { .fd = -1 };
 
 static uint32_t path_hash(const char *p)
 {
@@ -523,7 +548,14 @@ static bool ask(uint32_t hash)
 
 bool iap2_cover_to_read(void)
 {
-    return cv.done != cv.want;
+    if (cv.want != cv.doing)
+        return true;
+    if (cv.step == R_ASKED || cv.step == R_ENCODE)
+        return true;
+    /* room in the ring for a piece, or the rest */
+    return cv.step == R_STREAM && !cv.failed && cv.filled < cv.size
+           && IAP2_COVER_RING - (cv.filled - cv.taken)
+              >= MIN((size_t)READ_PIECE, cv.size - cv.filled);
 }
 
 /* Why the file's own JPEG isn't sent, by its tags, NULL if it may be */
@@ -543,277 +575,323 @@ static const char *refused_by_tags(const struct mp3entry *id3)
     return NULL;
 }
 
-/* Why its bytes aren't sent: SOI first, EOI last, no frame but a baseline
- * one (SOF0, or SOF1 of the same coding) before the scan */
-static const char *refused_by_bytes(const uint8_t *p, size_t n)
+static bool read_at(off_t at, void *buf, size_t n)
 {
-    if (n < 4 || p[0] != 0xFF || p[1] != 0xD8 || p[n - 2] != 0xFF
-        || p[n - 1] != 0xD9)
+    return lseek(cv.fd, at, SEEK_SET) == at
+           && read(cv.fd, buf, n) == (ssize_t)n;
+}
+
+/* n bytes of the JPEG at, from its head in the ring, else from the file */
+static bool peek(const uint8_t *head, size_t have, size_t at, uint8_t *b,
+                 size_t n)
+{
+    if (at + n <= have)
+    {
+        memcpy(b, head + at, n);
+        return true;
+    }
+    return read_at(cv.pos + at, b, n);
+}
+
+/* Why its bytes aren't sent: SOI first, EOI last, and a baseline frame
+ * before the scan, SOF0 or SOF1 of 8 bits, no other frame. The head the
+ * ring has is looked at, the segments past it read from the file. */
+static const char *refused_by_bytes(const uint8_t *head, size_t have,
+                                    size_t n)
+{
+    uint8_t b[5];
+    if (n < 4 || head[0] != 0xFF || head[1] != 0xD8
+        || !peek(head, have, n - 2, b, 2) || b[0] != 0xFF || b[1] != 0xD9)
         return "the file's is no JPEG by its bytes";
+    bool frame = false;
     for (size_t at = 2; at + 4 <= n; )
     {
-        if (p[at] != 0xFF)
+        if (!peek(head, have, at, b, 4) || b[0] != 0xFF)
             break;
-        const uint8_t marker = p[at + 1];
+        const uint8_t marker = b[1];
         if (marker == 0xFF)     /* fill */
         {
             at++;
             continue;
         }
-        if (marker == 0xDA)     /* the scan, after a baseline frame */
-            return NULL;
+        if (marker == 0xDA)     /* the scan */
+            return frame ? NULL : "the file's has no frame before its scan";
         if (marker == 0xC2 || marker == 0xC6 || marker == 0xCA
             || marker == 0xCE)
             return "the file's is progressive";
-        if (marker >= 0xC3 && marker <= 0xCF && marker != 0xC4
-            && marker != 0xC8 && marker != 0xCC)
+        if (marker == 0xC0 || marker == 0xC1)
+        {
+            /* SOF1 of 12 bits is no baseline coding */
+            if (at + 5 > n || !peek(head, have, at + 4, b + 4, 1)
+                || (marker == 0xC1 && b[4] != 8))
+                return "the file's is no baseline JPEG";
+            frame = true;
+        }
+        else if (marker >= 0xC3 && marker <= 0xCF && marker != 0xC4
+                 && marker != 0xC8 && marker != 0xCC)
             return "the file's is no baseline JPEG";
-        at += 2 + (p[at + 2] << 8 | p[at + 3]);
+        at += 2 + (b[2] << 8 | b[3]);
     }
     return "the file's is no JPEG by its bytes";
 }
 
-/* the handle's bytes, where the buffer has them now: good until a yield */
-static uint8_t *handle_data(int hid, size_t size)
+static void close_file(void)
 {
-    void *p;
-    return hid >= 0 && bufgetdata(hid, size, &p) == (ssize_t)size ? p : NULL;
+    if (cv.fd >= 0)
+        close(cv.fd);
+    cv.fd = -1;
 }
 
-/* A handle of size bytes, held still while it is written: < 0 for none */
-static int take_handle(size_t size)
-{
-    const int hid = bufalloc(NULL, size, TYPE_CUESHEET);
-    if (hid >= 0)
-        buf_pin_handle(hid, true);
-    return hid;
-}
-
-static void drop_handle(int hid)
-{
-    if (hid >= 0)
-        bufclose(hid);
-}
-
-/* the song's own JPEG into a handle of its size: the handle, or < 0 and why
- * not */
-static int read_file(const struct mp3entry *id3, const char **why)
+/* The song's JPEG opened, its head read into the ring and checked: NULL,
+ * or why not */
+static const char *open_file(const struct mp3entry *id3,
+                             struct iap2_cover_mem *mem)
 {
     const size_t size = id3->albumart.size;
-    const int hid = take_handle(size);
-    if (hid < 0)
+    cv.pos = id3->albumart.pos;
+    cv.fd = open(id3->path, O_RDONLY);
+    const size_t head = MIN(size, (size_t)IAP2_COVER_RING);
+    const char *why = cv.fd < 0 || !read_at(cv.pos, mem->ring, head)
+                      ? "the file's could not be read"
+                      : refused_by_bytes(mem->ring, head, size);
+    if (why)
     {
-        *why = "no room for the file's in the playback buffer";
-        return -1;
+        close_file();
+        return why;
     }
-    uint8_t *p = handle_data(hid, size);
-    const int fd = open(id3->path, O_RDONLY);
-    const bool ok = p && fd >= 0
-        && lseek(fd, id3->albumart.pos, SEEK_SET) == id3->albumart.pos
-        && read(fd, p, size) == (ssize_t)size;
-    if (fd >= 0)
-        close(fd);
-    *why = ok ? refused_by_bytes(p, size) : "the file's could not be read";
-    if (*why)
-    {
-        drop_handle(hid);
-        return -1;
-    }
-    buf_pin_handle(hid, false);
-    return hid;
+    cv.filled = head;
+    cv.taken = 0;
+    if (head >= size)
+        close_file();
+    return NULL;
 }
 
-/* where an encoded cover's picture goes: its handle's end, with the coder at
- * its head and the JPEG between, its headers and a byte a pixel */
-static size_t encoded_room(int w, int h)
+/* the reader's answer to the ask it works on */
+static void answer(int src, size_t size, int step)
 {
-    return sizeof(struct enc) + 4096 + (size_t)w * h
-           + (size_t)w * h * sizeof(fb_data) + 8;
+    cv.source = size ? src : SRC_NONE;
+    cv.size = size;
+    cv.step = step;
+    if (cv.want == cv.doing)
+        cv.done = cv.doing;
+    iap2_port_wake();
 }
 
-static fb_data *pixels_of(uint8_t *p, size_t room, int w, int h)
+/* the picture a cover is made from, if it can be */
+static bool find_picture(const struct mp3entry *id3, int *src)
 {
-    return (fb_data *)ALIGN_DOWN((uintptr_t)(p + room
-                                 - (size_t)w * h * sizeof(fb_data)), 4);
-}
-
-/* The picture of ArtworkDB or the buffer, in a handle of its own with the
- * room to encode it: the handle, or < 0 */
-static int read_picture(const struct mp3entry *id3, int *src, int *w, int *h)
-{
-    int hid = -1;
-    *src = SRC_NONE;
 #ifdef ITUNESDB_HAVE_ART
-    struct itunesdb_art art;
-    struct itunesdb_large_art large;
-    if (itunesdb_find_track_art(id3, id3->path, &art))
+    if (itunesdb_find_track_art(id3, id3->path, &cv.art))
     {
-        if (itunesdb_find_large_of(id3->path, &art, &large))
+        if (itunesdb_find_large_of(id3->path, &cv.art, &cv.large)
+            && cv.large.width <= IAP2_BAND_WIDTH)
         {
-            const size_t room = encoded_room(large.width, large.height);
-            hid = take_handle(room);
-            uint8_t *p = handle_data(hid, room);
-            if (p && itunesdb_load_large_art(&large, pixels_of(p, room,
-                        large.width, large.height)) > 0)
-            {
-                *src = SRC_LARGE;
-                *w = large.width;
-                *h = large.height;
-                return hid;
-            }
-            drop_handle(hid);
-        }
-        const size_t room = encoded_room(art.width, art.height);
-        hid = take_handle(room);
-        uint8_t *p = handle_data(hid, room);
-        struct bitmap bm;
-        memset(&bm, 0, sizeof(bm));
-        bm.width = art.width;
-        bm.height = art.height;
-        if (p)
-            bm.data = (unsigned char *)pixels_of(p, room, art.width,
-                                                 art.height);
-        if (p && itunesdb_load_art(&art, &bm, sizeof(bm) + (size_t)art.width
-                                   * art.height * sizeof(fb_data)) > 0
-            && bm.width == art.width && bm.height == art.height)
-        {
-            *src = SRC_FRAME;
-            *w = bm.width;
-            *h = bm.height;
-            return hid;
-        }
-        drop_handle(hid);
-        return -1;
-    }
-#endif
-    /* nothing in ArtworkDB: the buffer's, taken and copied without a yield,
-     * as it moves */
-    const struct bitmap *bmp = playback_largest_art_at(0, id3->path);
-    if (!bmp || !bmp->data || bmp->width <= 0 || bmp->height <= 0)
-        return -1;
-    *w = bmp->width;
-    *h = bmp->height;
-    const size_t room = encoded_room(*w, *h);
-    hid = bufalloc(NULL, room, TYPE_CUESHEET);
-    uint8_t *p = handle_data(hid, room);
-    bmp = playback_largest_art_at(0, id3->path);
-    if (!p || !bmp || bmp->width != *w || bmp->height != *h)
-    {
-        drop_handle(hid);
-        return -1;
-    }
-    memcpy(pixels_of(p, room, *w, *h), bmp->data,
-           (size_t)*w * *h * sizeof(fb_data));
-    buf_pin_handle(hid, true);
-    *src = SRC_BUFFER;
-    return hid;
-}
-
-/* That picture encoded in place, a row of macroblocks at a time, giving the
- * CPU up between them: false if it didn't fit, or the ask is old */
-static bool encode(int hid, int w, int h, unsigned asked, size_t *off,
-                   size_t *size)
-{
-    const size_t room = encoded_room(w, h);
-    for (int quality = 85; ; quality = 60)
-    {
-        uint8_t *p = handle_data(hid, room);
-        if (!p)
-            return false;
-        const fb_data *px = pixels_of(p, room, w, h);
-        struct enc *e = (struct enc *)ALIGN_UP((uintptr_t)p, 4);
-        if (!enc_begin(e, (uint8_t *)px, w, h, px, quality))
-            return false;
-        while (e->y0 < h && !e->full)
-        {
-            code_row(e);
-            yield();
-            if (cv.want != asked)
-                return false;
-        }
-        if (!e->full)
-        {
-            if (e->n)
-                put_bits(e, 0x7f, 8 - e->n);    /* padded with ones */
-            put_word(e, 0xffd9);                /* end of image */
-        }
-        if (!e->full)
-        {
-            *off = e->start - p;
-            *size = e->p - e->start;
+            *src = SRC_LARGE;
+            cv.w = cv.large.width;
+            cv.h = cv.large.height;
             return true;
         }
-        /* too busy a picture for the room at 85: once more at 60 */
-        if (quality == 60)
+        *src = SRC_FRAME;
+        cv.w = cv.art.width;
+        cv.h = cv.art.height;
+        return cv.w <= IAP2_BAND_WIDTH;
+    }
+#endif
+    const struct bitmap *bmp = playback_largest_art_at(0, id3->path);
+    if (!bmp || !bmp->data || bmp->width <= 0 || bmp->width > IAP2_BAND_WIDTH
+        || bmp->height <= 0)
+        return false;
+    *src = SRC_BUFFER;
+    cv.w = bmp->width;
+    cv.h = bmp->height;
+    return true;
+}
+
+static bool start_encode(struct iap2_cover_mem *mem, int quality)
+{
+    cv.quality = quality;
+    return enc_begin((struct enc *)mem->out,
+                     (uint8_t *)mem->out + sizeof(mem->out), cv.w, cv.h,
+                     (const fb_data *)mem->band, quality);
+}
+
+/* rows y to y + rows - 1 of the picture into the band */
+static bool load_band(struct iap2_cover_mem *mem, int src, int y, int rows)
+{
+    switch (src)
+    {
+#ifdef ITUNESDB_HAVE_ART
+    case SRC_LARGE:
+        return itunesdb_load_large_art_rows(&cv.large, y, rows,
+                                            mem->band) > 0;
+    case SRC_FRAME:
+        return itunesdb_load_art_rows(&cv.art, y, rows, mem->band) > 0;
+#endif
+    case SRC_BUFFER:
+    {
+        /* taken and copied without a yield, as the buffer moves */
+        const struct bitmap *bmp =
+            playback_largest_art_at(0, iap2_reader_id3()->path);
+        if (!bmp || !bmp->data || bmp->width != cv.w || bmp->height != cv.h)
             return false;
+        memcpy(mem->band, (const fb_data *)bmp->data + y * cv.w,
+               (size_t)rows * cv.w * sizeof(fb_data));
+        return true;
+    }
+    }
+    return false;
+}
+
+static int making;              /* the source being made, SRC_* */
+
+/* the ask's first step: the track, the file's head and its checks, else
+ * the picture to make one of */
+static void begin(struct iap2_cover_mem *mem)
+{
+    const unsigned asked = cv.doing;
+    struct mp3entry *id3 = iap2_reader_id3();
+    if (!id3 || !audio_peek_track(id3, 0) || !id3->path[0]
+        || path_hash(id3->path) != cv.want_hash)
+    {
+        cv.why = "not the track playing";
+        answer(SRC_NONE, 0, R_DONE);
+        return;
+    }
+    const char *why = refused_by_tags(id3);
+    if (!why)
+        why = open_file(id3, mem);
+    if (cv.want != asked)
+        return;     /* asked again meanwhile: the next step lets it go */
+    cv.why = why;
+    if (!why)
+    {
+        answer(SRC_FILE, id3->albumart.size, R_STREAM);
+        return;
+    }
+    if (find_picture(id3, &making) && start_encode(mem, 85))
+        cv.step = R_ENCODE;
+    else
+        answer(SRC_NONE, 0, R_DONE);
+}
+
+/* a piece of the file's JPEG into the ring, as far as it has room */
+static void stream(struct iap2_cover_mem *mem)
+{
+    const size_t at = cv.filled % IAP2_COVER_RING;
+    const size_t n = MIN(MIN((size_t)READ_PIECE, cv.size - cv.filled),
+                         IAP2_COVER_RING - at);
+    if (cv.fd < 0 || !n || IAP2_COVER_RING - (cv.filled - cv.taken) < n)
+        return;
+    if (!read_at(cv.pos + cv.filled, mem->ring + at, n))
+    {
+        cv.failed = true;
+        close_file();
+    }
+    else
+    {
+        cv.filled += n;
+        if (cv.filled >= cv.size)
+            close_file();
+    }
+    /* the worker sends it now */
+    iap2_port_wake();
+}
+
+/* a band of the picture coded: the cover made after its last */
+static void encode_band(struct iap2_cover_mem *mem)
+{
+    struct enc *e = (struct enc *)mem->out;
+    const int rows = MIN(IAP2_BAND_ROWS, cv.h - e->y0);
+    if (!load_band(mem, making, e->y0, rows))
+    {
+#ifdef ITUNESDB_HAVE_ART
+        /* the large frame unread: the 200 px one, from the start */
+        if (making == SRC_LARGE && e->y0 == 0)
+        {
+            making = SRC_FRAME;
+            cv.w = cv.art.width;
+            cv.h = cv.art.height;
+            if (cv.w <= IAP2_BAND_WIDTH && start_encode(mem, 85))
+                return;
+        }
+#endif
+        cv.why = "its picture could not be read";
+        answer(SRC_NONE, 0, R_DONE);
+        return;
+    }
+    if (cv.want != cv.doing)
+        return;
+    code_row(e);
+    if (!e->full && e->y0 >= cv.h)
+    {
+        if (e->n)
+            put_bits(e, 0x7f, 8 - e->n);    /* padded with ones */
+        put_word(e, 0xffd9);                /* end of image */
+    }
+    if (e->full)
+    {
+        /* too busy a picture for the room at 85: once more at 60 */
+        if (cv.quality > 60 && start_encode(mem, 60))
+            return;
+        cv.why = "too large to make";
+        answer(SRC_NONE, 0, R_DONE);
+        return;
+    }
+    if (e->y0 < cv.h)
+        return;
+    cv.made = e->start;
+    answer(making, e->p - e->start, R_DONE);
+}
+
+/* the reader's: a step of the latest ask */
+static void cover_step(void)
+{
+    struct iap2_cover_mem *mem = iap2_cover_mem();
+    if (cv.want != cv.doing)
+    {
+        /* asked anew: the cover before let go */
+        close_file();
+        cv.doing = cv.want;
+        cv.size = 0;
+        cv.source = SRC_NONE;
+        cv.why = NULL;
+        cv.failed = false;
+        cv.filled = cv.taken = 0;
+        cv.step = R_ASKED;
+        if (!cv.want_hash || !mem)
+            answer(SRC_NONE, 0, R_DONE);
+        return;
+    }
+    if (!mem)
+    {
+        close_file();
+        answer(SRC_NONE, 0, R_DONE);
+        return;
+    }
+    switch (cv.step)
+    {
+    case R_ASKED:
+        begin(mem);
+        break;
+    case R_STREAM:
+        stream(mem);
+        break;
+    case R_ENCODE:
+        encode_band(mem);
+        break;
     }
 }
 
-/* the reader's: the latest ask answered */
-static void cover_read(void);
 void iap2_cover_read(void)
 {
     cv.reading = true;
-    cover_read();
+    cover_step();
     cv.reading = false;
 }
 
 bool iap2_cover_reading(void)
 {
     return cv.reading;
-}
-
-static void cover_read(void)
-{
-    const unsigned asked = cv.want;
-    const uint32_t hash = cv.want_hash;
-    struct mp3entry *id3 = iap2_reader_id3();
-    int hid = -1, src = SRC_NONE, w = 0, h = 0;
-    size_t off = 0, size = 0;
-    const char *why = NULL;
-
-    /* the cover before, let go: the worker sends from it no more */
-    drop_handle(cv.hid);
-    cv.hid = -1;
-    cv.size = 0;
-
-    if (hash && id3 && audio_peek_track(id3, 0) && id3->path[0]
-        && path_hash(id3->path) == hash)
-    {
-        why = refused_by_tags(id3);
-        if (!why && (hid = read_file(id3, &why)) >= 0)
-        {
-            src = SRC_FILE;
-            size = id3->albumart.size;
-        }
-        else if (cv.want == asked
-                 && (hid = read_picture(id3, &src, &w, &h)) >= 0)
-        {
-            if (encode(hid, w, h, asked, &off, &size))
-                buf_pin_handle(hid, false);
-            else
-            {
-                drop_handle(hid);
-                hid = -1;
-                src = SRC_NONE;
-                size = 0;
-            }
-        }
-    }
-    if (cv.want != asked)
-    {
-        /* asked again meanwhile: this one is wanted no more */
-        drop_handle(hid);
-        return;
-    }
-    cv.hid = hid;
-    cv.off = off;
-    cv.size = hid >= 0 ? size : 0;
-    cv.source = hid >= 0 ? src : SRC_NONE;
-    cv.why = why;
-    cv.w = w;
-    cv.h = h;
-    cv.done = asked;
 }
 
 /* ---- the worker's side -------------------------------------------------- */
@@ -823,7 +901,7 @@ bool iap2_art_start(void)
     const struct mp3entry *id3 = audio_current_track();
     cv.now = id3 && id3->path[0] ? path_hash(id3->path) : 0;
     cv.told = false;
-    if (!cv.now || !iap2_reader_id3() || !ask(cv.now))
+    if (!cv.now || !iap2_cover_mem() || !ask(cv.now))
     {
         iap2_log("iap2 cover: none, %s", cv.now ? "the reader not on"
                                                 : "no track");
@@ -855,34 +933,60 @@ bool iap2_art_ready(void)
     return true;
 }
 
-size_t iap2_art_data(const uint8_t **data)
+size_t iap2_art_size(void)
 {
-    if (!iap2_art_ready() || !cv.size)
-        return 0;
-    uint8_t *p = handle_data(cv.hid, cv.off + cv.size);
-    if (!p)
-        return 0;
-    *data = p + cv.off;
-    return cv.size;
+    return iap2_art_ready() ? cv.size : 0;
 }
 
-void iap2_art_stop(void)
+long iap2_art_piece(size_t at, size_t most, const uint8_t **data)
 {
-    if (!cv.now && cv.hid < 0 && cv.done == cv.want)
-        return;
-    cv.now = 0;
-    /* the cover let go: the reader closes its handle */
-    ask(0);
+    struct iap2_cover_mem *mem = iap2_cover_mem();
+    if (!iap2_art_ready() || !mem || at >= cv.size)
+        return -1;
+    if (cv.source != SRC_FILE)
+    {
+        *data = cv.made + at;
+        return MIN(most, cv.size - at);
+    }
+    if (at != cv.taken || cv.failed)
+        return -1;
+    const size_t off = at % IAP2_COVER_RING;
+    const size_t n = MIN(MIN(cv.filled - at, most), IAP2_COVER_RING - off);
+    if (!n)
+    {
+        /* the next piece not read yet: the reader on for it */
+        if (iap2_cover_to_read())
+            album_header_reader_start_beside();
+        return 0;
+    }
+    *data = mem->ring + off;
+    return n;
 }
 
-void iap2_art_work(void)
+void iap2_art_taken(size_t upto)
 {
-    /* an ask the reader couldn't be started for: again */
-    if (cv.done != cv.want)
+    cv.taken = upto;
+    if (cv.source == SRC_FILE && iap2_cover_to_read())
         album_header_reader_start_beside();
 }
 
 const char *iap2_art_source(void)
 {
     return source_names[iap2_art_ready() && cv.size ? cv.source : SRC_NONE];
+}
+
+void iap2_art_stop(void)
+{
+    if (!cv.now && cv.done == cv.want && cv.step == R_DONE && cv.fd < 0)
+        return;
+    cv.now = 0;
+    /* the cover let go: the reader closes what it had open */
+    ask(0);
+}
+
+void iap2_art_work(void)
+{
+    /* the reader started again if it couldn't be, or has work again */
+    if (iap2_cover_to_read())
+        album_header_reader_start_beside();
 }

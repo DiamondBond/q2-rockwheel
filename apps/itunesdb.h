@@ -357,6 +357,10 @@ bool itunesdb_large_art_ready(void);
 bool itunesdb_art_orphaned(void);
 int itunesdb_load_large_art(const struct itunesdb_large_art *art,
                             void *pixels);
+/* rows y to y + rows - 1 of it, upright, its width a row: a band of it at a
+   time, for a car's cover; the bytes, or -1 */
+int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
+                                 int y, int rows, void *pixels);
 
 /* The covers of songs Finder made none for, made on Updating Library in
    Finder's forms: the 200 px frame, its slide and the 240 px picture of each
@@ -558,6 +562,11 @@ int itunesdb_finder_large_put(const struct itunesdb_finder_song *song,
    only when the frame isn't the one read last. */
 int itunesdb_load_art(const struct itunesdb_art *art, struct bitmap *bm,
                       int max_size);
+/* rows y to y + rows - 1 of the frame as it is, its width a row, the frame
+   kept in the covers' own room for the next rows: a band at a time, for a
+   car's cover; the bytes, or -1 */
+int itunesdb_load_art_rows(const struct itunesdb_art *art, int y, int rows,
+                           void *pixels);
 
 /* the same from a cover already in memory, such as one in the buffer */
 int itunesdb_scale_art(const struct bitmap *src, struct bitmap *bm, int max_size);
