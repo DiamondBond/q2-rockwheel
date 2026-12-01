@@ -223,17 +223,15 @@ static void draw_row(struct volume_limit_row *r)
 
     /* the triangle's limit, centred as the text is and in its font: last,
        as its glyphs may wait on the disk (draw()) */
-    {
-        char buf[16];
-        const char *text = format_volume_limit_step(buf, sizeof(buf), limit);
-        int w, h;
-        font_getstringsize((const unsigned char *)text, &w, &h, vp.font);
-        display->set_viewport(&vp);
-        display->set_drawmode(DRMODE_FG);
-        display->set_foreground(ui_colour(UI_COLOUR_TEXT));
-        display->putsxy((vp.width - w) / 2, number_y - vp.y, text);
-        display->set_drawmode(DRMODE_SOLID);
-    }
+    char buf[16];
+    const char *text = format_volume_limit_step(buf, sizeof(buf), limit);
+    int w, h;
+    font_getstringsize((const unsigned char *)text, &w, &h, vp.font);
+    display->set_viewport(&vp);
+    display->set_drawmode(DRMODE_FG);
+    display->set_foreground(ui_colour(UI_COLOUR_TEXT));
+    display->putsxy((vp.width - w) / 2, number_y - vp.y, text);
+    display->set_drawmode(DRMODE_SOLID);
     display->set_viewport(last);
 }
 

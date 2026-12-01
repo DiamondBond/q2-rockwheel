@@ -554,13 +554,14 @@ static long level_full_used;  /* mA x ticks used since the unplug */
    held still. The level then falls a percent each interval / (2 x gap), no
    faster than the set capacity at CURRENT_MAX_DRAW, or under
    LEVEL_STEP_MIN_ABOVE % LEVEL_CATCH_KNEE times that, as the measured
-   percent there falls faster than the charge does; until the measurement has
-   made no new low for two intervals. Where those drops can keep pace with
-   the fall the gap shrinks to a percent or two; the replay's fastest knee
-   fall still meets the LEVEL_HONEST line 3 % behind, where it was 13 %. A dip
-   that widens the gap past the threshold costs a percent or two. (interval x
-   5 / gap would settle where the drops keep pace with the fall, about 10 %
-   behind it.) */
+   percent there falls faster than the charge does; until the gap is back to
+   its size as it passed the threshold, or closed: two intervals without a
+   new low of the measurement stop it, but a gap still wider starts it again
+   (level_catching()). Where those drops can keep pace with the fall the gap
+   shrinks to a percent or two; the replay's fastest knee fall still meets
+   the LEVEL_HONEST line 3 % behind, where it was 13 %. A dip that widens the
+   gap past the threshold costs a percent or two. (interval x 5 / gap would
+   settle where the drops keep pace with the fall, about 10 % behind it.) */
 #define LEVEL_CATCH_GAP      5 /* % */
 #define LEVEL_CATCH_GAP_KNEE 2 /* %, under LEVEL_STEP_MIN_ABOVE % */
 #define LEVEL_CATCH_KNEE     4

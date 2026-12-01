@@ -152,8 +152,7 @@ bool lcd_update_held(int *x, int *y, int *width, int *height)
 }
 
 #ifdef HAVE_LCD_TINT
-/* uncached: the other core reads it for its own updates (lcd_send_rect(),
-   lcd_update_from()) */
+/* uncached: the other core reads it for its own updates */
 unsigned int lcd_tint SHAREDBSS_ATTR;
 bool lcd_tint_whole;
 

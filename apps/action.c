@@ -1327,8 +1327,8 @@ static bool is_action(int action)
    screen takes the two together (pluginlib's plugins quit with them), nor
    where Select's press or Menu's acts at once, as the keyboard's, a
    yes/no's and the clock's: the first would have acted before the second
-   came. Its press's own lookup tells, the button before; the
-   core's maps tell for both at once. Nor as a list that loads asks whether
+   came. Its press's own lookup tells, the button before; the core's maps,
+   read at each chord, tell for both. Nor as a list that loads asks whether
    to stop (the screen isn't there yet), nor while a slide is to come, nor on
    the Brightness slider itself. Elsewhere Select and Menu act as they are
    let go, and the press of either alone goes on as ever, at once */

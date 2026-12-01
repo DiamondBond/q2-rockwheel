@@ -444,7 +444,7 @@ static void worker_open(unsigned int gen) {
     if(!ctx_ok) {
         acclog_note("iap usb: no memory for the session");
     }
-    /* iAP2's too, with Newer Cars on: it takes over at the car's probe */
+    /* iAP2's too, with Car's iPhone Mode: it takes over at the car's probe */
     usb_iap2_connect();
 }
 

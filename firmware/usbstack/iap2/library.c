@@ -23,19 +23,19 @@
 /* iAP2's memory, its library on the database, and the player as a car
  * drives it.
  *
- * The memory is two blocks, given back when Newer Cars is switched off;
- * nothing is allocated as a car connects, which it may do while music
- * plays:
+ * The memory is two blocks, held while Settings > Car is iPhone Mode
+ * (iAP 2) and given back when it is not; nothing is allocated as a car
+ * connects, which it may do while music plays:
  * - one of a fixed size, the link's buffers, the cover's JPEG and the
- *   playlists, taken as it is switched on and at boot while it is on;
- * - the table of songs, 12 bytes a database entry, taken as it is switched
- *   on and at Updating Library, music stopped, when the database has
+ *   playlists, taken as the mode is chosen and at boot while it is on;
+ * - the table of songs, 12 bytes a database entry, taken as the mode is
+ *   chosen and at Updating Library, music stopped, when the database has
  *   outgrown it.
  * The audio buffer gives way to either: a playing track starts again where
  * it was.
  *
  * The table is made at Updating Library (iap2_library_update()) and as the
- * setting is switched on, never as a car connects: every song of music by
+ * mode is chosen, never as a car connects: every song of music by
  * its database entry, with its key.
  * A key is what the car keeps a track by, across connections and boots:
  * - for a song Finder synced, iTunesDB's dbid, from the ids the import
@@ -88,7 +88,7 @@
 /* the keys of one PlayMediaLibraryItems: a message of 8 KB holds 1000 */
 #define JOB_MAX    1024
 
-/* the block of a fixed size, taken as Newer Cars is switched on */
+/* the block of a fixed size, taken as Car's iPhone Mode is chosen */
 struct block
 {
     struct iap2_link_mem link;
@@ -521,7 +521,7 @@ static void read_playlists(const char *dir, int depth, uint32_t *used,
     closedir(d);
 }
 
-/* At Updating Library, and as Newer Cars is switched on: the table taken
+/* At Updating Library, and as Car's iPhone Mode is chosen: the table taken
  * for the database as it is now, if it outgrew the last, and made again.
  * Memory is taken with music playing only at the switch; Updating
  * Library's music is stopped, and a refused block is tried again there. */

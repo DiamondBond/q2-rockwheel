@@ -888,8 +888,8 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
             config_descriptor.bConfigurationValue = index + 1;
             config_descriptor.wTotalLength = (uint16_t)size;
 #ifdef HAVE_USB_IAP2
-            /* an iPhone's name for the iAP configuration, with Newer Cars
-               on; none for the disk's, as without it */
+            /* an iPhone's name for the iAP configuration, with Car's iPhone
+               Mode; none for the disk's, as without it */
             config_descriptor.iConfiguration =
                 index + 1 == usb_cdrv_iap.config && usb_iap2_config_string()
                 ? USB_STRING_INDEX_IAP2_CONFIG : 0;
@@ -1128,7 +1128,7 @@ static void request_handler_device(struct usb_ctrlrequest* req, uint8_t* reqdata
         #endif
         default:
 #ifdef HAVE_USB_IAP2
-            /* 0x53, with Newer Cars on */
+            /* 0x53, with Car's iPhone Mode */
             if(usb_iap2_vendor_request(req, reqdata))
                 break;
 #endif

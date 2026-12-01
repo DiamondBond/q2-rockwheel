@@ -31,7 +31,9 @@ extern void gui_usb_screen_run(bool early_usb, intptr_t seqnum);
 #include "usb.h"
 #ifdef USB_IPOD_IDENTITY
 /* Each glyph of the text as drawn (Arabic's joined forms, a fallback
-   font's) read into the fonts' caches, while their files may be read */
+   font's) read into the fonts' caches, while their files may be read; in
+   cache-only mode (font_set_cache_only()) only looked up, each one not in
+   a cache counted as a miss (classic_power.c's Connect to Power) */
 void ipod_usb_cache_letters(const char *text, int font);
 #endif
 #ifdef HAVE_USB_ASK
