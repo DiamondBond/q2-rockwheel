@@ -1255,6 +1255,74 @@ static void full_link_files(void)
     now_hash = 77;
 }
 
+/* Past OWED_MAX waiting: the five PowerUpdates and 20 Bluetooth updates of
+ * as many components asked for while the link is full, 25 of 24: the last
+ * is dropped and logged, the rest go in order */
+static void full_link_overflow(void)
+{
+    uint8_t params[64];
+    size_t pn = 0;
+
+    connect_car(5, 3, 1000, 0);
+    car_acks = false;
+    dropped_lines = 0;
+    fill_link(0);
+    const int mark = got_n;
+    const uint16_t attrs[] = {0, 1, 4, 5, 6};
+    for (size_t i = 0; i < ARRAYLEN(attrs); i++)
+        pn += put_param(params + pn, attrs[i], NULL, 0);
+    car_quiet(0xAE00, params, pn);
+    for (int c = 1; c <= 20; c++)
+    {
+        const uint8_t component[2] = {0, c};
+        pn = put_param(params, 0, component, 2);
+        car_quiet(0x4E03, params, pn);
+    }
+    CHECK_EQ(dropped_lines, 1);
+    car_catch_up(40);
+    CHECK_EQ(count_messages(mark, 0xAE01), 5);
+    CHECK_EQ(count_messages(mark, 0x4E04), 19);
+    /* in the order owed: the components one to 19, one after another */
+    const int first = find_message(mark, 0x4E04, NULL, NULL);
+    CHECK(first >= 0);
+    for (int c = 1; first >= 0 && c <= 19; c++)
+    {
+        const int i = by_seq(mark, got[first].seq + c - 1);
+        size_t n;
+        const uint8_t *a = i >= 0 && message_id(i) == 0x4E04
+            ? param_of(got[i].payload + 6, got[i].len - 6, 0, &n) : NULL;
+        CHECK(a && n == 2 && a[1] == c);
+    }
+    CHECK_EQ(dropped_lines, 1);
+}
+
+/* A link reset while answers wait: they go with the link, none sent to the
+ * car's new one, which begins again with the certificate's request */
+static void full_link_reset(void)
+{
+    uint8_t params[64];
+    size_t pn = 0;
+
+    connect_car(5, 3, 1000, 0);
+    car_acks = false;
+    dropped_lines = 0;
+    fill_link(0);
+    const uint16_t attrs[] = {0, 1, 4, 5, 6};
+    for (size_t i = 0; i < ARRAYLEN(attrs); i++)
+        pn += put_param(params + pn, attrs[i], NULL, 0);
+    car_quiet(0xAE00, params, pn);
+    const int mark = got_n;
+    car_packet(0x10, 0, NULL, 0, false);
+    car_packet(0x80, 0, syn, sizeof(syn), false);
+    CHECK(got_n > mark && got[got_n - 1].control == 0xC0);
+    car_ack = got[got_n - 1].seq;
+    car_packet(0x40, 0, NULL, 0, false);
+    CHECK(find_message(mark, 0xAA00, NULL, NULL) >= 0);
+    car_catch_up(10);
+    CHECK_EQ(count_messages(mark, 0xAE01), 0);
+    CHECK_EQ(dropped_lines, 0);
+}
+
 /* ---- covers ------------------------------------------------------------- */
 
 static char cover_dir[64];
@@ -1544,6 +1612,12 @@ int main(int argc, char **argv)
     current_tick = 30000;
     full_link_library();
     lib_revision = 4242;
+    check_case = "full link, overflow";
+    current_tick = 42000;
+    full_link_overflow();
+    check_case = "full link, reset";
+    current_tick = 44000;
+    full_link_reset();
     check_case = "full link, file transfers";
     current_tick = 40000;
     full_link_files();

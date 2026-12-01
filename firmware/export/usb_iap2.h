@@ -23,7 +23,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Settings > Car, under General (global_settings.car_mode): what a car, a
+/* Settings > Car, after USB (global_settings.car_mode): what a car, a
  * dock or a speaker finds on the iPod's USB port. Whatever it is,
  * configuration 1, the disk Finder syncs through, is as before, and so is
  * charge-only's HID; iAP is offered in charge-only too, but in USB Drive.
@@ -82,9 +82,13 @@ bool usb_iap_offered(void);
 
 /* The setting at boot and as a .cfg is loaded (settings_apply()): on, the
  * block of a fixed size taken, the audio buffer giving way, and the
- * library's table at Updating Library; off, both given back, at once or
- * once a car's connection has ended. UI thread. */
+ * library's table at Updating Library; off, both given back, at once or,
+ * during a car's session, once it has ended (iap2_session_ended()). UI
+ * thread. */
 void iap2_apply(bool on);
+/* SYS_IAP2_FREE, on the UI thread: a car's session over, the memory given
+ * back if iPhone Mode was switched off during it */
+void iap2_session_ended(void);
 /* the setting's change in Settings: the table made too, at once */
 void iap2_setting(bool on);
 /* the setting on and its memory had */

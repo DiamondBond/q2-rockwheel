@@ -48,7 +48,8 @@
  *   controls, and a control's press posted as the multimedia button the
  *   iPod's own remotes use;
  * - what waits for room: the answers and the changes told once that find
- *   the link full go as it empties, in order, none lost. */
+ *   the link full go as it empties, in order; one past OWED_MAX waiting
+ *   is dropped, and logged. */
 
 #include <stdio.h>
 #include <string.h>
@@ -1048,24 +1049,24 @@ static uint32_t wanted(const uint8_t *g, size_t len, uint32_t fallback)
 }
 
 /* Artwork goes on the file transfer session, a transfer named by its ID in
- * the track's attribute 26. An iPhone opens one with every track, even
- * with nothing to send: [ID, 04 setup, 8-byte size, 00 02 for artwork]; the
- * car answers [ID, 01] to go; the data follows in pieces of [ID, op,
- * bytes], op C0 for the only piece, else 80 the first, 00 the middle ones
- * and 40 the last; the car answers [ID, 05], and [ID, 02] cancels either
- * way. Without it PodBox's car waited half a second before its media
- * library. The cover (artwork.c) is fetched at each change of track, the
- * song's own JPEG or one made from ArtworkDB, and its setup, which states
- * its size, goes when it has come. At a session's start the transfer goes
- * empty after 300 ms if it hasn't, for that half second; later the cover
- * is waited for up to COVER_WAIT, as a car may miss a late cover after an
- * empty transfer (the Honda Civic's covers came only now and then). A cover that comes after an empty one
- * follows as an iPhone sends one: the track's attribute 26 again, naming a
- * new transfer, and the cover in that. Trap: a track left with only the
- * empty one shows the car's own picture, often the artist's. The pieces are
- * as long as the car takes packets, up to IAP2_MAX_PACKET. Each cover's
- * setup is noted with what it is and how long it took, and the car's
- * answers to it. Op values for pieces after the first from Nocturne
+ * the track's attribute 26. An iPhone opens one with every track, even with
+ * nothing to send: [ID, 04 setup, 8-byte size, 00 02 for artwork]; the car
+ * answers [ID, 01] to go; the data follows in pieces of [ID, op, bytes], op
+ * C0 for the only piece, else 80 the first, 00 the middle ones and 40 the
+ * last; the car answers [ID, 05], and [ID, 02] cancels either way. Without
+ * it PodBox's car waited half a second before its media library. The cover
+ * (artwork.c) is fetched at each change of track, the song's own JPEG or one
+ * made from ArtworkDB, and its setup, which states its size, goes when it
+ * has come. At a session's start the transfer goes empty after 300 ms if it
+ * hasn't, for that half second; later the cover is waited for up to
+ * COVER_WAIT, as a car may miss a late cover after an empty transfer (the
+ * Honda Civic's covers came only now and then). A cover that comes after an
+ * empty one follows as an iPhone sends one: the track's attribute 26 again,
+ * naming a new transfer, and the cover in that. Trap: a track left with only
+ * the empty one shows the car's own picture, often the artist's. The pieces
+ * are as long as the car takes packets, up to IAP2_MAX_PACKET. Each cover's
+ * setup is noted with what it is and how long it took, and the car's answers
+ * to it. Op values for pieces after the first from Nocturne
  * (session/file_transfer.rs), facts only. */
 
 /* False when it did not go: no free slot, more than a packet holds, or no
@@ -1877,15 +1878,16 @@ void iap2_control_tick(void)
 
 /* ---- what waits for room ------------------------------------------------ */
 
-/* An answer to the car's request, or a change it is told once, that finds
- * the link full waits here and goes as the link has room again, in the
- * order owed, ahead of what the library, the playlists, the cover, now
- * playing and the stream's rate send, which wait while one does
- * (free_slots()): the car gets every one. The Honda Civic lost two
- * PowerUpdates to a full link, behind its library's first updates. Each is
- * built as it goes, from the state then; one owed again while it waits goes
- * once. PodBox df287ce13f's idea, the state kept and sent again, as the
- * cover's setup has it.
+/* An answer to the car's request, or a change it is told once, that finds the
+ * link full waits here and goes as the link has room again, in the order owed,
+ * ahead of what the library, the playlists, the cover, now playing and the
+ * stream's rate send, which wait while one does (free_slots()): the car gets
+ * every one, but past OWED_MAX waiting at once, more than every kind of them,
+ * which only a car that has stopped reading its link makes: that one is
+ * dropped, and logged. The Honda Civic lost two PowerUpdates to a full link,
+ * behind its library's first updates. Each is built as it goes, from the state
+ * then; one owed again while it waits goes once. PodBox df287ce13f's idea, the
+ * state kept and sent again, as the cover's setup has it.
  *
  * The conversation's start, from the certificate's request to what follows
  * IdentificationAccepted, is sent without: the car answers each of the

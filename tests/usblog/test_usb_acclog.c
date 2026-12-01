@@ -239,6 +239,28 @@ static void too_long(void)
         fputs(t, stdout);
 }
 
+/* A car that marked the log, then took the disk: the flush at the
+ * handover writes and takes the mark; what the car asks after it marks the
+ * log again, and is written at the next flush */
+static void after_handover(void)
+{
+    remove(LOG_FILE);
+    enumerate(1);
+    request(0xC0, 0x45, 0, 0, 2, STALL, NULL, 0);
+    acclog_flush();
+    CHECK(log_exists());
+    remove(LOG_FILE);
+    request(0x80, 0x06, 0x0F00, 0, 5, STALL, NULL, 0);
+    usb_acclog_config(1, false, true);
+    acclog_flush();
+    const char *t = log_text();
+    CHECK_EQ(count_of(t, "usb setup 80 06 v=0f00 i=0000 l=5: STALL"), 1);
+    CHECK_EQ(count_of(t, "usb configuration 1"), 1);
+    usb_acclog_ended();
+    if (check_failed || verbose)
+        fputs(t, stdout);
+}
+
 /* A computer after a car, the cable out between: the car's log is written
  * at the computer's connection, the computer's notes with it, and the next
  * computer's alone are not */
@@ -285,6 +307,8 @@ int main(int argc, char **argv)
     bounded();
     check_case = "too long";
     too_long();
+    check_case = "after a handover";
+    after_handover();
     check_case = "computer after car";
     computer_after_car();
 

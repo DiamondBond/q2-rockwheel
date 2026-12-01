@@ -3369,11 +3369,13 @@ const struct settings_list settings[] = {
                   scrobbler_setting),
 #endif
 #ifdef HAVE_CAR_SETTING
-    /* Settings > Car, under General: Standard (iAP), iPhone Mode (iAP 2) for
-       cars that take only an iPhone, its memory taken when it is chosen and
-       given back when another value is, or USB Drive, the iPod a USB drive
-       to a car (usb_iap2.h). Applied only when a value is chosen, not as the
-       cursor passes over it: iPhone Mode takes memory and builds a table. */
+    /* Settings > Car, the row after USB: Standard (iAP), iPhone Mode
+       (iAP 2) for cars that take only an iPhone, its memory taken when it
+       is chosen and given back when another value is, or as a car's
+       session that holds it ends, or USB Drive, the iPod a USB drive to a
+       car (usb_iap2.h). Applied only when a value is chosen, not as the
+       cursor passes over it: iPhone Mode takes memory and builds a
+       table. */
     CHOICE_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED,
                    car_mode, LANG_CAR, CAR_MODE_IAP, "car",
                    "iap,iap2,usb drive", car_mode_setting, CAR_MODES,

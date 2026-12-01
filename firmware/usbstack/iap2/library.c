@@ -24,8 +24,9 @@
  * drives it.
  *
  * The memory is two blocks, held while Settings > Car is iPhone Mode
- * (iAP 2) and given back when it is not; nothing is allocated as a car
- * connects, which it may do while music plays:
+ * (iAP 2) and given back when it is not, or as a car's session that holds
+ * them ends; nothing is allocated as a car connects, which it may do while
+ * music plays:
  * - one of a fixed size, the link's buffers and the playlists, taken as the
  *   mode is chosen and at boot while it is on (a car's cover is held in the
  *   playback buffer, only while it is sent: artwork.c);
@@ -243,7 +244,8 @@ static void init_lock(void)
     }
 }
 
-/* switched off during a car's connection: given back now it is over */
+/* switched off during a car's session: given back now it is over, on the UI
+ * thread (iap2_session_ended()) */
 static void free_if_off(void)
 {
     if (free_at_end && !session)
@@ -321,8 +323,10 @@ struct mp3entry *iap2_reader_id3(void)
     return blk ? &blk->reader_id3 : NULL;
 }
 
-/* A car's connection holds the memory for its length: switched off
- * meanwhile, it is given back on the UI thread after (free_if_off()) */
+/* A car's session holds the memory for its length: switched off meanwhile,
+ * it is given back once the session ends, on the UI thread, which the
+ * end asks with SYS_IAP2_FREE (iap2_session_ended()); a plugin that keeps
+ * that event leaves it to the next settings_apply() */
 bool iap2_session_begin(void)
 {
     init_lock();
@@ -336,7 +340,16 @@ void iap2_session_end(void)
 {
     take_lock();
     session = false;
+    const bool owed = free_at_end;
     give_lock();
+    if (owed)
+        button_queue_try_post(SYS_IAP2_FREE, 0);
+}
+
+void iap2_session_ended(void)
+{
+    init_lock();
+    free_if_off();
 }
 
 /* ---- the table, at Updating Library ------------------------------------- */

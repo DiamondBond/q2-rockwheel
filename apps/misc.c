@@ -29,6 +29,7 @@
 #include "lcd.h"
 #include "language.h" /* is_lang_rtl() */
 #include "iap-usb.h"
+#include "usb_iap2.h"
 #include "rbpaths.h"
 
 #ifdef HAVE_DIRCACHE
@@ -931,6 +932,13 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
         case SYS_IAP_USB_RESUME:
             iap_usb_resume_ui();
             return SYS_IAP_USB_RESUME;
+#endif
+#ifdef HAVE_USB_IAP2
+        /* a car's session over: iPhone Mode's memory given back, if it was
+           switched off during it */
+        case SYS_IAP2_FREE:
+            iap2_session_ended();
+            return SYS_IAP2_FREE;
 #endif
 #ifdef HAVE_HOTSWAP_STORAGE_AS_MAIN
         case SYS_FS_CHANGED:

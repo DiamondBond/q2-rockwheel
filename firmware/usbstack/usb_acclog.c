@@ -128,6 +128,8 @@ static void keep(const struct usb_ctrlrequest *r, uint8_t ans, uint16_t size,
     kept[kept_n].repeats = MIN(times - 1, 0xffffu);
     kept[kept_n].last = current_tick;
     kept_n++;
+    if (marked)
+        acclog_mark();
 
     char what[DATA_SHOWN * 3 + 16];
     int n = answer_text(what, sizeof(what), ans, size);
@@ -189,10 +191,9 @@ void usb_acclog_config(int config, bool iap, bool highspeed)
     acclog_note("usb configuration %d at %s speed", config,
                 highspeed ? "high" : "full");
     if (iap)
-    {
         marked = true;
+    if (marked)
         acclog_mark();
-    }
 }
 
 void usb_acclog_too_long(const struct usb_ctrlrequest *req)
