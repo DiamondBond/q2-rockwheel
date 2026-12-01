@@ -58,6 +58,13 @@
 enum { CAR_MODE_IAP, CAR_MODE_IAP2, CAR_MODE_USB_DRIVE, CAR_MODES };
 
 #ifdef HAVE_USB_IAP2
+/* The largest JPEG of a song's own that an iPhone Mode car is sent as it
+ * is (artwork.c), held in the playback buffer while it is sent: covers of
+ * 480, 600 and 1000 pixels a side pass; a larger one, the car gets one made
+ * from ArtworkDB. To be tuned from the first cars' logs, which note each
+ * cover's bytes. */
+#define IAP2_COVER_FILE_MAX (512 * 1024)
+
 struct usb_ctrlrequest;
 struct usb_string_descriptor;
 
@@ -97,6 +104,11 @@ bool usb_iap2_vendor_request(struct usb_ctrlrequest *req, uint8_t *reqdata);
 /* configuration 2's name, or NULL */
 const struct usb_string_descriptor *usb_iap2_config_string(void);
 #define USB_STRING_INDEX_IAP2_CONFIG USB_STRING_INDEX_MAX
+
+/* The covers' reader's (album_header.c): an iPhone Mode car's cover to
+ * read, and its read, which may wait for the disk (artwork.c) */
+bool iap2_cover_to_read(void);
+void iap2_cover_read(void);
 
 /* The iAP driver's (usb_iap.c), on its worker, "iap usb", without
  * libiap's lock: a session's start and end, as the worker opens and closes

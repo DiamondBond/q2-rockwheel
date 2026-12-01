@@ -23,7 +23,10 @@
  * the authentication with the iPod in the phone's place, identification,
  * power, now playing, the media library, Play with its guard, the car's
  * buttons and retransmission; then what a car asks for while the link is
- * full, which waits for room rather than being lost. */
+ * full, which waits for room rather than being lost; then the covers at
+ * each change of track, the song's own JPEG as it is or one made, through
+ * artwork.c as it is, the playback buffer, ArtworkDB and the covers' reader
+ * stood in for. */
 
 #include <stdarg.h>
 #include <stdbool.h>
@@ -31,8 +34,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "system.h"
+#include "kernel.h"
+#include "lcd.h"
+#include "metadata.h"
+#include "buffering.h"
+#include "itunesdb.h"
+#include "usb_iap2.h"
 #include "iap2.h"
 #include "../lib/check.h"
 
@@ -42,13 +52,11 @@ long current_tick = 1000;
 
 static struct iap2_link_mem link_mem;
 static uint8_t report_buf[IAP2_REPORT_MAX];
-static uint8_t jpeg_buf[64 * 1024];
 static bool highspeed = true;
 static bool verbose;
 
 struct iap2_link_mem *iap2_link_mem(void) { return &link_mem; }
 uint8_t *iap2_report_buf(void) { return report_buf; }
-uint8_t *iap2_jpeg_buf(size_t *size) { *size = sizeof(jpeg_buf); return jpeg_buf; }
 bool iap2_session_begin(void) { return true; }
 void iap2_session_end(void) { }
 
@@ -88,8 +96,10 @@ void iap2_log_packet(bool out, const uint8_t *p, size_t len)
         probe_logged[out]++;
 }
 
-/* lines saying a message was lost */
+/* lines saying a message was lost; the last lines, to look in */
 static int dropped_lines;
+static char log_lines[64][128];
+static int log_n;
 
 void iap2_log(const char *fmt, ...)
 {
@@ -100,8 +110,18 @@ void iap2_log(const char *fmt, ...)
     va_end(ap);
     if (strstr(line, "dropped"))
         dropped_lines++;
+    snprintf(log_lines[log_n++ % 64], sizeof(log_lines[0]), "%s", line);
     if (verbose)
         puts(line);
+}
+
+/* a line logged among the last since the mark, with this in it */
+static bool logged_since(int mark, const char *what)
+{
+    for (int i = MAX(mark, log_n - 64); i < log_n; i++)
+        if (strstr(log_lines[i % 64], what))
+            return true;
+    return false;
 }
 
 /* ---- the library and the player ----------------------------------------- */
@@ -162,6 +182,14 @@ uint64_t iap2_lib_list_key(const struct iap2_list *l, uint32_t i)
     return track_key((l - lists) * 10 + i);
 }
 
+static uint32_t path_hash_of(const char *p)
+{
+    uint32_t h = 2166136261u;
+    while (*p)
+        h = (h ^ (uint8_t)*p++) * 16777619u;
+    return h;
+}
+
 static int state = 1;
 static uint32_t elapsed = 5000;
 static uint32_t now_hash = 77;  /* another for another track */
@@ -201,11 +229,135 @@ void iap2_player_name(char *buf, size_t size) { snprintf(buf, size, "Sergei's iP
 int iap2_player_charging(void) { return 1; }
 int iap2_player_battery(void) { return 80; }
 
-bool iap2_art_start(void) { return false; }
-bool iap2_art_ready(void) { return true; }
-size_t iap2_art_data(const uint8_t **data) { (void)data; return 0; }
-void iap2_art_stop(void) { }
-void iap2_art_work(void) { }
+/* ---- the covers: the playing track, the playback buffer, ArtworkDB ------ */
+
+/* the playing track, as audio_current_track() and audio_peek_track() give
+ * it, its path a file the test writes; the reader's copy */
+static struct mp3entry now_id3, reader_id3;
+struct mp3entry *iap2_reader_id3(void) { return &reader_id3; }
+struct mp3entry *audio_current_track(void) { return &now_id3; }
+bool audio_peek_track(struct mp3entry *id3, int offset)
+{
+    if (offset != 0 || !now_id3.path[0])
+        return false;
+    *id3 = now_id3;
+    return true;
+}
+void yield(void) { }
+
+/* the playback buffer's handles, a cover held in one while it is sent */
+#define HANDLES 8
+static struct { uint8_t *p; size_t size; } handles[HANDLES + 1];
+static int live_handles;
+int bufalloc(const void *src, size_t size, enum data_type type)
+{
+    (void)type;
+    for (int i = 1; i <= HANDLES; i++)
+        if (!handles[i].p)
+        {
+            handles[i].p = malloc(size);
+            handles[i].size = size;
+            if (src)
+                memcpy(handles[i].p, src, size);
+            live_handles++;
+            return i;
+        }
+    return -2;
+}
+ssize_t bufgetdata(int id, size_t size, void **data)
+{
+    if (id < 1 || id > HANDLES || !handles[id].p || size > handles[id].size)
+        return -1;
+    *data = handles[id].p;
+    return size ? (ssize_t)size : (ssize_t)handles[id].size;
+}
+bool bufclose(int id)
+{
+    if (id < 1 || id > HANDLES || !handles[id].p)
+        return false;
+    free(handles[id].p);
+    handles[id].p = NULL;
+    live_handles--;
+    return true;
+}
+bool buf_pin_handle(int id, bool pin)
+{
+    (void)pin;
+    return id >= 1 && id <= HANDLES && handles[id].p;
+}
+
+/* ArtworkDB: the playing song's frame and large frame, if it has them */
+static bool art_found, large_found;
+static void fill(fb_data *px, int w, int h)
+{
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            px[y * w + x] = (x * 31 / w) << 11 | (y * 63 / h) << 5 | 7;
+}
+bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
+                             struct itunesdb_art *art)
+{
+    (void)id3; (void)path;
+    memset(art, 0, sizeof(*art));
+    art->width = art->height = 200;
+    return art_found;
+}
+bool itunesdb_find_large_of(const char *path, const struct itunesdb_art *art,
+                            struct itunesdb_large_art *large)
+{
+    (void)path; (void)art;
+    memset(large, 0, sizeof(*large));
+    large->width = large->height = large->pitch = 240;
+    return large_found;
+}
+int itunesdb_load_large_art(const struct itunesdb_large_art *art,
+                            void *pixels)
+{
+    fill(pixels, art->width, art->height);
+    return art->width * art->height * 2;
+}
+int itunesdb_load_art(const struct itunesdb_art *art, struct bitmap *bm,
+                      int max_size)
+{
+    if (max_size < art->width * art->height * 2)
+        return -1;
+    fill((fb_data *)bm->data, bm->width, bm->height);
+    return bm->width * bm->height * 2;
+}
+
+/* the largest picture the buffer holds of the playing track, if any */
+static fb_data buffer_px[64 * 48];
+static struct bitmap buffer_bmp = { 64, 48, (unsigned char *)buffer_px };
+static bool buffer_has;
+struct bitmap *playback_largest_art_at(int offset, const char *path)
+{
+    return buffer_has && offset == 0 && !strcmp(path, now_id3.path)
+           ? &buffer_bmp : NULL;
+}
+
+/* the covers' reader, as album_header.c's thread: started, and running the
+ * asks after the delay the test sets, at once for none */
+static bool reader_on;
+static long reader_at, reader_delay;
+static void run_reader(void)
+{
+    if (!reader_on || TIME_BEFORE(current_tick, reader_at))
+        return;
+    while (iap2_cover_to_read())
+        iap2_cover_read();
+    reader_on = false;
+}
+bool album_header_reader_start_beside(void)
+{
+    if (!reader_on)
+    {
+        reader_on = true;
+        reader_at = current_tick + reader_delay;
+    }
+    if (!reader_delay)
+        run_reader();
+    return true;
+}
 void iap2_jobs_reset(void) { }
 
 /* ---- the car's side ----------------------------------------------------- */
@@ -221,7 +373,7 @@ static uint8_t sum_neg(const uint8_t *b, size_t n)
 /* the packets the iPod sent, reassembled from its reports */
 struct packet {
     uint8_t control, seq, ack, session;
-    uint8_t payload[2048];
+    uint8_t payload[4200];
     size_t len;
 };
 static struct packet got[400];
@@ -411,6 +563,7 @@ static void tick_for(long ticks)
     for (long i = 0; i < ticks; i++)
     {
         current_tick++;
+        run_reader();
         iap2_link_tick();
         drain();
         settle();
@@ -419,8 +572,9 @@ static void tick_for(long ticks)
 
 /* ---- the session ------------------------------------------------------- */
 
-/* the car's SYN, as connect_car() sent it */
+/* the car's SYN, as connect_car() sent it, and the longest packet it takes */
 static uint8_t syn[16];
+static uint16_t syn_max = 1024;
 
 /* A car through the probe, the link's SYN with its window and timeouts,
  * authentication and identification, acknowledging all it is sent */
@@ -452,7 +606,8 @@ static void connect_car(uint8_t window, uint8_t retries, uint16_t rto_ms,
     CHECK_EQ(probe_logged[1], 1);
 
     /* the SYN: the window, 1024 bytes, the timeouts, the sessions */
-    const uint8_t syn_now[] = {1, window, 0x04, 0x00, rto_ms >> 8, rto_ms,
+    const uint8_t syn_now[] = {1, window, syn_max >> 8, syn_max & 0xff,
+                               rto_ms >> 8, rto_ms,
                                cack_ms >> 8, cack_ms, retries, 3,
                                ctl_session, 0, 1, file_session, 1, 1};
     memcpy(syn, syn_now, sizeof(syn));
@@ -1100,6 +1255,264 @@ static void full_link_files(void)
     now_hash = 77;
 }
 
+/* ---- covers ------------------------------------------------------------- */
+
+static char cover_dir[64];
+static uint8_t jpeg[6000];
+
+/* A JPEG of n bytes, baseline or progressive: SOI, its segments, a scan of
+ * bytes that hold no marker, EOI */
+static size_t make_jpeg(uint8_t *b, size_t n, bool progressive)
+{
+    static const uint8_t head[] = {
+        0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0, 1, 1, 0,
+        0, 1, 0, 1, 0, 0,
+        0xFF, 0xC0, 0x00, 0x11, 0x08, 0x02, 0x58, 0x02, 0x58, 0x03, 0x01,
+        0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+        0xFF, 0xDA, 0x00, 0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11,
+        0x00, 0x3F, 0x00,
+    };
+    memcpy(b, head, sizeof(head));
+    if (progressive)
+        b[21] = 0xC2;
+    for (size_t i = sizeof(head); i < n - 2; i++)
+        b[i] = (uint8_t)(i * 7 + 3) % 0xF0;
+    b[n - 2] = 0xFF;
+    b[n - 1] = 0xD9;
+    return n;
+}
+
+/* The playing track, its file holding a picture of n bytes at 100 of this
+ * type, or none */
+static void play(const char *name, int type, const uint8_t *pic, size_t n)
+{
+    memset(&now_id3, 0, sizeof(now_id3));
+    snprintf(now_id3.path, sizeof(now_id3.path), "%s/%s", cover_dir, name);
+    FILE *f = fopen(now_id3.path, "wb");
+    CHECK(f != NULL);
+    if (f)
+    {
+        uint8_t pad[100];
+        memset(pad, 0x55, sizeof(pad));
+        fwrite(pad, 1, sizeof(pad), f);
+        if (pic)
+            fwrite(pic, 1, n, f);
+        fwrite(pad, 1, sizeof(pad), f);
+        fclose(f);
+    }
+    now_id3.has_embedded_albumart = type != 0;
+    now_id3.albumart.type = type;
+    now_id3.albumart.size = n;
+    now_id3.albumart.pos = 100;
+    now_hash = path_hash_of(now_id3.path);
+}
+
+/* the cover's transfer named by the last Now Playing update from from on:
+ * its ID, or 0 */
+static uint8_t named_transfer(int from)
+{
+    uint8_t id = 0;
+    const uint8_t *v;
+    size_t vn, gn, an;
+    for (int i = from; (i = find_message(i, 0x5001, &v, &vn)) >= 0; i++)
+    {
+        const uint8_t *g = param_of(v, vn, 0, &gn);
+        const uint8_t *a = g ? param_of(g, gn, 0x1A, &an) : NULL;
+        if (a && an == 1)
+            id = a[0];
+    }
+    return id;
+}
+
+/* the setup of transfer id from from on, its size; -1 for none */
+static long setup_size(int from, uint8_t id, int *at)
+{
+    const int i = find_file(from, id, 0x04);
+    if (at)
+        *at = i;
+    if (i < 0 || got[i].len < 12)
+        return -1;
+    const uint8_t *p = got[i].payload;
+    return (long)p[6] << 24 | p[7] << 16 | p[8] << 8 | p[9];
+}
+
+/* The car says go to transfer id and takes its pieces: their bytes put
+ * together into out, and the longest piece */
+static size_t take_transfer(int from, uint8_t id, uint8_t *out, size_t room,
+                            size_t *longest)
+{
+    car_file_quiet(id, 0x01);
+    car_catch_up(20);
+    size_t n = 0;
+    *longest = 0;
+    for (int i = from; i < got_n; i++)
+    {
+        const struct packet *p = &got[i];
+        if (p->session != file_session || p->len < 2 || p->payload[0] != id
+            || p->payload[1] == 0x04 || p->payload[1] == 0x02)
+            continue;
+        const size_t k = p->len - 2;
+        if (n + k <= room)
+            memcpy(out + n, p->payload + 2, k);
+        n += k;
+        *longest = MAX(*longest, k);
+    }
+    return n;
+}
+
+/* the frame's size an encoded cover's SOF0 states */
+static bool frame_size(const uint8_t *b, size_t n, int *w, int *h)
+{
+    for (size_t i = 2; i + 8 < n; i++)
+        if (b[i] == 0xFF && b[i + 1] == 0xC0)
+        {
+            *h = b[i + 5] << 8 | b[i + 6];
+            *w = b[i + 7] << 8 | b[i + 8];
+            return true;
+        }
+    return false;
+}
+
+/* A change of track mid-session, the reader taking delay ticks: the cover
+ * in the track's own transfer, with no empty one first, its bytes checked
+ * against want (the file's) or its frame's size (one made) */
+static void change_to(const char *name, int type, const uint8_t *pic,
+                      size_t n, long delay, const uint8_t *want, int w,
+                      int h, const char *source)
+{
+    static uint8_t out[600 * 1024];
+    const int mark = got_n, logs = log_n;
+    play(name, type, pic, n);
+    reader_delay = delay;
+    tick_for(1);
+    const uint8_t id = named_transfer(mark);
+    CHECK(id != 0);
+    /* nothing but the cover's own setup, once it has come */
+    tick_for(delay + 2);
+    int at;
+    const long size = setup_size(mark, id, &at);
+    CHECK(size > 0);
+    if (size <= 0)
+        return;
+    size_t longest;
+    const size_t got_bytes = take_transfer(at, id, out, sizeof(out),
+                                           &longest);
+    CHECK_EQ(got_bytes, size);
+    /* the pieces as long as the car takes packets, up to 4096 */
+    CHECK(longest <= (size_t)MIN(syn_max, 4096) - 12);
+    if (size > MIN(syn_max, 4096) - 12)
+        CHECK_EQ(longest, MIN(syn_max, 4096) - 12);
+    if (want)
+        CHECK(got_bytes == n && !memcmp(out, want, n));
+    else
+    {
+        int fw = 0, fh = 0;
+        CHECK(out[0] == 0xFF && out[1] == 0xD8);
+        CHECK(out[size - 2] == 0xFF && out[size - 1] == 0xD9);
+        CHECK(frame_size(out, size, &fw, &fh));
+        CHECK_EQ(fw, w);
+        CHECK_EQ(fh, h);
+        if (verbose)
+        {
+            /* kept, for a look with an image viewer */
+            char path[128];
+            snprintf(path, sizeof(path), "%s/%s.jpg", cover_dir, name);
+            FILE *f = fopen(path, "wb");
+            if (f)
+            {
+                fwrite(out, 1, size, f);
+                fclose(f);
+                printf("cover written: %s\n", path);
+            }
+        }
+    }
+    CHECK(logged_since(logs, source));
+    CHECK(logged_since(logs, "ms after the track"));
+    /* its memory given back once sent, as the reader closes it */
+    tick_for(delay + 2);
+    CHECK(!reader_on);
+    CHECK_EQ(live_handles, 0);
+}
+
+static void covers(uint16_t max)
+{
+    uint8_t params[256], media[64], prog[6000];
+    size_t mn = 0;
+
+    syn_max = max;
+    art_found = large_found = buffer_has = false;
+    memset(&now_id3, 0, sizeof(now_id3));
+    connect_car(5, 3, 1000, 0);
+    car_acks = true;
+    dropped_lines = 0;
+    make_jpeg(jpeg, sizeof(jpeg), false);
+
+    /* the session's first: the file's JPEG, read at once, in the track's
+     * first transfer, its size stated, no empty one */
+    play("a.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg));
+    reader_delay = 0;
+    const uint16_t mi[] = {0, 1, 0x1A};
+    for (size_t k = 0; k < ARRAYLEN(mi); k++)
+        mn += put_param(media + mn, mi[k], NULL, 0);
+    const size_t pn = put_param(params, 0, media, mn);
+    int mark = got_n;
+    car_message(0x5000, params, pn);
+    const uint8_t first = named_transfer(mark);
+    CHECK(first != 0);
+    CHECK_EQ(setup_size(mark, first, NULL), (long)sizeof(jpeg));
+
+    /* a next, a back, a jump: each cover a while in coming, in the
+     * track's own transfer all the same */
+    change_to("b.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 30, jpeg, 0, 0,
+              "the file's JPEG");
+    change_to("a.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 10, jpeg, 0, 0,
+              "the file's JPEG");
+    change_to("c.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 60, jpeg, 0, 0,
+              "the file's JPEG");
+
+    /* the guards, each to the encoder: progressive, from Finder's large
+     * frame at its own 240; a PNG, from the 200 px frame; an oversized
+     * JPEG, from the large frame; no picture and nothing in ArtworkDB,
+     * from the buffer's */
+    make_jpeg(prog, sizeof(prog), true);
+    art_found = large_found = true;
+    change_to("d.mp3", AA_TYPE_JPG, prog, sizeof(prog), 20, NULL, 240, 240,
+              "progressive");
+    large_found = false;
+    change_to("e.m4a", AA_TYPE_PNG, jpeg, sizeof(jpeg), 20, NULL, 200, 200,
+              "ArtworkDB 200");
+    large_found = true;
+    now_id3.albumart.size = IAP2_COVER_FILE_MAX + 1;
+    change_to("f.mp3", AA_TYPE_JPG | 0, NULL, IAP2_COVER_FILE_MAX + 1, 20,
+              NULL, 240, 240, "ArtworkDB 240");
+    art_found = large_found = false;
+    buffer_has = true;
+    change_to("g.flac", 0, NULL, 0, 20, NULL, 64, 48, "the buffer's");
+    buffer_has = false;
+
+    /* A cover that takes longer than COVER_WAIT: the track's transfer goes
+     * empty at a second, and the cover follows late in a transfer of its
+     * own */
+    mark = got_n;
+    play("h.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg));
+    reader_delay = 200;
+    tick_for(1);
+    const uint8_t id = named_transfer(mark);
+    tick_for(90);
+    CHECK_EQ(setup_size(mark, id, NULL), -1);
+    tick_for(20);
+    CHECK_EQ(setup_size(mark, id, NULL), 0);
+    car_file_quiet(id, 0x02);
+    tick_for(120);
+    const uint8_t late = named_transfer(mark);
+    CHECK(late != 0 && late != id);
+    CHECK_EQ(setup_size(mark, late, NULL), (long)sizeof(jpeg));
+    CHECK_EQ(dropped_lines, 0);
+    reader_delay = 0;
+    memset(&now_id3, 0, sizeof(now_id3));
+    now_hash = 77;
+}
+
 int main(int argc, char **argv)
 {
     verbose = argc > 1 && !strcmp(argv[1], "-v");
@@ -1134,6 +1547,33 @@ int main(int argc, char **argv)
     check_case = "full link, file transfers";
     current_tick = 40000;
     full_link_files();
+
+    /* covers: the file's JPEG as it is, or one made, at each change of
+     * track, to a car that takes 4096-byte packets and to one of 1024 */
+    char dir[] = "/tmp/iap2-covers-XXXXXX";
+    CHECK(mkdtemp(dir) != NULL);
+    snprintf(cover_dir, sizeof(cover_dir), "%s", dir);
+    check_case = "covers, 4096";
+    current_tick = 50000;
+    covers(4096);
+    check_case = "covers, 1024";
+    current_tick = 60000;
+    covers(1024);
+    syn_max = 1024;
+    if (!verbose)
+    {
+        static const char *const names[] = {
+            "a.mp3", "b.mp3", "c.mp3", "d.mp3", "e.m4a", "f.mp3", "g.flac",
+            "h.mp3",
+        };
+        for (size_t i = 0; i < ARRAYLEN(names); i++)
+        {
+            char path[128];
+            snprintf(path, sizeof(path), "%s/%s", cover_dir, names[i]);
+            unlink(path);
+        }
+        rmdir(cover_dir);
+    }
 
     return check_done("iap2");
 }

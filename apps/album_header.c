@@ -62,6 +62,7 @@
 #include "list_covers.h"
 #include "gui/cover_caution.h"
 #include "gui/skin_engine/menu_cover.h"
+#include "usb_iap2.h"
 
 #define COVER_MAX    60
 /* the cover's side: the theme's, 60 without one of its own */
@@ -455,15 +456,27 @@ static void NO_INLINE read_collage(unsigned wanted, const int32_t *songs,
    rests, and the map they're read by made again as asked (list_covers.c),
    after the header's, which its screen waits for.
    Behind the UI, which has the CPU at each of a read's yields before it, as
-   a wheel's step comes; the header's as the UI, which waits for it. Last,
-   the menus' cover from its song's own picture (menu_cover.c) */
+   a wheel's step comes; the header's as the UI, which waits for it. Then an
+   iPhone Mode car's cover of the track just begun, which the car waits a
+   second for at most (firmware/usbstack/iap2/artwork.c). Last, the menus'
+   cover from its song's own picture (menu_cover.c) */
+#ifdef HAVE_USB_IAP2
+#define car_cover_to_read() iap2_cover_to_read()
+#define car_cover_read()    iap2_cover_read()
+#else
+#define car_cover_to_read() false
+#define car_cover_read()    do { } while (0)
+#endif
 static void cover_reader(void)
 {
-    while (cover.to_read || list_covers_to_read() || menu_cover_to_read())
+    while (cover.to_read || car_cover_to_read() || list_covers_to_read()
+           || menu_cover_to_read())
     {
         if (!cover.to_read)
         {
-            if (list_covers_to_read())
+            if (car_cover_to_read())
+                car_cover_read();
+            else if (list_covers_to_read())
                 list_covers_read();
             else
                 menu_cover_read();

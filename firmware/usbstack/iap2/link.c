@@ -312,12 +312,22 @@ size_t iap2_room(void)
     return link_up ? IAP2_SLOTS - count : 0;
 }
 
-uint8_t *iap2_message_start(size_t *room)
+static uint8_t *packet_start(size_t *room, size_t longest)
 {
     if (!link_up || count == IAP2_SLOTS || !lm)
         return NULL;
-    *room = peer_max - HEADER_LEN - 1;
+    *room = MIN(peer_max, longest) - HEADER_LEN - 1;
     return SLOT(head + count)->packet + HEADER_LEN;
+}
+
+uint8_t *iap2_message_start(size_t *room)
+{
+    return packet_start(room, IAP2_CONTROL_PACKET);
+}
+
+uint8_t *iap2_file_start(size_t *room)
+{
+    return packet_start(room, IAP2_MAX_PACKET);
 }
 
 static void message_send(size_t n, uint8_t session)

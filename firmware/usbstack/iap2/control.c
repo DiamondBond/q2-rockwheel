@@ -324,9 +324,19 @@ static struct
     uint8_t id;             /* 0 while a late cover has no transfer yet */
     uint8_t blank;          /* an empty transfer awaiting the car, or 0 */
     bool late;              /* the cover missed the first transfer */
+    bool mid;               /* a cover after the session's first */
+    bool again;             /* the session's first asked for already */
     uint32_t size, sent;
+    long changed;           /* when the track's cover was asked for */
     long started;           /* when the making, or the setup, began */
 } aw;
+/* How long a cover is waited for, mid-session, before its track's transfer
+ * goes empty and the cover late, as at a session's start after 300 ms: one
+ * from a song's file or a flash disk comes in tens of milliseconds, one made
+ * in about half a second. Not longer: a car may hold its Now Playing screen
+ * while a transfer it was told of isn't open, or time it out; each cover's
+ * note gives the time it took, to tune this by. */
+#define COVER_WAIT HZ
 static bool no_file_session;      /* a file packet found the link without one */
 /* the library on its way to the car: see the media library part */
 static struct
@@ -433,6 +443,7 @@ void iap2_control_reset(void)
 {
     owed_first = owed_n = 0;
     identified = false;
+    aw.again = false;
     availability_due = 0;
     car_current = 0;
     auth_due = ident_due = 0;
@@ -918,7 +929,7 @@ static void list_pump(void)
     {
         const struct iap2_list *l = lx.l;
         size_t room;
-        uint8_t *b = iap2_message_start(&room);
+        uint8_t *b = iap2_file_start(&room);
         if (!b || room < 2 + 8)
             break;
         const uint32_t n = MIN(l->count - lx.sent, (uint32_t)((room - 2) / 8));
@@ -1043,12 +1054,19 @@ static uint32_t wanted(const uint8_t *g, size_t len, uint32_t fallback)
  * bytes], op C0 for the only piece, else 80 the first, 00 the middle ones
  * and 40 the last; the car answers [ID, 05], and [ID, 02] cancels either
  * way. Without it PodBox's car waited half a second before its media
- * library. The JPEG is made a band at a time; the setup goes when it is
- * made, or empty after 300 ms. A cover made after that follows as an
- * iPhone sends one: the track's attribute 26 again, naming a new transfer,
- * and the cover in that. Trap: a track left with only the empty one shows
- * the car's own picture, often the artist's. Op values for pieces after
- * the first from Nocturne (session/file_transfer.rs), facts only. */
+ * library. The cover (artwork.c) is fetched at each change of track, the
+ * song's own JPEG or one made from ArtworkDB, and its setup, which states
+ * its size, goes when it has come. At a session's start the transfer goes
+ * empty after 300 ms if it hasn't, for that half second; later the cover
+ * is waited for up to COVER_WAIT, as a car may miss a late cover after an
+ * empty transfer (the Honda Civic's covers came only now and then). A cover that comes after an empty one
+ * follows as an iPhone sends one: the track's attribute 26 again, naming a
+ * new transfer, and the cover in that. Trap: a track left with only the
+ * empty one shows the car's own picture, often the artist's. The pieces are
+ * as long as the car takes packets, up to IAP2_MAX_PACKET. Each cover's
+ * setup is noted with what it is and how long it took, and the car's
+ * answers to it. Op values for pieces after the first from Nocturne
+ * (session/file_transfer.rs), facts only. */
 
 /* False when it did not go: no free slot, more than a packet holds, or no
  * file transfer session on the link */
@@ -1056,7 +1074,7 @@ static bool file_packet(uint8_t id, uint8_t op, const uint8_t *data,
                         size_t n)
 {
     size_t room;
-    uint8_t *b = iap2_message_start(&room);
+    uint8_t *b = iap2_file_start(&room);
     if (!b || n + 2 > room)
         return false;
     b[0] = id;
@@ -1075,7 +1093,7 @@ static bool file_packet(uint8_t id, uint8_t op, const uint8_t *data,
 static size_t file_room(void)
 {
     size_t room;
-    return iap2_message_start(&room) && room > 2 ? room - 2 : 0;
+    return iap2_file_start(&room) && room > 2 ? room - 2 : 0;
 }
 
 /* A setup that finds no free slot, or an answer waiting, is ART_SETUP, sent
@@ -1099,6 +1117,9 @@ static void announce_artwork(uint32_t size)
         }
         return;
     }
+    iap2_log("iap2 cover %02x: %s, %lu bytes, setup %ld ms after the track",
+             aw.id, size ? iap2_art_source() : "none", (unsigned long)size,
+             (current_tick - aw.changed) * 1000 / HZ);
     aw.started = current_tick;
     aw.phase = ART_ANNOUNCED;
 }
@@ -1119,22 +1140,30 @@ static void start_artwork(uint8_t id)
     aw.id = id;
     aw.sent = 0;
     aw.late = false;
+    aw.changed = current_tick;
+    aw.mid = aw.again;
+    aw.again = true;
     if (iap2_art_start())
     {
         aw.phase = ART_MAKING;
         aw.started = current_tick;
+        /* come already: its setup now */
+        if (iap2_art_ready())
+            artwork_pump();
     }
     else
         announce_artwork(0);
 }
 
-/* the empty transfer, while the cover is still being made; tried again at
- * the next pump if the link had no room */
+/* the empty transfer, while the cover is still being fetched; tried again
+ * at the next pump if the link had no room */
 static void blank_artwork(void)
 {
     static const uint8_t setup[10] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 2};
     if (!file_packet(aw.id, 0x04, setup, sizeof(setup)))
         return;
+    iap2_log("iap2 cover %02x: empty, %ld ms after the track; the cover late",
+             aw.id, (current_tick - aw.changed) * 1000 / HZ);
     aw.blank = aw.id;
     aw.id = 0;
     aw.late = true;
@@ -1191,14 +1220,19 @@ static void artwork_pump(void)
             else if (!announce_late_artwork(size))
                 return;
         }
+        /* mid-session the track's own transfer waits for its cover, a while;
+         * at the session's start it goes empty after 300 ms, as PodBox's
+         * car waited for it before its library */
         else if (!aw.late && free_slots() > 0 &&
-                 TIME_AFTER(current_tick, aw.started + HZ * 3 / 10))
+                 TIME_AFTER(current_tick, aw.started
+                            + (aw.mid ? COVER_WAIT : HZ * 3 / 10)))
             blank_artwork();
     }
     /* a car that never answers the setup does not hold up the next */
     if (aw.phase == ART_ANNOUNCED &&
         TIME_AFTER(current_tick, aw.started + 5 * HZ))
     {
+        iap2_log("iap2 cover %02x: no answer from the car", aw.id);
         owe(OWE_FILE_CANCEL, aw.id);
         iap2_art_stop();
         aw.phase = ART_IDLE;
@@ -1209,8 +1243,9 @@ static void artwork_pump(void)
         const size_t size = iap2_art_data(&data);
         if (size != aw.size)
         {
-            /* made again for another track meanwhile */
+            /* gone from the playback buffer, as the buffer was made again */
             owe(OWE_FILE_CANCEL, aw.id);
+            iap2_art_stop();
             aw.phase = ART_IDLE;
             break;
         }
@@ -1227,8 +1262,17 @@ static void artwork_pump(void)
         {
             aw.phase = ART_IDLE;    /* the car's 05 needs no answer */
             event("cover sent, bytes", aw.size, 0);
+            iap2_art_stop();        /* its memory given back */
         }
     }
+}
+
+/* the car's answer to a cover's transfer, for the log */
+static void cover_answer(uint8_t id, uint8_t op)
+{
+    iap2_log("iap2 cover %02x: the car %s %02x", id,
+             op == 0x01 ? "says go" : op == 0x02 ? "cancels"
+             : op == 0x05 ? "has it" : "answers", op);
 }
 
 void iap2_control_file(const uint8_t *data, size_t len)
@@ -1246,6 +1290,8 @@ void iap2_control_file(const uint8_t *data, size_t len)
             list_done();
         return;
     }
+    if ((aw.blank && data[0] == aw.blank) || (aw.id && data[0] == aw.id))
+        cover_answer(data[0], data[1]);
     if (aw.blank && data[0] == aw.blank)
     {
         if (data[1] == 0x01)
@@ -1817,8 +1863,7 @@ void iap2_control_tick(void)
         send_rate(rate);
     if (identified && now_playing)
         poll_now_playing();
-    if (aw.phase == ART_MAKING)
-        iap2_art_work();
+    iap2_art_work();
     artwork_pump();
     list_pump();
     if (lib.waiting && !lib.active)

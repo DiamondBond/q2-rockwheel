@@ -48,6 +48,14 @@ struct bitmap *playback_current_largest_art(void);
    tagcache_idx, 0 for none), taken together: whose cover it is, as of a
    thread other than the UI's, which audio_current_track() isn't for */
 struct bitmap *playback_current_largest_art_of(long *tagcache_idx);
+#ifdef USB_ENABLE_IAP
+/* The largest picture the buffer holds of the user's track at an offset, 0
+   the current or 1 the next, if that track's file is path; NULL for none, or
+   while a skip is under way. Into the buffer: good until the caller yields.
+   For an iPhone Mode car's cover (firmware/usbstack/iap2/artwork.c), from
+   any thread of the CPU. */
+struct bitmap *playback_largest_art_at(int offset, const char *path);
+#endif
 uint32_t playback_current_cover_colour(void);
 /* Why the user's current track has no cover, its picture being in a format
    that isn't shown (enum itunesdb_cover_reason); 0 for a cover, or none */

@@ -493,10 +493,11 @@ $(BUILD)/test_iap: $(OBJ)/iap/test_iap.o $(IAP_LIB_OBJ) $(OBJ)/lib/check.o
 check-iap: $(BUILD)/test_iap
 	@$(BUILD)/test_iap
 
-# iAP2 without a car: the link layer and the control session against a car
-# the test plays, through HID reports
+# iAP2 without a car: the link layer, the control session and the covers
+# against a car the test plays, through HID reports; the playback buffer,
+# ArtworkDB and the covers' reader stand-ins (host_inc)
 IAP2_DIR    := $(ROOT)/firmware/usbstack/iap2
-IAP2_SRC    := link.c control.c
+IAP2_SRC    := link.c control.c artwork.c
 IAP2_OBJ    := $(addprefix $(OBJ)/iap2/,$(IAP2_SRC:.c=.o))
 IAP2_CFLAGS := -std=gnu11 -g -O1 $(SANITIZE) -I$(TESTS)/iap2/host_inc \
 	-I$(IAP2_DIR) -Wall -Wextra

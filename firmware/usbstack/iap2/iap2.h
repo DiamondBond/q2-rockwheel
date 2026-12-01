@@ -43,11 +43,16 @@
 
 /* ---- the memory ---------------------------------------------------------- */
 
-/* The longest packet the iPod sends; holds a car's certificate, about 950
- * bytes, in one. And the longest it takes, offered in its SYN+ACK: an
- * identification with many languages outgrows the first. */
-#define IAP2_MAX_PACKET 1024
-#define IAP2_RX_PACKET  8192
+/* The longest packet the iPod sends, a file transfer's piece, if the car
+ * takes one so long (its SYN says): a cover's go four times as fast in
+ * as many packets a window. The control session's messages stay within
+ * IAP2_CONTROL_PACKET, as the library's updates were tested so. And the
+ * longest packet the iPod takes, offered in its SYN+ACK: a car's
+ * certificate, about 950 bytes, comes in one, and an identification with
+ * many languages outgrows that. */
+#define IAP2_MAX_PACKET     4096
+#define IAP2_CONTROL_PACKET 1024
+#define IAP2_RX_PACKET      8192
 /* the iPod's packets awaiting acknowledgement */
 #define IAP2_SLOTS      8
 /* An input report: its ID, its link control byte, then up to 94 bytes, the
@@ -76,8 +81,9 @@ struct iap2_link_mem
 struct iap2_link_mem *iap2_link_mem(void);
 /* the input report buffer, uncached, IAP2_REPORT_MAX bytes */
 uint8_t *iap2_report_buf(void);
-/* the cover's: the encoder's state, then the JPEG */
-uint8_t *iap2_jpeg_buf(size_t *size);
+/* the covers' reader's copy of the playing track's tags (artwork.c) */
+struct mp3entry;
+struct mp3entry *iap2_reader_id3(void);
 /* A car's connection holds the memory from its start to its end: false at
  * the start when iAP2 is off, and nothing else of it is called then. */
 bool iap2_session_begin(void);
@@ -90,8 +96,10 @@ void iap2_session_end(void);
  * queues the n bytes built. */
 uint8_t *iap2_message_start(size_t *room);
 void iap2_message_send(size_t n);
-/* As send, on the file transfer session; false when the car's link has
+/* As those, on the file transfer session, whose packets run to the car's
+ * longest, up to IAP2_MAX_PACKET; send is false when the car's link has
  * none, and nothing is sent. */
+uint8_t *iap2_file_start(size_t *room);
 bool iap2_file_send(size_t n);
 /* packets that can be queued now */
 size_t iap2_room(void);
@@ -199,16 +207,23 @@ void iap2_player_name(char *buf, size_t size);
 int iap2_player_charging(void);
 int iap2_player_battery(void);
 
-/* The playing track's cover, a 300x300 JPEG made on the worker a band
- * at a time (artwork.c): start for the playing track, true while one is
- * being made; then ready, false until it is made or failed; data its bytes,
- * 0 for none. */
+/* The playing track's cover as a JPEG (artwork.c), its file's own or one
+ * made, fetched on the covers' reader thread, which may wait for the disk:
+ * start asks for it, false when it can't be had; ready is false until it
+ * has come, or none has; data its bytes, 0 for none or when they have gone
+ * from the playback buffer, good until the caller yields; source what it was
+ * made from, for the log; stop lets it go, sent or not, and its memory with
+ * it. */
 bool iap2_art_start(void);
 bool iap2_art_ready(void);
 size_t iap2_art_data(const uint8_t **data);
+const char *iap2_art_source(void);
 void iap2_art_stop(void);
-/* one band; from the tick */
+/* from the tick: the reader started again if it couldn't be */
 void iap2_art_work(void);
+/* the reader at work on a car's cover, with the reserved block's tags: the
+ * block is given back only once it isn't (library.c) */
+bool iap2_cover_reading(void);
 
 /* ---- jobs ------------------------------------------------------------------ */
 

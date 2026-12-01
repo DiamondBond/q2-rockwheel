@@ -5182,6 +5182,31 @@ struct bitmap *playback_current_largest_art_of(long *tagcache_idx)
     return largest_art(tagcache_idx);
 }
 
+#ifdef USB_ENABLE_IAP
+struct bitmap *playback_largest_art_at(int offset, const char *path)
+{
+    struct track_info info;
+    struct bitmap *largest = NULL;
+
+    if (skip_offset + skip_under_way != 0
+        || !track_list_user_current(offset, &info))
+        return NULL;
+    const struct mp3entry *id3 = bufgetid3(info.id3_hid);
+    if (!id3 || strcmp(id3->path, path))
+        return NULL;
+    FOREACH_ALBUMART(i)
+    {
+        struct bitmap *bmp;
+        if (info.aa_hid[i] >= 0
+            && bufgetdata(info.aa_hid[i], 0, (void *)&bmp) > 0
+            && (!largest || bmp->width * bmp->height
+                            > largest->width * largest->height))
+            largest = bmp;
+    }
+    return largest;
+}
+#endif
+
 /* The colour of the cover of the track that gives the handle above */
 uint32_t playback_current_cover_colour(void)
 {

@@ -26,8 +26,9 @@
  * The memory is two blocks, held while Settings > Car is iPhone Mode
  * (iAP 2) and given back when it is not; nothing is allocated as a car
  * connects, which it may do while music plays:
- * - one of a fixed size, the link's buffers, the cover's JPEG and the
- *   playlists, taken as the mode is chosen and at boot while it is on;
+ * - one of a fixed size, the link's buffers and the playlists, taken as the
+ *   mode is chosen and at boot while it is on (a car's cover is held in the
+ *   playback buffer, only while it is sent: artwork.c);
  * - the table of songs, 12 bytes a database entry, taken as the mode is
  *   chosen and at Updating Library, music stopped, when the database has
  *   outgrown it.
@@ -80,9 +81,6 @@
 #include "usb_iap2.h"
 #include "iap2.h"
 
-/* the cover: a 300x300 JPEG, 25 to 50 KB at quality 85 (PodBox), and the
- * encoder's tables (artwork.c) */
-#define JPEG_MAX   (48 * 1024)
 /* the playlists' songs, by their database entries */
 #define POOL_MAX   4096
 /* the keys of one PlayMediaLibraryItems: a message of 8 KB holds 1000 */
@@ -93,7 +91,9 @@ struct block
 {
     struct iap2_link_mem link;
     uint8_t report[IAP2_REPORT_MAX + 32];
-    uint8_t jpeg[JPEG_MAX];
+    /* the covers' reader's copy of the playing track's tags (artwork.c);
+     * the cover itself is held in the playback buffer while it is sent */
+    struct mp3entry reader_id3;
     struct iap2_list lists[IAP2_LISTS_MAX];
     uint32_t list_first[IAP2_LISTS_MAX];   /* its first song in pool */
     uint32_t pool[POOL_MAX];
@@ -162,6 +162,10 @@ static void free_table(void)
 static void free_blocks(void)
 {
     free_table();
+    /* the covers' reader done with the block's tags (artwork.c): it may
+     * wait for the disk, and reads the block no more once it's gone */
+    while (iap2_cover_reading())
+        sleep(1);
     take_lock();
     if (handle > 0)
         core_free(handle);
@@ -312,12 +316,9 @@ uint8_t *iap2_report_buf(void)
     return UNCACHED_ADDR(p);
 }
 
-uint8_t *iap2_jpeg_buf(size_t *size)
+struct mp3entry *iap2_reader_id3(void)
 {
-    if (!blk)
-        return NULL;
-    *size = sizeof(blk->jpeg);
-    return blk->jpeg;
+    return blk ? &blk->reader_id3 : NULL;
 }
 
 /* A car's connection holds the memory for its length: switched off
