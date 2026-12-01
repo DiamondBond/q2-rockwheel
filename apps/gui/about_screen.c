@@ -783,13 +783,19 @@ bool about_screen(void)
         }
         keyclick_set_callback(click, NULL);
         const int action = get_action(CONTEXT_TREE | ALLOW_SOFTLOCK, HZ / 2);
-        /* the music's previous and next, as in a list */
-        if (gui_list_skip_track(action))
-            continue;
         switch (action)
         {
+            /* Select and the Next key the next card, Previous the one
+               before, round as Select goes: the 6G/7G's way (the 5G's
+               only Select's). Here, not the music's previous and next as in
+               a list */
             case ACTION_STD_OK:
+            case ACTION_LIST_SKIPNEXT:
                 card = (card + 1) % CARDS;
+                redraw = true;
+                break;
+            case ACTION_LIST_SKIPPREV:
+                card = (card + CARDS - 1) % CARDS;
                 redraw = true;
                 break;
             case ACTION_STD_CANCEL:
