@@ -75,6 +75,8 @@
 #include "library_playlists.h"
 #include "playlist_catalog.h"
 #include "plugin.h"
+#include "misc.h"
+#include "storage.h"
 #include "string-extra.h"
 #include "logf.h"
 
@@ -935,6 +937,59 @@ int iap2_player_repeat(void)
 {
     return global_settings.repeat_mode == REPEAT_ONE ? 1 :
            global_settings.repeat_mode == REPEAT_ALL ? 2 : 0;
+}
+
+bool iap2_player_next_follows(void)
+{
+    const int amount = playlist_amount();
+    switch (global_settings.repeat_mode)
+    {
+    case REPEAT_ALL:
+    case REPEAT_SHUFFLE:    /* the playlist reshuffled at its end */
+        return amount > 1;
+    case REPEAT_OFF:
+        return playlist_get_display_index() < amount
+               || (global_settings.next_folder
+                   && playlist_allow_dirplay(NULL));
+    default:                /* one, A-B: the same track again */
+        return false;
+    }
+}
+
+uint32_t iap2_player_change_lead(void)
+{
+#ifdef HAVE_CROSSFADE
+    /* as pcmbuf.c decides for a change by itself, and marks it its fade-out
+     * before the end (crossfade_start()) */
+    bool fades;
+    switch (global_settings.crossfade)
+    {
+    case CROSSFADE_ENABLE_AUTOSKIP:
+    case CROSSFADE_ENABLE_ALWAYS:
+        fades = true;
+        break;
+    case CROSSFADE_ENABLE_SHUFFLE:
+    case CROSSFADE_ENABLE_SHUFFLE_OR_MANSKIP:
+        fades = global_settings.playlist_shuffle == SHUFFLE_SONGS;
+        break;
+    default:
+        fades = false;
+        break;
+    }
+    if (fades)
+        return (global_settings.crossfade_fade_out_delay
+                + global_settings.crossfade_fade_out_duration) * 1000u;
+#endif
+    return 0;
+}
+
+int iap2_player_wake_disk(void)
+{
+    if (disk_is_flash())
+        return 0;
+    const bool on = storage_disk_is_active();
+    storage_wake_disk();
+    return on ? 2 : 1;
 }
 
 void iap2_player_press(uint16_t usage)

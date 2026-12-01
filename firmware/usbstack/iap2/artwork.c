@@ -821,6 +821,8 @@ static void stream(struct iap2_cover_mem *mem)
         return;
     if (!read_at(cv.pos + cv.filled, mem->ring + at, n))
     {
+        iap2_log("iap2 cover: the file's read failed, at %lu of %lu bytes",
+                 (unsigned long)cv.filled, (unsigned long)cv.size);
         cv.failed = true;
         close_file();
     }

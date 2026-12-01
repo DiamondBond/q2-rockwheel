@@ -209,6 +209,15 @@ int iap2_player_queue_count(void);
 bool iap2_player_shuffle(void);
 /* 0 off, 1 one, 2 all, as iAP2 has them */
 int iap2_player_repeat(void);
+/* another track follows the playing one by itself: not at the playlist's
+ * end, nor on repeat one or A-B */
+bool iap2_player_next_follows(void);
+/* how much earlier than the playing track's end the next takes over by
+ * itself, in ms: a crossfade's fade-out, 0 without */
+uint32_t iap2_player_change_lead(void);
+/* a hard disk woken, or kept on for its idle time from now, for a read soon;
+ * nothing read, nothing waited for: 0 on flash, 1 it was asleep, 2 on */
+int iap2_player_wake_disk(void);
 /* the car's buttons: a HID consumer usage pressed */
 void iap2_player_press(uint16_t usage);
 /* the music resumed in place, or unpaused, as an iAP1 car's Play */

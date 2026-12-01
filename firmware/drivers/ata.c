@@ -1523,15 +1523,28 @@ int ata_event(long id, intptr_t data)
 #ifdef HAVE_ATA_POWER_OFF
     else if (id == Q_STORAGE_WAKE_AHEAD) {
         /* the screen has lit: flash comes on now, while it's looked at, rather
-           than with what is read next */
+           than with what is read next. With data set (storage_wake_disk()) a
+           hard disk spins up too, this thread waiting for it and a reader
+           meanwhile waiting on the mutex as for its own spin-up; a drive
+           already on has its idle time counted from now. */
         mutex_lock(&ata_mutex);
-        if ((ata_state == ATA_OFF || ata_state == ATA_SLEEPING) && ata_disk_isssd()) {
+        if ((ata_state == ATA_OFF || ata_state == ATA_SLEEPING)
+            && (ata_disk_isssd() || data)) {
+            const int state = ata_state;
             const long start = current_tick;
-            if (!ata_perform_wakeup(ata_state)) {
+            ata_state = ATA_SPINUP;
+            ata_troubled();
+            if (!ata_perform_wakeup(state)) {
                 ata_state = ATA_ON;
                 spinup_time = current_tick - start;
                 keep_ata_active();
             }
+            else {
+                ata_state = state;
+            }
+        }
+        else if (data && ata_state == ATA_ON) {
+            keep_ata_active();
         }
         mutex_unlock(&ata_mutex);
     }

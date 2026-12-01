@@ -211,6 +211,12 @@ int iap2_player_queue_index(void) { return 6; }
 int iap2_player_queue_count(void) { return 12; }
 bool iap2_player_shuffle(void) { return false; }
 int iap2_player_repeat(void) { return 0; }
+static bool next_follows = true;
+static uint32_t change_lead;
+static int disk_wakes;
+bool iap2_player_next_follows(void) { return next_follows; }
+uint32_t iap2_player_change_lead(void) { return change_lead; }
+int iap2_player_wake_disk(void) { disk_wakes++; return 1; }
 static uint16_t pressed[16];
 static int presses;
 void iap2_player_press(uint16_t usage)
@@ -1525,6 +1531,66 @@ static size_t bytes_sent(int from, uint8_t id)
     return n;
 }
 
+/* The disk woken for the next track's cover 3 s before the playing one's
+ * end, a crossfade's fade-out earlier: once on the way to the end, again
+ * after a wind back; not while paused, nor with no next track */
+static void disk_wake(void)
+{
+    const uint32_t len = 180007;
+    const int logs = log_n;
+    disk_wakes = 0;
+    elapsed = 5000;
+    change_to("a.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 5, jpeg, 0, 0,
+              "the file's JPEG");
+    elapsed = len - 3100;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 0);
+    elapsed = len - 2900;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 1);
+    CHECK(logged_since(logs, "the disk woken for the next"));
+    elapsed = len - 1000;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 1);
+    elapsed = len - 60000;
+    tick_for(3);
+    elapsed = len - 2000;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 2);
+
+    elapsed = 5000;
+    change_to("b.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 5, jpeg, 0, 0,
+              "the file's JPEG");
+    state = 2;
+    elapsed = len - 2000;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 2);
+    state = 1;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 3);
+
+    /* the playlist's end, or repeat one */
+    elapsed = 5000;
+    change_to("c.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 5, jpeg, 0, 0,
+              "the file's JPEG");
+    next_follows = false;
+    elapsed = len - 2000;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 3);
+    next_follows = true;
+
+    /* a crossfade of 5 s */
+    change_lead = 5000;
+    elapsed = len - 8100;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 3);
+    elapsed = len - 7900;
+    tick_for(3);
+    CHECK_EQ(disk_wakes, 4);
+    change_lead = 0;
+    elapsed = 5000;
+}
+
 static void covers(uint16_t max, bool hs)
 {
     static uint8_t big[200 * 1024];
@@ -1658,7 +1724,8 @@ static void covers(uint16_t max, bool hs)
     CHECK(truncate(path, 100 + 30000) == 0);
     release_reader();
     car_catch_up(60);
-    CHECK(logged_since(logs, "read short"));
+    CHECK(logged_since(logs, "the file's read failed"));
+    CHECK(logged_since(logs, "cancelled, at"));
     CHECK(find_file(mark, cut, 0x02) >= 0);
     CHECK(bytes_sent(mark, cut) <= 30000);
     CHECK_EQ(open_files, 0);
@@ -1674,6 +1741,7 @@ static void covers(uint16_t max, bool hs)
     const int starts = reader_starts;
     car_catch_up(10);
     CHECK(logged_since(logs, "a plugin started"));
+    CHECK(!logged_since(logs, "read failed"));
     CHECK(find_file(mark, cutp, 0x02) >= 0);
     CHECK_EQ(open_files, 0);
     buffer_has = true;
@@ -1699,6 +1767,8 @@ static void covers(uint16_t max, bool hs)
     release_reader();
     change_to("r.mp3", AA_TYPE_JPG, jpeg, sizeof(jpeg), 5, jpeg, 0, 0,
               "the file's JPEG");
+
+    disk_wake();
 
     /* The session ending in the middle of a transfer: the file closed */
     start_big("x.mp3", big, sizeof(big), &mark);

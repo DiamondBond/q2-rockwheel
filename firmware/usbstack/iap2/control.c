@@ -335,11 +335,18 @@ static struct
  * goes empty and the cover late, as at a session's start after 300 ms. A
  * song's JPEG's head comes in tens of milliseconds from a disk that spins or
  * a flash one, a cover made in about half a second; a hard disk asleep
- * takes 1 to 2 s to spin up, longer than this, and its cover goes late. Not
+ * takes 1 to 2 s to spin up, longer than this: woken before a track's end
+ * for the next one's (WAKE_BEFORE_END), at a skip its cover goes late. Not
  * longer: a car may hold its Now Playing screen while a transfer it was
  * told of isn't open, or time it out. Each cover's note gives the time it
  * took, to tune this by (the owner's choice, 1 s). */
 #define COVER_WAIT HZ
+/* How long before the playing track's end, in ms, a hard disk is woken for
+ * the next track's cover, read at the change: 1 to 2 s of spin-up, and the
+ * disk then on for its usual idle time, through the change. A crossfade's
+ * change comes its fade-out earlier, and so does the wake. */
+#define WAKE_BEFORE_END 3000
+static uint32_t woken_for;        /* the track whose end the disk was woken for */
 static bool no_file_session;      /* a file packet found the link without one */
 /* the library on its way to the car: see the media library part */
 static struct
@@ -455,6 +462,7 @@ void iap2_control_reset(void)
         iap2_art_stop();
     aw.phase = ART_IDLE;
     aw.blank = 0;
+    woken_for = 0;
     no_file_session = false;
     lib.active = false;
     lib.waiting = false;
@@ -1251,8 +1259,9 @@ static void artwork_pump(void)
                                                 &data) : 0;
         if (take < 0)
         {
-            /* the file's read failed on its way: the transfer cancelled */
-            iap2_log("iap2 cover %02x: read short, at %lu of %lu bytes",
+            /* the file's read failed on its way, or was cut by a plugin's
+             * start, artwork.c's note says which: the transfer cancelled */
+            iap2_log("iap2 cover %02x: cancelled, at %lu of %lu bytes",
                      aw.id, (unsigned long)aw.sent, (unsigned long)aw.size);
             owe(OWE_FILE_CANCEL, aw.id);
             iap2_art_stop();
@@ -1419,6 +1428,31 @@ static bool send_position(unsigned long elapsed)
     return msg_send_as(true);
 }
 
+/* A hard disk woken, or kept on, WAKE_BEFORE_END before the playing
+ * track's end for the next track's cover: while covers go to the car, the
+ * music plays and another track follows by itself. Once on a track's way to
+ * its end, again only if it is wound back before that. The wake is posted to
+ * the storage's thread, not waited for here. */
+static void wake_for_next_cover(const struct iap2_now *np, int state)
+{
+    if (!np->length || !(media_mask & 1u << MI_ARTWORK) || no_file_session)
+        return;
+    const uint32_t left = np->length > np->elapsed ? np->length - np->elapsed
+                                                   : 0;
+    if (left > WAKE_BEFORE_END + iap2_player_change_lead())
+    {
+        woken_for = 0;
+        return;
+    }
+    if (np->hash == woken_for || state != 1 || !iap2_player_next_follows())
+        return;
+    woken_for = np->hash;
+    const int disk = iap2_player_wake_disk();
+    if (disk)
+        iap2_log("iap2 cover: the disk %s for the next, %lu ms before the end",
+                 disk == 1 ? "woken" : "kept on", (unsigned long)left);
+}
+
 /* What changed since the last update: the track, the state, or a position
  * more than three seconds from where the last one runs on to; and while
  * playing, the position every half second. */
@@ -1428,6 +1462,8 @@ static void poll_now_playing(void)
     const bool have = iap2_player_now(&np);
     const uint32_t key = have ? np.hash : 0;
     const int state = iap2_player_state();
+    if (have)
+        wake_for_next_cover(&np, state);
     const unsigned long elapsed = have ? np.elapsed : 0;
     unsigned long expected = np_elapsed;
     if (np_state == 1)
