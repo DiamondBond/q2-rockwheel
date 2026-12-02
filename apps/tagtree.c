@@ -9932,8 +9932,10 @@ const char *tagtree_album_subline(int no, int year, bool artist,
     {
         char *name = buf + len + gap;
         /* a name's compilations of several album artists, one album, as
-           iTunes names it */
-        const bool various = album_years_compilation_shared(no);
+           iTunes names it, where the album is shown whole; an artist's page,
+           with except, has the album artist, as before (the owner's
+           decision, 2026-12-02) */
+        const bool various = !except && album_years_compilation_shared(no);
         if (various)
             strlcpy(name, str(LANG_VARIOUS_ARTISTS), size - len - gap);
         if ((various || tagcache_tag_string(tag_albumartist,

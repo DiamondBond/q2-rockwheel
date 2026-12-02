@@ -1081,9 +1081,10 @@ static bool album_texts(struct tree_context *c, const struct tagtree_album *albu
     header.lines = wrap_name(text, name_font(font), width);
 
     /* "Various Artists" for a name's compilations of several album artists,
-       one album, as iTunes has it; none for a show whose episodes' authors
-       differ */
-    if (album_years_compilation_shared(album->no))
+       one album, as iTunes has it, its songs of several; an artist's page, of
+       one album artist's songs, names it, as before (the owner's decision,
+       2026-12-02); none for a show whose episodes' authors differ */
+    if (album->albumartist < 0 && album_years_compilation_shared(album->no))
         strlcpy(text, str(LANG_VARIOUS_ARTISTS), sizeof(text));
     else if (album->albumartist < 0
              || !tagtree_album_text(c, tag_albumartist, text, sizeof(text)))
