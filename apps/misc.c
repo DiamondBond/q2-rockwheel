@@ -899,6 +899,11 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             check_bootfile(false); /* gets initial size */
 #endif
 #endif
+            /* USB's screen, and the charging screen's wait after an eject,
+               go by the light's timeout: a hold of the boot's or Updating
+               Library's set aside meanwhile (backlight_keep_on()), and back
+               for the work after it and the screen it returns to */
+            backlight_keep_on_aside(true);
             gui_usb_screen_run(false, seqnum);
             hang_hold(HANG_HOLD_USB, false);
 #ifdef BOOTFILE
@@ -934,14 +939,18 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 work_under_set = true;
                 usb_after_owed = false;
                 const unsigned int sessions = usb_sessions;
+                backlight_keep_on_aside(false);
                 usb_after_work();
+                backlight_keep_on_aside(true);
                 usb_charge_after_session(usb_sessions == sessions,
                                          charge_was_up);
+                backlight_keep_on_aside(false);
                 work_under = was_under;
                 work_under_set = was_set;
                 return SYS_USB_CONNECTED;
             }
 #endif
+            backlight_keep_on_aside(false);
             /* the screen the session returned to, drawn by its caller as
                after any session, then the work as it reads SYS_USB_AFTER */
             usb_after_owed = true;
@@ -968,7 +977,9 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 return 0;
             if (callback != NULL)
                 callback(parameter);
+            backlight_keep_on_aside(true);
             usb_charge_screen();
+            backlight_keep_on_aside(false);
             return SYS_USB_CONNECTED;
 #endif
 

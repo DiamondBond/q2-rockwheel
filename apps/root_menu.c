@@ -2046,7 +2046,8 @@ static void library_update_count(int kind, int done, int total)
    after USB, as iPhone Mode is chosen or the library sorted for a language:
    its timeout counts from the screen after it (backlight_keep_on()). Taken
    as the screen is first drawn, let go as the screen that took it ends
-   (screen_light_end()), or as Not Enough Space waits for a press */
+   (screen_light_end()), or as Not Enough Space waits for a press; set aside
+   under a USB session answered meanwhile (misc.c) */
 static bool screen_light_held;
 
 static void screen_light_hold(void)
@@ -3203,9 +3204,10 @@ void root_menu(void)
     sim_boot_done = true;
 #endif
     /* The light, held from power-on through the logo and the boot's Updating
-       Library, goes by its timeout from the first screen, as a stock iPod's:
-       counted from settings_apply(), it went out under the logo, and with
-       Keep Picture Off the panel slept before the first screen was drawn */
+       Library, but not under USB's screens (misc.c), goes by its timeout from
+       the first screen, as a stock iPod's: counted from settings_apply(), it
+       went out under the logo, and with Keep Picture Off the panel slept
+       before the first screen was drawn */
     backlight_keep_on(false);
     /* with no settings yet, the language is asked for first, as on a stock iPod */
     if (settings_first_start())

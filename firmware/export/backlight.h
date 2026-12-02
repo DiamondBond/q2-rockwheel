@@ -42,8 +42,12 @@ void backlight_shutdown_cancelled(void);
    keys, Hold and the settings turning it on or off as ever. The boot holds
    it from power-on, root_menu() letting go as the first screen shows; any
    other hold is a true, then a false. As the last is let go, a light lit by
-   its timeout gets a whole one from then */
+   its timeout gets a whole one from then. UI thread only */
 void backlight_keep_on(bool keep);
+/* A screen over the holder's that waits on the computer or the user, as
+   USB's and the charging screen: the holds set aside while it shows (true),
+   its light going by the timeout, and back as it ends (false). UI thread */
+void backlight_keep_on_aside(bool aside);
 void backlight_set_timeout(int value);
 
 #ifdef HAVE_BACKLIGHT

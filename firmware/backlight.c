@@ -131,9 +131,19 @@ static unsigned int backlight_thread_id = 0;
 int backlight_brightness = DEFAULT_BRIGHTNESS_SETTING;
 #endif
 static int backlight_timer SHAREDBSS_ATTR;
-/* The holds of backlight_keep_on(), the boot's from power-on: while any is
-   held, the light's timeout isn't counted. Changed by the thread alone */
-static int keep_on_holds = 1;
+/* The holds of backlight_keep_on(), the boot's from power-on, and the
+   screens that set them aside (backlight_keep_on_aside()): while a hold is
+   on and none sets it aside, the light's timeout isn't counted. Written by
+   the UI thread alone, read here: never sent through the queue, which drops
+   its oldest event when full, and a lost let-go would keep the light on */
+static volatile int keep_on_holds = 1;
+static volatile int keep_on_aside;
+
+static bool keep_on_held(void)
+{
+    return keep_on_holds > 0 && keep_on_aside == 0;
+}
+
 static int backlight_timeout_normal = 5*HZ;
 #if CONFIG_CHARGING
 static int backlight_timeout_plugged = 5*HZ;
@@ -754,13 +764,6 @@ void backlight_thread(void)
 #endif
                 break;
 
-            case BACKLIGHT_KEEP_ON:
-                if (ev.data)
-                    keep_on_holds++;
-                else if (keep_on_holds > 0)
-                    keep_on_holds--;
-                break;
-
 #ifdef BACKLIGHT_DRIVER_CLOSE
             /* Get out of here */
             case BACKLIGHT_QUIT:
@@ -794,9 +797,10 @@ void backlight_thread(void)
                 break;
 
             case BACKLIGHT_KEEP_ON:
-                /* the last hold let go: a light lit by its timeout goes
-                   by a whole one from now. Dark or always on, it stays */
-                if (!ev.data && !keep_on_holds && backlight_timer > 0)
+                /* the last hold let go: a light lit by its timeout goes by a
+                   whole one from now. Dark or always on, it stays. Lost from
+                   a full queue, the light goes by what it had left */
+                if (!keep_on_held() && backlight_timer > 0)
                     backlight_update_state();
                 break;
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
@@ -880,7 +884,7 @@ static void backlight_timeout_handler(void)
     if(backlight_timer > 0)
     {
         /* held, it stays lit as it is */
-        if (!keep_on_holds)
+        if (!keep_on_held())
         {
             backlight_timer -= BACKLIGHT_THREAD_TIMEOUT;
             if(backlight_timer <= 0)
@@ -1041,7 +1045,18 @@ void backlight_shutdown_cancelled(void)
 
 void backlight_keep_on(bool keep)
 {
-    queue_post(&backlight_queue, BACKLIGHT_KEEP_ON, keep);
+    if (keep)
+        keep_on_holds++;
+    else if (keep_on_holds > 0 && --keep_on_holds == 0 && !keep_on_aside)
+        queue_post(&backlight_queue, BACKLIGHT_KEEP_ON, 0);
+}
+
+void backlight_keep_on_aside(bool aside)
+{
+    if (aside)
+        keep_on_aside++;
+    else if (keep_on_aside > 0)
+        keep_on_aside--;
 }
 
 #ifdef LCD_SLEEP_ASLEEP_ONLY
@@ -1264,6 +1279,7 @@ void backlight_on(void) {}
 void backlight_off(void) {}
 void backlight_shutdown_cancelled(void) {}
 void backlight_keep_on(bool keep) {(void)keep;}
+void backlight_keep_on_aside(bool aside) {(void)aside;}
 void backlight_set_timeout(int value) {(void)value;}
 
 bool is_backlight_on(bool ignore_always_off)
