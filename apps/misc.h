@@ -343,6 +343,9 @@ void push_activity_without_refresh(enum current_activity screen);
 void pop_current_activity(void);
 void pop_current_activity_without_refresh(void);
 enum current_activity get_current_activity(void);
+/* the screen the work after a USB session is for: the one the session
+   returned to, also under the charging screen after an eject */
+enum current_activity usb_work_activity(void);
 
 /* Format a sound value like: "-1.05 dB"    (negative values)
  *                            " 1.05 dB"    (positive values include leading space)

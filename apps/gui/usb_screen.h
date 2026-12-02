@@ -47,11 +47,14 @@ long usb_charge_screen(void);
 bool usb_charge_screen_due(void);
 /* After a USB session (misc.c): if it ended by the disk given back after an
    eject, the cable still in, the charging screen at once, as a stock 5G's,
-   without words: true if it shows, the work after USB then done under it.
-   usb_charge_after_session() follows: until a button or the cable out if
-   wait, else closed at once, as when another session came meanwhile */
-bool usb_charge_after_session_open(void);
-void usb_charge_after_session(bool wait);
+   without words: true if it shows, and the caller then does the work after
+   USB under it, for the screen below (usb_work_activity()). was_up is for
+   usb_charge_after_session(), which follows: until a button or the cable
+   out if wait, else closed at once, as when another session came
+   meanwhile. Each session's screen keeps its own was_up, so one within
+   another's leaves the charging screen's state as the outer found it. */
+bool usb_charge_after_session_open(bool *was_up);
+void usb_charge_after_session(bool wait, bool was_up);
 #endif
 
 #endif

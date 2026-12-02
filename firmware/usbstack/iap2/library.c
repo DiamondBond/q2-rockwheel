@@ -60,6 +60,7 @@
 #include <stdarg.h>
 #include <string.h>
 #include <stdlib.h>
+#include <errno.h>
 #include "config.h"
 #include "system.h"
 #include "kernel.h"
@@ -138,6 +139,11 @@ static uint32_t revision;
 static uint32_t dbids_n;        /* of them, keyed by dbid */
 static int lists_n = -1;
 static uint32_t pool_used;
+/* Files the build went on without for an error another build could see
+   through: the ids or an index not opened or read, a folder of playlists
+   not opened. Such a table is a car's until the next, but never its copy,
+   which would keep the error for as long as the library stays the same. */
+static unsigned int build_failures;
 
 /* ---- the memory --------------------------------------------------------- */
 
@@ -433,9 +439,16 @@ static uint32_t take_dbids(void)
     uint32_t head[2], n = 0;
     const int fd = open(ITUNESDB_IDS_FILE, O_RDONLY);
     if (fd < 0)
+    {
+        /* none is a library without Finder's songs; else an error */
+        if (errno != ENOENT)
+            build_failures++;
         return 0;
-    if (read(fd, head, sizeof(head)) == sizeof(head)
-        && head[0] == ITUNESDB_IDS_MAGIC)
+    }
+    const ssize_t had = read(fd, head, sizeof(head));
+    if (had < 0)
+        build_failures++;
+    if (had == sizeof(head) && head[0] == ITUNESDB_IDS_MAGIC)
     {
         ssize_t got;
         while ((got = read(fd, pairs, room * sizeof(*pairs))) > 0)
@@ -451,6 +464,8 @@ static uint32_t take_dbids(void)
             }
             yield();
         }
+        if (got < 0)
+            build_failures++;
     }
     close(fd);
     for (int i = 0; i < live; i++)
@@ -514,7 +529,12 @@ static void read_playlist(const char *path, const char *name, uint32_t *used)
         return;
     const int max = MIN(size / sizeof(*songs), IAP2_POOL_MAX - *used);
     struct lp_state state;
+    /* none, or one not of the database or the playlist as they are, says
+       nothing in errno; an open or a read that failed does */
+    errno = 0;
     const int n = lp_index_read(path, songs, max, &state);
+    if (n < 0 && errno && errno != ENOENT)
+        build_failures++;
     if (n <= 0)
         return;
     struct iap2_list *l = &blk->lists[lists_n];
@@ -542,7 +562,11 @@ static bool read_playlists(const char *dir, int depth, uint32_t *used,
 {
     DIR *d = opendir(dir);
     if (!d)
+    {
+        /* the folder, there for catalog_directory_name() or readdir() */
+        build_failures++;
         return true;
+    }
     struct dirent *e;
     char path[MAX_PATH];
     bool whole = true;
@@ -598,6 +622,7 @@ static void note_progress(int idx)
 static bool table_build(bool (*go_on)(void))
 {
     not_ready();
+    build_failures = 0;
     entries = MIN(tagcache_entry_count(), capacity);
     live = 0;
     memset(keys, 0, (size_t)entries * sizeof(uint64_t));
@@ -661,7 +686,9 @@ static bool table_build(bool (*go_on)(void))
  * Any doubt has the table made: a plugin running, the database not wholly
  * in memory with its paths, being changed or with a commit put off, the
  * dircache not ready whole, a folder not cached whole. A copy short,
- * damaged or not as table_build() makes them is never taken (copy.c).
+ * damaged or not as table_build() makes them is never taken (copy.c). A
+ * table made while a file failed for an error another build could see
+ * through (build_failures) is a car's, but never written as the copy.
  *
  * Written at Updating Library, music stopped, never in the background: with
  * iPhone Mode on, when it was made there; with it off, if a copy is there
@@ -788,6 +815,8 @@ static const char *table_save(bool whole, bool stamped, uint64_t stamp)
         return "the library in doubt";
     if (!whole || !ready)
         return "made in part";
+    if (build_failures)
+        return "a file failed";
     uint64_t now;
     const char *why;
     if (!table_stamp(&now, &why) || now != stamp)

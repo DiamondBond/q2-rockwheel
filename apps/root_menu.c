@@ -2911,14 +2911,15 @@ static bool library_update_screen(const char *words)
     /* The list to resume, read again after all that may have written a
        playlist's file, while this or the boot's logo shows and the disk
        spins: Resume Playback then starts at once. For the main menu, which
-       knows nothing wrote one since; not with USB or a switch off waiting.
+       knows nothing wrote one since, also under the charging screen after
+       an eject; not with USB or a switch off waiting.
        Kept if it's still what a read would make (playlist_resumed()), as
        after a USB session whose check changed nothing: USB's screen read it
        as the session ended. Not after an import, whatever it changed */
     if (imported || !playlist_resumed())
     {
         playlist_resume_forget();
-        if (!held_event && get_current_activity() == ACTIVITY_MAINMENU)
+        if (!held_event && usb_work_activity() == ACTIVITY_MAINMENU)
             playlist_preload();
     }
     no_space |= library_take_no_room();

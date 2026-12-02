@@ -1382,10 +1382,9 @@ long usb_charge_screen(void)
     return SYS_USB_CONNECTED;
 }
 
-static bool charge_after_was_up;
-
-bool usb_charge_after_session_open(void)
+bool usb_charge_after_session_open(bool *was_up)
 {
+    *was_up = charge_up;
     if (!ipod_usb_handed_back)
         return false;
     ipod_usb_handed_back = false;
@@ -1394,13 +1393,12 @@ bool usb_charge_after_session_open(void)
        waits for this one to end */
     if (!usb_inserted())
         return false;
-    charge_after_was_up = charge_up;
     charge_up = true;
     charge_screen_open(-1);
     return true;
 }
 
-void usb_charge_after_session(bool wait)
+void usb_charge_after_session(bool wait, bool was_up)
 {
     if (wait)
     {
@@ -1410,6 +1408,8 @@ void usb_charge_after_session(bool wait)
         charge_screen_loop();
     }
     charge_screen_close();
-    charge_up = charge_after_was_up;
+    /* as before this session's screen: one within it, as a session come
+       during its loop, restores its own, never the outer one's */
+    charge_up = was_up;
 }
 #endif /* HAVE_USB_ASK */

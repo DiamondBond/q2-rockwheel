@@ -678,6 +678,18 @@ static void scan_write_failed(void)
     scan_failed = true;
 }
 
+/* Files and folders a pass over the disk went on without, for an error a
+   later pass could see through: a folder not opened, a song's tags or entry
+   not read, a gone file's entry not removed, a file the dircache couldn't
+   say is there. Counted from each library check's start: its fingerprint
+   isn't saved after one, and the next boot or USB session checks again. */
+static unsigned int check_failures;
+
+static void check_failed(void)
+{
+    check_failures++;
+}
+
 static void scan_put(const void *data, size_t len)
 {
     if (!scan_failed && !tagfile_wbuf_put(cachefd, data, len))
@@ -5049,6 +5061,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
             {
                 logf("failed to retrieve index entry");
                 DB_LOG("error", "failed to retrieve index entry");
+                check_failed();
                 return ;
             }
             known_mtime = idx.tag_seek[tag_mtime];
@@ -5087,6 +5100,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
         {
             logf("failed to retrieve index entry");
             DB_LOG("error", "failed to retrieve index entry");
+            check_failed();
             return ;
         }
 #else
@@ -5145,6 +5159,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     {
         logf("get_metadata failed: %s", path);
         DB_LOG("error", "get_metadata failed");
+        check_failed();
         return ;
     }
 
@@ -10412,16 +10427,24 @@ static int check_synced_file(long idx_id, const char *path)
     if (rc > 0)
         idx->flag |= FLAG_DIRCACHE;
     /* 0: a folder of the path not in the cache whole, or not there at all,
-       which the cache alone can't tell */
-    if (rc >= 0 || errno != ENOENT || !path_volume_mounted(path))
+       which the cache alone can't tell, as the fingerprint's walk can't */
+    if (rc >= 0)
         return 0;
+    if (errno != ENOENT || !path_volume_mounted(path))
+    {
+        check_failed();
+        return 0;
+    }
 #else
     /* the simulator's, from the host at once */
     if (file_exists(path))
         return 0;
 #endif
     if (!remove_gone(idx_id))
+    {
+        check_failed();
         return 0;
+    }
     lp_gone_note(path);
     return 2;
 }
@@ -10444,7 +10467,12 @@ static int check_file_ref(long idx_id, const char *path, bool auto_update)
     /* one of macOS's, or of iPod_Control's other folders, from a scan before
        they were passed over */
     if (auto_update && (hidden_path(path) || ipod_control_private(path)))
-        return remove_gone(idx_id) ? 2 : 1;
+    {
+        if (remove_gone(idx_id))
+            return 2;
+        check_failed();
+        return 1;
+    }
 #ifdef HAVE_DIRCACHE
     struct index_entry *idx = &tcramcache.hdr->indices[idx_id];
     unsigned int searchflag;
@@ -10470,9 +10498,13 @@ static int check_file_ref(long idx_id, const char *path, bool auto_update)
         idx->flag |= FLAG_DIRCACHE;
     /* 0: not in cache but okay. A file that isn't there fails with ENOENT
        in errno: compared with the result itself, none was ever removed */
-    if (rc_cache >= 0 || !auto_update || errno != ENOENT
-        || !path_volume_mounted(path))
+    if (rc_cache >= 0 || !auto_update)
         return 1;
+    if (errno != ENOENT || !path_volume_mounted(path))
+    {
+        check_failed();
+        return 1;
+    }
 #else
     if (file_exists(path))
         return 1;
@@ -10480,7 +10512,10 @@ static int check_file_ref(long idx_id, const char *path, bool auto_update)
     logf("Entry no longer valid.");
     logf("-> %s", path);
     if (!remove_gone(idx_id))
+    {
+        check_failed();
         return 1;
+    }
 #if !defined(__PCTOOL__) && !defined(PLUGIN)
     /* out of the playlists made on the iPod too, at Updating Library */
     lp_gone_note(path);
@@ -11185,6 +11220,7 @@ static bool check_dir(const char *dirname, int add_files)
     if (!dir)
     {
         logf("tagcache: opendir(%s) failed", dirname);
+        check_failed();
         return false;
     }
     if (scan_trail.depth == 0)
@@ -12580,6 +12616,8 @@ static const char *check_incomplete(bool passes)
         return "stopped by USB or a switch off";
     if (!outside_images_valid || scan_cut_short || scan_failed)
         return "its walk cut short";
+    if (check_failures)
+        return "a file or folder failed";
     if (walk_too_deep || walk_loops)
         return "folders passed over";
     if (!synced_pass_done)
@@ -12612,6 +12650,7 @@ static void check_outside(void)
     outside_unwalked = 0;
     synced_pass_done = false;
 #endif
+    check_failures = 0;
     /* new files one waits with, from before: their entries are looked for
        too, in memory */
     commit_waiting();
@@ -12768,6 +12807,12 @@ void tagcache_covers_changed(bool changed)
    then follows. Without a sync, the songs outside Finder's folder are looked
    for, as copied there by hand: FLAC, which Finder doesn't take. Called once
    the computer has let go of the disk. */
+/* Q_SYNCED or Q_CHECK_OUTSIDE posted by tagcache_check_sync() and not taken
+   yet: USB's wait for the disconnection drops it, and the phase it set
+   would stay, no check nor import of a sync running again until a reboot.
+   The fingerprint's walk before the post yields, so USB can come between. */
+static volatile bool check_owed;
+
 bool tagcache_check_sync(void)
 {
     if (!tc_stat.initialized || import_phase != TAGCACHE_IMPORT_NONE)
@@ -12777,6 +12822,7 @@ bool tagcache_check_sync(void)
         || (restore_pending && !(audio_status() & AUDIO_STATUS_PLAY)))
     {
         no_space = false;
+        check_owed = true;
         set_import_phase(TAGCACHE_IMPORT_READING);
         queue_post(&tagcache_queue, Q_SYNCED, 0);
         return true;
@@ -12811,6 +12857,7 @@ bool tagcache_check_sync(void)
     import_done = import_total = 0;
     outside_known = 0; /* until the pass over those gone says */
     no_space = false;
+    check_owed = true;
     set_import_phase(TAGCACHE_IMPORT_CHECKING);
     queue_post(&tagcache_queue, Q_CHECK_OUTSIDE, 0);
     return true;
@@ -13169,6 +13216,8 @@ static void tagcache_thread(void)
                               && !outside_noted);
         if (ev.id == Q_CHECK_OUTSIDE)
             usb_since_check = false;
+        if (ev.id == Q_SYNCED || ev.id == Q_CHECK_OUTSIDE)
+            check_owed = false;
         update_left_out = false;
 
         switch (ev.id)
@@ -13416,6 +13465,18 @@ static void tagcache_thread(void)
                     covers_pass();
                     if (itunesdb_changed())
                         library_update_after_usb();
+                }
+                /* and a check or an import of a sync, its post dropped too:
+                   its phase let go, and the check after USB, owed to the
+                   main menu should this session's own work have found the
+                   phase still set, runs it */
+                if (check_owed)
+                {
+                    check_owed = false;
+                    set_import_phase(TAGCACHE_IMPORT_NONE);
+                    library_update_after_usb();
+                    health_note("library check: its post dropped by USB,"
+                                " owed to the menu");
                 }
 #ifdef TAGCACHE_SORT_FIELDS
                 /* and the sort for the menu language, its post dropped too:

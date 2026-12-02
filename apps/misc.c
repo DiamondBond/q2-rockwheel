@@ -410,6 +410,17 @@ static void system_restore(void)
     lyrics_forget();
 }
 
+/* The screen a USB session returned to, while the work after it runs
+   under the charging screen after an eject, the cable still in: that screen
+   pushes its own activity, but the work is the one below's */
+static bool work_under_set;
+static enum current_activity work_under;
+
+enum current_activity usb_work_activity(void)
+{
+    return work_under_set ? work_under : get_current_activity();
+}
+
 #ifdef HAVE_TAGCACHE
 /* Updating Library after USB, for a screen that keeps what it has in the
    plugins' buffer, which the update writes over: a plugin, the playlist
@@ -419,7 +430,7 @@ static bool library_update_waits(void)
 {
     if (plugin_is_running())
         return true;
-    switch (get_current_activity())
+    switch (usb_work_activity())
     {
         case ACTIVITY_MAINMENU:
         case ACTIVITY_WPS:
@@ -503,8 +514,8 @@ void usb_after_session_work(void)
 }
 
 /* SYS_USB_AFTER ahead of the events come since the session ended, as keys
-   pressed then: read after the work, as its waits read them when it ran as
-   the session ended */
+   pressed then: the work's own waits (library_playlists_go_on()) read and
+   drop them, as when it ran as the session ended */
 static void usb_after_post(void)
 {
     long events[QUEUE_LENGTH];
@@ -909,13 +920,25 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                it: the theme without its list showed for the work's seconds */
 #ifdef HAVE_USB_ASK
             /* the disk given back after an eject, the cable still in: the
-               charging screen, as a stock 5G's, the work under it */
-            if (usb_charge_after_session_open())
+               charging screen, as a stock 5G's, and the work under it, for
+               the screen the session returned to, below the charging
+               screen (usb_work_activity()): Updating Library comes over it
+               when due. A session within it has its own screen and work */
+            const enum current_activity under = usb_work_activity();
+            bool charge_was_up;
+            if (usb_charge_after_session_open(&charge_was_up))
             {
+                const bool was_set = work_under_set;
+                const enum current_activity was_under = work_under;
+                work_under = under;
+                work_under_set = true;
                 usb_after_owed = false;
                 const unsigned int sessions = usb_sessions;
                 usb_after_work();
-                usb_charge_after_session(usb_sessions == sessions);
+                usb_charge_after_session(usb_sessions == sessions,
+                                         charge_was_up);
+                work_under = was_under;
+                work_under_set = was_set;
                 return SYS_USB_CONNECTED;
             }
 #endif
