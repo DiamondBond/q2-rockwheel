@@ -699,11 +699,12 @@ static bool table_build(bool (*go_on)(void))
  *   of another library, made for it in memory taken for that step alone;
  * - as iPhone Mode is chosen, when the table was made on that screen, music
  *   maybe playing: the write takes no memory (iap2_copy_save()), and comes
- *   after the build, which read the playlists' indexes from the disk; the
- *   table's memory, taken from the audio buffer, has had a playing track
- *   read again from the disk just before. The track's reads share the disk
- *   with the file's writes, a few hundred KB, request by request, and wait
- *   for its open, close and renames.
+ *   after the build, which read the playlists' indexes from the disk. The
+ *   table's memory, when taken then from the audio buffer, has had a
+ *   playing track read again from the disk just before; kept from a car's
+ *   session, it hasn't. The track's reads share the disk with the file's
+ *   writes, a few hundred KB, request by request, and wait for its open,
+ *   close and renames.
  * Read as iPhone Mode is chosen, and at Updating Library with it on. A table
  * read or made gives a car the same: the same keys, order, playlists and
  * revision. */
@@ -836,7 +837,7 @@ static const char *table_save(bool whole, bool stamped, uint64_t stamp)
         return "the library changed meanwhile";
     struct iap2_table t;
     table_view(&t);
-    return iap2_copy_save(TABLE_FILE, &t, stamp) ? "" : "not written";
+    return iap2_copy_save(TABLE_FILE, &t, stamp) ? "" : "the write failed";
 }
 
 static const char *copy_said(const char *why, enum iap2_copy_result rc)
