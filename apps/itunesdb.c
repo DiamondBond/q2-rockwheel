@@ -7191,7 +7191,7 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
     /* through the covers' own room, a part of the frame at a time */
     frame_path[0] = '\0';
     const int fd = open(art->path, O_RDONLY);
-    bool ok = fd >= 0;
+    bool ok = fd >= 0, of_noise = false;
     if (!ok)
         health_tally("pane frames not opened");
     for (int y = 0; ok && y < art->height; y += rows_most)
@@ -7205,6 +7205,11 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
         /* the last frame of a file may end before the sector does */
         ok = lseek(fd, start, SEEK_SET) == start
              && read(fd, frame_raw, want) >= (ssize_t)(skip + size);
+        /* another file's pixels (cover_noise.h): by the rows as stored, the
+           pitch's, the bars beside the picture with them */
+        if (ok && stride_noise((const fb_data *)(frame_raw + skip),
+                               art->pitch, rows))
+            of_noise = true;
         for (int k = 0; ok && k < rows; k++)
             memcpy((fb_data *)pixels + (y + k) * art->width,
                    frame_raw + skip + k * row + art->x * sizeof(fb_data),
@@ -7218,13 +7223,10 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
     }
     mutex_unlock(&art_lock);
     /* a picture of noise is none (cover_noise.h): the pane takes the 200 px
-       frame then, the car the same. Told as stored, whose rows are the
-       file's, before it's turned; by stride only when its rows lie one after
-       another in the file, as the photo's turned frame's do, not as the
-       Video's 240 px picture's in its 320 px rows */
-    if (ok && (cover_noise_frame(pixels, art->width, art->height, art->width)
-               || (art->pitch == art->width
-                   && stride_noise(pixels, art->width, art->height))))
+       frame then, the car the same. Told as stored, before it's turned */
+    if (ok && (of_noise
+               || cover_noise_frame(pixels, art->width, art->height,
+                                    art->width)))
     {
         health_tally("pane frames that looked like noise");
         ok = false;
@@ -7273,14 +7275,19 @@ int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
              && read(fd, frame_raw, want) >= (ssize_t)(skip + size);
         /* the band's stored rows noise or records (cover_noise.h): none,
            and the car takes the 200 px frame; of a turned frame, read whole
-           for each band, told at the first band */
+           for each band, told at the first band, and by stride too, as the
+           pane tells it. A band of 16 rows is too few for the stride test,
+           whose ratio reached 1.20 on real 320 px rows so cut. */
         const fb_data *band = (const fb_data *)(frame_raw + skip) + art->x;
         if (ok && (!art->turned || y == 0)
             && (cover_noise_score(band, art->width, count, 1, art->pitch,
                                   COVER_NOISE_FRAME) >= COVER_NOISE_FRAME
                 || cover_noise_records(band, art->width, count, art->pitch,
                                        COVER_NOISE_RECORDS)
-                   >= COVER_NOISE_RECORDS))
+                   >= COVER_NOISE_RECORDS
+                || (art->turned
+                    && stride_noise((const fb_data *)(frame_raw + skip),
+                                    art->pitch, count))))
         {
             health_tally("pane frames that looked like noise");
             of_noise = true;
@@ -8323,10 +8330,12 @@ static bool noise_pass_due(struct noise_pass *p)
 }
 
 /* Whether slide i, recorded as made of key, was made of noise: its pixels
-   (cover_noise.h), read whole into slide_slot, or for an unsure one also
-   its first source's small frame, of which it is made first and which,
-   scaled up, its pixels don't tell. A slot that doesn't read or holds
-   another slide isn't: the making's own checks are for those. */
+   (cover_noise.h), read whole into slide_slot, which a scaled picture of
+   another file's pixels doesn't show; or the first source's frames, by
+   every test (noise_of()): its large one, of which a sure slide is made,
+   and an unsure one too unless its small one is a picture, of which it is
+   made first; or that small one. A slot that doesn't read or holds another
+   slide isn't: the making's own checks are for those. */
 static bool slide_made_of_noise(int fd, int index_fd, uint32_t i, uint64_t key)
 {
     const struct slide_header *head = (const struct slide_header *)slide_slot;
@@ -8343,19 +8352,31 @@ static bool slide_made_of_noise(int fd, int index_fd, uint32_t i, uint64_t key)
                           head->width, head->height, head->height, 1,
                           COVER_NOISE_SLIDE) >= COVER_NOISE_SLIDE)
         return true;
+    const bool unsure = head->magic == SLIDE_UNSURE;
     struct art_slide slide;
     struct itunesdb_art art;
+    const struct art_frame *f = &slide.source[0].large;
     const struct art_frame *g = &slide.source[0].small;
-    if (head->magic != SLIDE_UNSURE || !read_slide_sources(index_fd, i, &slide)
-        || !g->file || !art_place(g->format, g->file, g->offset, &art))
+    if (!read_slide_sources(index_fd, i, &slide))
         return false;
     lock_art();
-    const fb_data *s = read_frame(&art, small_raw, sizeof(small_raw));
-    const bool noise = s && (cover_noise_frame(s, art.width, art.height,
-                                               art.width)
-                             || stride_noise(s, art.width, art.height));
+    bool large_noise = false;
+    if (f->file && art_place(f->format, f->file, f->offset, &art))
+    {
+        const fb_data *frame = get_frame(&art);
+        large_noise = frame && frame_is_noise(&art, frame);
+    }
+    /* the small one: noise, or a picture the unsure slide was made of */
+    bool small_noise = false, small_picture = false;
+    if (unsure && g->file && art_place(g->format, g->file, g->offset, &art))
+    {
+        bool seen;
+        const fb_data *s = read_frame(&art, small_raw, sizeof(small_raw));
+        small_noise = s && noise_of(s, &art);
+        small_picture = s && !small_noise && !frame_empty(s, &art, &seen);
+    }
     mutex_unlock(&art_lock);
-    return noise;
+    return small_noise || (large_noise && !(unsure && small_picture));
 }
 
 /* slide i made again as it was noise, for the lists' covers of its album */

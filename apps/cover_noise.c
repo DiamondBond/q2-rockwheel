@@ -23,9 +23,10 @@
 
 #include "cover_noise.h"
 
-/* the pixel's colour without its brightness, each in 6 bits' scale */
+/* the pixel's brightness, each channel in 6 bits' scale: 0 to 187 */
 #define LUMA(v) ((int)((v) >> 11) * 2 + (int)(((v) >> 5) & 0x3f) \
                  + (int)((v) & 0x1f) * 2)
+/* the pixel's colour without its brightness, each in 6 bits' scale */
 #define C1(v) ((int)(((v) >> 10) & 0x3e) - (int)(((v) >> 5) & 0x3f))
 #define C2(v) ((int)(((v) & 0x1f) << 1) - (int)(((v) >> 5) & 0x3f))
 
