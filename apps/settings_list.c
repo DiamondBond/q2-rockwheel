@@ -1997,14 +1997,16 @@ const struct settings_list settings[] = {
        the bar alone, as on a stock iPod */
     OFFON_SETTING(0, volume_number, LANG_VOLUME_NUMBER, false,
                   "now playing volume number", NULL),
-    /* backlight fading */
+    /* backlight fading: none on the Video, the light on and off at once as
+       on a stock iPod. No row; settings_apply() puts a config's value back
+       to 0 (reset_hidden_settings()) */
 #if defined(HAVE_BACKLIGHT_FADING_INT_SETTING)
     TABLE_SETTING_LIST(F_TIME_SETTING | F_ALLOW_ARBITRARY_VALS, backlight_fade_in,
-                  LANG_BACKLIGHT_FADE_IN, 300, "backlight fade in", "off",
+                  LANG_BACKLIGHT_FADE_IN, 0, "backlight fade in", "off",
                   UNIT_MS, formatter_time_unit_0_is_off, getlang_time_unit_0_is_off,
                   backlight_set_fade_in, 7, backlight_fade),
     TABLE_SETTING_LIST(F_TIME_SETTING | F_ALLOW_ARBITRARY_VALS, backlight_fade_out,
-                  LANG_BACKLIGHT_FADE_OUT, 2000, "backlight fade out", "off",
+                  LANG_BACKLIGHT_FADE_OUT, 0, "backlight fade out", "off",
                   UNIT_MS, formatter_time_unit_0_is_off,
                   getlang_time_unit_0_is_off,
                   backlight_set_fade_out, 10, backlight_fade),
@@ -2660,16 +2662,23 @@ const struct settings_list settings[] = {
                       ID2P(LANG_IN_SUBMENU)),
 
 #ifdef HAVE_BACKLIGHT
-    CHOICE_SETTING(0, backlight_on_button_hold,
-                   LANG_BACKLIGHT_ON_BUTTON_HOLD,
 #ifdef HAS_BUTTON_HOLD
-                   1,
+    /* Settings > Dark on Hold, under Display: Off ("normal"), as on a stock
+       iPod, the light goes by its timer under Hold too; On ("off"), Hold
+       puts it out at once. config.cfg's words are as before; the third,
+       "on" (lit all the time under Hold), is still read, and
+       settings_apply() makes it Off */
+    CHOICE_SETTING(0, backlight_on_button_hold, LANG_DARK_ON_HOLD, 0,
+                   "backlight on button hold", "normal,off,on",
+                   backlight_set_on_button_hold, 2,
+                   ID2P(LANG_OFF), ID2P(LANG_ON)),
 #else
-                   0,
-#endif
+    CHOICE_SETTING(0, backlight_on_button_hold,
+                   LANG_BACKLIGHT_ON_BUTTON_HOLD, 0,
                    "backlight on button hold", "normal,off,on",
                    backlight_set_on_button_hold, 3,
                    ID2P(LANG_NORMAL), ID2P(LANG_OFF), ID2P(LANG_ON)),
+#endif
 
 #ifdef HAVE_LCD_SLEEP_SETTING
     /* Keep Picture, 30 s by default: the panel still sleeps in the dark, but

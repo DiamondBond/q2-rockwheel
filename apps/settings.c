@@ -1047,6 +1047,12 @@ static void reset_hidden_settings(void)
 #ifdef HAVE_TAGCACHE
         &global_settings.autoresume_enable,
 #endif
+#ifdef HAVE_BACKLIGHT_FADING_INT_SETTING
+        /* the Video's light comes on and goes out at once, as a stock
+           iPod's: no fade */
+        &global_settings.backlight_fade_in,
+        &global_settings.backlight_fade_out,
+#endif
     };
     for (size_t i = 0; i < ARRAYLEN(hidden); i++)
     {
@@ -1344,6 +1350,12 @@ void settings_apply(bool read_disk)
                                     global_settings.bl_filter_first_keypress);
 #ifdef HAVE_REMOTE_LCD
     set_remote_backlight_filter_keypress(global_settings.remote_bl_filter_first_keypress);
+#endif
+#ifdef HAS_BUTTON_HOLD
+    /* Dark on Hold is Off or On: an older config's "on", lit all the time
+       under Hold, is Off, under which Hold doesn't darken the screen either */
+    if ((unsigned)global_settings.backlight_on_button_hold > 1)
+        global_settings.backlight_on_button_hold = 0;
 #endif
     backlight_set_on_button_hold(global_settings.backlight_on_button_hold);
 

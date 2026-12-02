@@ -25660,3 +25660,20 @@
     *: "Diverse artiesten"
   </voice>
 </phrase>
+<phrase>
+  id: LANG_DARK_ON_HOLD
+  desc: in Settings, under Display, the row under Always On When Charging, Off or On: on, switching on the iPod's Hold switch puts the screen out at once; off, as on a stock iPod, the screen stays lit under Hold until Backlight's time is up. Hold named as Apple's iPod guides name the switch in the language. Short, as Off or On goes beside it on the same row
+  user: core
+  <source>
+    *: none
+    hold_button: "Dark on Hold"
+  </source>
+  <dest>
+    *: none
+    hold_button: "Donker bij Hold"
+  </dest>
+  <voice>
+    *: none
+    hold_button: ""
+  </voice>
+</phrase>

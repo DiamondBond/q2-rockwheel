@@ -273,9 +273,11 @@ static int backlight_fading_state = NOT_FADING;
 #define BL_PWM_BITS     8
 #define BL_PWM_COUNT    (1<<BL_PWM_BITS)
 
-/* s15.16 fixed point variables */
-static int32_t bl_fade_in_step  = ((BL_PWM_INTERVAL*BL_PWM_COUNT)<<16)/300;
-static int32_t bl_fade_out_step = ((BL_PWM_INTERVAL*BL_PWM_COUNT)<<16)/2000;
+/* s15.16 fixed point variables. The steps 0, no fade: the light on and off
+   at once, as the settings have it (settings_list.c), also before they are
+   applied */
+static int32_t bl_fade_in_step  = 0;
+static int32_t bl_fade_out_step = 0;
 static int32_t bl_dim_fraction  = 0;
 
 static int bl_dim_target  = 0;
@@ -541,9 +543,10 @@ static void lcd_sleep_if_asleep(void)
 #endif
 
 #ifdef HAVE_IDLE_SLEEP
-/* The light on or coming on, by the light, not by its setting: Always On and
-   Backlight on Hold = On under Hold say on whatever the iPod's sleep did.
-   The last branch, by the setting, is only the Video simulator's (no PWM) */
+/* The light on or coming on, by the light, not by its setting: Always On,
+   Backlight's or Always On When Charging's, says on whatever the iPod's
+   sleep did. The last branch, by the setting, is only the Video
+   simulator's (no PWM) */
 static bool backlight_lit_now(void)
 {
 #if CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM
@@ -588,8 +591,8 @@ static void backlight_update_state(void)
         do_backlight_off();
 #if defined(HAVE_TRANSFLECTIVE_LCD) && defined(HAVE_LCD_SLEEP)
 #ifdef LCD_SLEEP_ASLEEP_ONLY
-        /* not in the iPod's sleep, as Hold switched on asks with the light
-           off on Hold: the panel stays off, and comes on as the sleep ends
+        /* not in the iPod's sleep, as Hold switched on asks with Dark on
+           Hold on: the panel stays off, and comes on as the sleep ends
            (backlight_lcd_power()) */
         if (!powermgmt_asleep())
 #endif
@@ -713,14 +716,13 @@ void backlight_thread(void)
                 {
                     /* Asleep, the light goes out again whatever its
                        setting: by its timeout it stayed lit a whole one,
-                       and with Always On, or Backlight on Hold = On under
-                       Hold, which have none, until the sleep ended. Lit,
-                       it stays a few seconds for the refusal's message;
-                       dark already, do_backlight_off() at once puts the LCD
-                       that SYS_POWEROFF woke to sleep again. Either is a
-                       new time dark for backlight_off_since(), counted as
-                       one even if dark already: only Return to Now Playing
-                       reads it, and only with music playing. */
+                       and with Always On, which has none, until the sleep
+                       ended. Lit, it stays a few seconds for the refusal's
+                       message; dark already, do_backlight_off() at once
+                       puts the LCD that SYS_POWEROFF woke to sleep again.
+                       Either is a new time dark for backlight_off_since(),
+                       counted as one even if dark already: only Return to
+                       Now Playing reads it, and only with music playing. */
                     if (backlight_lit_now())
                     {
                         if (backlight_timer <= 0

@@ -894,6 +894,12 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 MENUITEM_SETTING(backlight_always_on_charging_item,
                  &global_settings.backlight_always_on_charging, NULL);
 #endif
+/* Dark on Hold under them: On, Hold puts the light out at once; Off, as on
+   a stock iPod, the light keeps its timer under Hold */
+#if defined(HAVE_BACKLIGHT) && defined(HAS_BUTTON_HOLD)
+MENUITEM_SETTING(dark_on_hold_item,
+                 &global_settings.backlight_on_button_hold, NULL);
+#endif
 /* Display's row beside Brightness */
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
 MENUITEM_SETTING(brightness_shortcut_item, &global_settings.brightness_shortcut,
@@ -932,6 +938,9 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &backlight_timeout,
 #if CONFIG_CHARGING
         &backlight_always_on_charging_item,
+#endif
+#ifdef HAS_BUTTON_HOLD
+        &dark_on_hold_item,
 #endif
 #endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS

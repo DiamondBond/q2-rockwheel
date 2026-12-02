@@ -838,7 +838,8 @@ struct user_settings
     bool bl_selective_actions; /* backlight disable on some actions */
     int  bl_selective_actions_mask;/* mask of actions that will not enable backlight */
     int backlight_on_button_hold; /* what to do with backlight when hold
-                                     switch is on */
+                                     switch is on; with a Hold switch,
+                                     Settings > Dark on Hold: 0 Off, 1 On */
 #ifdef HAVE_LCD_SLEEP_SETTING
     int lcd_sleep_after_backlight_off; /* Keep Picture: the seconds the LCD
                                           stays awake after the backlight has
