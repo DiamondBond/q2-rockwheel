@@ -844,8 +844,9 @@ static void encode_band(struct iap2_cover_mem *mem)
     if (!load_band(mem, making, e->y0, rows))
     {
 #ifdef ITUNESDB_HAVE_ART
-        /* the large frame unread: the 200 px one, from the start */
-        if (making == SRC_LARGE && e->y0 == 0)
+        /* the large frame unread, or a band of it noise (cover_noise.h):
+           the 200 px one, from the start */
+        if (making == SRC_LARGE)
         {
             making = SRC_FRAME;
             cv.w = cv.art.width;

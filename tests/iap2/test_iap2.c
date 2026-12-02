@@ -297,9 +297,14 @@ static void fill_rows(fb_data *px, int w, int h, int y, int rows)
         for (int x = 0; x < w; x++)
             px[r * w + x] = (x * 31 / w) << 11 | ((y + r) * 63 / h) << 5 | 7;
 }
+/* the large frame's band from this row on noise, as itunesdb.c finds it
+ * (cover_noise.h); -1 for none */
+static int large_noise_at = -1;
 int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
                                  int y, int rows, void *pixels)
 {
+    if (large_noise_at >= 0 && y + rows > large_noise_at)
+        return -1;
     fill_rows(pixels, art->width, art->height, y, rows);
     return art->width * rows * 2;
 }
@@ -1658,6 +1663,12 @@ static void covers(uint16_t max, bool hs)
     large_found = true;
     change_to("f.mp3", AA_TYPE_JPG, NULL, IAP2_COVER_FILE_MAX + 1, 20,
               NULL, 240, 240, "ArtworkDB large");
+    /* a band of the large frame noise, past its first: the 200 px frame,
+     * made from the start */
+    large_noise_at = 100;
+    change_to("n.mp3", AA_TYPE_JPG, NULL, IAP2_COVER_FILE_MAX + 1, 20,
+              NULL, 200, 200, "ArtworkDB 200");
+    large_noise_at = -1;
     art_found = large_found = false;
     buffer_has = true;
     change_to("g.flac", 0, NULL, 0, 20, NULL, 64, 48, "the buffer's");

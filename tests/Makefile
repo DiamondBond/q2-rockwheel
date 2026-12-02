@@ -13,6 +13,8 @@
 #   make -C tests check-keys     the sort and album keys
 #   make -C tests check-itunesdb iTunesDB and ArtworkDB, whole and damaged
 #   make -C tests check-covers   the prepared covers' sums and tables
+#   make -C tests check-noise    a cover or bytes that aren't one
+#                                (cover_noise.c)
 #   make -C tests check-codecs   the codecs through warble
 #   make -C tests check-compilations
 #                                the parsers' compilation marks, through
@@ -95,17 +97,20 @@ FIRMWARE_OBJ := $(addprefix $(OBJ)/,$(FIRMWARE_SRC:.c=.o))
 LIB_OBJ := $(OBJ)/lib/check.o $(OBJ)/lib/stubs.o $(OBJ)/lib/simfs.o \
 	$(OBJ)/apps/file_write.o
 
-.PHONY: all check check-keys check-itunesdb check-covers check-codecs \
+.PHONY: all check check-keys check-itunesdb check-covers check-noise \
+	check-codecs \
 	check-wheel check-disk check-lines check-panic check-hang check-fw \
 	check-orders check-bar check-iap check-iap2 check-usblog \
 	check-usbfallback check-compilations clean
 all: $(BUILD)/test_keys $(BUILD)/test_itunesdb $(BUILD)/test_covers \
+	$(BUILD)/test_cover_noise \
 	$(BUILD)/test_wheel $(BUILD)/test_panic_record $(BUILD)/test_hang \
 	$(BUILD)/test_fw $(BUILD)/test_orders $(BUILD)/test_skin_ratio \
 	$(BUILD)/test_iap $(BUILD)/test_iap2 $(BUILD)/test_iap2_copy \
 	$(BUILD)/test_usb_acclog $(BUILD)/test_usb_fallback
 
-check: check-keys check-itunesdb check-covers check-wheel check-codecs \
+check: check-keys check-itunesdb check-covers check-noise check-wheel \
+	check-codecs \
 	check-compilations check-disk check-lines check-panic check-hang \
 	check-fw check-orders check-bar check-iap check-iap2 check-usblog \
 	check-usbfallback
@@ -130,6 +135,11 @@ $(OBJ)/covers/%.o: $(TESTS)/covers/%.c
 	@echo CC $(subst $(ROOT)/,,$<)
 	@$(HOST_CC) $(CFLAGS) -MMD -c $< -o $@
 
+$(OBJ)/noise/%.o: $(TESTS)/noise/%.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(CFLAGS) -MMD -c $< -o $@
+
 $(OBJ)/panic/%.o: $(TESTS)/panic/%.c
 	@mkdir -p $(dir $@)
 	@echo CC $(subst $(ROOT)/,,$<)
@@ -143,7 +153,8 @@ $(OBJ)/itunesdb/%.o: $(TESTS)/itunesdb/%.c
 # The keys: sortkey.c, album_years.c's album_date_order() and itunesdb.c's
 # itunesdb_album_key()
 $(BUILD)/test_keys: $(OBJ)/keys/test_keys.o $(OBJ)/apps/album_years.o \
-		$(OBJ)/apps/itunesdb.o $(OBJ)/apps/covers_table.o $(FIRMWARE_OBJ) \
+		$(OBJ)/apps/itunesdb.o $(OBJ)/apps/covers_table.o \
+		$(OBJ)/apps/cover_noise.o $(FIRMWARE_OBJ) \
 		$(LIB_OBJ)
 	@echo LD $(notdir $@)
 	@$(HOST_CC) $(LDFLAGS) -o $@ $^
@@ -154,7 +165,8 @@ check-keys: $(BUILD)/test_keys
 # iTunesDB and ArtworkDB: test_itunesdb.c builds itunesdb.c itself, to reach
 # its parser's static functions
 $(BUILD)/test_itunesdb: $(OBJ)/itunesdb/test_itunesdb.o \
-		$(OBJ)/apps/covers_table.o $(FIRMWARE_OBJ) $(LIB_OBJ)
+		$(OBJ)/apps/covers_table.o $(OBJ)/apps/cover_noise.o \
+		$(FIRMWARE_OBJ) $(LIB_OBJ)
 	@echo LD $(notdir $@)
 	@$(HOST_CC) $(LDFLAGS) -o $@ $^
 
@@ -166,6 +178,15 @@ $(BUILD)/test_covers: $(OBJ)/covers/test_covers.o $(OBJ)/apps/covers_table.o \
 
 check-covers: $(BUILD)/test_covers
 	@$(BUILD)/test_covers
+
+# A cover or bytes that aren't one: cover_noise.c, which needs nothing else
+$(BUILD)/test_cover_noise: $(OBJ)/noise/test_cover_noise.o \
+		$(OBJ)/apps/cover_noise.o $(OBJ)/lib/check.o
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+check-noise: $(BUILD)/test_cover_noise
+	@$(BUILD)/test_cover_noise
 
 # The crash record: panic_record.c, which the panic and the boot's reader use
 $(BUILD)/test_panic_record: $(OBJ)/panic/test_panic_record.o \

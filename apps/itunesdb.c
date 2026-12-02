@@ -54,6 +54,7 @@
 #include "fixedpoint.h"
 #include "itunesdb.h"
 #include "covers_table.h"
+#include "cover_noise.h"
 #include "synced_covers.h"
 #include "health_log.h"
 #include "crc32.h"
@@ -5412,10 +5413,33 @@ bool itunesdb_resumes(const char *path)
 /* and of an unsure one: this, with in its low half the hash of what it was
    made of (unsure_hash()), which older firmware took for one not made */
 #define SLIDE_UNSURE_MADE (SLIDE_UNSURE & 0xffff0000u)
+/* and of one none was made of, as every frame of its sources was noise
+   (cover_noise.h): this, with the same hash as an unsure one's, so that it
+   is tried again when Finder writes those frames again. Its album's songs
+   have no cover of Finder's meanwhile (itunesdb_find_art()): Updating
+   Library makes theirs of their own pictures. An older firmware takes it
+   for a slide not made, and makes it. */
+#define SLIDE_NOISE_MADE 0x36490000u /* "RBI6"'s high half */
 /* what the record says in memory: not made (0), made, or unsure by that
-   hash, which is 2 and up */
+   hash, which is 2 and up; of noise by that hash, with its flag set */
 #define MADE_SURE       1
 #define MADE_UNSURE_MIN 2
+/* The check of every slide made before, once, for one made of a frame that
+   was noise (cover_noise.h), as firmware before it made such slides and
+   kept them: at the first making after it, at Updating Library. Those found
+   so are made again, and noted in COVERS_REMADE, whose albums' covers in
+   the lists aren't kept from before (list_covers.c). NOISE_FILE says how
+   far it went, so that one cut short by USB or a switch-off goes on from
+   there; its version done, there is no check again. */
+#define NOISE_FILE      ROCKBOX_DIR "/covers_noise.dat"
+#define NOISE_MAGIC     0x4e434252 /* "RBCN" */
+#define NOISE_VERSION   1
+struct noise_pass {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t slide;     /* the next of Finder's slides to look at */
+    uint32_t done;      /* 1 when every one was looked at */
+};
 #define SLIDE_SOURCES   3
 /* The colour of each slide's cover, which Now Playing can take on: worked out with the
    slide, as a slide isn't made again, and known of each album when a track plays */
@@ -6712,7 +6736,8 @@ void itunesdb_art_due(void)
 static struct index art_index = { 0, 0, sizeof(struct art_entry) };
 static struct index slides_index = { 0, 0, sizeof(uint64_t) }; /* the keys */
 /* of the slides, their colours as uint32_t, then what each one's record says
-   as uint16_t: 0 not made, MADE_SURE, or an unsure one's hash; 0 for none */
+   as uint16_t: 0 not made, MADE_SURE, or an unsure one's hash; then a byte
+   each, 1 for one of noise, whose record has its hash; 0 for none */
 static int colours_handle;
 /* those records were of version 2, some taken for not made: a making cut
    short goes on at the next boot, as after an import (SLIDES_TODO) */
@@ -6725,6 +6750,11 @@ static unsigned char frame_raw[FRAME_MAX * sizeof(fb_data) + 2 * READ_ALIGN]
 static const fb_data *frame_buf;
 static char frame_path[64];     /* where the frame is from, "" for none */
 static uint32_t frame_offset;
+/* whether frame_buf is noise (cover_noise.h): -1 not told yet */
+static int8_t frame_noise = -1;
+/* the frames the slides' making found noise, and the first slide of one,
+   from 1: for its note in health.log */
+static uint32_t noise_frames, noise_first;
 /* one at a time: PictureFlow takes covers while playback does, the slides
    are made meanwhile, and the frame read last is shared */
 static struct mutex art_lock;
@@ -6808,14 +6838,19 @@ static uint64_t slide_key(uint32_t i)
 /* the colours file a stretch at a time: a read for each took 0.28 s at boot */
 static struct slide_colour colours_block[256];
 
-/* a record's made field in memory */
-static uint16_t record_made(uint32_t made)
+/* a record's made field in memory, and whether it is of noise */
+static uint16_t record_made(uint32_t made, bool *noise)
 {
+    *noise = false;
     if (made == SLIDE_MADE)
         return MADE_SURE;
-    if ((made & 0xffff0000u) == SLIDE_UNSURE_MADE
+    if (((made & 0xffff0000u) == SLIDE_UNSURE_MADE
+         || (made & 0xffff0000u) == SLIDE_NOISE_MADE)
         && (made & 0xffff) >= MADE_UNSURE_MIN)
+    {
+        *noise = (made & 0xffff0000u) == SLIDE_NOISE_MADE;
         return made & 0xffff;
+    }
     return 0;
 }
 
@@ -6826,16 +6861,18 @@ static void load_colours(void)
     if (slides_index.handle <= 0 || colours_handle > 0)
         return;
     int handle = db_alloc(slides_index.count
-                          * (sizeof(uint32_t) + sizeof(uint16_t)));
+                          * (sizeof(uint32_t) + sizeof(uint16_t) + 1));
     if (handle <= 0)
         return;
     core_pin(handle);
     uint32_t *colours = core_get_data(handle);
     uint16_t *made = (uint16_t *)(colours + slides_index.count);
+    uint8_t *noise = (uint8_t *)(made + slides_index.count);
     for (uint32_t i = 0; i < slides_index.count; i++)
     {
         colours[i] = COVER_COLOUR_UNKNOWN;
         made[i] = 0;
+        noise[i] = 0;
     }
     struct index_header h;
     colours_older = false;
@@ -6860,10 +6897,12 @@ static void load_colours(void)
                 {
                     if (c[k].key && c[k].key == slide_key(i))
                     {
+                        bool of_noise;
                         colours[i] = c[k].colour;
-                        made[i] = record_made(c[k].made);
+                        made[i] = record_made(c[k].made, &of_noise);
+                        noise[i] = of_noise;
                         if (made[i] >= MADE_UNSURE_MIN && !unsure_taken)
-                            made[i] = 0;
+                            made[i] = noise[i] = 0;
                     }
                 }
             }
@@ -6880,12 +6919,25 @@ static uint16_t *slides_made(void)
                         + slides_index.count);
 }
 
+static uint8_t *slides_noise(void)
+{
+    return (uint8_t *)(slides_made() + slides_index.count);
+}
+
+/* whether slide i (from 0) was found of noise, its album's songs without
+   Finder's cover then */
+static bool slide_of_noise(uint32_t i)
+{
+    return colours_handle > 0 && i < slides_index.count && slides_noise()[i];
+}
+
 static void colour_entry(uint32_t i, struct slide_colour *c)
 {
     c->key = slide_key(i);
     c->colour = ((const uint32_t *)core_get_data(colours_handle))[i];
     const uint16_t made = slides_made()[i];
-    c->made = made >= MADE_UNSURE_MIN ? SLIDE_UNSURE_MADE | made
+    c->made = made >= MADE_UNSURE_MIN
+              ? (slides_noise()[i] ? SLIDE_NOISE_MADE : SLIDE_UNSURE_MADE) | made
               : made ? SLIDE_MADE : 0;
 }
 
@@ -6967,11 +7019,16 @@ static bool art_place(uint8_t format, uint8_t file, uint32_t offset,
     return true;
 }
 
+/* Finder's cover of the song: none of an album whose frames were all noise
+   (SLIDE_NOISE_MADE), which then has the one Updating Library makes of its
+   own picture, as a song Finder made no cover of has; Finder's again as
+   Finder writes those frames anew */
 bool itunesdb_find_art(const char *path, struct itunesdb_art *art)
 {
     struct art_entry entry;
     if (art_index.handle <= 0
         || !find_in_index(&art_index, itunesdb_path_hash(path), &entry)
+        || (entry.slide > 0 && slide_of_noise(entry.slide - 1))
         || !art_place(entry.format, entry.file, entry.offset, art))
         return false;
     art->slide = entry.slide;
@@ -7153,6 +7210,14 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
         close(fd);
     }
     mutex_unlock(&art_lock);
+    /* a picture of noise is none (cover_noise.h): the pane takes the 200 px
+       frame then, the car the same. Told as stored, whose rows are the
+       file's, before it's turned. */
+    if (ok && cover_noise_frame(pixels, art->width, art->height, art->width))
+    {
+        health_tally("pane frames that looked like noise");
+        ok = false;
+    }
     if (ok && art->turned)
     {
         if (art->width == art->height)
@@ -7180,7 +7245,7 @@ int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
     lock_art();
     frame_path[0] = '\0';
     const int fd = open(art->path, O_RDONLY);
-    bool ok = fd >= 0;
+    bool ok = fd >= 0, of_noise = false;
     /* the stored rows wanted: the band's, or all of a turned frame's */
     const int first = art->turned ? 0 : y;
     const int last = art->turned ? art->height : y + rows;
@@ -7195,6 +7260,21 @@ int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
         /* the last frame of a file may end before the sector does */
         ok = lseek(fd, start, SEEK_SET) == start
              && read(fd, frame_raw, want) >= (ssize_t)(skip + size);
+        /* the band's stored rows noise or records (cover_noise.h): none,
+           and the car takes the 200 px frame; of a turned frame, read whole
+           for each band, told at the first band */
+        const fb_data *band = (const fb_data *)(frame_raw + skip) + art->x;
+        if (ok && (!art->turned || y == 0)
+            && (cover_noise_score(band, art->width, count, 1, art->pitch,
+                                  COVER_NOISE_FRAME) >= COVER_NOISE_FRAME
+                || cover_noise_records(band, art->width, count, art->pitch,
+                                       COVER_NOISE_RECORDS)
+                   >= COVER_NOISE_RECORDS))
+        {
+            health_tally("pane frames that looked like noise");
+            of_noise = true;
+            ok = false;
+        }
         for (int k = 0; ok && k < count; k++)
         {
             const fb_data *src =
@@ -7214,7 +7294,7 @@ int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
     }
     if (fd >= 0)
     {
-        if (!ok)
+        if (!ok && !of_noise)
             health_tally("pane frames read short");
         close(fd);
     }
@@ -7255,12 +7335,33 @@ static const fb_data *get_frame(const struct itunesdb_art *art)
         return frame_buf;
 
     frame_path[0] = '\0';
+    frame_noise = -1;
     frame_buf = read_frame(art, frame_raw, sizeof(frame_raw));
     if (!frame_buf)
         return NULL;
     strmemccpy(frame_path, art->path, sizeof(frame_path));
     frame_offset = art->offset;
     return frame_buf;
+}
+
+/* whether a frame read whole is noise, not a picture (cover_noise.h): each
+   one found tallied in health.log */
+static bool noise_of(const fb_data *frame, const struct itunesdb_art *art)
+{
+    if (!cover_noise_frame(frame, art->width, art->height, art->width))
+        return false;
+    health_tally("cover frames that looked like noise");
+    return true;
+}
+
+/* that of the frame get_frame() gave, told once a read: a frame that is
+   noise is none, for every reader, as one that didn't read */
+static bool frame_is_noise(const struct itunesdb_art *art,
+                           const fb_data *frame)
+{
+    if (frame_noise < 0)
+        frame_noise = noise_of(frame, art);
+    return frame_noise;
 }
 
 /* RGB565 spread over 32 bits, green up in the top half, so that there is
@@ -7515,6 +7616,8 @@ static int load_art(const struct itunesdb_art *art, struct bitmap *bm,
 
     lock_art();
     const fb_data *frame = get_frame(art);
+    if (frame && frame_is_noise(art, frame))
+        frame = NULL;
     const int size = frame ? art_put(frame, art->width, art->height, bm, w, h,
                                      average, filled) : -1;
     mutex_unlock(&art_lock);
@@ -7543,6 +7646,8 @@ int itunesdb_load_art_rows(const struct itunesdb_art *art, int y, int rows,
     lock_art();
     /* the frame kept for the next band, unless another's is read between */
     const fb_data *frame = get_frame(art);
+    if (frame && frame_is_noise(art, frame))
+        frame = NULL;
     if (frame)
         memcpy(pixels, frame + y * art->width,
                rows * art->width * sizeof(fb_data));
@@ -7639,7 +7744,9 @@ int itunesdb_load_slide(const struct itunesdb_art *art, void *buf,
         /* not as the colours' record has it: every header is checked at the
            next making */
         if (colours_handle > 0 && (uint32_t)art->slide <= slides_index.count
-            && slides_made()[art->slide - 1])
+            && slides_made()[art->slide - 1]
+            /* one of noise has none to load */
+            && !slides_noise()[art->slide - 1])
         {
             slides_made()[art->slide - 1] = 0;
             if (!slides_suspect)
@@ -7722,6 +7829,19 @@ static bool frame_empty(const fb_data *frame, const struct itunesdb_art *art,
     return true;
 }
 
+/* Whether, of a large frame and a small one that differ, the small one is
+   the one of bytes that aren't a picture, though under its threshold, as a
+   file of records' bytes may be (cover_noise.h) */
+static bool small_worse(const fb_data *large, const struct itunesdb_art *l,
+                        const fb_data *small, const struct itunesdb_art *s)
+{
+    const int ss = cover_noise_score(small, s->width, s->height, 1, s->width,
+                                     0);
+    return ss >= COVER_NOISE_WORSE_MIN
+           && ss >= cover_noise_score(large, l->width, l->height, 1, l->width,
+                                      0) + COVER_NOISE_WORSE_BY;
+}
+
 /* an unsure slide's hash, in its record: the places of all its sources'
    frames, and the pixels of its first large and small ones, which Finder
    may write after listing them (sums[], as unsure_same() reads them). One
@@ -7744,20 +7864,27 @@ static uint16_t unsure_hash(const struct art_slide *slide,
 /* The cover to make a slide of, into art, with art_lock held: the first
    large frame like its small one or with none to tell, else the first small
    one, as one Finder hasn't written is more often the large, and then
-   *unsure. A frame that didn't read or is empty is none: a large one whose
-   small one is such is taken after the first small one, unsure too, and
-   then the small one of another source that differs. For an unsure one,
-   sums[] has the sums of the first source's large and small frames as they
-   read, 0 for one that didn't. *empty: a frame read empty. NULL without, and
-   *failed if a read failed: the making is then left short, and the slide
-   tried again at the next one (SLIDES_TRIES). */
+   *unsure. A frame that didn't read, is empty or is noise (cover_noise.h) is
+   none: a large one whose small one is empty or didn't read is taken after
+   the first small one, unsure too, and then the small one of another source
+   that differs; one whose small one is noise is taken at once, as with none
+   to tell, and one whose small one differs and is clearly the less a
+   picture (small_worse()) at once too, unsure. For an unsure one, and for
+   none as all were noise, sums[] has
+   the sums of the first source's large and small frames as they read, 0
+   for one that didn't. *empty: a frame read empty; *noisy: how many were
+   noise.
+   NULL without, and *failed if a read failed: the making is then left
+   short, and the slide tried again at the next one (SLIDES_TRIES). */
 static const fb_data *slide_frame(const struct art_slide *slide,
                                   struct itunesdb_art *art, bool *unsure,
-                                  uint32_t sums[2], bool *failed, bool *empty)
+                                  uint32_t sums[2], bool *failed, bool *empty,
+                                  int *noisy)
 {
     *unsure = false;
     *failed = false;
     *empty = false;
+    *noisy = 0;
     sums[0] = sums[1] = 0;
     int unchecked = -1;  /* the first source whose small frame couldn't tell */
     int differs = -1;    /* and the first whose small one differed */
@@ -7772,12 +7899,24 @@ static const fb_data *slide_frame(const struct art_slide *slide,
         if (!f->file || !art_place(f->format, f->file, f->offset, art))
             break;
         const fb_data *frame = get_frame(art);
-        const bool large = frame && !frame_empty(frame, art, empty);
+        bool large = frame && !frame_empty(frame, art, empty);
+        if (large && frame_is_noise(art, frame))
+        {
+            large = false;
+            (*noisy)++;
+        }
         if (large
             && (!g->file || !art_place(g->format, g->file, g->offset, &small)))
             return frame;
         const fb_data *s = large ? read_frame(&small, small_raw,
                                               sizeof(small_raw)) : NULL;
+        /* a small one that is noise tells nothing: the large one, as if it
+           had none, rather than a slide of the noise, unsure */
+        if (s && noise_of(s, &small))
+        {
+            (*noisy)++;
+            return frame;
+        }
         const bool told = s && !frame_empty(s, &small, empty);
         if (told && frames_agree(frame, art->width, art->height,
                                  s, small.width, small.height))
@@ -7797,6 +7936,14 @@ static const fb_data *slide_frame(const struct art_slide *slide,
         }
         else if (large)
             s0 = NULL;
+        /* they differ, and the small one is clearly the less a picture: the
+           large one, unsure, rather than the small one first */
+        if (told && small_worse(frame, art, s, &small))
+        {
+            (*noisy)++;
+            *unsure = true;
+            return frame;
+        }
         if (large && !told && unchecked < 0)
             unchecked = i;
         if (told && differs < 0)
@@ -7816,6 +7963,11 @@ static const fb_data *slide_frame(const struct art_slide *slide,
             if (!s)
                 *failed = true;
             sums[1] = s ? frame_sum(s, art) : 0;
+            if (s && noise_of(s, art))
+            {
+                (*noisy)++;
+                s = NULL;
+            }
         }
         if (s && !frame_empty(s, art, empty))
         {
@@ -7831,7 +7983,8 @@ static const fb_data *slide_frame(const struct art_slide *slide,
             const fb_data *frame = get_frame(art);
             if (!frame)
                 *failed = true;
-            else if (!frame_empty(frame, art, empty))
+            else if (!frame_empty(frame, art, empty)
+                     && !frame_is_noise(art, frame))
             {
                 *unsure = true;
                 return frame;
@@ -7846,7 +7999,7 @@ static const fb_data *slide_frame(const struct art_slide *slide,
             const fb_data *s = read_frame(art, small_raw, sizeof(small_raw));
             if (!s)
                 *failed = true;
-            else if (!frame_empty(s, art, empty))
+            else if (!frame_empty(s, art, empty) && !noise_of(s, art))
             {
                 *unsure = true;
                 return s;
@@ -7898,13 +8051,15 @@ static bool unsure_same(int index_fd, uint32_t i, uint16_t made)
 }
 
 /* what make_slide() did */
-enum { MAKE_FAILED, MAKE_DONE, MAKE_EMPTY };
+enum { MAKE_FAILED, MAKE_DONE, MAKE_EMPTY, MAKE_NOISE };
 
 /* makes slide i of the index in the slides file, which is *size long so
    far, of the sources read from the index: the slide first, then its header,
    so that a slide being made is never taken for the one it will be. *made:
    what its record is to say. MAKE_EMPTY: every frame read and none had a
-   pixel, and the slot is blank, written so unless it was (blank) */
+   pixel, and the slot is blank, written so unless it was (blank);
+   MAKE_NOISE: the same, but some were noise and none a picture, and *made
+   is the hash of the frames, as an unsure one's */
 static int make_slide(int fd, int index_fd, uint32_t i, uint64_t key,
                       off_t *size, uint16_t *made, bool blank)
 {
@@ -7931,9 +8086,10 @@ static int make_slide(int fd, int index_fd, uint32_t i, uint64_t key,
     lock_art();
     int w = 0, h = 0;
     bool unsure, failed, empty;
+    int noisy;
     uint32_t sums[2];
     const fb_data *frame = slide_frame(&slide, &art, &unsure, sums, &failed,
-                                       &empty);
+                                       &empty, &noisy);
     if (frame)
     {
         /* the largest that fits the slide, keeping the shape */
@@ -7949,17 +8105,23 @@ static int make_slide(int fd, int index_fd, uint32_t i, uint64_t key,
        so */
     if (empty)
         health_tally("cover slides with an empty frame");
+    noise_frames += noisy;
+    if (noisy && !noise_first)
+        noise_first = i + 1;
     if (!frame && failed)
         return MAKE_FAILED;
+    const int none = noisy ? MAKE_NOISE : MAKE_EMPTY;
+    if (noisy)
+        *made = unsure_hash(&slide, sums);
     if (!frame && blank)
-        return MAKE_EMPTY;
+        return none;
     /* with no frame, the slot blank: an old slide in it, of the same key,
        would show */
     if (write(fd, slide_slot, SLIDE_SLOT) != SLIDE_SLOT)
         return MAKE_FAILED;
     *size = MAX(*size, pos + (off_t)SLIDE_SLOT);
     if (!frame)
-        return MAKE_EMPTY;
+        return none;
     *made = unsure ? unsure_hash(&slide, sums) : MADE_SURE;
     head->magic = unsure ? SLIDE_UNSURE : SLIDE_MAGIC;
     head->width = w;
@@ -7995,6 +8157,8 @@ static int slides_tries(void)
     return tries;
 }
 
+static bool noise_pass_due(struct noise_pass *p);
+
 bool itunesdb_slides_todo(void)
 {
     struct art_header h = { 0 };
@@ -8024,6 +8188,10 @@ bool itunesdb_slides_todo(void)
         return true;
     if (h.magic != ART_MAGIC)
         return false;
+    /* the slides made before not checked for noise yet, once (NOISE_FILE) */
+    struct noise_pass pass;
+    if (h.nslides > 0 && noise_pass_due(&pass))
+        return true;
     /* slides of an older kind, by the mark of the first made of them, as one
        of another size isn't taken and Cover Flow then makes each of a cover;
        the making makes those slots again, or blanks them (none there) */
@@ -8097,6 +8265,110 @@ static void slides_left_short(uint32_t failures)
                 (unsigned long)failures);
 }
 
+/* NOISE_FILE's place, or one at the start; whether the check is still due */
+static bool noise_pass_due(struct noise_pass *p)
+{
+    const int fd = open(NOISE_FILE, O_RDONLY);
+    const bool had = fd >= 0 && read(fd, p, sizeof(*p)) == sizeof(*p)
+                     && p->magic == NOISE_MAGIC && p->version == NOISE_VERSION;
+    if (fd >= 0)
+        close(fd);
+    if (!had)
+    {
+        memset(p, 0, sizeof(*p));
+        p->magic = NOISE_MAGIC;
+        p->version = NOISE_VERSION;
+    }
+    return !p->done;
+}
+
+/* Whether slide i, recorded as made of key, was made of noise: its pixels
+   (cover_noise.h), read whole into slide_slot, or for an unsure one also
+   its first source's small frame, of which it is made first and which,
+   scaled up, its pixels don't tell: noise itself, or clearly the less a
+   picture of the two (small_worse()). A slot that doesn't read or holds
+   another slide isn't: the making's own checks are for those. */
+static bool slide_made_of_noise(int fd, int index_fd, uint32_t i, uint64_t key)
+{
+    const struct slide_header *head = (const struct slide_header *)slide_slot;
+    const off_t pos = (off_t)i * SLIDE_SLOT;
+    if (lseek(fd, pos, SEEK_SET) != pos
+        || read(fd, slide_slot, SLIDE_SLOT) != SLIDE_SLOT
+        || (head->magic != SLIDE_MAGIC && head->magic != SLIDE_UNSURE)
+        || head->key != key || !head->width || !head->height
+        || head->width > ITUNESDB_SLIDE_SIZE
+        || head->height > ITUNESDB_SLIDE_SIZE)
+        return false;
+    /* column after column: (x, y) at x * height + y */
+    if (cover_noise_score((const fb_data *)(slide_slot + sizeof(*head)),
+                          head->width, head->height, head->height, 1,
+                          COVER_NOISE_SLIDE) >= COVER_NOISE_SLIDE)
+        return true;
+    struct art_slide slide;
+    struct itunesdb_art art, large;
+    const struct art_frame *f = &slide.source[0].large;
+    const struct art_frame *g = &slide.source[0].small;
+    if (head->magic != SLIDE_UNSURE || !read_slide_sources(index_fd, i, &slide)
+        || !g->file || !art_place(g->format, g->file, g->offset, &art))
+        return false;
+    lock_art();
+    const fb_data *s = read_frame(&art, small_raw, sizeof(small_raw));
+    bool noise = s && cover_noise_frame(s, art.width, art.height, art.width);
+    const fb_data *l = s && !noise && f->file
+                       && art_place(f->format, f->file, f->offset, &large)
+                       ? get_frame(&large) : NULL;
+    if (l && !frame_is_noise(&large, l)
+        && !frames_agree(l, large.width, large.height, s, art.width,
+                         art.height))
+        noise = small_worse(l, &large, s, &art);
+    mutex_unlock(&art_lock);
+    return noise;
+}
+
+/* slide i made again as it was noise, for the lists' covers of its album */
+static void remade_note(uint32_t i)
+{
+    const uint32_t slide = i + 1;
+    const int fd = open(ITUNESDB_REMADE_FILE, O_WRONLY | O_CREAT | O_APPEND,
+                        0666);
+    if (fd < 0)
+        return;
+    write(fd, &slide, sizeof(slide));
+    close(fd);
+}
+
+/* The album of slide i, for health.log: of a song of it, by the database
+   in memory; "?" without. Through every song's path: once a making, and
+   only when one was noise. */
+static void slide_album(uint32_t i, char *buf, size_t size)
+{
+    static struct tagcache_search tcs;
+    static char path[MAX_PATH];
+    strmemccpy(buf, "?", size);
+    uint64_t hash = 0;
+    if (art_index.handle <= 0)
+        return;
+    const struct art_entry *e = core_get_data_pinned(art_index.handle);
+    for (uint32_t k = 0; k < art_index.count && !hash; k++)
+    {
+        if (e[k].slide == i + 1)
+            hash = e[k].hash;
+    }
+    core_put_data_pinned((void *)e);
+    if (!hash || !tagcache_search(&tcs, tag_filename))
+        return;
+    while (tagcache_get_next(&tcs, path, sizeof(path)))
+    {
+        if (itunesdb_path_hash(path) == hash)
+        {
+            if (!tagcache_retrieve(&tcs, tcs.idx_id, tag_album, buf, size))
+                strmemccpy(buf, "?", size);
+            break;
+        }
+    }
+    tagcache_search_finish(&tcs);
+}
+
 void itunesdb_make_slides(volatile int *done, volatile int *total,
                           bool (*stop)(void))
 {
@@ -8135,12 +8407,23 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
         close(open(SLIDES_TODO, O_WRONLY | O_CREAT | O_TRUNC, 0666));
     bool stopped = false, nospace = false;
     uint32_t failures = 0;
+    /* the check of the slides made before for noise, while it's due */
+    struct noise_pass pass;
+    const bool passing = noise_pass_due(&pass);
+    const long pass_began = current_tick;
+    uint32_t pass_looked = 0, pass_found = 0, pass_first = 0, at = 0;
+    /* the songs of an album found noise, or no longer so, have their covers
+       made of their own pictures, or no longer: by the covers' making, which
+       is then due */
+    bool noise_changed = false;
+    noise_frames = noise_first = 0;
     if (total)
         *total = count;
     cpu_boost(true);
     for (uint32_t i = 0; i < count; i++)
     {
         struct slide_header head;
+        at = i;
         if (done)
             *done = i;
         if (stop && stop())
@@ -8148,6 +8431,12 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
             complete = false;
             stopped = true;
             break;
+        }
+        /* how far the check went, as it goes: a cut goes on from there */
+        if (passing && i > pass.slide && (i & 127) == 0)
+        {
+            pass.slide = i;
+            whole_file_write(NOISE_FILE, &pass, sizeof(pass));
         }
         uint64_t key = slide_key(i);
         off_t pos = (off_t)i * SLIDE_SLOT;
@@ -8173,24 +8462,43 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
             continue;
         }
         /* made already, by the colours' record: no header read. An unsure
-           one is, while the frames it was made of are as they were. */
+           one is, while the frames it was made of are as they were; and one
+           of noise, which has no slide nor colour. */
         uint16_t record = colours_handle > 0 ? slides_made()[i] : 0;
+        const bool was_noise = record && slides_noise()[i];
         if (record >= MADE_UNSURE_MIN
-            && !(in_file && slide_colour(i) != COVER_COLOUR_UNKNOWN
+            && !((was_noise || (in_file
+                                && slide_colour(i) != COVER_COLOUR_UNKNOWN))
                  && unsure_same(index_fd, i, record)))
             record = 0;
+        if (was_noise && record)
+            continue;
+        /* one made before of noise, which the check finds once: made again */
+        bool of_noise = false;
+        if (passing && i >= pass.slide && record && in_file && !older)
+        {
+            pass_looked++;
+            of_noise = slide_made_of_noise(fd, index_fd, i, key);
+            if (of_noise)
+            {
+                pass_found++;
+                record = 0;
+                if (!pass_first)
+                    pass_first = i + 1;
+            }
+        }
         if (!check_all && in_file && record && !older
             && slide_colour(i) != COVER_COLOUR_UNKNOWN)
             continue;
         if (colours_handle > 0)
-            slides_made()[i] = 0;
+            slides_made()[i] = slides_noise()[i] = 0;
         const bool head_read = in_file
                                && lseek(fd, pos, SEEK_SET) == pos
                                && read(fd, &head, sizeof(head)) == sizeof(head);
         /* none in it, as of an album no frame of which had a pixel: no
            change if there is none again */
         const bool blank = head_read && head.magic == 0;
-        bool made = head_read
+        bool made = head_read && !of_noise
                     && (head.magic == SLIDE_MAGIC
                         || (head.magic == SLIDE_UNSURE
                             && record >= MADE_UNSURE_MIN))
@@ -8223,8 +8531,12 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
                            : (lseek(fd, pos, SEEK_SET) == pos
                               && read(fd, slide_slot, SLIDE_SLOT) == SLIDE_SLOT)
                            ? MAKE_DONE : MAKE_FAILED;
-        if (result == MAKE_DONE && blank)
+        if ((result == MAKE_DONE || result == MAKE_NOISE) && blank)
             slides_changing(&remaking);
+        if (of_noise && result != MAKE_FAILED)
+            remade_note(i);
+        if (was_noise && result != MAKE_FAILED)
+            noise_changed = true;
         if (result == MAKE_DONE)
         {
             note_slide_colour(i);
@@ -8232,6 +8544,19 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
                that finds its frames changed */
             if (colours_handle > 0)
                 slides_made()[i] = now;
+        }
+        else if (result == MAKE_NOISE)
+        {
+            /* none, tried again as Finder writes those frames anew; its
+               album's songs have their covers made of their own pictures */
+            if (colours_handle > 0)
+            {
+                ((uint32_t *)core_get_data(colours_handle))[i] =
+                    COVER_COLOUR_UNKNOWN;
+                slides_made()[i] = now;
+                slides_noise()[i] = 1;
+            }
+            noise_changed = true;
         }
         else if (result == MAKE_EMPTY)
         {
@@ -8284,6 +8609,39 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
     }
     else if (!stopped && !nospace)
         slides_left_short(failures);
+    char album[64];
+    if (noise_frames)
+    {
+        slide_album(noise_first - 1, album, sizeof(album));
+        health_note("covers: %lu frames looked like noise, the first %s",
+                    (unsigned long)noise_frames, album);
+    }
+    if (passing)
+    {
+        /* done, or as far as it went: a stop goes on at the next making */
+        if (!stopped && !nospace)
+        {
+            pass.slide = count;
+            pass.done = 1;
+        }
+        else
+            pass.slide = MAX(pass.slide, at);
+        whole_file_write(NOISE_FILE, &pass, sizeof(pass));
+        if (pass_first)
+            slide_album(pass_first - 1, album, sizeof(album));
+        health_note("covers: the check for noise of the slides made before "
+                    "%s, %lu looked at, %lu made again%s%s, %ld ms",
+                    pass.done ? "done" : "cut short, to go on at the next",
+                    (unsigned long)pass_looked, (unsigned long)pass_found,
+                    pass_first ? ", the first " : "", pass_first ? album : "",
+                    (long)((current_tick - pass_began) * 1000 / HZ));
+    }
+    /* The covers' making at this Updating Library, for those songs; and for
+       the albums of songs both Finder's and copied, whose cover of ours is
+       made of Finder's frame (itunesdb_cover_put()) and stamped with its
+       slide's colour, which a slide made again changes */
+    if (noise_changed || pass_found)
+        covers_said_cut();
 }
 
 /** The covers of the albums of songs copied outside Finder's folder **/
@@ -8459,15 +8817,32 @@ static bool cover_art(const struct cover_entry *e, struct itunesdb_art *art)
     return true;
 }
 
+/* whether Finder has a cover of the song, but of noise (itunesdb_find_art()) */
+static bool finder_noise(const char *path)
+{
+    struct art_entry entry;
+    return art_index.handle > 0
+           && find_in_index(&art_index, itunesdb_path_hash(path), &entry)
+           && entry.slide > 0 && slide_of_noise(entry.slide - 1);
+}
+
+static int song_cover(const struct mp3entry *id3, const char *path,
+                      struct itunesdb_art *art);
+
 bool itunesdb_find_album_art(const char *album, const char *artist,
                              const char *path, struct itunesdb_art *art)
 {
     struct cover_entry e;
     art->reason = ITUNESDB_COVER_SHOWN;
-    return covers_index.handle > 0
-           && find_in_index(&covers_index,
-                            itunesdb_album_key(album, artist, path), &e)
-           && cover_art(&e, art);
+    if (covers_index.handle > 0
+        && find_in_index(&covers_index,
+                         itunesdb_album_key(album, artist, path), &e)
+        && cover_art(&e, art))
+        return true;
+    /* An album all of Finder's songs, whose frames were noise: the cover
+       made of the song's own picture, which the album has none of. Cover
+       Flow asks this for the album's first song after Finder's. */
+    return path && finder_noise(path) && song_cover(NULL, path, art) > 0;
 }
 
 /* the picture in a slot, of the songs' */

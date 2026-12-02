@@ -299,6 +299,38 @@ void tagcache_compilation_albums_done(void)
 {
 }
 
+/* no database to search: itunesdb.c's slide_album() names none */
+bool tagcache_search(struct tagcache_search *tcs, int tag)
+{
+    (void)tag;
+    memset(tcs, 0, sizeof(*tcs));
+    return false;
+}
+
+bool tagcache_get_next(struct tagcache_search *tcs, char *buf, long size)
+{
+    (void)tcs;
+    (void)buf;
+    (void)size;
+    return false;
+}
+
+bool tagcache_retrieve(struct tagcache_search *tcs, int idxid, int tag,
+                       char *buf, long size)
+{
+    (void)tcs;
+    (void)idxid;
+    (void)tag;
+    (void)buf;
+    (void)size;
+    return false;
+}
+
+void tagcache_search_finish(struct tagcache_search *tcs)
+{
+    (void)tcs;
+}
+
 bool tagcache_for_each_track(void (*f)(int idx_id, const int32_t *tag_seek,
                                        void *data),
                              void *data)

@@ -320,7 +320,9 @@ enum itunesdb_cover_reason {
    shows it */
 #define ITUNESDB_LARGE_SIDE LCD_HEIGHT
 
-/* the cover Finder made for the file at path */
+/* the cover Finder made for the file at path: none, as if Finder had made
+   none, for a song of an album whose frames were all noise (cover_noise.h),
+   until Finder writes them again */
 bool itunesdb_find_art(const char *path, struct itunesdb_art *art);
 
 /* Finder's larger frame of that cover, if it wrote one (a format the iPod's
@@ -380,7 +382,9 @@ uint64_t itunesdb_album_key(const char *album, const char *artist,
    art->reason set for a picture that isn't shown. */
 bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
                              struct itunesdb_art *art);
-/* an album's of ours, by what itunesdb_album_key() takes */
+/* an album's of ours, by what itunesdb_album_key() takes; or, for a song of
+   Finder's at path whose album's frames were noise, the one made of the
+   song's own picture */
 bool itunesdb_find_album_art(const char *album, const char *artist,
                              const char *path, struct itunesdb_art *art);
 /* not made yet for the database as it is now */
@@ -595,8 +599,15 @@ void itunesdb_slides_done(void);
 
 /* true when an import left slides to make, or the index of covers is of
    an older version, whose import at boot will, or the slides' colours aren't
-   known yet */
+   known yet, or the slides made before haven't been checked for noise yet
+   (cover_noise.h) */
 bool itunesdb_slides_todo(void);
+
+/* The slides the making made again as they were noise, as their numbers
+   (struct itunesdb_art's slide), one uint32_t each: the lists' covers of
+   those albums are made again from them, not kept (list_covers.c), and
+   the file removed once they are. */
+#define ITUNESDB_REMADE_FILE ROCKBOX_DIR "/covers_remade.dat"
 
 /* makes them, and notes the colour of each, counting done of total, until
    stop() says to stop: the next call goes on from there. On the tagcache

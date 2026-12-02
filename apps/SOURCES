@@ -228,6 +228,7 @@ tagcache.c
 sortkey.c
 itunesdb.c
 covers_table.c
+cover_noise.c
 synced_covers.c
 smart_playlists.c
 library_playlists.c

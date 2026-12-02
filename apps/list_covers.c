@@ -1424,6 +1424,30 @@ static void make_none(void)
     list_covers_load();
 }
 
+/* whether a slide is among those made again as noise (ITUNESDB_REMADE_FILE),
+   n of them sorted */
+static bool remade_has(const uint32_t *remade, int n, int slide)
+{
+    int lo = 0, hi = n - 1;
+    while (lo <= hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (remade[mid] == (uint32_t)slide)
+            return true;
+        if (remade[mid] < (uint32_t)slide)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return false;
+}
+
+static int cmp_u32(const void *a, const void *b)
+{
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
+}
+
 /* the covers list_covers_make() has gone through of the albums with one, as
    it writes them: the update screen's count; 0 of 0 otherwise */
 static int making_done, making_slots;
@@ -1481,17 +1505,26 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
             || old_h.side != SIDE || old_h.count >= NO_SLOT))
         old_h.count = 0;
     const int old_count = old_fd >= 0 ? (int)old_h.count : 0;
+    /* the slides made again as they were noise, whose albums' covers are
+       made again of them, not kept */
+    const int remade_fd = open(ITUNESDB_REMADE_FILE, O_RDONLY);
+    const int remade_count = remade_fd >= 0
+        ? (int)MIN(ffilesize(remade_fd) / (off_t)sizeof(uint32_t), 65536) : 0;
     /* the parts of the buffer: the albums' entries, the slots' albums, the
-       old entries and their order by key, a slide, a stretch of covers */
+       old entries and their order by key, the slides made again, a slide, a
+       stretch of covers */
     const size_t slide_room = ITUNESDB_SLIDE_ROOM
         + ITUNESDB_SLIDE_SIZE * ITUNESDB_SLIDE_SIZE * sizeof(fb_data);
     const size_t need = count * (sizeof(struct file_entry) + sizeof(uint16_t))
         + old_count * (sizeof(struct file_entry) + sizeof(uint16_t))
+        + remade_count * sizeof(uint32_t) + 4
         + slide_room + STRETCH * SLOT_SIZE + READ_ALIGN + 16;
     if (!buf || room < need)
     {
         if (old_fd >= 0)
             close(old_fd);
+        if (remade_fd >= 0)
+            close(remade_fd);
         make_none();
         return;
     }
@@ -1499,8 +1532,16 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     struct file_entry *old = entries + count;
     uint16_t *order = (uint16_t *)(old + old_count);
     uint16_t *by_key = order + count;
+    uint32_t *remade = (uint32_t *)ALIGN_UP((uintptr_t)(by_key + old_count), 4);
+    /* one that doesn't read: none kept at all, as any may be of those */
+    const bool remade_read = remade_fd < 0
+        || read(remade_fd, remade, remade_count * sizeof(uint32_t))
+           == (ssize_t)(remade_count * sizeof(uint32_t));
+    if (remade_fd >= 0)
+        close(remade_fd);
+    qsort(remade, remade_count, sizeof(*remade), cmp_u32);
     /* the slide aligned by itunesdb_load_slide() within its room */
-    unsigned char *slide = (unsigned char *)(by_key + old_count);
+    unsigned char *slide = (unsigned char *)(remade + remade_count);
     unsigned char *out = read_aligned(slide + slide_room);
     /* old covers in consecutive slots read at once, if there's room */
     const size_t run_room = STRETCH * SLOT_SIZE + READ_ALIGN;
@@ -1510,7 +1551,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     bool ok = old_count == 0
               || read(old_fd, old, old_count * sizeof(*old))
                  == (ssize_t)(old_count * sizeof(*old));
-    const int usable_old = ok ? old_count : 0;
+    const int usable_old = ok && remade_read ? old_count : 0;
     old_entries = old;
     for (int i = 0; i < usable_old; i++)
         by_key[i] = i;
@@ -1560,7 +1601,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     /* the same albums with the same covers in the same places: only the
        database it's of, which is in the header alone */
     bool same = !stopped && usable_old == count && old_h.table == h.table
-                && old_h.slots == (uint32_t)slots;
+                && old_h.slots == (uint32_t)slots && !remade_count;
     for (int no = 0; no < count && same; no++)
         same = old[no].key == entries[no].key && old[no].source == entries[no].source
                && old[no].slot == entries[no].slot
@@ -1590,11 +1631,16 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     {
         const int no = order[s];
         fb_data *cover = (fb_data *)(out + (s % STRETCH) * SLOT_SIZE);
-        const int was = old_cover(by_key, usable_old, entries[no].key,
-                                  entries[no].source);
+        struct itunesdb_art art;
+        /* of a slide made again as noise: made again of it */
+        const bool fresh = remade_count > 0
+            && album_header_find_art(album_years_first_track(no), &art) > 0
+            && remade_has(remade, remade_count, art.slide);
+        const int was = fresh ? -1
+                              : old_cover(by_key, usable_old, entries[no].key,
+                                          entries[no].source);
         const off_t old_pos = data_start(old_count) + (off_t)(was >= 0 ? old[was].slot : 0)
                               * SLOT_SIZE;
-        struct itunesdb_art art;
         bool kept = false;
         if (was >= 0 && run)
         {
@@ -1666,6 +1712,8 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     else if (!same || stopped)
         return;
     remove(COVERS_TODO);
+    /* made of them now */
+    remove(ITUNESDB_REMADE_FILE);
     /* those kept were of the file before */
     list_covers_load();
 }
