@@ -37,6 +37,10 @@ static bool plain;
 /* the clock: a USB Drive connection as an iPod, its host heard, no
    configuration yet */
 static bool running;
+/* this connection is USB Drive's on the iPod's IDs, and its host chose
+   configuration 2: the plain drive due until taken */
+static bool usb_drive_now;
+static bool car_chose;
 
 /* this connection's: what its host asked, from its first request */
 static struct
@@ -75,6 +79,11 @@ bool usb_fallback_plain(void)
     return plain;
 }
 
+bool usb_fallback_iap_offered(bool usb_drive)
+{
+    return !(usb_drive && plain);
+}
+
 void usb_fallback_host(bool usb_drive)
 {
     forget_connection();
@@ -91,6 +100,8 @@ void usb_fallback_host(bool usb_drive)
         acclog_note("usb plain drive: given up, Car no longer USB Drive");
     }
     running = usb_drive && !plain;
+    usb_drive_now = running;
+    car_chose = false;
     /* what the plain drive's host asks is the log's, as a car's */
     if (plain)
         usb_acclog_keep();
@@ -132,6 +143,9 @@ void usb_fallback_bus_reset(void)
 void usb_fallback_configured(int config)
 {
     running = false;
+    /* a car that plays iPods: no computer chooses iAP's configuration */
+    if (usb_drive_now && !plain && config == USB_FALLBACK_IAP_CONFIG)
+        car_chose = true;
     if (!c.configured)
     {
         c.configured = true;
@@ -166,6 +180,10 @@ void usb_fallback_capacity(unsigned long block_size)
 
 int usb_fallback_wait(void)
 {
+    /* the reconnect tried again as the disk is let go, should it have been
+       refused for it */
+    if (car_chose)
+        return HZ / 10;
     if (!running)
         return TIMEOUT_BLOCK;
     const long left = c.first + USB_FALLBACK_AFTER - current_tick;
@@ -174,6 +192,8 @@ int usb_fallback_wait(void)
 
 bool usb_fallback_due(void)
 {
+    if (car_chose)
+        return true;
     if (!running || TIME_BEFORE(current_tick, c.first + USB_FALLBACK_AFTER))
         return false;
     running = false;
@@ -183,20 +203,35 @@ bool usb_fallback_due(void)
 void usb_fallback_take(void)
 {
     char after[16], last[16];
-    time_text(after, sizeof(after), current_tick - c.first);
-    time_text(last, sizeof(last), c.last);
     /* this connection's own notes and repeats too (usb_acclog.c) */
     usb_acclog_keep();
-    acclog_note("usb fallback: no configuration %s s after the first"
-                " request, the last at %s", after, last);
-    acclog_note("usb fallback: asked device %u, config %u, strings %u,"
-                " other %u, address %u, resets %u", c.device, c.config,
-                c.string, c.requests - c.device - c.config - c.string,
-                c.address, resets);
-    acclog_note("usb fallback: now the plain drive %04x:%04x",
-                USB_PLAIN_VENDOR_ID, USB_PLAIN_PRODUCT_ID);
+    if (car_chose)
+    {
+        time_text(after, sizeof(after), c.configured_at - c.first);
+        acclog_note("usb drive: configuration %d chosen, a car with iPod"
+                    " support: now the plain drive %04x:%04x",
+                    USB_FALLBACK_IAP_CONFIG, USB_PLAIN_VENDOR_ID,
+                    USB_PLAIN_PRODUCT_ID);
+        acclog_note("usb drive: chosen %s s after the first request,"
+                    " resets %u", after, resets);
+    }
+    else
+    {
+        time_text(after, sizeof(after), current_tick - c.first);
+        time_text(last, sizeof(last), c.last);
+        acclog_note("usb fallback: no configuration %s s after the first"
+                    " request, the last at %s", after, last);
+        acclog_note("usb fallback: asked device %u, config %u, strings %u,"
+                    " other %u, address %u, resets %u", c.device, c.config,
+                    c.string, c.requests - c.device - c.config - c.string,
+                    c.address, resets);
+        acclog_note("usb fallback: now the plain drive %04x:%04x",
+                    USB_PLAIN_VENDOR_ID, USB_PLAIN_PRODUCT_ID);
+    }
     plain = true;
     running = false;
+    usb_drive_now = false;
+    car_chose = false;
     forget_connection();
 }
 
@@ -252,6 +287,8 @@ static void note_plain_end(int how)
 void usb_fallback_ended(int how)
 {
     running = false;
+    usb_drive_now = false;
+    car_chose = false;
     if (plain)
     {
         note_plain_end(how);

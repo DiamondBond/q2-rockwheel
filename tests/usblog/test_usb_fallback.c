@@ -21,12 +21,14 @@
  * simfs.c. The USB stack's side is played here as usb.c and usb_core.c
  * call them: a host's first request, its requests and resets, a
  * configuration, the USB thread's wait and its check after each event, the
- * soft reconnects and the cable. A host that configures the iPod in time
- * never sees the plain drive, and leaves no file; one that doesn't is shown
- * it USB_FALLBACK_AFTER after its first request, bus resets and repeated
- * reads or not, until the cable or Car, never with iAP offered; and the log
- * tells what happened. usb.c's guards (a refused reconnect) are played as
- * the calls they leave out. */
+ * soft reconnects and the cable. USB Drive offers Standard's two
+ * configurations, the plain drive the disk's alone. A host that takes
+ * configuration 1 in time never sees the plain drive, and leaves no file;
+ * one that takes 2, iAP's, is shown it at once, and one that takes none
+ * USB_FALLBACK_AFTER after its first request, bus resets and repeated
+ * reads or not, until the cable or Car, never in Standard or iPhone Mode;
+ * and the log tells what happened. usb.c's guards (a refused reconnect)
+ * are played as the calls they leave out. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -301,7 +303,8 @@ static void charger(void)
     CHECK(!log_exists());
 }
 
-/* Standard and iPhone Mode never fall back, configured or not */
+/* Standard and iPhone Mode never fall back, configured or not: a car on
+ * iAP's configuration plays the iPod there, marking the log as ever */
 static void standard(void)
 {
     fallbacks = 0;
@@ -313,6 +316,113 @@ static void standard(void)
     unplug();
     flushed();
     CHECK(!log_exists());
+
+    read_descriptors(false);
+    configure(false, 2);
+    CHECK_EQ(usb_fallback_wait(), TIMEOUT_BLOCK);
+    idle(60 * HZ);
+    CHECK_EQ(fallbacks, 0);
+    CHECK(!usb_fallback_plain());
+    unplug();
+    const char *t = flushed();
+    CHECK_EQ(count_of(t, "usb configuration 2 at high speed\n"), 1);
+    CHECK_EQ(count_of(t, "usb drive:"), 0);
+    CHECK_EQ(count_of(t, "plain drive"), 0);
+}
+
+/* What a host is told: two configurations in every Car value, Finder
+ * checking them, but on the plain drive, the disk's alone; Car left USB
+ * Drive, iAP's again before the plain drive's IDs are given up */
+static void offer(void)
+{
+    fallbacks = 0;
+    CHECK(usb_fallback_iap_offered(false));
+    CHECK(usb_fallback_iap_offered(true));
+    read_descriptors(true);
+    configure(true, 1);
+    CHECK(usb_fallback_iap_offered(true));
+    unplug();
+    read_descriptors(true);
+    idle(USB_FALLBACK_AFTER);
+    CHECK_EQ(fallbacks, 1);
+    CHECK(usb_fallback_plain());
+    CHECK(!usb_fallback_iap_offered(true));
+    CHECK(usb_fallback_iap_offered(false));
+    unplug();
+    CHECK(usb_fallback_iap_offered(true));
+    flushed();
+}
+
+/* A car that plays iPods, in USB Drive: it reads the descriptors and
+ * chooses configuration 2, and is shown the plain drive at once, noted;
+ * the plain drive's own session as after the clock's, once; the cable out
+ * brings the iPod's IDs back, and a computer then configures 1 as ever */
+static void car_config2(void)
+{
+    fallbacks = 0;
+    const long first = current_tick;
+    read_descriptors(true);
+    const long chosen = current_tick;
+    configure(true, 2);
+    CHECK_EQ(fallbacks, 1);
+    CHECK(fell_at - chosen <= 1);
+    CHECK(usb_fallback_plain());
+    CHECK_EQ(usb_fallback_wait(), TIMEOUT_BLOCK);
+
+    read_descriptors(true);
+    configure(true, 1);
+    disk_read(4);
+    /* never again in this plain drive, whatever it chooses */
+    configure(true, 2);
+    idle(60 * HZ);
+    CHECK_EQ(fallbacks, 1);
+    CHECK(usb_fallback_plain());
+    unplug();
+    CHECK(!usb_fallback_plain());
+
+    read_descriptors(true);
+    configure(true, 1);
+    idle(60 * HZ);
+    CHECK_EQ(fallbacks, 1);
+    CHECK(!usb_fallback_plain());
+    unplug();
+
+    const char *t = flushed();
+    char line[160];
+    CHECK_EQ(count_of(t, "usb drive: configuration 2 chosen, a car with iPod"
+                      " support: now the plain drive 0781:5567\n"), 1);
+    snprintf(line, sizeof(line), "usb drive: chosen %s s after the first"
+             " request, resets 1\n", at(chosen - first));
+    CHECK_EQ(count_of(t, line), 1);
+    CHECK_EQ(count_of(t, "usb fallback:"), 0);
+    CHECK_EQ(count_of(t, "usb plain drive: unplugged; configuration "), 1);
+}
+
+/* Configuration 2 chosen, the reconnect refused for now (usb.c: the disk
+ * not let go yet): owed until taken, the thread woken for it; and Car
+ * changed on the plain drive it gives brings the iPod's IDs back */
+static void car_config2_refused(void)
+{
+    fallbacks = 0;
+    read_descriptors(true);
+    usb_fallback_configured(2);
+    CHECK(usb_fallback_due());
+    CHECK_EQ(usb_fallback_wait(), HZ / 10);
+    CHECK(usb_fallback_due());
+    CHECK_EQ(fallbacks, 0);
+    idle(HZ / 10);
+    CHECK_EQ(fallbacks, 1);
+    CHECK(!usb_fallback_due());
+    CHECK(usb_fallback_plain());
+    read_descriptors(true);
+    reconnect(USB_FALLBACK_CAR);
+    CHECK(!usb_fallback_plain());
+    read_descriptors(false);
+    configure(false, 2);
+    idle(60 * HZ);
+    CHECK_EQ(fallbacks, 1);
+    unplug();
+    flushed();
 }
 
 /* The Sony: it reads the descriptors, asks for a BOS (refused) and goes
@@ -694,6 +804,9 @@ int main(int argc, char **argv)
         {"computer", computer},
         {"charger", charger},
         {"standard", standard},
+        {"the offer", offer},
+        {"a car on configuration 2", car_config2},
+        {"configuration 2's reconnect refused", car_config2_refused},
         {"stereo", stereo},
         {"keeps asking", keeps_asking},
         {"at the deadline", at_the_deadline},

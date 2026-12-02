@@ -24,17 +24,19 @@
 #include <stdint.h>
 
 /* Settings > Car, after USB (global_settings.car_mode): what a car, a
- * dock or a speaker finds on the iPod's USB port. Whatever it is,
- * configuration 1, the disk Finder syncs through, is as before, and so is
- * charge-only's HID; iAP is offered in charge-only too, but in USB Drive.
+ * dock or a speaker finds on the iPod's USB port, and only that: a
+ * computer, which takes configuration 1, the disk Finder syncs through,
+ * sees the same iPod whatever Car is. iAP's configuration 2 is offered in
+ * every value, in charge-only too, Finder's check of the iPod's
+ * configurations going by it.
  * - Standard (iAP), the default: configuration 2 is iAP1's, as before;
  * - iPhone Mode (iAP 2): iAP1's configuration 2, also answering a car
  *   that takes only an iPhone in an iPhone's place, as below; experimental;
- * - USB Drive: no configuration 2: a device descriptor of one
- *   configuration, so a car reads the iPod as a USB drive; one that turns
- *   down an iPod's IDs, choosing no configuration, is shown a plain
- *   drive's a few seconds later, until the cable is pulled or Car is
- *   changed (usb_fallback.h).
+ * - USB Drive: the same descriptors, but nothing of iAP answers. A host
+ *   that chooses configuration 2 is a car that plays iPods, and one that
+ *   turns down an iPod's IDs, choosing no configuration, a car that reads
+ *   drives: either is shown the plain drive, at once or a few seconds
+ *   later, until the cable is pulled or Car is changed (usb_fallback.h).
  * iAP2's code is firmware/usbstack/iap2/.
  *
  * Without iPhone Mode, every iAP2 hook below is false or does nothing. With
@@ -80,8 +82,15 @@ struct usb_string_descriptor;
  * anew (usb_car_changed()). */
 void car_mode_apply(int mode);
 void car_mode_setting(int mode);
-/* configuration 2, iAP, offered: not in USB Drive (usb.c) */
+/* configuration 2, iAP's, offered (usb.c): in every Car value, but on the
+ * plain drive, which has the disk's alone */
 bool usb_iap_offered(void);
+/* Car is USB Drive: a connection's host is shown the plain drive if it
+ * chooses configuration 2 or none in time (usb.c, usb_fallback.h) */
+bool usb_car_usb_drive(void);
+/* iAP answers a host that chooses configuration 2: not in USB Drive
+ * (usb_iap.c's init_connection()) */
+bool usb_iap_answers(void);
 
 /* The setting at boot and as a .cfg is loaded (settings_apply()): on, the
  * block of a fixed size taken, the audio buffer giving way, and the
@@ -149,6 +158,8 @@ void usb_iap2_sink_rate(unsigned long rate);
 void iap2_run_jobs(void);
 #else
 static inline bool usb_iap2_enabled(void) { return false; }
+static inline bool usb_car_usb_drive(void) { return false; }
+static inline bool usb_iap_answers(void) { return true; }
 static inline void car_mode_apply(int mode) { (void)mode; }
 static inline void car_mode_setting(int mode) { (void)mode; }
 static inline void iap2_apply(bool on) { (void)on; }

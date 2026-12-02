@@ -43,6 +43,7 @@
 #include "../usb_iap.h"
 #include "../iap/platform.h"
 #include "usb_iap2.h"
+#include "usb_fallback.h"
 #include "iap2.h"
 
 /* Sent by a car looking for an iPhone before it selects the iAP
@@ -68,27 +69,39 @@ void car_mode_apply(int mode)
     iap2_apply(car_mode == CAR_MODE_IAP2);
 }
 
-/* What a host enumerates changes with the iAP configuration offered, or
- * with iPhone Mode's answers had or not (its memory refused, it is
- * Standard's offer): a host the iPod has is shown it at once (usb.c), else
- * it applies at the next connection */
+/* What a host gets changes into or out of USB Drive, where iAP doesn't
+ * answer and the plain drive goes, or with iPhone Mode's answers had or
+ * not (its memory refused, it is Standard's offer): a host the iPod has is
+ * shown it at once (usb.c), as a car on configuration 2 that is to have the
+ * plain drive, else it applies at the next connection */
 void car_mode_setting(int mode)
 {
-    const bool offered = usb_iap_offered();
+    const bool usb_drive = usb_car_usb_drive();
     const bool iphone = usb_iap2_enabled();
     car_mode = (unsigned)mode < CAR_MODES ? mode : CAR_MODE_IAP;
     iap2_setting(car_mode == CAR_MODE_IAP2);
 #ifdef HAVE_USB_ASK
-    if (usb_iap_offered() != offered || usb_iap2_enabled() != iphone)
+    if (usb_car_usb_drive() != usb_drive || usb_iap2_enabled() != iphone)
         usb_car_changed();
 #endif
 }
 
-/* As USB connects (usb.c): configuration 2 is iAP's but in USB Drive, in
- * charge-only too, for a car to charge from and play */
+bool usb_car_usb_drive(void)
+{
+    return car_mode == CAR_MODE_USB_DRIVE;
+}
+
+/* As USB connects (usb.c): configuration 2, iAP's, for a car to charge
+ * from and play, in charge-only too; in USB Drive as well, as Finder
+ * checks the iPod's configurations, though iAP doesn't answer there */
 bool usb_iap_offered(void)
 {
-    return car_mode != CAR_MODE_USB_DRIVE;
+    return usb_fallback_iap_offered(usb_car_usb_drive());
+}
+
+bool usb_iap_answers(void)
+{
+    return !usb_car_usb_drive();
 }
 
 /* ---- the USB stack ------------------------------------------------------ */

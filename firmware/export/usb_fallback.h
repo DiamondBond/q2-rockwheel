@@ -23,17 +23,21 @@
 #include <stdint.h>
 #include "usb.h"
 
-/* Car's USB Drive (usb_iap2.h) for a host that turns an iPod down: the iPod
- * connects as an iPod, as in every mode, and a computer or a car that plays
- * iPods chooses a configuration at once. A host that has made its first
- * request and chosen no configuration USB_FALLBACK_AFTER later, as car
- * stereos that refuse Apple's IDs do, sees the iPod leave the bus and come
- * back half a second later as a plain USB drive (usb.c usb_reconnect()):
+/* Car's USB Drive (usb_iap2.h), for a car: the iPod connects as an iPod,
+ * with Standard's two configurations, and a computer chooses the disk's,
+ * configuration 1, at once, and sees an ordinary iPod. A host that chooses
+ * configuration 2, iAP's, is a car that plays iPods, which no computer
+ * chooses; one that has made its first request and chosen no
+ * configuration USB_FALLBACK_AFTER later, as car stereos that refuse
+ * Apple's IDs do, a car that reads drives. Either sees the iPod leave the
+ * bus and come back half a second later as a plain USB drive (usb.c
+ * usb_reconnect()), at once for configuration 2, whose iAP never answers
+ * meanwhile (usb_iap_answers()):
  * - the IDs below, "RockWheel" and "USB Drive" for its names (usb_core.c);
  * - "Rockbox" and "RockWheel Drive" in SCSI INQUIRY, and no description in
  *   its vital product data (usb_storage.c);
- * - the serial number, the configuration, its endpoints and the disk as
- *   before.
+ * - the serial number, the disk's configuration, its endpoints and the
+ *   disk as before; no configuration 2 (usb_fallback_iap_offered()).
  * It stays so, through bus resets and the disk's soft reconnects (the
  * hand-back after an eject, Ask Every Time's Sync), until the cable is
  * pulled or Car is changed. Car's own reconnect gives the iPod its IDs
@@ -44,7 +48,8 @@
  * nothing.
  *
  * The fallback and each connection of the plain drive mark the accessory
- * log (acclog.h), with notes of what the host asked before it went quiet;
+ * log (acclog.h), with notes of what the host asked before it went quiet
+ * or that it chose configuration 2;
  * then of the plain drive's configuration, the disk's handover, its SCSI
  * commands and how the connection ended. A host that configures the iPod
  * in time leaves nothing. All on the USB thread but
@@ -82,11 +87,15 @@ struct usb_ctrlrequest;
 #ifdef HAVE_USB_FALLBACK
 /* the plain drive's IDs are the host's to read: from the USB thread */
 bool usb_fallback_plain(void);
+/* configuration 2, iAP's, offered (usb_iap_offered()): but on the plain
+ * drive, Car being USB Drive (usb_drive), which has the disk's alone */
+bool usb_fallback_iap_offered(bool usb_drive);
 
 /* A host's first request of a connection (usb.c, as the drivers are set
- * for it): with Car's USB Drive, usb_drive, the clock starts, but for the
- * plain drive, whose connection marks the log; without it, iAP offered,
- * the plain drive's IDs are given up first */
+ * for it): with Car's USB Drive, usb_drive, the clock starts and
+ * configuration 2 is watched for, but for the plain drive, whose
+ * connection marks the log; with Car another value, the plain drive's IDs
+ * are given up first, iAP offered again (usb_fallback_iap_offered()) */
 void usb_fallback_host(bool usb_drive);
 /* its requests, as usb_core.c handles them, and SET_ADDRESS, which the
  * controller answers: counted, for the notes */
@@ -94,7 +103,10 @@ void usb_fallback_request(const struct usb_ctrlrequest *req);
 void usb_fallback_addressed(void);
 /* a bus reset, counted: from the interrupt handler */
 void usb_fallback_bus_reset(void);
-/* a configuration not 0 set: the clock stops for good in this connection */
+/* A configuration not 0 set: the clock stops for good in this connection.
+ * Configuration 2, iAP's (usb_iap.c's), chosen in USB Drive on the iPod's
+ * IDs: the plain drive due at once (usb_fallback_due()) */
+#define USB_FALLBACK_IAP_CONFIG 2
 void usb_fallback_configured(int config);
 /* the disk handed over to the host (usb.c) */
 void usb_fallback_disk(void);
@@ -104,10 +116,13 @@ void usb_fallback_scsi(int opcode, bool good);
 void usb_fallback_capacity(unsigned long block_size);
 
 /* The USB thread's wait for its next event: TIMEOUT_BLOCK without a
- * clock, else the ticks left to the fallback */
+ * clock, else the ticks left to the fallback; a little while, for
+ * configuration 2's, until it is taken */
 int usb_fallback_wait(void);
-/* The clock has run out: true once, after which the thread takes the
- * fallback (usb_fallback_take()) by a soft reconnect */
+/* The clock has run out (true once), or configuration 2 was chosen (true
+ * until it is taken, as usb.c's reconnect waits for a disk handed over to
+ * be let go): the thread takes the fallback (usb_fallback_take()) by a
+ * soft reconnect */
 bool usb_fallback_due(void);
 /* The fallback, the cable still in and the stack on: noted, the log
  * marked, and the plain drive's IDs for the connections that follow */
@@ -117,6 +132,12 @@ void usb_fallback_take(void);
 void usb_fallback_ended(int how);
 #else
 static inline bool usb_fallback_plain(void) { return false; }
+/* no plain drive to give a car: USB Drive offers the disk's configuration
+ * alone, as before the fallback */
+static inline bool usb_fallback_iap_offered(bool usb_drive)
+{
+    return !usb_drive;
+}
 static inline void usb_fallback_host(bool usb_drive) { (void)usb_drive; }
 static inline void usb_fallback_request(const struct usb_ctrlrequest *req)
 {

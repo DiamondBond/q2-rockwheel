@@ -243,8 +243,9 @@ static inline void usb_configure_drivers(int for_state)
         usb_core_enable_driver(USB_DRIVER_AUDIO, (usb_audio == 1) || (usb_audio == 2)); // while "always" or "only in charge-only mode"
 #endif /* USB_ENABLE_AUDIO */
 #ifdef USB_ENABLE_IAP
-        /* a car charging the iPod still plays it, but with Car's USB
-           Drive, which offers no iAP */
+        /* a car charging the iPod still plays it; with Car's USB Drive,
+           iAP's configuration is offered but doesn't answer, and the plain
+           drive has none (usb_iap_offered()) */
         usb_core_enable_driver(USB_DRIVER_IAP, usb_iap_offered());
 #endif
 
@@ -437,9 +438,10 @@ static void usb_set_host_present(bool present)
 
 #ifdef HAVE_USB_FALLBACK
     /* A host's first request (ARC detects by request), the drivers set for
-       it: with Car's USB Drive, no iAP offered, the clock for a host that
-       takes no configuration (usb_fallback.h) */
-    usb_fallback_host(!usb_core_driver_enabled(USB_DRIVER_IAP));
+       it: with Car's USB Drive, the clock for a host that takes no
+       configuration, and the watch for one that takes iAP's
+       (usb_fallback.h). By Car itself: iAP is offered there too */
+    usb_fallback_host(usb_car_usb_drive());
 #endif
 }
 
@@ -500,9 +502,9 @@ enum
     RECONNECT_HAND_BACK,  /* the disk given back after an eject */
     RECONNECT_OFFER_DISK, /* Ask Every Time answered Sync */
     RECONNECT_CAR,        /* Car's offer changed (usb_car_changed()) */
-    RECONNECT_FALLBACK,   /* USB Drive's host took no configuration: the
-                             plain drive (usb_fallback.h), by the USB
-                             thread itself */
+    RECONNECT_FALLBACK,   /* USB Drive's host took no configuration, or
+                             iAP's: the plain drive (usb_fallback.h), by
+                             the USB thread itself */
 };
 
 void usb_offer_disk(void)
@@ -535,12 +537,12 @@ void usb_car_changed(void)
    neither asked again nor shown that screen again. A car's session ends as
    at an unplug (usb_iap.c's disconnect: the music paused as an iPod taken
    off its dock, the sink given back), and the next is as at a plug-in.
-   Or USB Drive's host has chosen no configuration in time: the same way,
-   the mode kept as for Car's, the iPod back with the plain drive's IDs
-   (usb_fallback.h), which the disk's two reconnects keep, unless Car has
-   left USB Drive meanwhile, and Car's gives up. Not with the disk handed
-   over or about to be, nor without a host; but Car's change reaches a
-   plain drive whose host is quiet. */
+   Or USB Drive's host has chosen no configuration in time, or iAP's: the
+   same way, the mode kept as for Car's, the iPod back with the plain
+   drive's IDs (usb_fallback.h), which the disk's two reconnects keep,
+   unless Car has left USB Drive meanwhile, and Car's gives up. Not with
+   the disk handed over or about to be, nor without a host; but Car's
+   change reaches a plain drive whose host is quiet. */
 static void usb_reconnect(int why)
 {
     /* the cable out meanwhile, or the state not what was asked for by now */
@@ -808,7 +810,8 @@ static void NORETURN_ATTR usb_thread(void)
 #ifdef HAVE_USB_FALLBACK
         /* After each event, so that a host that keeps asking can't hold the
            clock off, and one whose configuration came in time, queued, has
-           stopped it. Once a connection: then the plain drive's IDs. */
+           stopped it; and right after a car's SET_CONFIGURATION 2. Once a
+           connection: then the plain drive's IDs. */
         if(usb_fallback_due())
             usb_reconnect(RECONNECT_FALLBACK);
 #endif

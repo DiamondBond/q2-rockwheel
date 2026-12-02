@@ -88,10 +88,11 @@
 
 #ifdef USB_ENABLE_IAP
 #define NUM_CONFIGS 2
-/* Configuration 2, iAP's, offered only with its driver: not with Car's USB
-   Drive, where a host is told of configuration 1 alone (usb.c). With the
-   driver, as always before, both. Never a configuration of no interface,
-   which Windows can't take (PodBox d8baebfba4) */
+/* Configuration 2, iAP's, offered only with its driver: in every Car
+   value, but not on USB Drive's plain drive, which a host is told has
+   configuration 1 alone (usb.c, usb_iap_offered()). With the driver, as
+   always before, both. Never a configuration of no interface, which
+   Windows can't take (PodBox d8baebfba4) */
 #define num_configs() (usb_cdrv_iap.enabled ? NUM_CONFIGS : 1)
 #else
 #define NUM_CONFIGS 1
@@ -1048,8 +1049,9 @@ static int usb_core_do_set_config(uint8_t new_config)
         usb_acclog_config(new_config, new_config == usb_cdrv_iap.config,
                           usb_drv_port_speed());
 #endif
-    /* a host that chose one: never USB Drive's fallback in this
-       connection, bus resets after it or not */
+    /* a host that chose one: never USB Drive's fallback for want of one
+       in this connection, bus resets after it or not; but iAP's chosen in
+       USB Drive, a car's, has the plain drive at once (usb_fallback.h) */
     if(new_config != 0)
         usb_fallback_configured(new_config);
 
