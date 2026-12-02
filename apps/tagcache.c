@@ -692,23 +692,69 @@ static void check_failed(void)
     check_failures++;
 }
 
-#if !defined(__PCTOOL__) && !defined(PLUGIN) \
+#if defined(TAGCACHE_FINGERPRINT) \
     && ((CONFIG_PLATFORM & PLATFORM_NATIVE) || defined(SIMULATOR))
 /* the file layer tells a song's reads failed from its tags not making
    sense (file_watch_reads()) */
 #define TAGCACHE_READ_WATCH
-/* Songs whose every byte asked for was read, and whose tags still couldn't
-   be made out: the same at the next check, while the file is as it is,
-   which the fingerprint holds by its name, size and FAT time. They don't
-   keep the check from being skipped; noted, the first by its path, for a
-   user to find. Counted from each check's start, as check_failures. */
+/* Songs whose reads all succeeded, one cut short only by the file's end
+   aside, and whose tags still couldn't be made out: the same at the next
+   check, while the file is as it is. The fingerprint holds each by its
+   name, size and FAT time, and by a hash of its whole content made then,
+   which the decision to skip the check reads again (fp_unreadable_same()):
+   a good copy put in its place with the same name, size and time is seen.
+   As many as UNREADABLE_MAX don't keep the check from being skipped; more
+   do. Noted, the first by its path, for a user to find. Counted from each
+   check's start, as check_failures. */
+#define UNREADABLE_MAX 8
+struct fp_unreadable
+{
+    uint64_t content;          /* content_hash() */
+    char path[MAX_PATH];
+};
 static unsigned int check_unreadable;
-static char unreadable_first[MAX_PATH];
+static struct fp_unreadable unreadable[UNREADABLE_MAX];
+
+/* the reads of a song's content, a buffer each for the database's thread
+   (the check) and the UI's (the decision to skip it) */
+#define CONTENT_BUF 1024
+static unsigned char check_content_buf[CONTENT_BUF];
+
+/* A file's whole content from its start, a 64-bit FNV-1a sum of its 32-bit
+   words in CONTENT_BUF reads, then of its length: false if a read failed */
+static bool content_hash(int fd, uint64_t *hash, unsigned char *buf)
+{
+    uint64_t h = 0xcbf29ce484222325ull, len = 0;
+    if (lseek(fd, 0, SEEK_SET) != 0)
+        return false;
+    file_watch_reads(fd);
+    ssize_t n;
+    unsigned int chunks = 0;
+    while ((n = read(fd, buf, CONTENT_BUF)) > 0)
+    {
+        ssize_t i = 0;
+        for (; i + 4 <= n; i += 4)
+        {
+            uint32_t w;
+            memcpy(&w, buf + i, 4);
+            h = (h ^ w) * 0x100000001b3ull;
+        }
+        for (; i < n; i++)
+            h = (h ^ buf[i]) * 0x100000001b3ull;
+        len += n;
+        if (!(++chunks & 63))
+            yield();
+    }
+    const bool failed = n < 0 || file_watched_reads_failed();
+    file_watch_reads(-1);
+    *hash = (h ^ len) * 0x100000001b3ull;
+    return !failed;
+}
 
 /* A song's tags read through its own descriptor, its reads watched: false
    for none, with a failure (check_failed()) where the file couldn't be
    opened or a read of it failed, as a later check could get through; else
-   the song is unreadable as it is. */
+   the song is unreadable as it is, its content summed then. */
 static bool read_song_tags(struct mp3entry *id3, const char *path, int afmt,
                            int flags)
 {
@@ -720,15 +766,27 @@ static bool read_song_tags(struct mp3entry *id3, const char *path, int afmt,
     }
     file_watch_reads(fd);
     const bool got = get_metadata_afmt(id3, fd, path, afmt, flags);
-    const bool failed = file_watched_reads_failed();
+    bool failed = file_watched_reads_failed();
     file_watch_reads(-1);
+    if (!got && !failed)
+    {
+        uint64_t content = 0;
+        failed = !content_hash(fd, &content, check_content_buf);
+        if (!failed && check_unreadable < UNREADABLE_MAX)
+        {
+            struct fp_unreadable *u = &unreadable[check_unreadable];
+            u->content = content;
+            memset(u->path, 0, sizeof(u->path));
+            strmemccpy(u->path, path, sizeof(u->path));
+        }
+        if (!failed)
+            check_unreadable++;
+    }
     close(fd);
     if (got)
         return true;
     if (failed)
         check_failed();
-    else if (!check_unreadable++)
-        strmemccpy(unreadable_first, path, sizeof(unreadable_first));
     return false;
 }
 #endif
@@ -12041,10 +12099,12 @@ static long temp_entries(void)
    or a commit waiting, no room, the database or all its paths not in memory,
    an import due again), or none was saved. Saved, with the images' sum the
    check found (outside_images), only by a check that went through
-   (fp_check_end()); kept in FP_FILE, read once at boot. */
+   (fp_check_end()); kept in FP_FILE, read once at boot, with the unreadable
+   songs that check left out after it, each read again and summed at the
+   decision to skip (fp_unreadable_same()). */
 #define FP_FILE    ROCKBOX_DIR "/library_check.dat"
 #define FP_MAGIC   0x50465752 /* "RWFP" */
-#define FP_VERSION 1
+#define FP_VERSION 2 /* 2: the unreadable songs */
 struct fp_record
 {
     uint32_t magic;
@@ -12052,6 +12112,9 @@ struct fp_record
     uint64_t outside, finder, identity;
     uint32_t images;   /* the images' sum the check found */
     uint32_t files;    /* the files summed, for the log */
+    /* the unreadable songs listed after it in FP_FILE, and crc_32() of
+       that list */
+    uint32_t unreadable, unreadable_crc;
     uint32_t crc;      /* crc_32() of the fields before it */
 };
 static struct fp_record fp_saved;
@@ -12399,6 +12462,52 @@ static bool fp_files_now(const char *what, struct fp_record *now)
     return true;
 }
 
+#ifdef TAGCACHE_READ_WATCH
+static unsigned char skip_content_buf[CONTENT_BUF]; /* the UI thread's */
+
+/* The unreadable songs the last check that went through listed, after its
+   record in FP_FILE: each read again whole and summed as then. NULL if
+   all are as they were, else why the check runs: one changed, one not read
+   again, or the list not whole. */
+static const char *fp_unreadable_same(void)
+{
+    const int fd = open(FP_FILE, O_RDONLY);
+    if (fd < 0)
+        return "the unreadable songs' list not read";
+    const char *why = NULL;
+    struct fp_record r;
+    /* the record loaded at boot, which the list goes with */
+    if (read(fd, &r, sizeof(r)) != sizeof(r) || r.crc != fp_saved.crc
+        || r.unreadable != fp_saved.unreadable
+        || r.unreadable_crc != fp_saved.unreadable_crc)
+        why = "the unreadable songs' list not read";
+    uint32_t crc = 0xffffffff;
+    for (uint32_t i = 0; !why && i < fp_saved.unreadable; i++)
+    {
+        static struct fp_unreadable u;
+        if (read(fd, &u, sizeof(u)) != sizeof(u))
+        {
+            why = "the unreadable songs' list not read";
+            break;
+        }
+        crc = crc_32(&u, sizeof(u), crc);
+        u.path[sizeof(u.path) - 1] = '\0';
+        const int song = open(u.path, O_RDONLY);
+        uint64_t content;
+        if (song < 0 || !content_hash(song, &content, skip_content_buf))
+            why = "an unreadable song not read again";
+        else if (content != u.content)
+            why = "an unreadable song's content";
+        if (song >= 0)
+            close(song);
+    }
+    if (!why && crc != fp_saved.unreadable_crc)
+        why = "the unreadable songs' list damaged";
+    close(fd);
+    return why;
+}
+#endif
+
 /* At tagcache_check_sync(), with the dircache built: true if nothing the
    check reads changed since the last check that went through */
 static bool fp_check_skip(void)
@@ -12426,13 +12535,42 @@ static bool fp_check_skip(void)
     const bool outside = now.outside != fp_saved.outside;
     const bool finder = now.finder != fp_saved.finder;
     const bool database = identity.h != fp_saved.identity;
-    if (!outside && !finder && !database)
+    const char *song = NULL;
+#ifdef TAGCACHE_READ_WATCH
+    /* the unreadable songs' content too: a good copy with the same name,
+       size and time, as Finder keeps a file's time as it copies */
+    unsigned long read_again = 0;
+    if (!outside && !finder && !database && fp_saved.unreadable)
+    {
+        const unsigned long reading = fp_us();
+        song = fp_unreadable_same();
+        read_again = fp_ms_since(reading);
+    }
+#endif
+    if (!outside && !finder && !database && !song)
     {
         fp_pending_valid = false;
+#ifdef TAGCACHE_READ_WATCH
+        if (fp_saved.unreadable)
+            health_note("library check skipped: unchanged, %lu files, %ld ms;"
+                        " %lu unreadable songs read again in %lu ms",
+                        (unsigned long)now.files, ms,
+                        (unsigned long)fp_saved.unreadable, read_again);
+        else
+#endif
         health_note("library check skipped: unchanged, %lu files, %ld ms",
                     (unsigned long)now.files, ms);
         return true;
     }
+#ifdef TAGCACHE_READ_WATCH
+    if (song)
+    {
+        health_note("library check: changed (%s), %lu files, %ld ms;"
+                    " read again in %lu ms", song, (unsigned long)now.files,
+                    ms, read_again);
+        return false;
+    }
+#endif
     health_note("library check: changed (%s%s%s%s%s), %lu files, %ld ms",
                 outside ? "songs outside Finder's folder" : "",
                 outside && (finder || database) ? ", " : "",
@@ -12487,8 +12625,24 @@ static void fp_check_end(const char *incomplete)
     r.version = FP_VERSION;
     r.identity = identity.h;
     r.images = outside_images;
+    /* the unreadable songs after it, as many as check_incomplete() let by */
+    const void *list = NULL;
+    size_t list_size = 0;
+    r.unreadable = r.unreadable_crc = 0;
+#ifdef TAGCACHE_READ_WATCH
+    list = unreadable;
+    list_size = check_unreadable * sizeof(unreadable[0]);
+    r.unreadable = check_unreadable;
+    r.unreadable_crc = crc_32(unreadable, list_size, 0xffffffff);
+#endif
     r.crc = fp_crc(&r);
-    if (!whole_file_write(FP_FILE, &r, sizeof(r)))
+    const int fd = whole_file_open(FP_FILE);
+    if (fd < 0
+        || !whole_file_close(fd, FP_FILE,
+                             write(fd, &r, sizeof(r)) == sizeof(r)
+                             && (!list_size
+                                 || write(fd, list, list_size)
+                                    == (ssize_t)list_size)))
     {
         health_note("library check: fingerprint not written");
         return;
@@ -12666,6 +12820,10 @@ static const char *check_incomplete(bool passes)
         return "its walk cut short";
     if (check_failures)
         return "a file or folder failed";
+#ifdef TAGCACHE_READ_WATCH
+    if (check_unreadable > UNREADABLE_MAX)
+        return "more unreadable songs than are remembered";
+#endif
     if (walk_too_deep || walk_loops)
         return "folders passed over";
     if (!synced_pass_done)
@@ -12721,8 +12879,8 @@ static void check_outside(void)
     check_skips_synced = scan_outside = false;
 #ifdef TAGCACHE_READ_WATCH
     if (check_unreadable)
-        health_note("library check: %u files unreadable, kept: %s",
-                    check_unreadable, unreadable_first);
+        health_note("library check: %u files unreadable, left out: %s",
+                    check_unreadable, unreadable[0].path);
 #endif
 #ifdef TAGCACHE_FINGERPRINT
     fp_check_end(check_incomplete(passes));
