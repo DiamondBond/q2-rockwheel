@@ -38,6 +38,7 @@
 %?nN<%?St(battery percentage)<%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(nightnum1i)|%Vd(nightnum1)>|%?if(%bl, <, 20)<%Vd(nightnum2i)|%?if(%bl, <, 100)<%Vd(nightnum2)|%Vd(nightnum)>>>|%Vd(night)>|>
 %Vl(numbat,155,1,32,12,2)%Vf(000000)
 %aR%?bl<|%bl%%>
+%xl(h,Hold Icon.bmp,0,1)
 %xl(P,Playing Status.bmp,0,0,4)
 # the play glyph and the radio's take Classic's colour, if it has one other than its blue
 %xA(P)
@@ -45,33 +46,20 @@
 %xA(R)
 # with Battery Percentage the play glyph's ink ends 6 px before the level's first digit's
 # (half-covered columns), in every layout: a viewport for 100 %, 20-99 (2), 10-19 (2i), 2-9 and 0
-# (1), and 1 % (1i), a 1's ink starting a pixel further into its cell; the lock and
-# the moon with it
+# (1), and 1 % (1i), a 1's ink starting a pixel further into its cell; the moon with it.
+# Hold's lock in the play glyph's place, as in the lists
 %Vl(pnum,139,1,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>>
 %Vl(pnum2,145,1,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>>
 %Vl(pnum2i,146,1,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>>
 %Vl(pnum1,152,1,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>>
 %Vl(pnum1i,153,1,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>>
 %Vl(nonumbat,171,1,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>
-%xl(h,Hold Icon.bmp,0,1)
-%Vl(pnum,83,1,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum2,89,1,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum2i,90,1,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum1,96,1,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum1i,97,1,13,13,-)
-%?mh<%xd(h)|>
-%Vl(nonumbat,115,1,13,13,-)
-%?mh<%xd(h)|>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(R)|%xd(Pb)>>
 # Night Mode on: the moon, just left of the play glyph beside the battery
 %xl(N,Status Night.bmp,0,0)
 %Vl(night,149,0,16,16,-)
