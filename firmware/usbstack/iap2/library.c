@@ -532,8 +532,8 @@ static void read_playlist(const char *path, const char *name, uint32_t *used)
         return;
     const int max = MIN(size / sizeof(*songs), IAP2_POOL_MAX - *used);
     struct lp_state state;
-    /* none, or one not of the database or the playlist as they are, says
-       nothing in errno; an open or a read that failed does */
+    /* none (ENOENT), or one not of the database or the playlist as they
+       are (errno left 0), is no failure; an open or a read that failed is */
     errno = 0;
     const int n = lp_index_read(path, songs, max, &state);
     if (n < 0 && errno && errno != ENOENT)
@@ -668,18 +668,18 @@ static bool table_build(bool (*go_on)(void))
 /* The table is made of the library as it is: a copy of it on the disk
  * stands for it, read in a fraction of a second, only while the stamp of
  * everything it is made of is the same as when it was written. The stamp
- * (table_stamp()), each a 64-bit FNV-1a sum, from memory and the dircache
- * alone (tagcache.h):
- * - this format: the copy's version, the lists' and the pool's sizes, an
+ * (table_stamp()), one 64-bit FNV-1a sum of all these, from memory and the
+ * dircache alone (tagcache.h):
+ * - this format: the stamp's version, the lists' and the pool's sizes, an
  *   index's song, and the plugin buffer's room, which says whether the
  *   dbids are read and how many of a playlist's songs;
  * - the database (tagcache_table_identity()): the library check's identity,
  *   its commit id, entries and data size, the size and FAT time of its files
  *   (the statistics' aside), Finder's Sort fields and iTunesDB; and each
  *   entry: deleted (the iPod's own Delete makes no commit), its kind (a
- *   sync that changes only that makes none), its path in memory. The paths
- *   themselves, which the keys are hashes of, are those of the database's
- *   files as loaded;
+ *   sync that changes only that makes none), whether its path is in
+ *   memory. The paths themselves, which the keys are hashes of, are those
+ *   of the database's files as loaded;
  * - the dbids: itunesdb_ids.dat by its size and FAT time;
  * - the playlists: the catalogue's folder by its path, its playlists and
  *   folders as read_playlists() takes them, in its order, each file by its
@@ -719,8 +719,8 @@ static uint64_t stamp_add(uint64_t h, const void *data, size_t len)
 }
 
 #ifdef HAVE_TC_RAMCACHE
-/* the folders' entries the table reads, as read_playlists() and
-   take_dbids() read them */
+/* the folders' entries the stamp sums: the ids' file and the playlists, as
+   take_dbids() and read_playlists() take them, and every index there is */
 static int take_ids(const char *name, bool folder, int depth)
 {
     return !folder && depth == 0

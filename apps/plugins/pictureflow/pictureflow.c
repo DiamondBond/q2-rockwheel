@@ -7881,7 +7881,7 @@ static int pictureflow_main(void)
         /* The screen dark, at its timeout as anywhere: nothing still is drawn
            until it's lit again, and then it is */
 #ifdef HAS_BUTTON_HOLD
-        /* on Hold its own setting, by default off */
+        /* on Hold, Dark on Hold decides */
         const bool lit = rb->is_backlight_on(rb->button_hold());
 #else
         const bool lit = rb->is_backlight_on(false);

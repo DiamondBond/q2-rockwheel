@@ -534,9 +534,9 @@ void tagcache_ram_load_now(void);
    - tagcache_table_identity(): the library check's identity of the database
      (its commit id, entries, data size, the size and FAT time of its files
      but the statistics', Finder's Sort fields and iTunesDB) and of each
-     entry in memory: deleted, its kind, its path there. False, with
-     doubt, when the database isn't wholly in memory with its paths, is
-     being changed or has a commit put off, or the dircache isn't ready
+     entry in memory: deleted, its kind, whether its path is there. False,
+     with doubt, when the database isn't wholly in memory with its paths,
+     is being changed or has a commit put off, or the dircache isn't ready
      whole;
    - tagcache_folder_sum(): the folder top's path, then its entries in the
      order a readdir() gives them, each that take() sums (not SKIP) by its
