@@ -45,7 +45,7 @@ Apple's firmware for these iPods never had Cover Flow: it came later, with the i
 
 An artist's albums come in release order, and All Songs above them groups the songs by album. Songs can be sorted by name, artist, album or year, and Recently Added shows the albums you added last. To change the order of Albums, Songs, an artist's albums, Podcasts or Playlists, hold Select on any row and choose **Sort By**, or press Select and Play together.
 
-Compilations have their own section, so artists who appear only on those records don't fill up your Artists list. To keep Artists as it was, turn Compilations off in Settings › Music Menu.
+Compilations have their own section, so artists who appear only on those records don't fill up your Artists list. To keep Artists as it was, turn Compilations off in Settings › Music Menu. In Cover Flow and Search, a compilation is one album. When its songs have several album artists, it shows **Various Artists** under its name, as iTunes does.
 
 In Search, the wheel skips letters that wouldn't give you a match.
 
@@ -93,7 +93,7 @@ Now Playing can show each song's format and bitrate, such as FLAC 16/44.1 at 950
 
 ## Settings and languages
 
-**Battery Percentage** shows the battery level next to its icon, and **Wheel Sensitivity** sets how far you turn the wheel for each row. With **Brightness Shortcut** on, press Select and Menu together on most screens, then turn the wheel to set the brightness. The menus come in more than forty languages, and fonts for Korean, Japanese, Chinese, Hebrew, Arabic and Thai song titles are built in.
+**Battery Percentage** shows the battery level next to its icon, and **Wheel Sensitivity** sets how far you turn the wheel for each row. With **Brightness Shortcut** on, press Select and Menu together on most screens, then turn the wheel to set the brightness. **Always On When Charging** keeps the screen lit while the iPod has power. Turn on **Dark on Hold** to have the screen go dark as soon as you slide Hold on. The menus come in more than forty languages, and fonts for Korean, Japanese, Chinese, Hebrew, Arabic and Thai song titles are built in.
 
 Settings › USB has three choices for when you connect the iPod to a computer: Sync, Charge Only and Ask Every Time.
 
@@ -101,9 +101,9 @@ Settings › USB has three choices for when you connect the iPod to a computer: 
 
 ## Cars, docks and the Radio Remote
 
-Car stereos and docks made for the iPod can play your music from RockWheel. In a car that connects over USB, you browse your artists, albums and playlists on the car's screen. If your car only takes an iPhone, choose **iPhone Mode** in Settings › Car. It's experimental. If your car plays music from a USB stick, choose **USB Drive** there, and the car reads the iPod as one.
+Car stereos and docks made for the iPod can play your music from RockWheel. In a car that connects over USB, you browse your artists, albums and playlists on the car's screen. If your car only takes an iPhone, choose **iPhone Mode** in Settings › Car. It's experimental. If your car plays music from a USB stick, choose **USB Drive** there. A car that won't take an iPod then gets a plain USB drive after about four seconds. Your computer still sees an ordinary iPod in that mode.
 
-I don't have a car to test with. David Codesido tested cars over USB in their Volvo XC40, with their own version of the code. I checked the final code with a simulated car on my computer. If something doesn't work in your car or dock, please send me the `accessory.log` file from the iPod's `.rockbox` folder.
+I don't have a car to test with. David Codesido tested cars over USB in their own car, with their own version of the code. Since then, two users have played music from RockWheel in their cars, one in iPhone Mode and one in Standard. I check each change with a simulated car on my computer. If something doesn't work in your car or dock, please send me the `accessory.log` file from the iPod's `.rockbox` folder. It records what the car asked for, even if the car gave up early.
 
 Plug in Apple's Radio Remote and **Radio** appears in the main menu.
 
