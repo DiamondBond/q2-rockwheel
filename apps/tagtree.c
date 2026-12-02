@@ -3939,6 +3939,10 @@ static void album_view_make(struct tree_context *c)
         longest = MAX(longest, song_length);
         length += song_length;
     }
+    /* the album's number, whose cover and name it has: of a name's
+       compilations, their first's */
+    const int no = show ? -1
+        : album_years_number(album, tagcache_sort_key(idx, tag_albumartist));
     album_view = (struct tagtree_album){
         .songs = current_entry_count - first,
         .year = show ? 0 : albumartist >= 0 ? album_year(album, albumartist)
@@ -3949,6 +3953,7 @@ static void album_view_make(struct tree_context *c)
         .first = idx,
         .album = album,
         .albumartist = albumartist,
+        .no = no,
     };
 }
 
@@ -4026,19 +4031,6 @@ static bool album_row_own(int no, int j, bool music, bool compilations)
             return false;
     }
     return true;
-}
-
-/* an album's row is of a name's compilations, several: without one album
-   artist to show under it */
-static bool album_row_shared(int no)
-{
-    if (!album_is_compilation(no))
-        return false;
-    int n = 0, shared = 0;
-    const int first = album_years_find(album_years_album(no), &n);
-    for (int j = 0; first >= 0 && j < n && shared < 2; j++)
-        shared += album_is_compilation(first + j);
-    return shared > 1;
 }
 
 /* A list's conditions, of its levels down to last. Podcasts' and Audiobooks'
@@ -5861,10 +5853,10 @@ static int go_to_song(int idx, bool artist, struct tagtree_place *back,
     struct tagcache_search tcs;
 
     /* A compilation's song, which Artists leaves out while Music has
-       Compilations: Compilations at the row of its album instead */
+       Compilations: Compilations at the row of its album instead, as a
+       go-to that lists ask before their menus' (tagtree_go_to_track()) */
     const int compilations = root_item_of(LANG_COMPILATIONS);
-    if (artist && compilations >= 0 && compilations_row()
-        && tagcache_track_compilation(idx))
+    if (artist && tagtree_song_in_compilations(idx))
     {
         if (!tagcache_search(&tcs, tag_title))
             return -1;
@@ -5984,13 +5976,30 @@ bool tagtree_row_goes_to(bool album)
     const struct tagentry *entry = tagtree_get_entry(c, c->selected_item);
     if (!entry)
         return false;
-    /* no Go to Artist on an episode or a book's part: Artists lists music */
+    /* no Go to Artist on an episode or a book's part: Artists lists music;
+       nor on a compilation's song or album while Music has Compilations,
+       whose artist Artists leaves out */
     if (entry->newtable == TABLE_PLAYTRACK)
         return album ? !album_list(c)
-                     : tagcache_track_kind(entry->extraseek) == 0;
+                     : tagcache_track_kind(entry->extraseek) == 0
+                       && !tagtree_song_in_compilations(entry->extraseek);
     return !album && c->currtable == TABLE_NAVIBROWSE
            && c->currextra < csi->tagorder_count
-           && csi->tagorder[c->currextra] == tag_album;
+           && csi->tagorder[c->currextra] == tag_album
+           && !(compilations_row()
+                && tagtree_song_in_compilations(first_song_of(c, entry)));
+}
+
+bool tagtree_song_in_compilations(int idx)
+{
+    return idx >= 0 && root_item_of(LANG_COMPILATIONS) >= 0
+           && compilations_row() && tagcache_track_compilation(idx);
+}
+
+bool tagtree_path_in_compilations(const char *path)
+{
+    return path && compilations_row()
+           && tagtree_song_in_compilations(tagcache_find_entry(path));
 }
 
 /* The section of Music whose screens a show or a book has, by one of its
@@ -9922,8 +9931,14 @@ const char *tagtree_album_subline(int no, int year, bool artist,
     if (no >= 0 && artist && len + gap < size)
     {
         char *name = buf + len + gap;
-        if (tagcache_tag_string(tag_albumartist, album_years_artist(no), name,
-                                size - len - gap)
+        /* a name's compilations of several album artists, one album, as
+           iTunes names it */
+        const bool various = album_years_compilation_shared(no);
+        if (various)
+            strlcpy(name, str(LANG_VARIOUS_ARTISTS), size - len - gap);
+        if ((various || tagcache_tag_string(tag_albumartist,
+                                            album_years_artist(no), name,
+                                            size - len - gap))
             && (!except || strcasecmp(name, except)))
             memcpy(buf + len, dot, gap);
         else
@@ -10050,8 +10065,9 @@ const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
     if (entry->newtable == TABLE_PLAYTRACK)
         return song_tag_name(entry->extraseek, entries_initials_tag, buf, size);
     const bool albums = (is_albums(csi) || is_recent(csi)) && c->currextra == 0;
-    /* the album artist of a row apart, but of a name's compilations' */
-    const bool split = entries_split && !album_row_shared(entry->album.no);
+    /* the album artist of a row apart, "Various Artists" for a name's
+       compilations' (tagtree_album_subline()) */
+    const bool split = entries_split;
     /* Albums by Year: one without a year has the dash where its year would be */
     if (is_albums(csi) && c->currextra == 0 && albums_setting() == ALBUMS_BY_YEAR
         && entry->album.year <= 0 && entry->extraseek != entries_untagged)

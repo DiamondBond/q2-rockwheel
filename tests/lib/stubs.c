@@ -413,6 +413,15 @@ void album_header_forget_cover(void)
 {
 }
 
+#ifdef ITUNESDB_HAVE_ART
+bool album_header_album_art(const struct mp3entry *id3, const char *path,
+                            struct itunesdb_art *art)
+{
+    (void)id3; (void)path; (void)art;
+    return false;
+}
+#endif
+
 void list_covers_forget(void)
 {
 }

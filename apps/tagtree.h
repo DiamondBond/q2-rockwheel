@@ -69,6 +69,11 @@ bool tagtree_go_to_track(const char *path, bool artist, int *dirlevel,
    tagtree_go_to_track() */
 bool tagtree_row_goes_to(bool album);
 int tagtree_row_song(void);
+/* A song of a compilation while Music has Compilations, whose artist Artists
+   leaves out: Go to Artist isn't offered for it, by its number in the
+   database or by its file. Not with Compilations off, which lists them */
+bool tagtree_song_in_compilations(int idx);
+bool tagtree_path_in_compilations(const char *path);
 bool tagtree_go_to_song(int idx, bool artist, int *dirlevel, int *selected_item);
 /* The file at next is a played episode that the music, going on from the
    episode at playing, passes over: both Finder's podcasts of one show, the
@@ -193,8 +198,10 @@ bool tagtree_rows_covers(struct tree_context *c);
 const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
                                   size_t size);
 /* "2011 · Juniper Coast": an album's year, if it's given one, and with artist
-   its album artist, as the album's number has it, unless that's except, as
-   an artist's albums have it for theirs. NULL for neither */
+   its album artist, as the album's number has it, or "Various Artists" for a
+   name's compilations of several (album_years_compilation_shared()), unless
+   that's except, as an artist's albums have it for theirs. NULL for
+   neither */
 const char *tagtree_album_subline(int no, int year, bool artist,
                                   const char *except, char *buf, size_t size);
 int tagtree_entry_album(struct tree_context *c, int row);
@@ -256,6 +263,9 @@ struct tagtree_album {
                                    a book's, whose header has its own */
     int32_t first;              /* its first song in the database */
     int32_t album, albumartist; /* their names' seeks, which are the album's */
+    int no;                     /* its number in the table of years
+                                   (album_years.h), whose cover and name it
+                                   has; -1 for a show's, a book's, or none */
 };
 bool tagtree_album(struct tree_context *c, struct tagtree_album *album);
 /* It is a show's, in Podcasts, its songs the show's episodes, the newest

@@ -979,12 +979,27 @@ static bool albums_known;
 
 /* An album of the name of the one found before it, which the names' file has
    next to it: of another album artist, a row of its own only as Albums has
-   them apart (Artists in Albums), and with the numbers that tell them apart */
-static bool same_album_name(const char *name)
+   them apart (Artists in Albums), and with the numbers that tell them apart;
+   but for a name's compilations, one album there, its row the first of
+   theirs (album_years_compilation_first()) */
+static bool same_album_name(const char *name, int32_t idx_id)
 {
     const int n = group_count[GROUP_ALBUMS];
-    return (!global_settings.album_artists || !albums_known) && n > 0
-           && !strcmp(pool + results[group_first[GROUP_ALBUMS] + n - 1].name, name);
+    const struct result *found = &results[group_first[GROUP_ALBUMS]];
+    if (n <= 0 || strcmp(pool + found[n - 1].name, name))
+        return false;
+    if (!global_settings.album_artists || !albums_known)
+        return true;
+    const int compilations = idx_id >= 0 && idx_id < album_years_count()
+                             ? album_years_compilation_first(idx_id) : -1;
+    for (int i = n - 1; compilations >= 0 && i >= 0
+                        && !strcmp(pool + found[i].name, name); i--)
+    {
+        if (found[i].idx_id >= 0
+            && album_years_compilation_first(found[i].idx_id) == compilations)
+            return true;
+    }
+    return false;
 }
 
 static bool names_albums_known(const struct names_header *h)
@@ -1013,6 +1028,13 @@ static const char *album_row_name(const struct result *r, char *buf, size_t size
     memcpy(buf, name, len);
     buf[len] = MENU_LIGHT_SEP;
 #ifdef HAVE_TC_RAMCACHE
+    /* "Various Artists" for a name's compilations of several, one album,
+       as Albums has it */
+    if (album_years_compilation_shared(no))
+    {
+        strlcpy(buf + len + 1, str(LANG_VARIOUS_ARTISTS), size - len - 1);
+        return buf;
+    }
     if (tagcache_tag_string(tag_albumartist, album_years_artist(no),
                             buf + len + 1, size - len - 1))
         return buf;
@@ -1121,7 +1143,7 @@ static bool search_names(bool stoppable, bool *stopped)
         char shown[NAME_BYTES + 1];
         memcpy(shown, name, name_len);
         shown[name_len] = '\0';
-        if (g == GROUP_ALBUMS && same_album_name(shown))
+        if (g == GROUP_ALBUMS && same_album_name(shown, idx_id))
             continue;
         if (!add_result(g, shown, idx_id))
             group_full[g] = true;

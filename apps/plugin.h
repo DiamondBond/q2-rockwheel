@@ -196,7 +196,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * too: a plugin takes its words by their numbers, and one built with another
  * list showed other phrases, or read past the end of it. So is the database's
  * count of tags: a tag added moves the numbers of the virtual ones after it. */
-#define PLUGIN_API_REVISION 109
+#define PLUGIN_API_REVISION 110
 #define PLUGIN_API_VERSION ((unsigned short)(0x8000 | ((PLUGIN_API_REVISION * 4099u \
     + sizeof(struct plugin_api) * 3u + sizeof(struct user_settings) * 5u \
     + sizeof(struct mp3entry) * 7u + sizeof(struct gui_synclist) * 11u \
@@ -1254,6 +1254,21 @@ struct plugin_api {
     /* a song of Finder's whose cover waits for a sync, as Rebuild Synced
        Covers left it (itunesdb.h) */
     bool (*itunesdb_song_waiting)(uint64_t path);
+#endif
+    /* a name's compilations, one album in Music's lists, and Cover Flow's
+       slide of them (album_years.h) */
+    int (*album_years_number)(int32_t album, int32_t albumartist);
+    int (*album_years_compilation_first)(int no);
+    bool (*album_years_compilation_shared)(int no);
+#ifdef HAVE_TAGCACHE
+    bool (*tagcache_track_compilation)(int idx_id);
+    /* Go to Artist not offered for a compilation's song (tagtree.h) */
+    bool (*tagtree_path_in_compilations)(const char *path);
+#endif
+#ifdef ITUNESDB_HAVE_ART
+    /* an album's cover, the first of its songs with one (album_header.h) */
+    int32_t (*album_header_cover_song)(int no);
+    int (*album_header_find_art)(int32_t song, struct itunesdb_art *art);
 #endif
 };
 

@@ -1541,6 +1541,81 @@ static void take_album_dates(void)
 #endif
 }
 
+/* The album of the table of years (album_years.h) a slide is of, if it's of a
+   name's compilations, which Music's lists, Search and Cover Flow have as one
+   album: the first of them's number; -1 for another, or without the table */
+static int slide_compilation(int slide_index)
+{
+    if (slide_index < 0 || slide_index >= pf_idx.album_ct)
+        return -1;
+    const struct album_data *a = &pf_idx.album_index[slide_index];
+    if (a->name_idx == (int)pf_idx.album_untagged_idx)
+        return -1;
+    return rb->album_years_compilation_first(
+               rb->album_years_number(a->seek, a->artist_seek));
+}
+
+/* merge_compilations()'s keys: an entry's compilations' first's number,
+   twice, and 1 more for an entry that isn't of that first one */
+static const int *merge_keys;
+
+static int compare_merge(const void *a, const void *b)
+{
+    const int x = *(const int *)a, y = *(const int *)b;
+    if (merge_keys[x] != merge_keys[y])
+        return merge_keys[x] < merge_keys[y] ? -1 : 1;
+    return (x > y) - (x < y);
+}
+
+/* A name's compilations, of every album artist, are one album in Music's
+   lists: one slide here too, the entry of the album their row there stands
+   for, the first of them (album_years_compilation_first()), at its artist's
+   place and their date (take_album_dates()); or the first of theirs here if
+   that one has none. The others' entries go. Of the table of years as it is,
+   at each start, as the dates are: the list saved keeps each album of each
+   artist apart, as an import changes the marks without a commit. With room
+   for two numbers an entry in scratch, borrowed; without it, or without the
+   table, the albums stay apart */
+static void merge_compilations(void *scratch, size_t size)
+{
+    const int n = pf_idx.album_ct;
+    ALIGN_BUFFER(scratch, size, sizeof(int));
+    if (n <= 0 || !rb->album_years_ready() || size / (2 * sizeof(int)) < (size_t)n)
+        return;
+    int *keys = scratch, *order = keys + n;
+    int m = 0;
+    for (int i = 0; i < n; i++)
+    {
+        const struct album_data *a = &pf_idx.album_index[i];
+        const int no = a->name_idx == (int)pf_idx.album_untagged_idx ? -1
+                       : rb->album_years_number(a->seek, a->artist_seek);
+        const int first = rb->album_years_compilation_first(no);
+        keys[i] = first < 0 ? -1 : 2 * first + (no != first);
+        if (first >= 0)
+            order[m++] = i;
+    }
+    if (m < 2)
+        return;
+    merge_keys = keys;
+    pf_sort(order, m, sizeof(int), compare_merge);
+    /* the first of each: kept; the others marked to go */
+    for (int k = 1, kept_first = keys[order[0]] / 2; k < m; k++)
+    {
+        const int first = keys[order[k]] / 2;
+        if (first == kept_first)
+            keys[order[k]] = -2;
+        kept_first = first;
+    }
+    int kept = 0;
+    for (int i = 0; i < n; i++)
+    {
+        if (keys[i] != -2)
+            pf_idx.album_index[kept++] = pf_idx.album_index[i];
+    }
+    /* the room of those gone is left till the end, as of the repeats */
+    pf_idx.album_ct = kept;
+}
+
 /* by artist, then album: the entries of one album of one artist come side
    by side, for create_album_index() to keep one; by the artist alone, the
    sort could leave them apart */
@@ -2432,6 +2507,15 @@ static char* get_album_artist(const int slide_index)
     return "?";
 }
 
+/* the album artist shown for a slide: "Various Artists" for a name's
+   compilations of several, one album, as iTunes names it */
+static const char *get_album_artist_shown(const int slide_index)
+{
+    if (rb->album_years_compilation_shared(slide_compilation(slide_index)))
+        return rb->str(LANG_VARIOUS_ARTISTS);
+    return get_album_artist(slide_index);
+}
+
 /* An album's year, of its date or as counted here; and its artist with it,
    "LINKIN PARK · 2000" */
 static int album_shown_year(const int slide_index)
@@ -2444,7 +2528,7 @@ static int album_shown_year(const int slide_index)
 static const char *get_album_artist_year(const int slide_index, char *buf,
                                          size_t size)
 {
-    const char *artist = get_album_artist(slide_index);
+    const char *artist = get_album_artist_shown(slide_index);
     const int year = album_shown_year(slide_index);
     if (year <= 0)
         return artist;
@@ -2504,7 +2588,18 @@ static int id3_get_index(struct mp3entry *id3)
                 !rb->strcasecmp(pf_idx.artist_names + artist_idx, current_artist))
                 return i;
         }
-
+        /* a compilation's song: the slide of its name's compilations,
+           which has another of their album artists */
+        if (id3->tagcache_idx > 0
+            && rb->tagcache_track_compilation(id3->tagcache_idx - 1))
+        {
+            for (i = 0; i < pf_idx.album_ct; i++)
+            {
+                if (!rb->strcmp(get_album_name(i), current_album)
+                    && slide_compilation(i) >= 0)
+                    return i;
+            }
+        }
     }
     rb->splash(HZ/2, "Album Not Found!");
     return pf_cfg.last_album;
@@ -2633,7 +2728,10 @@ static void create_track_index(const int slide_index)
     rb->tagcache_search_add_filter(&tcs, tag_album,
                                    pf_idx.album_index[slide_index].seek);
 
-    if (pf_idx.album_index[slide_index].artist_idx >= 0)
+    /* a name's compilations' songs, of music, of every album artist, as
+       their row in Albums has them (tag_virt_compilation) */
+    const bool compilations = slide_compilation(slide_index) >= 0;
+    if (pf_idx.album_index[slide_index].artist_idx >= 0 && !compilations)
         rb->tagcache_search_add_filter(&tcs, tag_albumartist,
             pf_idx.album_index[slide_index].artist_seek);
 
@@ -2642,6 +2740,9 @@ static void create_track_index(const int slide_index)
 
     while (rb->tagcache_get_next(&tcs, tcs_buf, tcs_bufsz))
     {
+        if (compilations && (!rb->tagcache_track_compilation(tcs.idx_id)
+                             || rb->tagcache_kind_if_known(tcs.idx_id) > 0))
+            continue;
         int disc_num = rb->tagcache_get_numeric(&tcs, tag_discnumber);
         int track_num = rb->tagcache_get_numeric(&tcs, tag_tracknumber);
         disc_num = disc_num > 0 ? disc_num : 0;
@@ -2871,6 +2972,19 @@ static bool find_ipod_cover(const int slide_index, struct itunesdb_art *art)
         }
     }
     rb->tagcache_search_finish(&tcs);
+    /* else the album's cover as its header and row have it: of the first of
+       its songs that has one, the song first looked at too, here by the
+       cover of the album of its own name and album artist; a name's
+       compilations' of all of theirs (album_header_cover_song()) */
+    if (!found && album->name_idx != (int)pf_idx.album_untagged_idx)
+    {
+        const int reason = art->reason;
+        const int32_t song = rb->album_header_cover_song(
+            rb->album_years_number(album->seek, album->artist_seek));
+        found = song >= 0 && rb->album_header_find_art(song, art) > 0;
+        if (!found)
+            art->reason = reason;
+    }
     return found;
 }
 #endif /* ITUNESDB_HAVE_ART */
@@ -5425,7 +5539,7 @@ static void draw_track_panel(bool loading)
     if (album_shown_year(idx) > 0)
         rb->snprintf(year, sizeof(year), " · %d", album_shown_year(idx));
     const int year_w = rb->lcd_getstringsize(year, NULL, NULL);
-    const char *artist = get_album_artist(idx);
+    const char *artist = get_album_artist_shown(idx);
     rb->font_set_text_form(rb->font_text_form((const unsigned char *)artist, -1));
     artist = fit_text(artist, text_w - year_w, buf, sizeof(buf));
     const int artist_w = rb->lcd_getstringsize(artist, NULL, NULL);
@@ -6531,9 +6645,13 @@ static int context_menu(void)
                         sort_by,
                         ID2P(LANG_CANCEL_0));
     /* with Play Next and Play Last: whenever songs can be queued, with the
-       music stopped into the list to resume too */
+       music stopped into the list to resume too. Go to Artist where it's
+       offered, but not for a compilation's song while Music has
+       Compilations, whose artist Artists leaves out */
     const bool playing = rb->playlist_queue_possible();
-    const bool go_to = rb->root_menu_go_to_later(NULL);
+    const bool go_to = rb->root_menu_go_to_later(NULL)
+        && !rb->tagtree_path_in_compilations(
+               get_track_filename(insert_whole_album ? 0 : pf_tracks.sel));
     const int sort_row = (playing ? 4 : 2) + (go_to ? 1 : 0);
 
     int chosen = rb->do_menu(playing ? (go_to ? &playing_menu : &playing_menu_here)
@@ -7014,6 +7132,11 @@ static bool init(void)
                 rb->splash(HZ, "Could not write index");
         }
     }
+
+    /* a name's compilations one slide, in the room after the list, not as
+       saved */
+    if (ret == 0)
+        merge_compilations(pf_idx.buf, pf_idx.buf_sz);
 
     if (ret == ERROR_BUFFER_FULL)
     {

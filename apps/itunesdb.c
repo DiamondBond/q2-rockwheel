@@ -8972,7 +8972,7 @@ static bool song_picture_of(uint32_t slot, struct song_picture *p)
 
 /* The cover made of the song's own picture: 1 into art; 0 none known of the
    song; -1 none, as its file changed since, or with art->reason why its
-   picture isn't shown */
+   picture isn't shown; -2 none, as the song has no picture */
 static int song_cover(const struct mp3entry *id3, const char *path,
                       struct itunesdb_art *art)
 {
@@ -8999,6 +8999,8 @@ static int song_cover(const struct mp3entry *id3, const char *path,
     art->reason = COVERS_REASON_OF(song.word);
     const uint32_t slot = COVERS_SLOT_OF(song.word);
     struct song_picture p;
+    if (!slot && !art->reason)
+        return -2;
     if (!slot || slot > COVERS_SLOTS_MAX || !covers_have_frames
         || !song_picture_of(slot, &p) || !p.width || !p.height
         || p.width * p.height > FRAME_MAX)
@@ -9023,7 +9025,7 @@ bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
     /* then the one made of its own picture, which a track whose picture
        isn't shown or whose file has changed goes without */
     const int own = song_cover(id3, path, art);
-    if (own)
+    if (own > 0 || own == -1)
         return own > 0;
     /* then its album's, for a track with no picture of its own; not for a
        song without an album, whose folder's cover is for Cover Flow */
@@ -9033,7 +9035,12 @@ bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
        without one */
     const char *artist = tag_given(id3->albumartist) ? id3->albumartist
                                                      : id3->artist;
-    return itunesdb_find_album_art(id3->album, artist, path, art);
+    if (itunesdb_find_album_art(id3->album, artist, path, art))
+        return true;
+    /* else the album's cover as its header and row have it, of the first
+       of its songs that has one, which Now Playing shows for the song as
+       well (the owner's decision, 2026-12-02) */
+    return album_header_album_art(id3, path, art);
 }
 
 /* the slide of one of ours, as itunesdb_load_slide() reads Finder's */

@@ -1390,13 +1390,15 @@ static int go_to_playing_callback(int action, const struct menu_item_ex *this_it
     return action;
 }
 /* none for an episode or a book's part: Artists lists music, and its author
-   is no row there */
+   is no row there; nor for a compilation's song while Music has
+   Compilations, whose artist Artists leaves out */
 static int go_to_artist_callback(int action, const struct menu_item_ex *this_item,
                                  struct gui_synclist *this_list)
 {
     const struct mp3entry *id3 = audio_current_track();
     if (action == ACTION_REQUEST_MENUITEM && id3
-        && tagcache_track_kind(id3->tagcache_idx - 1) != 0)
+        && (tagcache_track_kind(id3->tagcache_idx - 1) != 0
+            || tagtree_song_in_compilations(id3->tagcache_idx - 1)))
         return ACTION_EXIT_MENUITEM;
     return go_to_playing_callback(action, this_item, this_list);
 }
@@ -1470,7 +1472,8 @@ MENUITEM_FUNCTION(song_go_to_album_item, MENU_FUNC_CHECK_RETVAL,
                   Icon_NOICON);
 /* a song of the library, of Music's lists or of Search and the playlists,
    which list those alone; Go to Artist on an album too, and no Go to Album in
-   its own list (tagtree_row_goes_to()) */
+   its own list (tagtree_row_goes_to()); no Go to Artist for a compilation's
+   song or album while Music has Compilations */
 static int song_go_to_callback(int action, const struct menu_item_ex *this_item,
                                struct gui_synclist *this_list)
 {
@@ -1486,7 +1489,9 @@ static int song_go_to_callback(int action, const struct menu_item_ex *this_item,
             return selected_file.path
                    && (selected_file.attr & FILE_ATTR_MASK) == FILE_ATTR_AUDIO
                    && tagtree_ready() && tagcache_is_usable()
-                   && (album || tagcache_path_kind(selected_file.path) == 0) ?
+                   && (album || (tagcache_path_kind(selected_file.path) == 0
+                                 && !tagtree_path_in_compilations(
+                                        selected_file.path))) ?
                    action : ACTION_EXIT_MENUITEM;
         default:
             return ACTION_EXIT_MENUITEM;

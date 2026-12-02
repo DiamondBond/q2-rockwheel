@@ -22280,3 +22280,17 @@
     charging: ""
   </voice>
 </phrase>
+<phrase>
+  id: LANG_VARIOUS_ARTISTS
+  desc: in place of an album artist, under an album's name in Cover Flow, in the rows of Albums, Compilations, Recently Added and Search, and in the album's header: an album that is a compilation of songs by several artists without one album artist, as iTunes names it; Apple's own words for it where the language has them
+  user: core
+  <source>
+    *: "Various Artists"
+  </source>
+  <dest>
+    *: "Vários artistas"
+  </dest>
+  <voice>
+    *: "Vários artistas"
+  </voice>
+</phrase>

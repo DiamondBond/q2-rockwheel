@@ -55,6 +55,7 @@
 #include "album_years.h"
 #include "album_header.h"
 #include "list_covers.h"
+#include "health_log.h"
 #include "library_playlists.h"
 #include "artist_rows.h"
 #include "gui/cover_caution.h"
@@ -95,7 +96,9 @@ struct file_header {
     uint32_t table;     /* album_years_hash() of the table */
     uint32_t slots;     /* of covers */
     uint32_t side;
-    uint32_t unused;
+    uint32_t compilations; /* album_years_compilations_hash(), which a
+                              name's compilations' cover goes by; 0 in an
+                              older firmware's */
 };
 
 struct file_entry {
@@ -1225,7 +1228,8 @@ bool list_covers_stale(void)
        of none (make_none()) is of any table */
     if (made && h.count > 0 && album_years_ready())
         made = h.count == (uint32_t)album_years_count()
-               && h.table == album_years_hash();
+               && h.table == album_years_hash()
+               && h.compilations == album_years_compilations_hash();
     return !made;
 }
 
@@ -1518,6 +1522,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     const size_t need = count * (sizeof(struct file_entry) + sizeof(uint16_t))
         + old_count * (sizeof(struct file_entry) + sizeof(uint16_t))
         + remade_count * sizeof(uint32_t) + 4
+        + count * (2 * sizeof(int32_t) + sizeof(int))
         + slide_room + STRETCH * SLOT_SIZE + READ_ALIGN + 16;
     if (!buf || room < need)
     {
@@ -1540,8 +1545,13 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     if (remade_fd >= 0)
         close(remade_fd);
     qsort(remade, remade_count, sizeof(*remade), cmp_u32);
+    /* each album's cover's song (album_header_cover_song()); the albums
+       whose first song has no cover, and their songs looked for further */
+    int32_t *cover_song = (int32_t *)(remade + remade_count);
+    int *lacking = (int *)(cover_song + count);
+    int32_t *lacking_song = (int32_t *)(lacking + count);
     /* the slide aligned by itunesdb_load_slide() within its room */
-    unsigned char *slide = (unsigned char *)(remade + remade_count);
+    unsigned char *slide = (unsigned char *)(lacking_song + count);
     unsigned char *out = read_aligned(slide + slide_room);
     /* old covers in consecutive slots read at once, if there's room */
     const size_t run_room = STRETCH * SLOT_SIZE + READ_ALIGN;
@@ -1567,18 +1577,27 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     bool stopped = false;
     const bool held = tagcache_hold();
     const int commitid = tagcache_get_commitid();
+    /* Each album's cover is its cover's song's (album_header_cover_song()):
+       its first song's, else, for those whose first has none, looked for
+       among their songs in one pass over the database, in the room the
+       slide and the covers take later. A name's compilations, one album,
+       have the first's */
+    int lacks = 0;
     for (int no = 0; no < count && !stopped; no++)
     {
         struct itunesdb_art art;
         const int32_t song = album_years_first_track(no);
         art.reason = 0;
-        const bool found = song >= 0 && album_header_find_art(song, &art) > 0;
+        const int compilations = album_years_compilation_first(no);
+        const bool found = (compilations < 0 || compilations == no)
+                           && song >= 0 && album_header_find_art(song, &art) > 0;
+        cover_song[no] = song;
         entries[no] = (struct file_entry){
             .key = album_key(no), .source = found ? art_source(&art) : 0,
             .slot = NO_SLOT, .reason = found ? 0 : art.reason,
         };
-        if (found)
-            order[slots++] = no;
+        if (!found && song >= 0 && (compilations < 0 || compilations == no))
+            lacking[lacks++] = no;
         if ((no & 15) == 0)
         {
             progress(no, total);
@@ -1586,6 +1605,40 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
             if (held)
                 yield();
         }
+    }
+    if (!stopped && lacks > 0)
+    {
+        const long started = current_tick;
+        int further = 0;
+        album_header_cover_songs(lacking, lacks, lacking_song, slide,
+                                 out + STRETCH * SLOT_SIZE - slide);
+        for (int i = 0; i < lacks; i++)
+        {
+            struct itunesdb_art art;
+            const int no = lacking[i];
+            if (lacking_song[i] == cover_song[no]
+                || album_header_find_art(lacking_song[i], &art) <= 0)
+                continue;
+            cover_song[no] = lacking_song[i];
+            entries[no].source = art_source(&art);
+            entries[no].reason = 0;
+            further++;
+        }
+        health_note("covers of the rows: %d albums without one of their "
+                    "first song, %d found among their songs in %ld ms", lacks,
+                    further, (current_tick - started) * 1000 / HZ);
+    }
+    for (int no = 0; no < count && !stopped; no++)
+    {
+        const int compilations = album_years_compilation_first(no);
+        if (compilations >= 0 && compilations != no)
+        {
+            cover_song[no] = cover_song[compilations];
+            entries[no].source = entries[compilations].source;
+            entries[no].reason = entries[compilations].reason;
+        }
+        if (entries[no].source)
+            order[slots++] = no;
     }
     qsort(order, slots, sizeof(*order), cmp_by_year);
     for (int s = 0; s < slots; s++)
@@ -1595,6 +1648,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
         .magic = COVERS_MAGIC, .version = COVERS_VERSION,
         .commitid = commitid, .count = count,
         .table = album_years_hash(), .slots = slots, .side = SIDE,
+        .compilations = album_years_compilations_hash(),
     };
     if (held)
         tagcache_release();
@@ -1634,7 +1688,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
         struct itunesdb_art art;
         /* of a slide made again as noise: made again of it */
         const bool fresh = remade_count > 0
-            && album_header_find_art(album_years_first_track(no), &art) > 0
+            && album_header_find_art(cover_song[no], &art) > 0
             && remade_has(remade, remade_count, art.slide);
         const int was = fresh ? -1
                               : old_cover(by_key, usable_old, entries[no].key,
@@ -1671,7 +1725,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
                    && read(old_fd, cover, SLOT_SIZE) == SLOT_SIZE;
         /* the computer's of a picture the making took, or made of its
            slide */
-        if (!kept && !(album_header_find_art(album_years_first_track(no), &art) > 0
+        if (!kept && !(album_header_find_art(cover_song[no], &art) > 0
                        && (itunesdb_inbox_row(&art, cover, SIDE)
                            || make_cover(&art, cover, slide))))
         {

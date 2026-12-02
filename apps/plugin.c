@@ -1016,6 +1016,17 @@ static const struct plugin_api rockbox_api = {
 #ifdef ITUNESDB_HAVE_ART
     itunesdb_song_waiting,
 #endif
+    album_years_number,
+    album_years_compilation_first,
+    album_years_compilation_shared,
+#ifdef HAVE_TAGCACHE
+    tagcache_track_compilation,
+    tagtree_path_in_compilations,
+#endif
+#ifdef ITUNESDB_HAVE_ART
+    album_header_cover_song,
+    album_header_find_art,
+#endif
 };
 
 static int plugin_buffer_handle;

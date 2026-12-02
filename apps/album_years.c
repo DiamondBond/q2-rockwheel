@@ -78,6 +78,8 @@ static int recent_count;
 static int made_commitid = -1;
 /* of the songs' compilation marks it went by */
 static uint32_t made_compilations;
+/* of the albums it has as compilations, by their numbers: 0 for none */
+static uint32_t compilations_hash;
 static unsigned generation;
 /* of the albums' seeks as numbered, for what's kept by their numbers to
    know it's of this table */
@@ -345,6 +347,38 @@ static void mark_compilations(void)
     tagcache_compilation_albums_done();
 }
 
+/* A name's compilations are one album in Music's lists, Search and Cover
+   Flow (album_years_compilation_first()): each takes the latest date of
+   them, so that the album has one year wherever it is shown or sorted. And
+   the hash of which albums are compilations, 0 for none */
+static uint32_t compilation_dates(struct album *albums, int n)
+{
+    uint32_t hash = 0;
+    for (int i = 0; i < n; )
+    {
+        int end = i + 1, many = 0;
+        int32_t date = 0;
+        while (end < n && albums[end].album == albums[i].album)
+            end++;
+        for (int k = i; k < end; k++)
+        {
+            if (!(albums[k].first & FIRST_COMPILATION))
+                continue;
+            many++;
+            hash = ((hash ? hash : 2166136261u) ^ (uint32_t)k) * 16777619u;
+            if (date_after(albums[k].date, date))
+                date = albums[k].date;
+        }
+        for (int k = i; many > 1 && k < end; k++)
+        {
+            if (albums[k].first & FIRST_COMPILATION)
+                albums[k].date = date;
+        }
+        i = end;
+    }
+    return hash;
+}
+
 static bool make(void)
 {
     if (handle > 0)
@@ -393,6 +427,7 @@ static bool make(void)
                     table[n++] = table[i];
             }
             qsort(table, n, sizeof(*table), cmp_album);
+            compilations_hash = compilation_dates(table, n);
             table_hash = 2166136261u;
             for (int i = 0; i < n; i++)
                 table_hash = ((table_hash ^ (uint32_t)table[i].album) * 16777619u
@@ -588,6 +623,38 @@ bool album_years_compilation(int no)
     return a && (a->first & FIRST_COMPILATION);
 }
 
+int album_years_compilation_first(int no)
+{
+    const struct album *a = album_no(no);
+    if (!a || !(a->first & FIRST_COMPILATION))
+        return -1;
+    const struct album *albums = core_get_data(handle);
+    int i = first_of(albums, a->album);
+    while (!(albums[i].first & FIRST_COMPILATION))
+        i++;
+    return i;
+}
+
+bool album_years_compilation_shared(int no)
+{
+    const int first = album_years_compilation_first(no);
+    if (first < 0)
+        return false;
+    const struct album *albums = core_get_data(handle);
+    for (int i = first + 1; i < count && albums[i].album == albums[first].album;
+         i++)
+    {
+        if (albums[i].first & FIRST_COMPILATION)
+            return true;
+    }
+    return false;
+}
+
+uint32_t album_years_compilations_hash(void)
+{
+    return album_years_ready() ? compilations_hash : 0;
+}
+
 int32_t album_years_first_track(int no)
 {
     const struct album *a = album_no(no);
@@ -761,6 +828,9 @@ int32_t album_years_name_date_of(int no) { (void)no; return 0; }
 int album_years_name_year_of(int no) { (void)no; return 0; }
 int32_t album_years_first_track(int no) { (void)no; return -1; }
 bool album_years_compilation(int no) { (void)no; return false; }
+int album_years_compilation_first(int no) { (void)no; return -1; }
+bool album_years_compilation_shared(int no) { (void)no; return false; }
+uint32_t album_years_compilations_hash(void) { return 0; }
 int album_years_count(void) { return 0; }
 uint32_t album_years_hash(void) { return 0; }
 int album_years_artist_place(int no) { (void)no; return -1; }
