@@ -99,9 +99,15 @@ bool usb_iap_offered(void)
     return usb_fallback_iap_offered(usb_car_usb_drive());
 }
 
+/* by the connection's own record of Car, which its plain drive's reconnect
+   goes by too (usb_fallback_usb_drive()) */
 bool usb_iap_answers(void)
 {
+#ifdef HAVE_USB_FALLBACK
+    return !usb_fallback_usb_drive();
+#else
     return !usb_car_usb_drive();
+#endif
 }
 
 /* ---- the USB stack ------------------------------------------------------ */

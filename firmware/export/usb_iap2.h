@@ -88,8 +88,8 @@ bool usb_iap_offered(void);
 /* Car is USB Drive: a connection's host is shown the plain drive if it
  * chooses configuration 2 or none in time (usb.c, usb_fallback.h) */
 bool usb_car_usb_drive(void);
-/* iAP answers a host that chooses configuration 2: not in USB Drive
- * (usb_iap.c's init_connection()) */
+/* iAP answers a host that chooses configuration 2: not on a connection
+ * that began in USB Drive (usb_iap.c's init_connection()) */
 bool usb_iap_answers(void);
 
 /* The setting at boot and as a .cfg is loaded (settings_apply()): on, the

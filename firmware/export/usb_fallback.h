@@ -90,6 +90,13 @@ bool usb_fallback_plain(void);
 /* configuration 2, iAP's, offered (usb_iap_offered()): but on the plain
  * drive, Car being USB Drive (usb_drive), which has the disk's alone */
 bool usb_fallback_iap_offered(bool usb_drive);
+/* This connection's own record of Car, taken at its first request: USB
+ * Drive's. iAP refuses configuration 2 by it (usb_iap_answers()), as the
+ * plain drive's reconnect goes by it too, so a Car changed with no
+ * reconnect of its own (settings loaded or reset) never leaves a car on a
+ * configuration that neither answers nor reconnects, nor starts a session
+ * the reconnect would end at once. Until the next connection's request. */
+bool usb_fallback_usb_drive(void);
 
 /* A host's first request of a connection (usb.c, as the drivers are set
  * for it): with Car's USB Drive, usb_drive, the clock starts and
@@ -138,6 +145,7 @@ static inline bool usb_fallback_iap_offered(bool usb_drive)
 {
     return !usb_drive;
 }
+static inline bool usb_fallback_usb_drive(void) { return false; }
 static inline void usb_fallback_host(bool usb_drive) { (void)usb_drive; }
 static inline void usb_fallback_request(const struct usb_ctrlrequest *req)
 {

@@ -398,6 +398,58 @@ static void car_config2(void)
     CHECK_EQ(count_of(t, "usb plain drive: unplugged; configuration "), 1);
 }
 
+/* Car changed with no reconnect of its own (settings loaded or reset)
+ * during a connection: iAP goes by the connection's record of Car, as the
+ * reconnect does (usb_iap_answers() = !usb_fallback_usb_drive()). Begun in
+ * Standard, a car choosing configuration 2 after it is answered and never
+ * reconnected; begun in USB Drive, it is refused and reconnected at once. */
+static void car_changed_mid_connection(void)
+{
+    fallbacks = 0;
+    read_descriptors(false);
+    CHECK(!usb_fallback_usb_drive());
+    /* Car now USB Drive: this connection's record stays Standard's */
+    usb_fallback_bus_reset();
+    configure(false, 2);
+    CHECK(!usb_fallback_usb_drive());
+    idle(60 * HZ);
+    CHECK_EQ(fallbacks, 0);
+    CHECK(!usb_fallback_plain());
+    unplug();
+
+    read_descriptors(true);
+    CHECK(usb_fallback_usb_drive());
+    /* Car now Standard: still USB Drive's connection, refused and
+       reconnected together */
+    usb_fallback_bus_reset();
+    configure(true, 2);
+    CHECK_EQ(fallbacks, 1);
+    CHECK(usb_fallback_plain());
+    unplug();
+    CHECK(!usb_fallback_plain());
+    flushed();
+}
+
+/* A host that takes configuration 1, then 2 a while later, as the Deck's
+ * case 2: noted at configuration 2's time */
+static void config1_then_2(void)
+{
+    fallbacks = 0;
+    const long first = current_tick;
+    read_descriptors(true);
+    configure(true, 1);
+    idle(5 * HZ);
+    const long chosen = current_tick;
+    configure(true, 2);
+    CHECK_EQ(fallbacks, 1);
+    unplug();
+    const char *t = flushed();
+    char line[128];
+    snprintf(line, sizeof(line), "usb drive: chosen %s s after the first"
+             " request, resets 1\n", at(chosen - first));
+    CHECK_EQ(count_of(t, line), 1);
+}
+
 /* Configuration 2 chosen, the reconnect refused for now (usb.c: the disk
  * not let go yet): owed until taken, the thread woken for it; and Car
  * changed on the plain drive it gives brings the iPod's IDs back */
@@ -807,6 +859,8 @@ int main(int argc, char **argv)
         {"the offer", offer},
         {"a car on configuration 2", car_config2},
         {"configuration 2's reconnect refused", car_config2_refused},
+        {"Car changed mid-connection", car_changed_mid_connection},
+        {"configuration 1, then 2", config1_then_2},
         {"stereo", stereo},
         {"keeps asking", keeps_asking},
         {"at the deadline", at_the_deadline},

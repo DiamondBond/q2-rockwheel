@@ -1219,7 +1219,8 @@ struct user_settings
 #ifdef HAVE_CAR_SETTING
     /* Settings > Car, under General: CAR_MODE_IAP (Standard), CAR_MODE_IAP2
        (iPhone Mode, iAP2, its memory taken as it is chosen) or
-       CAR_MODE_USB_DRIVE (no iAP configuration): usb_iap2.h */
+       CAR_MODE_USB_DRIVE (iAP's configuration offered but not answering, a
+       car given the plain drive): usb_iap2.h */
     int car_mode;
 #endif
 #ifdef HAVE_LCD_TINT

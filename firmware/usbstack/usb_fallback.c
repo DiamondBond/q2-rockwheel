@@ -41,6 +41,8 @@ static bool running;
    configuration 2: the plain drive due until taken */
 static bool usb_drive_now;
 static bool car_chose;
+/* Car at this connection's first request: USB Drive's (usb_fallback.h) */
+static bool connection_usb_drive;
 
 /* this connection's: what its host asked, from its first request */
 static struct
@@ -53,6 +55,7 @@ static struct
     bool configured;
     int config_value;
     long configured_at; /* the first configuration's tick */
+    long car_chose_at;  /* configuration 2's, in USB Drive */
     bool disk;
     long disk_at;
     unsigned scsi_good, scsi_failed;
@@ -84,6 +87,11 @@ bool usb_fallback_iap_offered(bool usb_drive)
     return !(usb_drive && plain);
 }
 
+bool usb_fallback_usb_drive(void)
+{
+    return connection_usb_drive;
+}
+
 void usb_fallback_host(bool usb_drive)
 {
     forget_connection();
@@ -101,6 +109,7 @@ void usb_fallback_host(bool usb_drive)
     }
     running = usb_drive && !plain;
     usb_drive_now = running;
+    connection_usb_drive = usb_drive;
     car_chose = false;
     /* what the plain drive's host asks is the log's, as a car's */
     if (plain)
@@ -144,8 +153,12 @@ void usb_fallback_configured(int config)
 {
     running = false;
     /* a car that plays iPods: no computer chooses iAP's configuration */
-    if (usb_drive_now && !plain && config == USB_FALLBACK_IAP_CONFIG)
+    if (usb_drive_now && !plain && config == USB_FALLBACK_IAP_CONFIG
+        && !car_chose)
+    {
         car_chose = true;
+        c.car_chose_at = current_tick;
+    }
     if (!c.configured)
     {
         c.configured = true;
@@ -207,7 +220,7 @@ void usb_fallback_take(void)
     usb_acclog_keep();
     if (car_chose)
     {
-        time_text(after, sizeof(after), c.configured_at - c.first);
+        time_text(after, sizeof(after), c.car_chose_at - c.first);
         acclog_note("usb drive: configuration %d chosen, a car with iPod"
                     " support: now the plain drive %04x:%04x",
                     USB_FALLBACK_IAP_CONFIG, USB_PLAIN_VENDOR_ID,

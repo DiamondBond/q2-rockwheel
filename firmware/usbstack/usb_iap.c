@@ -645,9 +645,10 @@ static int usb_iap_get_config_descriptor(unsigned char* dest, int max_packet_siz
 }
 
 static int usb_iap_init_connection(void) {
-    /* Car's USB Drive: a host that chose this configuration is a car that
-       plays iPods, which is shown the plain drive at once (usb.c's
-       RECONNECT_FALLBACK, usb_fallback.h). Refused here, the driver is in
+    /* Car's USB Drive, as this connection began (usb_iap_answers()): a
+       host that chose this configuration is a car that plays iPods, which
+       is shown the plain drive at once (usb.c's RECONNECT_FALLBACK,
+       usb_fallback.h). Refused here, the driver is in
        error for the moment until then: its interface's requests STALLed,
        its endpoints never armed, no session, sink or artwork, so that the
        car neither identifies the iPod nor gets its audio, and nothing of
