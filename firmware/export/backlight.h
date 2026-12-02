@@ -49,6 +49,11 @@ void backlight_keep_on(bool keep);
    it shows (true), its light going by the timeout, and back as it ends
    (false). UI thread */
 void backlight_keep_on_aside(bool aside);
+/* Work under such a screen held as the screen below it is, as the library's
+   after a USB session: every aside lifted, the count of them returned, and
+   put back after it. UI thread */
+int backlight_keep_on_aside_lift(void);
+void backlight_keep_on_aside_put(int aside);
 void backlight_set_timeout(int value);
 
 #ifdef HAVE_BACKLIGHT

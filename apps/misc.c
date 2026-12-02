@@ -468,6 +468,10 @@ static unsigned int usb_after_clears; /* button_queue_clears() at its post */
 static bool usb_after_work(void)
 {
     bool redraw = false;
+    /* held as the screen it returns to is, whatever USB's screen it runs
+       under: every aside lifted, as for the charging screen after an eject
+       or a session within Ask Every Time's, and put back after */
+    const int aside = backlight_keep_on_aside_lift();
 #ifdef HAVE_TAGCACHE
     /* After a sync, the new songs before anything else, as after a boot:
        from within a plugin's screen only once that has closed, as plugins
@@ -489,6 +493,7 @@ static bool usb_after_work(void)
     menu_cover_resume_look();
 #endif
     system_restore_database();
+    backlight_keep_on_aside_put(aside);
     return redraw;
 }
 
@@ -902,7 +907,8 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             /* USB's screen, and the charging screen's wait after an eject,
                go by the light's timeout: a hold of the boot's or Updating
                Library's set aside meanwhile (backlight_keep_on()), and back
-               for the work after it and the screen it returns to */
+               for the work after it (usb_after_work()) and the screen it
+               returns to */
             backlight_keep_on_aside(true);
             gui_usb_screen_run(false, seqnum);
             hang_hold(HANG_HOLD_USB, false);
@@ -939,9 +945,7 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 work_under_set = true;
                 usb_after_owed = false;
                 const unsigned int sessions = usb_sessions;
-                backlight_keep_on_aside(false);
                 usb_after_work();
-                backlight_keep_on_aside(true);
                 usb_charge_after_session(usb_sessions == sessions,
                                          charge_was_up);
                 backlight_keep_on_aside(false);
@@ -977,9 +981,7 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 return 0;
             if (callback != NULL)
                 callback(parameter);
-            backlight_keep_on_aside(true);
             usb_charge_screen();
-            backlight_keep_on_aside(false);
             return SYS_USB_CONNECTED;
 #endif
 

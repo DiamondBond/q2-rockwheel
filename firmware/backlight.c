@@ -1059,6 +1059,18 @@ void backlight_keep_on_aside(bool aside)
         keep_on_aside--;
 }
 
+int backlight_keep_on_aside_lift(void)
+{
+    const int aside = keep_on_aside;
+    keep_on_aside = 0;
+    return aside;
+}
+
+void backlight_keep_on_aside_put(int aside)
+{
+    keep_on_aside += aside;
+}
+
 #ifdef LCD_SLEEP_ASLEEP_ONLY
 void backlight_lcd_power(bool on)
 {
@@ -1280,6 +1292,8 @@ void backlight_off(void) {}
 void backlight_shutdown_cancelled(void) {}
 void backlight_keep_on(bool keep) {(void)keep;}
 void backlight_keep_on_aside(bool aside) {(void)aside;}
+int backlight_keep_on_aside_lift(void) {return 0;}
+void backlight_keep_on_aside_put(int aside) {(void)aside;}
 void backlight_set_timeout(int value) {(void)value;}
 
 bool is_backlight_on(bool ignore_always_off)
