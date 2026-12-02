@@ -905,7 +905,12 @@ void gui_usb_screen_run(bool early_usb, intptr_t seqnum)
 
     FOR_NB_SCREENS(i)
     {
-        screens[i].backlight_on();
+        /* The light at boot only. After a session it comes with the screen
+           next, once that is drawn (misc.c): lit here, a Video's panel asleep
+           woke onto the theme given back below without its list, which
+           showed while the work after USB ran */
+        if (early_usb)
+            screens[i].backlight_on();
         viewportmanager_theme_undo(i, false);
     }
 
@@ -1149,11 +1154,15 @@ static void charge_draw(struct viewport *parent)
     screen->set_viewport(last_vp);
 }
 
-/* The charging screen, with the words given or none (-1), until a button or
-   the cable out */
-static void charge_screen_run(int words)
+/* The charging screen's viewports, from its opening to its closing */
+static struct viewport charge_parent[NB_SCREENS];
+
+/* The charging screen, with the words given or none (-1), drawn and then
+   lit: a Video's panel asleep wakes onto what is drawn. The theme stays off
+   until charge_screen_close() */
+static void charge_screen_open(int words)
 {
-    struct viewport parent[NB_SCREENS];
+    struct viewport *parent = charge_parent;
     /* a slide's held display would hide the screen's first frame; dropped,
        not cancelled, so the slide's own end isn't shown for an instant */
     transition_drop();
@@ -1166,7 +1175,6 @@ static void charge_screen_run(int words)
         screens[i].set_viewport(NULL);
         screens[i].scroll_stop();
         viewportmanager_theme_enable(i, false, &parent[i]);
-        screens[i].backlight_on();
     }
     /* the theme's fonts and the words' as "Do not disconnect." has them */
     ipod_usb_prepare();
@@ -1192,6 +1200,14 @@ static void charge_screen_run(int words)
         ipod_usb_cache_letters(str(LANG_CHARGE_SCREEN_CHARGED), classic_bar_font());
     }
     charge_draw(&parent[SCREEN_MAIN]);
+    FOR_NB_SCREENS(i)
+        screens[i].backlight_on();
+}
+
+/* until a button or the cable out */
+static void charge_screen_loop(void)
+{
+    struct viewport *parent = charge_parent;
     /* the buttons themselves, as the USB screen reads them: get_action()
        would have the theme draw its status bar over this one */
     long button;
@@ -1230,12 +1246,23 @@ static void charge_screen_run(int words)
             default_event_handler(button);
     }
     while (button != BUTTON_NONE || button_status() != BUTTON_NONE);
+}
+
+static void charge_screen_close(void)
+{
     FOR_NB_SCREENS(i)
     {
         screens[i].backlight_on();
         viewportmanager_theme_undo(i, false);
     }
     pop_current_activity();
+}
+
+static void charge_screen_run(int words)
+{
+    charge_screen_open(words);
+    charge_screen_loop();
+    charge_screen_close();
 }
 
 static const char *charge_question_name(int item, void *data, char *buffer,
@@ -1355,20 +1382,34 @@ long usb_charge_screen(void)
     return SYS_USB_CONNECTED;
 }
 
-void usb_charge_after_session(void)
+static bool charge_after_was_up;
+
+bool usb_charge_after_session_open(void)
 {
     if (!ipod_usb_handed_back)
-        return;
+        return false;
     ipod_usb_handed_back = false;
     /* the cable still in: the disk was given back, the host never had it
        again. A new connection's screen, the cable out and in meanwhile,
        waits for this one to end */
-    if (usb_inserted())
+    if (!usb_inserted())
+        return false;
+    charge_after_was_up = charge_up;
+    charge_up = true;
+    charge_screen_open(-1);
+    return true;
+}
+
+void usb_charge_after_session(bool wait)
+{
+    if (wait)
     {
-        const bool was_up = charge_up;
-        charge_up = true;
-        charge_screen_run(-1);
-        charge_up = was_up;
+        /* drawn again: Updating Library may have come over it */
+        ipod_usb_prepare();
+        charge_draw(&charge_parent[SCREEN_MAIN]);
+        charge_screen_loop();
     }
+    charge_screen_close();
+    charge_up = charge_after_was_up;
 }
 #endif /* HAVE_USB_ASK */

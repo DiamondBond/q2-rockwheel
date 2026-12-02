@@ -85,8 +85,10 @@ void root_menu_power_off(void);
    have the saved playlist loaded (iap-core.c) */
 bool root_menu_playlist_ready(void);
 #ifdef HAVE_TAGCACHE
-/* the boot logo and the import's progress, while there is an import */
-void show_library_update(void);
+/* the boot logo and the import's progress, while there is an import: true
+   if a screen showed or the library changed, for the screen under it to be
+   drawn again */
+bool show_library_update(void);
 /* the bytes of text's first line in width, in the UI's font: up to a space,
    or the characters that fit in a line with none */
 int text_line_bytes(const unsigned char *text, int width);
@@ -103,8 +105,8 @@ void library_update_after_usb(void);
 bool library_free_recount(void);
 /* After it, if it didn't answer USB: the library's check, and its Updating
    Library if it finds a change; else About's count of the disk's use, which
-   that screen would have made */
-void library_check_after_usb(void);
+   that screen would have made. As show_library_update()'s */
+bool library_check_after_usb(void);
 /* on that screen, for a plugin working at the end of it: total is 0 when it
    only says that it still works */
 void library_update_progress(int done, int total);

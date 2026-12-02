@@ -2313,12 +2313,12 @@ static void library_use_count(void)
     }
 }
 
-void library_check_after_usb(void)
+bool library_check_after_usb(void)
 {
     if (tagcache_check_sync())
-        show_library_update();
-    else
-        library_use_count();
+        return show_library_update();
+    library_use_count();
+    return false;
 }
 
 /* the bytes of text's first line in width: up to a space, or the characters
@@ -2589,7 +2589,7 @@ static void steps_note(void)
  * the step and how far that is under it, until it's done. Menu left it to
  * finish behind the menu, where it took the memory of music started then,
  * which stopped, and the caches made here weren't. */
-static void library_update_screen(const char *words)
+static bool library_update_screen(const char *words)
 {
     /* Raised here and lowered at the very end: no return before that, or
        accessories' loads of the saved playlist are held for good
@@ -2936,11 +2936,12 @@ static void library_update_screen(const char *words)
     }
     update_words = outer;
     library_busy--;
+    return shown || imported;
 }
 
-void show_library_update(void)
+bool show_library_update(void)
 {
-    library_update_screen(NULL);
+    return library_update_screen(NULL);
 }
 #endif /* HAVE_TAGCACHE */
 
@@ -3111,6 +3112,9 @@ void root_menu(void)
 
     while (true)
     {
+        /* the work after a USB session, should a screen have dropped its
+           event (SYS_USB_AFTER) */
+        usb_after_session_work();
 #ifdef HAVE_TAGCACHE
         /* the import begins as it shows, not behind whatever was open */
         /* not under music, started meanwhile: an import's memory stops it,

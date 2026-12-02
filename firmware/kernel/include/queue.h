@@ -56,6 +56,9 @@
 /* a computer has the iPod in charge-only: the UI's question or charging
    screen (usb.h usb_charge_host()) */
 #define SYS_USB_CHARGE_HOST       MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 7)
+/* the UI's work after a USB session, once the screen the session returned
+   to has drawn itself again (apps/misc.c); posted to the button queue */
+#define SYS_USB_AFTER             MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 8)
 #define SYS_POWEROFF              MAKE_SYS_EVENT(SYS_EVENT_CLS_POWER, 0)
 #define SYS_CHARGER_CONNECTED     MAKE_SYS_EVENT(SYS_EVENT_CLS_POWER, 1)
 #define SYS_CHARGER_DISCONNECTED  MAKE_SYS_EVENT(SYS_EVENT_CLS_POWER, 2)

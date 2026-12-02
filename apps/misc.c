@@ -442,6 +442,85 @@ static void system_restore_database(void)
 #endif
 }
 
+/* USB sessions begun: one within the work after another has its own */
+static unsigned int usb_sessions;
+/* The work after a USB session, owed from the session's end until the screen
+   it returned to has drawn itself again and reads its events: SYS_USB_AFTER
+   has it done then, the screen with its text up meanwhile. A screen that
+   drops the event (button_clear_queue()) leaves it to the main menu's loop
+   (usb_after_session_work()), or to the next session's end. */
+static bool usb_after_owed;
+static unsigned int usb_after_clears; /* button_queue_clears() at its post */
+
+/* The work: true if the screen should be drawn again, the library's screen
+   having come over it or changed what the library lists */
+static bool usb_after_work(void)
+{
+    bool redraw = false;
+#ifdef HAVE_TAGCACHE
+    /* After a sync, the new songs before anything else, as after a boot:
+       from within a plugin's screen only once that has closed, as plugins
+       do after USB: it took the plugins' buffer from under the plugin
+       itself. Once the dircache is built again, as at boot: before it,
+       every folder and file was looked up on the disk. The free space is
+       counted first, as the room of the library's files goes by it. The
+       library isn't checked again after a USB session answered during the
+       count: that session's own pass checks it, or leaves it to the main
+       menu. */
+    library_take_no_room(); /* of before the computer had the disk */
+    if (library_update_waits())
+        library_update_after_usb();
+    else if (!library_free_recount())
+        redraw = library_check_after_usb();
+#endif
+#ifdef ITUNESDB_HAVE_ART
+    /* by the library as the check left it */
+    menu_cover_resume_look();
+#endif
+    system_restore_database();
+    return redraw;
+}
+
+/* The work owed, the light first, the screen being drawn: true if it should
+   be drawn again, as after the library's screen, or another session */
+static bool usb_after_run(void)
+{
+    if (!usb_after_owed)
+        return false;
+    usb_after_owed = false;
+    FOR_NB_SCREENS(i)
+        screens[i].backlight_on();
+    const unsigned int sessions = usb_sessions;
+    const bool redraw = usb_after_work();
+    return redraw || usb_sessions != sessions;
+}
+
+void usb_after_session_work(void)
+{
+    /* not while the event waits: the menu is drawn first */
+    if (button_queue_clears() != usb_after_clears)
+        usb_after_run();
+}
+
+/* SYS_USB_AFTER ahead of the events come since the session ended, as keys
+   pressed then: read after the work, as its waits read them when it ran as
+   the session ended */
+static void usb_after_post(void)
+{
+    long events[QUEUE_LENGTH];
+    intptr_t data[QUEUE_LENGTH];
+    int n = 0;
+    while (n < QUEUE_LENGTH && !button_queue_empty())
+    {
+        events[n] = button_get(false);
+        data[n++] = button_get_data();
+    }
+    button_queue_post(SYS_USB_AFTER, 0);
+    for (int i = 0; i < n; i++)
+        button_queue_post(events[i], data[i]);
+    usb_after_clears = button_queue_clears();
+}
+
 static bool clean_shutdown(enum shutdown_type sd_type,
                            void (*callback)(void *), void *parameter)
 {
@@ -793,6 +872,7 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
         case SYS_USB_CONNECTED:
         {
             intptr_t seqnum = button_get_data();
+            usb_sessions++;
             /* the other threads wait on USB, and the flush takes what it
                takes: no hang catcher until the USB screen ends, D2's count
                begun again then, as the calibration's "usb" phase was */
@@ -820,35 +900,40 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             free_space_usb_ended();
             /* and may have added or removed songs and photos */
             disk_use_usb_ended();
-#ifdef HAVE_TAGCACHE
-            /* After a sync, the new songs before anything else, as after a
-               boot: at once, as a browser stays open after USB, and from
-               within a plugin's screen once that has closed, as plugins do
-               after USB: it took the plugins' buffer from under the plugin
-               itself. Once the dircache is built again, as at boot: before
-               it, every folder and file was looked up on the disk. The free
-               space is counted first, as the room of the library's files
-               goes by it. The library isn't checked again after a USB
-               session answered during the count: that session's own pass
-               here checked it, or left it to the main menu. */
-            library_take_no_room(); /* of before the computer had the disk */
-            if (library_update_waits())
-                library_update_after_usb();
-            else if (!library_free_recount())
-                library_check_after_usb();
-#endif
 #ifdef ITUNESDB_HAVE_ART
-            /* the song to resume, or its cover, may be another after USB */
+            /* the song to resume, or its cover, may be another after USB: as
+               the screen next is drawn, and again after the library's check */
             menu_cover_resume_look();
 #endif
-            system_restore_database();
+            /* The screen next first, whole, then the work after USB, behind
+               it: the theme without its list showed for the work's seconds */
 #ifdef HAVE_USB_ASK
             /* the disk given back after an eject, the cable still in: the
-               charging screen, as a stock 5G's */
-            usb_charge_after_session();
+               charging screen, as a stock 5G's, the work under it */
+            if (usb_charge_after_session_open())
+            {
+                usb_after_owed = false;
+                const unsigned int sessions = usb_sessions;
+                usb_after_work();
+                usb_charge_after_session(usb_sessions == sessions);
+                return SYS_USB_CONNECTED;
+            }
 #endif
+            /* the screen the session returned to, drawn by its caller as
+               after any session, then the work as it reads SYS_USB_AFTER */
+            usb_after_owed = true;
+            usb_after_post();
             return SYS_USB_CONNECTED;
         }
+        case SYS_USB_AFTER:
+            if (!usb_after_run())
+                return SYS_USB_AFTER;
+            /* as for SYS_USB_CHARGE_HOST: the caller's cleanup (a plugin's,
+               exit_on_usb()), then SYS_USB_CONNECTED, so that it draws its
+               screen again or leaves */
+            if (callback != NULL)
+                callback(parameter);
+            return SYS_USB_CONNECTED;
 #ifdef HAVE_USB_ASK
         /* a computer has the iPod in charge-only: Ask Every Time's question
            or the charging screen, unless it waits for the main menu. As for

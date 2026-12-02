@@ -147,6 +147,10 @@ int fast_readline(int fd, char *buf, int buf_size, void *parameters,
 bool settings_parseline(char* line, char** name, char** value);
 long default_event_handler_ex(long event, void (*callback)(void *), void *parameter);
 long default_event_handler(long event);
+/* the work after a USB session, if it's still owed and its event
+   (SYS_USB_AFTER) may have been dropped by a clear of the queue since: for
+   the main menu's loop */
+void usb_after_session_work(void);
 bool list_stop_handler(void);
 void car_adapter_mode_init(void) INIT_ATTR;
 void validate_start_directory_init(void) INIT_ATTR;
