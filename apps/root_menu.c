@@ -2280,19 +2280,13 @@ bool library_free_recount(void)
     return default_event_handler(event) == SYS_USB_CONNECTED;
 }
 
-/* About's count of the disk's use, owed after USB (disk_use.c), where the
-   library's check doesn't run, whose Updating Library makes it: the dircache
-   waited for first, built again after USB, so that the walk reads it in
-   memory; nothing new shown, as for the free space. USB or a switch off
-   come meanwhile, as during the walk, stop it and are answered after it.
-   The wait reads the events every twentieth of a second, as the walk does,
-   and not dircache_wait(), which answered nothing, nor fed the hang
-   catcher, for as long as the build took */
-static void library_use_count(void)
+/* The dircache built again after USB, waited for: the walks after it read it
+   in memory. The wait reads the events every twentieth of a second, as the
+   walks do, and not dircache_wait(), which answered nothing, nor fed the
+   hang catcher, for as long as the build took. USB or a switch off come
+   meanwhile end it, held (held_event) */
+static void library_dircache_wait(void)
 {
-    if (!disk_use_due())
-        return;
-    library_busy++;
 #ifdef HAVE_DIRCACHE
     struct dircache_info info;
     dircache_get_info(&info);
@@ -2302,19 +2296,46 @@ static void library_use_count(void)
         dircache_get_info(&info);
     }
 #endif
+}
+
+/* the event held during a step, answered after it: true if it was USB */
+static bool library_answer_held(void)
+{
+    if (!held_event)
+        return false;
+    const long event = held_event;
+    held_event = 0;
+    return default_event_handler(event) == SYS_USB_CONNECTED;
+}
+
+/* About's count of the disk's use, owed after USB (disk_use.c), where the
+   library's check doesn't run, whose Updating Library makes it: the dircache
+   waited for first; nothing new shown, as for the free space. USB or a
+   switch off come meanwhile, as during the walk, stop it and are answered
+   after it */
+static void library_use_count(void)
+{
+    if (!disk_use_due())
+        return;
+    library_busy++;
+    library_dircache_wait();
     if (!held_event)
         disk_use_count(library_playlists_go_on);
     library_busy--;
-    if (held_event)
-    {
-        const long event = held_event;
-        held_event = 0;
-        default_event_handler(event);
-    }
+    library_answer_held();
 }
 
 bool library_check_after_usb(void)
 {
+    /* the dircache first, behind the screen USB returned to: the check's
+       fingerprint is read from it (tagcache_check_sync()), and the check
+       waited for it under its screen */
+    library_busy++;
+    library_dircache_wait();
+    library_busy--;
+    /* that session's own work checks it */
+    if (library_answer_held())
+        return true;
     if (tagcache_check_sync())
         return show_library_update();
     library_use_count();

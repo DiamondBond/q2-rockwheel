@@ -223,6 +223,48 @@ int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
                        size_t size, struct dircache_fileref *dcfrefp);
 
 
+/* A walk of a folder's whole tree, the cache's alone, as a scan with
+   readdir() meets it: each folder's entries in the cache's order, a folder's
+   own only if the walk is told to go into it as it's given. No disk is read
+   and nothing allocated; the cache is locked only within each call. */
+#define DIRCACHE_TREE_DEPTH 32
+struct dircache_tree
+{
+    struct dircache_file dir[DIRCACHE_TREE_DEPTH]; /* the folders it's in, the
+                                                      top's first */
+    struct dircache_file at;   /* the entry given last in dir[depth], none at
+                                  that folder's start */
+    int depth;                 /* of the folder it's in: 0 the top */
+    unsigned int left;         /* entries it may still go over, as in
+                                  struct dircache_walk */
+};
+
+struct dircache_tree_info
+{
+    unsigned int attr;         /* the FAT attributes */
+    uint32_t     size;         /* 0 for a folder */
+    uint32_t     time;         /* the FAT write date above the write time */
+};
+
+/* 1 with the walk ready at the folder of path, its entries cached whole; 0
+   if there's nothing at path for sure, the folder it would be in cached
+   whole; < 0 if the cache can't say, or has something else there, or the
+   folder's entries aren't all cached */
+int dircache_tree_start(struct dircache_tree *treep, const char *path);
+/* The walk's next entry, its folder's depth in treep->depth (0 for the
+   top's): its name, decoded as a search compares it, into name of size
+   bytes, and its info. 1 for one, 0 at the end of the top folder; < 0 if
+   the cache changed where the walk was, or the walk went over as many
+   entries as the cache had at its start, as lists that go round would have
+   it: either ends it */
+int dircache_tree_next(struct dircache_tree *treep, char *name, size_t size,
+                       struct dircache_tree_info *infop);
+/* Into the folder dircache_tree_next() gave last, before the next call: 0,
+   or < 0 if it isn't a folder there any more, the walk is as deep as it
+   goes, or the folder's entries aren't all cached */
+int dircache_tree_enter(struct dircache_tree *treep);
+
+
 /** Debug screen/info stuff **/
 
 struct dircache_info

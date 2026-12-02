@@ -120,6 +120,11 @@
 #define USR_CANCEL (tc_stat.commit_delayed == true)
 #define qsort_yielding qsort /* the plugin's, rb->qsort */
 #endif /*!defined(PLUGIN)*/
+/* the library check's fingerprint, which has it skipped when nothing it
+   reads changed (fp_check_skip()) */
+#if defined(HAVE_TC_RAMCACHE) && !defined(__PCTOOL__) && !defined(PLUGIN)
+#define TAGCACHE_FINGERPRINT
+#endif
 #if defined(PLUGIN) || defined(__PCTOOL__)
 #define health_note(...) do { } while (0) /* the firmware's own log */
 #define health_fat_reads(reads, us) (*(reads) = *(us) = 0)
@@ -614,6 +619,15 @@ static int outside_known; /* the songs outside Finder's folder known, still ther
 static uint32_t outside_images; /* their folders' images, as a sum */
 static bool outside_images_valid;
 static void count_outside(void);
+#ifdef TAGCACHE_FINGERPRINT
+/* the check's songs outside Finder's folder kept, whose folder its walk
+   doesn't go through: the fingerprint, which sums that walk, can't stand
+   for them */
+static int outside_unwalked;
+static bool scan_walks_folder_of(const char *path);
+/* the check's look at the files of Finder's folder went through */
+static bool synced_pass_done;
+#endif
 /* The scan reads the tags of the songs outside Finder's folder it already
    has, which an older firmware added without their compilation marks: once,
    until a whole scan has (TAGCACHE_FILE_COMPILATIONS); and those it found
@@ -10512,6 +10526,10 @@ static void ram_check_file_refs(char *buf, size_t bufsz, bool auto_update,
         int res = check_file_ref(i, buf, auto_update);
         *outside += res > 0;
         *deleted += res == 2;
+#ifdef TAGCACHE_FINGERPRINT
+        if (res == 1 && scan_outside && !scan_walks_folder_of(buf))
+            outside_unwalked++;
+#endif
     }
     core_put_data_pinned((void *)base);
 }
@@ -10606,6 +10624,10 @@ static bool check_deleted_file_refs(bool auto_update)
         res = check_file_ref(tfe.idx_id, buf, auto_update);
         outside += res > 0;
         deleted += res == 2;
+#ifdef TAGCACHE_FINGERPRINT
+        if (res == 1 && scan_outside && !scan_walks_folder_of(buf))
+            outside_unwalked++;
+#endif
     }
 
 wend_finished:
@@ -10760,7 +10782,12 @@ static void check_synced_files(void)
 #if defined(HAVE_DIRCACHE) && defined(HAVE_TC_RAMCACHE)
     synced_walk();
 #endif
-    check_deleted_file_refs(true);
+    const bool looked = check_deleted_file_refs(true);
+#ifdef TAGCACHE_FINGERPRINT
+    synced_pass_done = looked;
+#else
+    (void)looked;
+#endif
     check_synced_only = false;
     check_skips_synced = skips;
     scan_outside = outside;
@@ -10920,28 +10947,41 @@ static bool finder_dir(const char *path)
     return !strcasecmp(path, "/iPod_Control");
 }
 
-/* the check of the songs outside it passes over it */
-static bool outside_skips(const char *path)
+/* Whether the scan goes into the folder at path, by where it is (its name's
+   own filters are is_dotdir_name() and is_macos_name()): outside, as the
+   check of the songs outside Finder's folder does, passing over Finder's */
+static bool scan_enters(const char *path, bool outside)
 {
-    return scan_outside && finder_dir(path);
+    return !rockbox_dir(path) && !(outside && finder_dir(path))
+           && !ipod_control_private(path) && !windows_bin(path);
 }
 
 #ifndef __PCTOOL__
-/* An image of a folder outside Finder's, as a cover may be: in a sum of
-   their names, sizes and times, in any order, which tells that a cover was
-   saved again, added or taken away. Finder's photos aren't covers. */
-static void add_outside_image(const char *path, const struct dirinfo *info)
+/* An image of a folder outside Finder's, as a cover may be. Finder's photos
+   aren't covers. */
+static bool outside_image(const char *path)
 {
     const char *dot = strrchr(path, '.');
     if (!dot || (strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg")
                  && strcasecmp(dot, ".png") && strcasecmp(dot, ".bmp")))
+        return false;
+    const char *p = path;
+#ifdef HAVE_MULTIVOLUME
+    path_strip_volume(path, &p, false);
+#endif
+    return strncasecmp(p, "/Photos/", 8) != 0;
+}
+
+/* Such an image, in a sum of their names, sizes and times, in any order,
+   which tells that a cover was saved again, added or taken away */
+static void add_outside_image(const char *path, const struct dirinfo *info)
+{
+    if (!outside_image(path))
         return;
     const char *p = path;
 #ifdef HAVE_MULTIVOLUME
     path_strip_volume(path, &p, false);
 #endif
-    if (!strncasecmp(p, "/Photos/", 8))
-        return;
     uint32_t h = 2166136261u;
     for (const unsigned char *c = (const unsigned char *)p; *c; c++)
         h = (h ^ *c) * 16777619u;
@@ -11012,6 +11052,50 @@ static inline void walk_leave(struct walk_trail *t)
 {
     t->depth--;
 }
+
+#ifdef TAGCACHE_FINGERPRINT
+/* Whether the check's walk (check_dir() from the scan's roots, "/" being the
+   volumes' roots) reads the file at path: each folder on the way down one it
+   goes into, as deep as it goes, and the file's name one it reads */
+static bool scan_walks_folder_of(const char *path)
+{
+    const char *rest = path;
+#ifdef HAVE_MULTIVOLUME
+    const int volume = path_strip_volume(path, &rest, false);
+#if !defined(SIMULATOR)
+    /* on a volume the scan's roots have, as do_tagcache_build() makes
+       them of "/" */
+    extern bool ns_volume_is_visible(int volume); /*rb_namespace.c*/
+    if (volume < 0 || volume >= NUM_VOLUMES || !ns_volume_is_visible(volume))
+        return false;
+#else
+    (void)volume;
+#endif
+#endif
+    char prefix[MAX_PATH];
+    int level = 0;
+    for (const char *s = rest; *s == PATH_SEPCH; )
+    {
+        const char *name = s + 1;
+        const char *end = strchr(name, PATH_SEPCH);
+        const size_t len = end ? (size_t)(end - name) : strlen(name);
+        if (!len || (name[0] == '.' && (len == 1 || (len == 2 && name[1] == '.')))
+            || is_macos_name(name))
+            return false;
+        if (!end)
+            return true;
+        /* a folder, at level below the root: walk_enter()'s limit */
+        if (++level >= WALK_DEPTH_MAX || (size_t)(end - path) >= sizeof(prefix))
+            return false;
+        memcpy(prefix, path, end - path);
+        prefix[end - path] = '\0';
+        if (!scan_enters(prefix, true))
+            return false;
+        s = end;
+    }
+    return false;
+}
+#endif
 
 /* A sync's scan kept through a reset, as through USB: every so many new
    entries or seconds, its files on the disk with headers that count what
@@ -11147,8 +11231,7 @@ static bool check_dir(const char *dirname, int add_files)
                 add_search_root(curpath);
             else
 #endif /* SIMULATOR */
-            if (!rockbox_dir(curpath) && !outside_skips(curpath)
-                && !ipod_control_private(curpath) && !windows_bin(curpath)
+            if (scan_enters(curpath, scan_outside)
                 && walk_enter(&scan_trail, info.firstcluster))
             {
                 check_dir(curpath, add_files);
@@ -11845,6 +11928,485 @@ static long temp_entries(void)
     return whole ? h.entry_count : 0;
 }
 
+#ifdef TAGCACHE_FINGERPRINT
+/* The library check's fingerprint. The check after a boot or USB
+   (Q_CHECK_OUTSIDE) is skipped when a fingerprint of exactly what it reads is
+   the one saved after the last check that went through, the database then as
+   the files were; any doubt has it run. Three FNV-1a sums, each in the order
+   its walk meets things, so a folder listed in another order costs a check:
+   - outside: the check's walk (check_dir()) from the scan's roots, going
+     into the folders it goes into (scan_enters(), not the names of "." and
+     ".." nor macOS's) and no deeper than it goes; each of them by its depth
+     and name, and each file it reads by its depth, name, size and FAT write
+     date and time: the songs (probe_file_format()), the images it sums as
+     covers (outside_image()), database.ignore and database.unignore; in
+     ignored folders too, whose images it sums.
+   - finder: all of Finder's folder (ITUNESDB_MUSIC_DIR), whose files
+     check_synced_files() looks for, by the same.
+   - identity: this firmware (its parsers, the scan's list of files left
+     out), the menu language's first alphabets (order_stale()), the
+     database's commit id, entries and data size, and the size and FAT
+     time of each of its files but those of the statistics and the dumps,
+     of Finder's Sort fields and of iTunesDB, whose records the scan compares
+     the songs outside Finder's folder with (retag_differs()).
+   Read from the dircache in memory alone, nothing allocated; the simulator,
+   which has none, reads its host's folders. The check runs if the scan's or
+   the database's folder was set by hand, the dircache isn't ready whole, a
+   folder isn't cached whole or the cache changes under the walk, a folder is
+   as deep as the check passes over, work is pending (a restore, a scan's file
+   or a commit waiting, no room, the database or all its paths not in memory,
+   an import due again), or none was saved. Saved, with the images' sum the
+   check found (outside_images), only by a check that went through
+   (fp_check_end()); kept in FP_FILE, read once at boot. */
+#define FP_FILE    ROCKBOX_DIR "/library_check.dat"
+#define FP_MAGIC   0x50465752 /* "RWFP" */
+#define FP_VERSION 1
+struct fp_record
+{
+    uint32_t magic;
+    uint32_t version;
+    uint64_t outside, finder, identity;
+    uint32_t images;   /* the images' sum the check found */
+    uint32_t files;    /* the files summed, for the log */
+    uint32_t crc;      /* crc_32() of the fields before it */
+};
+static struct fp_record fp_saved;
+static bool fp_saved_valid;
+/* the files' sums the check running began with, saved with the identity at
+   its end if it goes through */
+static struct fp_record fp_pending;
+static bool fp_pending_valid;
+
+enum { FP_OUTSIDE, FP_FINDER, FP_DATABASE, FP_ITUNES };
+
+struct fp_sum
+{
+    uint64_t h;
+    uint32_t files;
+    const char *doubt;  /* why it can't stand for the check, NULL if it can */
+};
+
+struct fp_info
+{
+    unsigned int attr;
+    uint32_t size;
+    uint32_t time;     /* the FAT date over its time; the simulator's mtime */
+};
+
+static void fp_sum_init(struct fp_sum *s)
+{
+    s->h = 0xcbf29ce484222325ull;
+    s->files = 0;
+    s->doubt = NULL;
+}
+
+static void fp_add(struct fp_sum *s, const void *data, size_t len)
+{
+    const unsigned char *p = data;
+    for (size_t i = 0; i < len; i++)
+        s->h = (s->h ^ p[i]) * 0x100000001b3ull;
+}
+
+static void fp_add_u32(struct fp_sum *s, uint32_t v)
+{
+    fp_add(s, &v, sizeof(v));
+}
+
+static void fp_add_name(struct fp_sum *s, const char *name)
+{
+    fp_add(s, name, strlen(name) + 1);
+}
+
+/* An entry the walk met: summed if the check reads it; true for a folder to
+   go into, as the check goes into it */
+static bool fp_entry(struct fp_sum *s, int mode, int depth, const char *path,
+                     const char *name, const struct fp_info *info)
+{
+    const bool folder = info->attr & ATTR_DIRECTORY;
+    if (is_dotdir_name(name))
+        return false;
+    switch (mode)
+    {
+        case FP_OUTSIDE:
+            if (is_macos_name(name))
+                return false;
+            if (folder)
+            {
+                if (!scan_enters(path, true))
+                    return false;
+                /* where walk_enter() stops it, as a damaged FAT's loop
+                   meets that too */
+                if (depth + 1 >= WALK_DEPTH_MAX)
+                {
+                    s->doubt = "a folder deeper than the check goes";
+                    return false;
+                }
+                break;
+            }
+            if (probe_file_format(name) == AFMT_UNKNOWN && !outside_image(path)
+                && strcasecmp(name, "database.ignore")
+                && strcasecmp(name, "database.unignore"))
+                return false;
+            break;
+        case FP_FINDER:
+            break;
+        case FP_DATABASE:
+            /* its files, those of the statistics and the dumps aside, which
+               change without a commit; a scan's file waiting is work the
+               check does first */
+            if (folder)
+                return false;
+            if (!strcasecmp(name, TAGCACHE_FILE_TEMP))
+                s->doubt = "a scan's file waits for its commit";
+            if (!strcasecmp(name, "itunesdb_sort.dat"))
+                break;
+            if (strncasecmp(name, "database_", 9)
+                || !strcasecmp(name, TAGCACHE_FILE_MASTER)
+                || !strcasecmp(name, TAGCACHE_FILE_CHANGELOG)
+                || !strcasecmp(name, TAGCACHE_STATEFILE)
+#ifdef SIMULATOR
+                || !strcasecmp(name, SCAN_MARK_SIM_FILE)
+#endif
+                )
+                return false;
+            break;
+        case FP_ITUNES:
+            if (folder || strcasecmp(name, "iTunesDB"))
+                return false;
+            break;
+    }
+    fp_add_u32(s, depth);
+    fp_add_name(s, name);
+    fp_add_u32(s, folder);
+    if (!folder)
+    {
+        /* a folder's time isn't read, and changes as the Mac goes into it */
+        fp_add_u32(s, info->size);
+        fp_add_u32(s, info->time);
+        if (mode == FP_OUTSIDE || mode == FP_FINDER)
+            s->files++;
+    }
+    return folder && mode != FP_DATABASE;
+}
+
+#ifndef HAVE_DIRCACHE
+/* the simulator's: its host's folders, as its scan reads them */
+static bool fp_walk_dir(struct fp_sum *s, int mode, char *path, size_t len,
+                        int depth)
+{
+    DIR *dir = opendir(len ? path : PATH_ROOTSTR);
+    if (!dir)
+    {
+        if (depth > 0)
+            s->doubt = "a folder not read";
+        return depth == 0;
+    }
+    struct dirent *entry;
+    while (!s->doubt && (entry = readdir(dir)) != NULL)
+    {
+        const struct dirinfo dinfo = dir_get_info(dir, entry);
+        const size_t nlen = strlen(entry->d_name);
+        if (len + 1 + nlen >= MAX_PATH)
+        {
+            s->doubt = "a path too long";
+            break;
+        }
+        path[len] = PATH_SEPCH;
+        memcpy(path + len + 1, entry->d_name, nlen + 1);
+        const struct fp_info info = {
+            dinfo.attribute, dinfo.size, (uint32_t)dinfo.mtime
+        };
+        if (fp_entry(s, mode, depth, path, entry->d_name, &info))
+            fp_walk_dir(s, mode, path, len + 1 + nlen, depth + 1);
+    }
+    closedir(dir);
+    return !s->doubt;
+}
+#endif
+
+/* The walk of the folder top and those in it the entries say to go into;
+   none there is summed as none. False for a doubt, which s says */
+static bool fp_walk(struct fp_sum *s, int mode, const char *top)
+{
+    char path[MAX_PATH];
+    size_t len = strlen(top);
+    if (len && top[len - 1] == PATH_SEPCH)
+        len--;
+    if (len >= sizeof(path))
+    {
+        s->doubt = "a path too long";
+        return false;
+    }
+    memcpy(path, top, len);
+    path[len] = '\0';
+    /* where each walk begins, as a folder at its start would be one deeper */
+    fp_add_u32(s, 0xffffffffu - mode);
+#ifdef HAVE_DIRCACHE
+    struct dircache_tree tree;
+    char name[MAX_PATH];
+    size_t lens[DIRCACHE_TREE_DEPTH];
+    int rc = dircache_tree_start(&tree, top);
+    if (rc <= 0)
+    {
+        if (rc < 0)
+            s->doubt = "a folder not cached whole";
+        return rc == 0;
+    }
+    lens[0] = len;
+    struct dircache_tree_info dinfo;
+    unsigned int n = 0;
+    while ((rc = dircache_tree_next(&tree, name, sizeof(name), &dinfo)) > 0)
+    {
+        const int depth = tree.depth;
+        const size_t dlen = lens[depth], nlen = strlen(name);
+        if (dlen + 1 + nlen >= sizeof(path))
+        {
+            s->doubt = "a path too long";
+            return false;
+        }
+        path[dlen] = PATH_SEPCH;
+        memcpy(path + dlen + 1, name, nlen + 1);
+        const struct fp_info info = { dinfo.attr, dinfo.size, dinfo.time };
+        if (fp_entry(s, mode, depth, path, name, &info))
+        {
+            if (dircache_tree_enter(&tree) < 0)
+            {
+                s->doubt = "a folder not cached whole";
+                return false;
+            }
+            lens[tree.depth] = dlen + 1 + nlen;
+        }
+        if (s->doubt)
+            return false;
+        if (!(++n & 255))
+            yield();
+    }
+    if (rc < 0)
+        s->doubt = "the dircache changed under the walk";
+    return rc == 0;
+#else
+    return fp_walk_dir(s, mode, path, len, 0);
+#endif
+}
+
+/* The walks of the files the check reads: the outside one from the scan's
+   roots as do_tagcache_build() makes them of "/", every volume shown */
+static bool fp_files(struct fp_sum *outside, struct fp_sum *finder)
+{
+#if defined(HAVE_MULTIVOLUME) && !defined(SIMULATOR)
+    extern bool ns_volume_is_visible(int volume); /*rb_namespace.c*/
+    char root[VOL_MAX_LEN + 1];
+    bool any = false;
+    for (int v = 0; v < NUM_VOLUMES && !outside->doubt; v++)
+    {
+        if (!ns_volume_is_visible(v))
+            continue;
+        make_volume_root(v, root);
+        any = true;
+        fp_walk(outside, FP_OUTSIDE, root);
+    }
+    if (!any)
+        fp_walk(outside, FP_OUTSIDE, PATH_ROOTSTR);
+    /* on the first volume, by its name, as the entries' paths have it */
+    char top[VOL_MAX_LEN + sizeof(ITUNESDB_MUSIC_DIR) + 1];
+    strcpy(top + make_volume_root(0, top), ITUNESDB_MUSIC_DIR);
+#else
+    fp_walk(outside, FP_OUTSIDE, PATH_ROOTSTR);
+    const char *top = ITUNESDB_MUSIC_DIR;
+#endif
+    if (!outside->doubt)
+        fp_walk(finder, FP_FINDER, top);
+    return !outside->doubt && !finder->doubt;
+}
+
+/* the database as it is, and what the check goes by besides the files */
+static bool fp_identity(struct fp_sum *s)
+{
+    fp_add_name(s, rbversion);
+    fp_add_u32(s, FP_VERSION);
+    fp_add_u32(s, language_first());
+    fp_add_u32(s, current_tcmh.commitid);
+    fp_add_u32(s, current_tcmh.tch.entry_count);
+    fp_add_u32(s, current_tcmh.tch.datasize);
+    fp_walk(s, FP_DATABASE, tc_stat.db_path);
+    if (!s->doubt)
+        fp_walk(s, FP_ITUNES, "/iPod_Control/iTunes");
+    return !s->doubt;
+}
+
+/* why the check can't be skipped, whatever the files: NULL if it can */
+static const char *fp_doubt(void)
+{
+    if (strcmp(global_settings.tagcache_scan_paths, PATH_ROOTSTR))
+        return "the scan's folders set by hand";
+    if (strcasecmp(tc_stat.db_path, ROCKBOX_DIR))
+        return "the database's folder set by hand";
+    if (restore_pending)
+        return "a restore of the statistics pending";
+    if (no_space || tc_stat.commit_delayed || commit_no_memory
+        || update_left_out)
+        return "a commit put off";
+    if (!tc_stat.ready || !tc_stat.ramcache || tagcache_ram_pending())
+        return "the database not in memory";
+    if (!ram_paths_all())
+        return "the songs' paths not all in memory";
+    if (itunesdb_pass_due())
+        return "Finder's import due again";
+#ifdef HAVE_DIRCACHE
+    struct dircache_info info;
+    dircache_get_info(&info);
+    if (info.status != DIRCACHE_READY)
+        return "the dircache not ready";
+    if (info.full_count)
+        return "files the dircache had no room for";
+#endif
+    return NULL;
+}
+
+/* a clock in microseconds, for the notes' times: their differences are
+   right across its wrap */
+static unsigned long fp_us(void)
+{
+#ifdef USEC_TIMER
+    return USEC_TIMER;
+#else
+    return (unsigned long)current_tick * (1000000 / HZ);
+#endif
+}
+
+static long fp_ms_since(unsigned long start)
+{
+    return (long)((fp_us() - start) / 1000);
+}
+
+/* The files' sums now, for the check about to run, kept for its save:
+   true, or false with a note of the doubt */
+static bool fp_files_now(const char *what, struct fp_record *now)
+{
+    const unsigned long start = fp_us();
+    struct fp_sum outside, finder;
+    fp_sum_init(&outside);
+    fp_sum_init(&finder);
+    const char *doubt = fp_doubt();
+    if (!doubt && !fp_files(&outside, &finder))
+        doubt = outside.doubt ? outside.doubt : finder.doubt;
+    const long ms = fp_ms_since(start);
+    fp_pending_valid = false;
+    if (doubt)
+    {
+        health_note("%s: no fingerprint (%s), %ld ms", what, doubt, ms);
+        return false;
+    }
+    memset(now, 0, sizeof(*now));
+    now->outside = outside.h;
+    now->finder = finder.h;
+    now->files = outside.files + finder.files;
+    fp_pending = *now;
+    fp_pending_valid = true;
+    return true;
+}
+
+/* At tagcache_check_sync(), with the dircache built: true if nothing the
+   check reads changed since the last check that went through */
+static bool fp_check_skip(void)
+{
+    const unsigned long start = fp_us();
+    struct fp_record now;
+    if (!fp_files_now("library check", &now))
+        return false;
+    struct fp_sum identity;
+    fp_sum_init(&identity);
+    if (!fp_identity(&identity))
+    {
+        fp_pending_valid = false;
+        health_note("library check: no fingerprint (%s), %ld ms",
+                    identity.doubt, fp_ms_since(start));
+        return false;
+    }
+    const long ms = fp_ms_since(start);
+    if (!fp_saved_valid)
+    {
+        health_note("library check: no fingerprint (none saved), %lu files,"
+                    " %ld ms", (unsigned long)now.files, ms);
+        return false;
+    }
+    const bool outside = now.outside != fp_saved.outside;
+    const bool finder = now.finder != fp_saved.finder;
+    const bool database = identity.h != fp_saved.identity;
+    if (!outside && !finder && !database)
+    {
+        fp_pending_valid = false;
+        health_note("library check skipped: unchanged, %lu files, %ld ms",
+                    (unsigned long)now.files, ms);
+        return true;
+    }
+    health_note("library check: changed (%s%s%s%s%s), %lu files, %ld ms",
+                outside ? "songs outside Finder's folder" : "",
+                outside && (finder || database) ? ", " : "",
+                finder ? "Finder's folder" : "",
+                finder && database ? ", " : "",
+                database ? "the database" : "",
+                (unsigned long)now.files, ms);
+    return false;
+}
+
+static uint32_t fp_crc(const struct fp_record *r)
+{
+    return crc_32(r, offsetof(struct fp_record, crc), 0xffffffff);
+}
+
+/* at boot: the one saved, if it's whole and of this format */
+static void fp_load(void)
+{
+    struct fp_record r;
+    const int fd = open(FP_FILE, O_RDONLY);
+    if (fd < 0)
+        return;
+    const bool whole = read(fd, &r, sizeof(r)) == sizeof(r);
+    close(fd);
+    fp_saved_valid = whole && r.magic == FP_MAGIC && r.version == FP_VERSION
+                     && r.crc == fp_crc(&r);
+    if (fp_saved_valid)
+        fp_saved = r;
+}
+
+/* At the end of the check the files' sums were taken for: saved with the
+   database's identity now, if it went through with the database as the
+   files are (incomplete NULL); else a note why not. The one saved before
+   stays: it is of a database as its files were, which the identity tells
+   apart from any other. */
+static void fp_check_end(const char *incomplete)
+{
+    if (!fp_pending_valid)
+        return;
+    fp_pending_valid = false;
+    struct fp_record r = fp_pending;
+    struct fp_sum identity;
+    fp_sum_init(&identity);
+    if (!incomplete && !fp_identity(&identity))
+        incomplete = identity.doubt;
+    if (incomplete)
+    {
+        health_note("library check: fingerprint not saved (%s)", incomplete);
+        return;
+    }
+    r.magic = FP_MAGIC;
+    r.version = FP_VERSION;
+    r.identity = identity.h;
+    r.images = outside_images;
+    r.crc = fp_crc(&r);
+    if (!whole_file_write(FP_FILE, &r, sizeof(r)))
+    {
+        health_note("library check: fingerprint not written");
+        return;
+    }
+    fp_saved = r;
+    fp_saved_valid = true;
+    health_note("library check: fingerprint saved, %lu files",
+                (unsigned long)r.files);
+}
+#endif /* TAGCACHE_FINGERPRINT */
+
 /* the new files of a scan before, as of one whose commit found no buffer */
 static void commit_waiting(void)
 {
@@ -11909,6 +12471,101 @@ static bool update_and_reload(void)
        so does one without a database, its files dropped for want of memory */
     return scanned && !no_space && db_file_exists(TAGCACHE_FILE_MASTER);
 }
+
+#ifdef TAGCACHE_FINGERPRINT
+/* Why the check just done may not stand for the files as they are, NULL if
+   it can: it went through, nothing stopped it, and nothing is left for the
+   next one */
+static const char *check_incomplete(bool passes)
+{
+    if (!passes)
+        return "the database not in memory, or a pass failed";
+    if (check_event_queue())
+        return "stopped by USB or a switch off";
+    if (!outside_images_valid || scan_cut_short || scan_failed)
+        return "its walk cut short";
+    if (walk_too_deep || walk_loops)
+        return "folders passed over";
+    if (!synced_pass_done)
+        return "Finder's folder not looked at";
+    if (outside_unwalked)
+        return "songs in folders the walk doesn't go through";
+    if (db_file_exists(TAGCACHE_FILE_TEMP) || tc_stat.commit_delayed
+        || commit_no_memory || update_left_out || no_space)
+        return "a commit put off";
+    if (restore_pending)
+        return "a restore of the statistics pending";
+    if (!tc_stat.ready || !tc_stat.ramcache || !ram_paths_all())
+        return "the database not in memory";
+    if (order_stale())
+        return "the order to sort again";
+    return NULL;
+}
+#endif
+
+/* The songs outside Finder's folder: those gone first, so that a file moved
+   or renamed has its counts and rating back when the scan adds it again,
+   then the new ones; and Finder's songs gone, iTunesDB as synced */
+static void check_outside(void)
+{
+    cpu_boost(true);
+    check_skips_synced = scan_outside = true;
+    outside_images = 0;
+    outside_images_valid = false;
+#ifdef TAGCACHE_FINGERPRINT
+    outside_unwalked = 0;
+    synced_pass_done = false;
+#endif
+    /* new files one waits with, from before: their entries are looked for
+       too, in memory */
+    commit_waiting();
+    /* and after a load USB stopped */
+    reload_after_commit();
+    bool passes = false;
+#ifdef HAVE_TC_RAMCACHE
+    /* not from the disk, for seconds, as without the memory */
+    if (tc_stat.ramcache)
+#endif
+    {
+        const bool refs = check_deleted_file_refs(true);
+        const bool updated = update_and_reload();
+        check_synced_files();
+        passes = refs && updated;
+    }
+    check_skips_synced = scan_outside = false;
+#ifdef TAGCACHE_FINGERPRINT
+    fp_check_end(check_incomplete(passes));
+#else
+    (void)passes;
+#endif
+    cpu_boost(false);
+}
+
+#ifdef TAGCACHE_FINGERPRINT
+/* After an import that went through, on its screen: the check run on as
+   tagcache_check_sync() would run it, its phase set and its files summed
+   first; false where it wouldn't, or its fingerprint can't be saved, the
+   check then left to the next boot or USB */
+static bool fp_chain_due(void)
+{
+    if (check_event_queue() || itunesdb_changed() || restore_pending
+        || !global_settings.tagcache_ram || global_settings.tagcache_autoupdate
+        || (audio_status() & AUDIO_STATUS_PLAY))
+        return false;
+    import_done = import_total = 0;
+    outside_known = 0;
+    set_import_phase(TAGCACHE_IMPORT_CHECKING);
+#ifdef HAVE_DIRCACHE
+    dircache_wait();
+#endif
+    struct fp_record now;
+    if (!fp_files_now("library check after the import", &now))
+        return false;
+    health_note("library check after the import, %lu files",
+                (unsigned long)now.files);
+    return true;
+}
+#endif
 
 /* How many different values a tag has, as artists or albums */
 int tagcache_get_tag_count(int tag)
@@ -12042,6 +12699,19 @@ bool tagcache_check_sync(void)
            buffer and stop it. The songs come with the next connection. */
         || (audio_status() & AUDIO_STATUS_PLAY))
         return false;
+#ifdef TAGCACHE_FINGERPRINT
+    /* Nothing it reads changed since the last check that went through: none
+       runs, and no screen comes. Its images' sum is that check's, for the
+       covers made after it (itunesdb_covers_images_changed()); and what
+       follows a check, on Updating Library's screen should a cache of its
+       own be stale, follows as after one (show_library_update()) */
+    if (fp_check_skip())
+    {
+        outside_images = fp_saved.images;
+        outside_images_valid = true;
+        return true;
+    }
+#endif
     import_done = import_total = 0;
     outside_known = 0; /* until the pass over those gone says */
     no_space = false;
@@ -12456,9 +13126,11 @@ static void tagcache_thread(void)
                 check_skips_synced = false;
                 import_done = import_total = 0;
                 set_import_phase(TAGCACHE_IMPORT_COUNTS);
+                bool imported = false;
                 /* the import is tried again on the next boot otherwise */
                 if (!db_file_exists(TAGCACHE_FILE_TEMP))
                 {
+                    imported = true;
                     itunesdb_import();
                     /* and those of Finder's songs iTunesDB still lists */
                     check_synced_files();
@@ -12486,6 +13158,15 @@ static void tagcache_thread(void)
                 itunesdb_make_slides(&import_done, &import_total,
                                      check_event_queue);
 #endif
+#ifdef TAGCACHE_FINGERPRINT
+                /* and the check of the songs outside Finder's folder, on
+                   this screen, as the next boot or USB would run it: its
+                   fingerprint saved, they find nothing changed */
+                if (imported && fp_chain_due())
+                    check_outside();
+#else
+                (void)imported;
+#endif
                 set_import_phase(TAGCACHE_IMPORT_NONE);
                 cpu_boost(false);
                 break ;
@@ -12497,31 +13178,8 @@ static void tagcache_thread(void)
                 break ;
 
             case Q_CHECK_OUTSIDE:
-                /* The songs outside Finder's folder: those gone first, so
-                   that a file moved or renamed has its counts and rating back
-                   when the scan adds it again, then the new ones */
-                cpu_boost(true);
-                check_skips_synced = scan_outside = true;
-                outside_images = 0;
-                outside_images_valid = false;
-                /* new files one waits with, from before: their entries are
-                   looked for too, in memory */
-                commit_waiting();
-                /* and after a load USB stopped */
-                reload_after_commit();
-#ifdef HAVE_TC_RAMCACHE
-                /* not from the disk, for seconds, as without the memory */
-                if (tc_stat.ramcache)
-#endif
-                {
-                    check_deleted_file_refs(true);
-                    update_and_reload();
-                    /* and those of Finder's songs, iTunesDB as synced */
-                    check_synced_files();
-                }
-                check_skips_synced = scan_outside = false;
+                check_outside();
                 set_import_phase(TAGCACHE_IMPORT_NONE);
-                cpu_boost(false);
                 break ;
 
 #ifdef TAGCACHE_SORT_FIELDS
@@ -12847,6 +13505,10 @@ void tagcache_init(void)
         set_import_phase(TAGCACHE_IMPORT_PLAYLISTS);
     /* before the thread's first scan */
     scan_guard_boot();
+#ifdef TAGCACHE_FINGERPRINT
+    /* the library check's, read now, not as each check is decided */
+    fp_load();
+#endif
     mutex_init(&command_queue_mutex);
     queue_init(&tagcache_queue, true);
     create_thread(tagcache_thread, tagcache_stack,
