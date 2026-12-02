@@ -122,6 +122,22 @@ void file_get_counters(struct file_counters *c)
     c->slots = MAX_OPEN_FILES;
 }
 
+/* file_watch_reads(), as the iPod's file layer: the host's read() returns
+   fewer than asked only at the end */
+static int watched_fildes = -1;
+static bool watched_failed;
+
+void file_watch_reads(int fildes)
+{
+    watched_fildes = fildes;
+    watched_failed = false;
+}
+
+bool file_watched_reads_failed(void)
+{
+    return watched_failed;
+}
+
 static struct filestr_desc * alloc_filestr(int *fildesp)
 {
     for (unsigned int i = 0; i < MAX_OPEN_FILES; i++)
@@ -606,10 +622,15 @@ ssize_t sim_read(int fildes, void *buf, size_t nbyte)
     {
         if ((unsigned int)fildes < MAX_OPEN_FILES && openfiles[fildes].osfd < 0)
             counters.bad_reads++;
+        if (fildes == watched_fildes)
+            watched_failed = true;
         return -1;
     }
 
-    return os_read(filestr->osfd, buf, nbyte);
+    const ssize_t rc = os_read(filestr->osfd, buf, nbyte);
+    if (rc < 0 && fildes == watched_fildes)
+        watched_failed = true;
+    return rc;
 }
 
 ssize_t sim_write(int fildes, const void *buf, size_t nbyte)

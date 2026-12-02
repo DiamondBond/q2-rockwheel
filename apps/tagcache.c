@@ -679,16 +679,59 @@ static void scan_write_failed(void)
 }
 
 /* Files and folders a pass over the disk went on without, for an error a
-   later pass could see through: a folder not opened, a song's tags or entry
-   not read, a gone file's entry not removed, a file the dircache couldn't
-   say is there. Counted from each library check's start: its fingerprint
-   isn't saved after one, and the next boot or USB session checks again. */
+   later pass could see through: a folder or a song not opened, a song's
+   read that failed, an entry not read, a gone file's entry not removed, a
+   file the dircache couldn't say is there. Counted from each library
+   check's start: its fingerprint isn't saved after one, and the next boot
+   or USB session checks again. A song read whole whose tags make no sense
+   isn't one (read_song_tags()). */
 static unsigned int check_failures;
 
 static void check_failed(void)
 {
     check_failures++;
 }
+
+#if !defined(__PCTOOL__) && !defined(PLUGIN) \
+    && ((CONFIG_PLATFORM & PLATFORM_NATIVE) || defined(SIMULATOR))
+/* the file layer tells a song's reads failed from its tags not making
+   sense (file_watch_reads()) */
+#define TAGCACHE_READ_WATCH
+/* Songs whose every byte asked for was read, and whose tags still couldn't
+   be made out: the same at the next check, while the file is as it is,
+   which the fingerprint holds by its name, size and FAT time. They don't
+   keep the check from being skipped; noted, the first by its path, for a
+   user to find. Counted from each check's start, as check_failures. */
+static unsigned int check_unreadable;
+static char unreadable_first[MAX_PATH];
+
+/* A song's tags read through its own descriptor, its reads watched: false
+   for none, with a failure (check_failed()) where the file couldn't be
+   opened or a read of it failed, as a later check could get through; else
+   the song is unreadable as it is. */
+static bool read_song_tags(struct mp3entry *id3, const char *path, int afmt,
+                           int flags)
+{
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0)
+    {
+        check_failed();
+        return false;
+    }
+    file_watch_reads(fd);
+    const bool got = get_metadata_afmt(id3, fd, path, afmt, flags);
+    const bool failed = file_watched_reads_failed();
+    file_watch_reads(-1);
+    close(fd);
+    if (got)
+        return true;
+    if (failed)
+        check_failed();
+    else if (!check_unreadable++)
+        strmemccpy(unreadable_first, path, sizeof(unreadable_first));
+    return false;
+}
+#endif
 
 static void scan_put(const void *data, size_t len)
 {
@@ -5147,7 +5190,13 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     {
         if (!scan_guard_begin(hash, afmt, size, mtime))
             return;
+#ifdef TAGCACHE_READ_WATCH
+        ret = read_song_tags(&id3, path, afmt, metadata_flags);
+#else
         ret = get_metadata_afmt(&id3, -1, path, afmt, metadata_flags);
+        if (!ret)
+            check_failed(); /* none can tell what failed */
+#endif
         scan_guard_end();
     }
 #else
@@ -5159,7 +5208,6 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     {
         logf("get_metadata failed: %s", path);
         DB_LOG("error", "get_metadata failed");
-        check_failed();
         return ;
     }
 
@@ -12651,6 +12699,9 @@ static void check_outside(void)
     synced_pass_done = false;
 #endif
     check_failures = 0;
+#ifdef TAGCACHE_READ_WATCH
+    check_unreadable = 0;
+#endif
     /* new files one waits with, from before: their entries are looked for
        too, in memory */
     commit_waiting();
@@ -12668,6 +12719,11 @@ static void check_outside(void)
         passes = refs && updated;
     }
     check_skips_synced = scan_outside = false;
+#ifdef TAGCACHE_READ_WATCH
+    if (check_unreadable)
+        health_note("library check: %u files unreadable, kept: %s",
+                    check_unreadable, unreadable_first);
+#endif
 #ifdef TAGCACHE_FINGERPRINT
     fp_check_end(check_incomplete(passes));
 #else
