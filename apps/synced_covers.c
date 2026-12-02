@@ -25,6 +25,7 @@
 #include "itunesdb.h"
 #include "synced_covers.h"
 #include "file_write.h"
+#include "health_log.h"
 
 #ifdef ITUNESDB_HAVE_ART
 
@@ -329,6 +330,14 @@ bool synced_covers_set_aside(void)
     }
     if (rename(COVERS_DIR, ASIDE_DIR) != 0)
         return false;
+    /* An empty Artwork folder in its place, for the computer to write the
+       covers into: Finder makes one, but iTunes for Windows may write none
+       where there's no folder. Empty, it's the computer's that has nothing
+       yet to every reader, which goes by ArtworkDB in it (the import,
+       synced_covers_present()) or by the folder set aside, and the put back
+       removes it. One not made changes nothing else. */
+    if (mkdir(COVERS_DIR) != 0)
+        health_note("rebuild covers: the empty Artwork folder not made");
     /* and the songs whose covers the syncs after it don't write yet are
        waited for, not decoded here (itunesdb_song_waiting()) */
     itunesdb_covers_wait_begin();
