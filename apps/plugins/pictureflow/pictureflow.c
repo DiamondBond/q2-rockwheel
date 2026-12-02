@@ -2589,9 +2589,11 @@ static int id3_get_index(struct mp3entry *id3)
                 return i;
         }
         /* a compilation's song: the slide of its name's compilations,
-           which has another of their album artists */
-        if (id3->tagcache_idx > 0
-            && rb->tagcache_track_compilation(id3->tagcache_idx - 1))
+           which has another of their album artists. By its entry, or by
+           its file for tags filled without one (retrieve_id3()) */
+        const long idx_id = id3->tagcache_idx > 0 ? id3->tagcache_idx - 1
+                            : rb->tagcache_find_entry(id3->path);
+        if (idx_id >= 0 && rb->tagcache_track_compilation(idx_id))
         {
             for (i = 0; i < pf_idx.album_ct; i++)
             {
@@ -6672,8 +6674,9 @@ static int context_menu(void)
     {
         case PF_GO_TO_ARTIST:
         {
-            /* a slide's songs have one album artist: the song's, or the
-               album's first */
+            /* by the song's album artist, or the album's first song's by
+               disc and track: a slide's songs have one but for a name's
+               compilations', offered only with Compilations off */
             const char *path = get_track_filename(insert_whole_album ? 0
                                                                      : pf_tracks.sel);
             if (!path)

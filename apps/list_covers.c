@@ -96,10 +96,12 @@ struct file_header {
     uint32_t table;     /* album_years_hash() of the table */
     uint32_t slots;     /* of covers */
     uint32_t side;
-    uint32_t compilations; /* album_years_compilations_hash(), which a
-                              name's compilations' cover goes by; 0 in an
-                              older firmware's */
+    uint32_t rule;      /* album_years_compilations_hash(), which a name's
+                           compilations' cover goes by, ^ COVERS_RULE: 0 in
+                           an older firmware's, of covers by another rule */
 };
+/* the covers are of an album's cover's song (album_header_cover_song()) */
+#define COVERS_RULE 0x52554c45 /* "RULE" */
 
 struct file_entry {
     uint64_t key;       /* itunesdb_album_key() of its name and album artist */
@@ -438,6 +440,9 @@ static struct file_entry entries_stretch[ENTRIES_STRETCH];
 void list_covers_load(void)
 {
     album_header_reader_wait();
+    /* the albums' covers' songs, which Cover Flow, the headers and Now
+       Playing go by whether the lists have covers or not */
+    album_header_cover_table_load();
     if (index_handle > 0)
         index_handle = core_free(index_handle);
     index_count = 0;
@@ -1229,7 +1234,8 @@ bool list_covers_stale(void)
     if (made && h.count > 0 && album_years_ready())
         made = h.count == (uint32_t)album_years_count()
                && h.table == album_years_hash()
-               && h.compilations == album_years_compilations_hash();
+               && h.rule == (album_years_compilations_hash() ^ COVERS_RULE)
+               && album_header_cover_table_current();
     return !made;
 }
 
@@ -1462,6 +1468,20 @@ void list_covers_making(int *done, int *total)
     *total = making_slots;
 }
 
+/* the progress and the stop of the step that looks for the covers' songs
+   among the songs of the albums whose first song has none */
+static void (*lacking_progress)(int done, int total);
+static bool (*lacking_go_on)(void);
+static int lacking_count, lacking_total;
+
+static bool lacking_step(int done)
+{
+    lacking_progress(lacking_count + done * lacking_count / MAX(lacking_total, 1),
+                     3 * lacking_count);
+    yield();
+    return lacking_go_on();
+}
+
 /* Made from the old file's covers that are of the same albums and covers,
    the others from their slides: in the plugins' buffer, free at Updating
    Library. Each album's cover looked for first, then the file written in
@@ -1572,7 +1592,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
        the header of the database the albums' songs were looked up in, as
        the hold was taken */
     cpu_boost(true);
-    const int total = 2 * count;
+    const int total = 3 * count;
     int slots = 0;
     bool stopped = false;
     const bool held = tagcache_hold();
@@ -1610,12 +1630,23 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     {
         const long started = current_tick;
         int further = 0;
-        album_header_cover_songs(lacking, lacks, lacking_song, slide,
-                                 out + STRETCH * SLOT_SIZE - slide);
-        for (int i = 0; i < lacks; i++)
+        lacking_progress = progress;
+        lacking_go_on = go_on;
+        lacking_count = count;
+        lacking_total = lacks;
+        stopped = !album_header_cover_songs(lacking, lacks, lacking_song, slide,
+                                            out + STRETCH * SLOT_SIZE - slide,
+                                            lacking_step);
+        for (int i = 0; i < lacks && !stopped; i++)
         {
             struct itunesdb_art art;
             const int no = lacking[i];
+            if ((i & 15) == 0)
+            {
+                stopped = !go_on();
+                if (held)
+                    yield();
+            }
             if (lacking_song[i] == cover_song[no]
                 || album_header_find_art(lacking_song[i], &art) <= 0)
                 continue;
@@ -1625,9 +1656,13 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
             further++;
         }
         health_note("covers of the rows: %d albums without one of their "
-                    "first song, %d found among their songs in %ld ms", lacks,
-                    further, (current_tick - started) * 1000 / HZ);
+                    "first song, %d found among their songs in %ld ms%s", lacks,
+                    further, (current_tick - started) * 1000 / HZ,
+                    stopped ? ", cut short" : "");
     }
+    /* and the albums whose cover's song isn't their first's, kept for the
+       headers, Cover Flow and Now Playing, in the lacking ones' room */
+    int songs_kept = 0;
     for (int no = 0; no < count && !stopped; no++)
     {
         const int compilations = album_years_compilation_first(no);
@@ -1637,9 +1672,19 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
             entries[no].source = entries[compilations].source;
             entries[no].reason = entries[compilations].reason;
         }
+        else if (cover_song[no] != album_years_first_track(no))
+        {
+            lacking[songs_kept] = no;
+            lacking_song[songs_kept++] = cover_song[no];
+        }
         if (entries[no].source)
             order[slots++] = no;
     }
+    /* one not written is taken for stale, the rows' covers made again with
+       it next time */
+    if (!stopped)
+        album_header_cover_table_write(lacking, lacking_song, songs_kept,
+                                       commitid);
     qsort(order, slots, sizeof(*order), cmp_by_year);
     for (int s = 0; s < slots; s++)
         entries[order[s]].slot = s;
@@ -1648,7 +1693,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
         .magic = COVERS_MAGIC, .version = COVERS_VERSION,
         .commitid = commitid, .count = count,
         .table = album_years_hash(), .slots = slots, .side = SIDE,
-        .compilations = album_years_compilations_hash(),
+        .rule = album_years_compilations_hash() ^ COVERS_RULE,
     };
     if (held)
         tagcache_release();
@@ -1746,7 +1791,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
         if ((s & 15) == 0)
         {
             making_done = s;
-            progress(count + s * count / MAX(slots, 1), total);
+            progress(2 * count + s * count / MAX(slots, 1), total);
             stopped = !go_on();
         }
     }

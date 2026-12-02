@@ -1027,6 +1027,9 @@ static const struct plugin_api rockbox_api = {
     album_header_cover_song,
     album_header_find_art,
 #endif
+#ifdef HAVE_TAGCACHE
+    tagcache_find_entry,
+#endif
 };
 
 static int plugin_buffer_handle;

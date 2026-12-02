@@ -86,25 +86,38 @@ int album_header_song_cover(int32_t song);
 /* The song whose cover is the album's, of the table of years
    (album_years.h), as its header, its row and Cover Flow show it: of a
    name's compilations, one album, the first of them's. The album's first
-   song in the database, which the rows and Cover Flow always went by, if it
-   has a cover, as found above; else the first of its first 8 songs in its
-   own order, by disc and track, that has one; else that first song, -1 for
-   none. A pass over the database in memory then; on any thread, under the
-   lookup's lock, and it may wait as the lookup does */
+   song in the database, which the rows and Cover Flow always went by, unless
+   Updating Library found that it has no cover and another of its first 8
+   songs in its own order, by disc and track, has one: that one then, from
+   the table it kept (below). -1 for none. From memory, nothing looked
+   through: on any thread */
 int32_t album_header_cover_song(int no);
-/* The same for albums whose first song has no cover, as the rows' covers
-   are made: the albums' numbers in nos[], n of them, each the first of a
-   name's compilations if it's one of them, in the order of their numbers;
-   their songs into songs[], the first song for one without a cover. In a
-   pass over the database for as many albums as room, of size bytes, holds
-   at 76 bytes each */
-void album_header_cover_songs(const int *nos, int n, int32_t *songs,
-                              void *room, size_t size);
+/* Those songs found at Updating Library, as the rows' covers are made
+   (list_covers_make()), for albums whose first song has no cover: the
+   albums' numbers in nos[], n of them, each the first of a name's
+   compilations if it's one of them, in the order of their numbers; their
+   songs into songs[], the first song for one without a cover. In a pass over
+   the database for as many albums as room, of size bytes, holds at 68 bytes
+   each, which lets the other threads run; go_on(done) between every 16
+   albums' lookups, false to stop, and then false here */
+bool album_header_cover_songs(const int *nos, int n, int32_t *songs,
+                              void *room, size_t size,
+                              bool (*go_on)(int done));
+/* The table of those whose song isn't the first's: written as they're found,
+   of the database of commitid; whether the file is of the database and the
+   table of years as they are now, for the rows' covers to be made again if
+   it isn't; and taken into memory with the rows' covers' index
+   (list_covers_load()), never while music plays */
+bool album_header_cover_table_write(const int *nos, const int32_t *songs,
+                                    int n, int commitid);
+bool album_header_cover_table_current(void);
+void album_header_cover_table_load(void);
 /* For a song with no cover of its own nor one of its album by its names
    (itunesdb_find_track_art()): its album's, that cover's, into art; false
-   for none, art's reason as it was. From memory, the song by its entry or
-   its file, nothing allocated: Now Playing's, the car's and the menus'
-   cover of the song playing go by it */
+   for none. From memory, the song by its entry or its file; kept for the
+   song asked last, so that Now Playing's redraws don't look it up again.
+   Now Playing's, the car's and the menus' cover of the song playing go by
+   it */
 struct mp3entry;
 bool album_header_album_art(const struct mp3entry *id3, const char *path,
                             struct itunesdb_art *art);
