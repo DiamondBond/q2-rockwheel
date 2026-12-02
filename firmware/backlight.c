@@ -103,6 +103,7 @@ enum {
     LCD_POWER,
 #endif
     BACKLIGHT_UNLOCK,
+    BACKLIGHT_KEEP_ON,
 #ifdef HAVE_BUTTON_LIGHT
     BUTTON_LIGHT_ON,
     BUTTON_LIGHT_OFF,
@@ -130,6 +131,9 @@ static unsigned int backlight_thread_id = 0;
 int backlight_brightness = DEFAULT_BRIGHTNESS_SETTING;
 #endif
 static int backlight_timer SHAREDBSS_ATTR;
+/* The holds of backlight_keep_on(), the boot's from power-on: while any is
+   held, the light's timeout isn't counted. Changed by the thread alone */
+static int keep_on_holds = 1;
 static int backlight_timeout_normal = 5*HZ;
 #if CONFIG_CHARGING
 static int backlight_timeout_plugged = 5*HZ;
@@ -750,6 +754,13 @@ void backlight_thread(void)
 #endif
                 break;
 
+            case BACKLIGHT_KEEP_ON:
+                if (ev.data)
+                    keep_on_holds++;
+                else if (keep_on_holds > 0)
+                    keep_on_holds--;
+                break;
+
 #ifdef BACKLIGHT_DRIVER_CLOSE
             /* Get out of here */
             case BACKLIGHT_QUIT:
@@ -780,6 +791,13 @@ void backlight_thread(void)
 
             case BACKLIGHT_OFF:
                 do_backlight_off();
+                break;
+
+            case BACKLIGHT_KEEP_ON:
+                /* the last hold let go: a light lit by its timeout goes
+                   by a whole one from now. Dark or always on, it stays */
+                if (!ev.data && !keep_on_holds && backlight_timer > 0)
+                    backlight_update_state();
                 break;
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
             case BACKLIGHT_BRIGHTNESS_CHANGED:
@@ -861,10 +879,14 @@ static void backlight_timeout_handler(void)
 {
     if(backlight_timer > 0)
     {
-        backlight_timer -= BACKLIGHT_THREAD_TIMEOUT;
-        if(backlight_timer <= 0)
+        /* held, it stays lit as it is */
+        if (!keep_on_holds)
         {
-            do_backlight_off();
+            backlight_timer -= BACKLIGHT_THREAD_TIMEOUT;
+            if(backlight_timer <= 0)
+            {
+                do_backlight_off();
+            }
         }
     }
 #ifdef HAVE_LCD_SLEEP
@@ -1015,6 +1037,11 @@ void backlight_off(void)
 void backlight_shutdown_cancelled(void)
 {
     queue_post(&backlight_queue, BACKLIGHT_UNLOCK, 0);
+}
+
+void backlight_keep_on(bool keep)
+{
+    queue_post(&backlight_queue, BACKLIGHT_KEEP_ON, keep);
 }
 
 #ifdef LCD_SLEEP_ASLEEP_ONLY
@@ -1236,6 +1263,7 @@ void backlight_init(void)
 void backlight_on(void) {}
 void backlight_off(void) {}
 void backlight_shutdown_cancelled(void) {}
+void backlight_keep_on(bool keep) {(void)keep;}
 void backlight_set_timeout(int value) {(void)value;}
 
 bool is_backlight_on(bool ignore_always_off)

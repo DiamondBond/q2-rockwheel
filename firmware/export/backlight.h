@@ -38,6 +38,12 @@ void backlight_off(void);
 /* a power-off refused (cancel_shutdown()): the light that SYS_POWEROFF
    locked, as it is until the power is cut, goes by its timeout again */
 void backlight_shutdown_cancelled(void);
+/* Held (true), the light's timeout isn't counted: it stays as lit as it is,
+   keys, Hold and the settings turning it on or off as ever. The boot holds
+   it from power-on, root_menu() letting go as the first screen shows; any
+   other hold is a true, then a false. As the last is let go, a light lit by
+   its timeout gets a whole one from then */
+void backlight_keep_on(bool keep);
 void backlight_set_timeout(int value);
 
 #ifdef HAVE_BACKLIGHT

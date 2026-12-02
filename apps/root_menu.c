@@ -2042,6 +2042,39 @@ static void library_update_count(int kind, int done, int total)
     count_total = total;
 }
 
+/* The light held on while Updating Library's screen shows, at the boot,
+   after USB, as iPhone Mode is chosen or the library sorted for a language:
+   its timeout counts from the screen after it (backlight_keep_on()). Taken
+   as the screen is first drawn, let go as the screen that took it ends
+   (screen_light_end()), or as Not Enough Space waits for a press */
+static bool screen_light_held;
+
+static void screen_light_hold(void)
+{
+    if (!screen_light_held)
+    {
+        screen_light_held = true;
+        backlight_keep_on(true);
+    }
+}
+
+static void screen_light_let_go(void)
+{
+    if (screen_light_held)
+    {
+        screen_light_held = false;
+        backlight_keep_on(false);
+    }
+}
+
+/* at the end of a screen: let go if it took the hold, not one shown within
+   another's, which holds it on */
+static void screen_light_end(bool held_before)
+{
+    if (!held_before)
+        screen_light_let_go();
+}
+
 /* the screen with this step and how far it is: drawn for a change, and every
    second as the theme's backdrop can come back meanwhile */
 static void library_update_show(const char *text, int percent)
@@ -2164,6 +2197,7 @@ static void library_update_show(const char *text, int percent)
     lcd_set_drawmode(DRMODE_SOLID);
     lcd_update();
     backlight_on();
+    screen_light_hold();
 }
 
 /* The steps after the import that aren't the tagcache's, all under Updating
@@ -2255,6 +2289,7 @@ unsigned int library_work_screens(void)
 void library_work_shown(void (*work)(void (*progress)(int done, int total)))
 {
     work_screens++;
+    const bool light_held = screen_light_held;
     FOR_NB_SCREENS(i)
         viewportmanager_theme_enable(i, false, NULL);
     shown_text = NULL;
@@ -2268,6 +2303,7 @@ void library_work_shown(void (*work)(void (*progress)(int done, int total)))
     lcd_clear_display();
     FOR_NB_SCREENS(i)
         viewportmanager_theme_undo(i, true);
+    screen_light_end(light_held);
 }
 
 /* USB or power off, come as Cover Flow's plugin made the covers: it stops for
@@ -2467,6 +2503,9 @@ static void library_no_space_show(void)
     }
     lcd_set_drawmode(DRMODE_SOLID);
     lcd_update();
+    /* a message waiting for a press: not held for it, as for the work, but
+       by the light's timeout; at the boot, held to its first screen still */
+    screen_light_let_go();
     backlight_on();
     shown_text = NULL; /* Updating Library's screen drawn whole again */
 
@@ -2654,6 +2693,7 @@ static bool library_update_screen(const char *words)
     const char *outer = update_words;
     update_words = words;
     forward_step = -1;
+    const bool light_held = screen_light_held;
     int done, total, phase;
     bool shown = false;
     /* The check after USB of the songs outside Finder's folder shows only once
@@ -2979,6 +3019,7 @@ static bool library_update_screen(const char *words)
         FOR_NB_SCREENS(i)
             viewportmanager_theme_undo(i, true);
     }
+    screen_light_end(light_held);
 #ifdef ITUNESDB_HAVE_ART
     /* the computer's covers and the scan's tags, the lists' covers made of
        them too */
@@ -3161,6 +3202,11 @@ void root_menu(void)
     extern volatile bool sim_boot_done;
     sim_boot_done = true;
 #endif
+    /* The light, held from power-on through the logo and the boot's Updating
+       Library, goes by its timeout from the first screen, as a stock iPod's:
+       counted from settings_apply(), it went out under the logo, and with
+       Keep Picture Off the panel slept before the first screen was drawn */
+    backlight_keep_on(false);
     /* with no settings yet, the language is asked for first, as on a stock iPod */
     if (settings_first_start())
         language_screen();
