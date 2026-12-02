@@ -297,14 +297,17 @@ static void library_update(bool (*go_on)(void), bool at_switch_now);
 
 /* Switched on in Settings: the block and the table at once, for a car
  * connected before the next Updating Library: read from its copy, or made
- * on Updating Library's screen (table_at_switch()). A refusal before is
- * tried again here. */
+ * on Updating Library's screen (table_at_switch()), and its copy written
+ * there. A refusal before is tried again here. */
 void iap2_setting(bool on)
 {
     refused = false;
     iap2_apply(on);
     if (on && blk)
         library_update(NULL, true);
+    else if (on)
+        health_note("newer cars: iPhone Mode chosen, no table (no memory for "
+                    "its block)");
 }
 
 /* with iPhone Mode on, or its copy there to be kept up (copy_at_update()) */
@@ -690,12 +693,20 @@ static bool table_build(bool (*go_on)(void))
  * table made while a file failed for an error another build could see
  * through (build_failures) is a car's, but never written as the copy.
  *
- * Written at Updating Library, music stopped, never in the background: with
- * iPhone Mode on, when it was made there; with it off, if a copy is there
- * (iPhone Mode was used) and of another library, made for it in memory
- * taken for that step alone. Read as iPhone Mode is chosen, and at Updating
- * Library with it on. A table read or made gives a car the same: the
- * same keys, order, playlists and revision. */
+ * Written under Updating Library's screen, never in the background:
+ * - at Updating Library, music stopped: with iPhone Mode on, when it was
+ *   made there; with it off, if a copy is there (iPhone Mode was used) and
+ *   of another library, made for it in memory taken for that step alone;
+ * - as iPhone Mode is chosen, when the table was made on that screen, music
+ *   maybe playing: the write takes no memory (iap2_copy_save()), and comes
+ *   after the build, which read the playlists' indexes from the disk; the
+ *   table's memory, taken from the audio buffer, has had a playing track
+ *   read again from the disk just before. The track's reads share the disk
+ *   with the file's writes, a few hundred KB, request by request, and wait
+ *   for its open, close and renames.
+ * Read as iPhone Mode is chosen, and at Updating Library with it on. A table
+ * read or made gives a car the same: the same keys, order, playlists and
+ * revision. */
 #define STAMP_VERSION 1
 
 static uint64_t stamp_add(uint64_t h, const void *data, size_t len)
@@ -813,7 +824,9 @@ static const char *table_save(bool whole, bool stamped, uint64_t stamp)
 {
     if (!stamped)
         return "the library in doubt";
-    if (!whole || !ready)
+    if (!ready)
+        return "the database not read";
+    if (!whole)
         return "made in part";
     if (build_failures)
         return "a file failed";
@@ -856,8 +869,8 @@ static long ms_since(unsigned long start)
 
 /* The block, and room in the table for the database's entries now, taken
    if may_alloc: false, the table not ready, without them or without the
-   database in memory */
-static bool table_memory(bool may_alloc)
+   database in memory, and why for health.log */
+static bool table_memory(bool may_alloc, const char **why)
 {
     if (!blk && may_alloc)
     {
@@ -866,12 +879,17 @@ static bool table_memory(bool may_alloc)
             logf("iap2: no memory for its block");
     }
     if (!blk)
+    {
+        *why = may_alloc ? "no memory for its block"
+                         : "no block, music playing";
         return false;
+    }
     if (!tagcache_is_in_ram())
     {
         /* the last table may be of an older database: none, until the
          * database is in memory again */
         not_ready();
+        *why = "the database not in memory";
         return false;
     }
     const int n = tagcache_entry_count();
@@ -879,6 +897,8 @@ static bool table_memory(bool may_alloc)
     {
         logf("iap2 table refused: %d entries", n);
         not_ready();
+        *why = may_alloc ? "no memory for the table"
+                         : "the table to grow, music playing";
         return false;
     }
     return true;
@@ -890,6 +910,7 @@ static struct
     bool stamped, load;
     uint64_t stamp;
     enum iap2_copy_result rc;
+    const char *not_saved;      /* table_save()'s */
 } at_switch;
 
 static void switch_work(void (*progress)(int done, int total))
@@ -901,20 +922,24 @@ static void switch_work(void (*progress)(int done, int total))
             return;
     }
     build_progress = progress;
-    table_build(NULL);
+    const bool whole = table_build(NULL);
     build_progress = NULL;
+    /* under the same screen, for the next switch to read */
+    at_switch.not_saved = table_save(whole, at_switch.stamped,
+                                     at_switch.stamp);
 }
 
 /* As iPhone Mode is chosen, music maybe playing: the copy read if it's of
    the library now; else, or for a hard disk asleep, whose spin-up the read
    would wait for, Updating Library's screen first, the table made under it
-   (and the copy read first if it can be). Nothing is written. */
+   and its copy written (or the copy read first if it can be) */
 static void table_at_switch(void)
 {
     const unsigned long start = now_us();
     const char *why = NULL;
     at_switch.stamped = table_stamp(&at_switch.stamp, &why);
     at_switch.rc = IAP2_COPY_NONE;
+    at_switch.not_saved = "";
     const bool asleep = !disk_is_flash() && !storage_disk_is_active();
     at_switch.load = at_switch.stamped && asleep;
     if (at_switch.stamped && !asleep)
@@ -934,9 +959,11 @@ static void table_at_switch(void)
                     live, ms_since(start));
     else
         health_note("newer cars: iPhone Mode chosen, the table made under "
-                    "Updating Library (%s), %d songs, %ld ms",
+                    "Updating Library (%s), %d songs, %ld ms, %s%s",
                     copy_said(why, at_switch.rc), ready ? live : 0,
-                    ms_since(start));
+                    ms_since(start),
+                    *at_switch.not_saved ? "not written: " : "written",
+                    at_switch.not_saved);
 }
 
 /* At Updating Library with iPhone Mode on: the copy read if it's of the
@@ -988,7 +1015,12 @@ static void copy_at_update(bool (*go_on)(void))
     if (iap2_copy_stamp(TABLE_FILE, &was) && was == stamp)
         return;
     if (!tagcache_is_in_ram() || !take_block())
+    {
+        health_note("newer cars: the copy not made again (%s)",
+                    tagcache_is_in_ram() ? "no memory for its block"
+                                         : "the database not in memory");
         return;
+    }
     bool whole = false;
     const char *not_saved = "no memory";
     if (take_table(tagcache_entry_count()))
@@ -1013,9 +1045,15 @@ static void library_update(bool (*go_on)(void), bool at_switch_now)
     }
     /* memory is taken with music playing only at the switch; Updating
        Library's music is stopped, and a refused block is tried again there */
+    const char *why;
     if (!table_memory(at_switch_now
-                      || !(audio_status() & AUDIO_STATUS_PLAY)))
+                      || !(audio_status() & AUDIO_STATUS_PLAY), &why))
+    {
+        health_note("newer cars: %sno table (%s), %d entries",
+                    at_switch_now ? "iPhone Mode chosen, " : "", why,
+                    tagcache_entry_count());
         return;
+    }
     if (at_switch_now)
         table_at_switch();
     else
