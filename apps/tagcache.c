@@ -725,7 +725,9 @@ struct fp_unreadable
 static unsigned int check_unreadable;  /* all met, remembered or not */
 static unsigned int unreadable_kept;   /* in unreadable[] */
 static off_t unreadable_bytes;         /* theirs */
-static unsigned int unreadable_too_big;
+/* past the limits: one larger than all may be, or with the room in all
+   taken, which keep the save from being made, as a ninth does */
+static unsigned int unreadable_too_big, unreadable_over_total;
 static struct fp_unreadable unreadable[UNREADABLE_MAX];
 static char unreadable_first[MAX_PATH]; /* for the note */
 
@@ -795,23 +797,38 @@ static bool read_song_tags(struct mp3entry *id3, const char *path, int afmt,
     file_watch_reads(-1);
     if (!got && !failed)
     {
-        /* too big to read again at each decision to skip: as a ninth */
+        /* Summed only while there's room for it among those remembered:
+           past the limits the save is refused (check_incomplete()) and
+           nothing more is read for it, as the full check, which then runs
+           at every boot, parses only the song's head */
         const off_t size = ffilesize(fd);
-        if (size < 0 || size > UNREADABLE_BYTES_MAX
-            || unreadable_bytes + size > UNREADABLE_BYTES_MAX)
+        if (size < 0)
+        {
+            failed = true;
+            health_note("library check: an unreadable song's size not"
+                        " read: %s", path);
+        }
+        else if (unreadable_kept >= UNREADABLE_MAX)
+            ;   /* a ninth: counted below, which refuses the save */
+        else if (size > UNREADABLE_BYTES_MAX)
         {
             if (!unreadable_too_big++)
                 health_note("library check: an unreadable song too big to"
                             " remember, %ld bytes: %s", (long)size, path);
-            if (!check_unreadable++)
-                strmemccpy(unreadable_first, path, sizeof(unreadable_first));
+        }
+        else if (unreadable_bytes + size > UNREADABLE_BYTES_MAX)
+        {
+            if (!unreadable_over_total++)
+                health_note("library check: unreadable songs over %d MB in"
+                            " all, with %ld bytes more: %s",
+                            UNREADABLE_BYTES_MAX >> 20, (long)size, path);
         }
         else
         {
             uint64_t content = 0;
             failed = !content_hash(fd, &content, check_content_buf,
                                    CHECK_CONTENT_BUF, false);
-            if (!failed && unreadable_kept < UNREADABLE_MAX)
+            if (!failed)
             {
                 struct fp_unreadable *u = &unreadable[unreadable_kept++];
                 u->content = content;
@@ -819,9 +836,9 @@ static bool read_song_tags(struct mp3entry *id3, const char *path, int afmt,
                 strmemccpy(u->path, path, sizeof(u->path));
                 unreadable_bytes += size;
             }
-            if (!failed && !check_unreadable++)
-                strmemccpy(unreadable_first, path, sizeof(unreadable_first));
         }
+        if (!failed && !check_unreadable++)
+            strmemccpy(unreadable_first, path, sizeof(unreadable_first));
     }
     close(fd);
     if (got)
@@ -12865,6 +12882,8 @@ static const char *check_incomplete(bool passes)
 #ifdef TAGCACHE_READ_WATCH
     if (unreadable_too_big)
         return "an unreadable song too big to remember";
+    if (unreadable_over_total)
+        return "unreadable songs over the limit in all";
     if (check_unreadable > UNREADABLE_MAX)
         return "more unreadable songs than are remembered";
 #endif
@@ -12902,7 +12921,8 @@ static void check_outside(void)
 #endif
     check_failures = 0;
 #ifdef TAGCACHE_READ_WATCH
-    check_unreadable = unreadable_kept = unreadable_too_big = 0;
+    check_unreadable = unreadable_kept = 0;
+    unreadable_too_big = unreadable_over_total = 0;
     unreadable_bytes = 0;
 #endif
     /* new files one waits with, from before: their entries are looked for
