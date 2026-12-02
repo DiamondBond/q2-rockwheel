@@ -45,8 +45,9 @@ void backlight_shutdown_cancelled(void);
    its timeout gets a whole one from then. UI thread only */
 void backlight_keep_on(bool keep);
 /* A screen over the holder's that waits on the computer or the user, as
-   USB's and the charging screen: the holds set aside while it shows (true),
-   its light going by the timeout, and back as it ends (false). UI thread */
+   USB's, the charging screen and Not Enough Space: the holds set aside while
+   it shows (true), its light going by the timeout, and back as it ends
+   (false). UI thread */
 void backlight_keep_on_aside(bool aside);
 void backlight_set_timeout(int value);
 

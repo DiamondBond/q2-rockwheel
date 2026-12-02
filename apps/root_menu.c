@@ -2046,8 +2046,8 @@ static void library_update_count(int kind, int done, int total)
    after USB, as iPhone Mode is chosen or the library sorted for a language:
    its timeout counts from the screen after it (backlight_keep_on()). Taken
    as the screen is first drawn, let go as the screen that took it ends
-   (screen_light_end()), or as Not Enough Space waits for a press; set aside
-   under a USB session answered meanwhile (misc.c) */
+   (screen_light_end()); set aside while Not Enough Space waits for a press,
+   and under a USB session answered meanwhile (misc.c) */
 static bool screen_light_held;
 
 static void screen_light_hold(void)
@@ -2504,9 +2504,9 @@ static void library_no_space_show(void)
     }
     lcd_set_drawmode(DRMODE_SOLID);
     lcd_update();
-    /* a message waiting for a press: not held for it, as for the work, but
-       by the light's timeout; at the boot, held to its first screen still */
-    screen_light_let_go();
+    /* a message waiting for a press: by the light's timeout, as any, the
+       boot's hold and Updating Library's set aside until it's over */
+    backlight_keep_on_aside(true);
     backlight_on();
     shown_text = NULL; /* Updating Library's screen drawn whole again */
 
@@ -2517,6 +2517,7 @@ static void library_no_space_show(void)
             || button == SYS_REBOOT)
         {
             held_event = button;
+            backlight_keep_on_aside(false);
             return;
         }
         if (IS_SYSEVENT(button))
@@ -2531,6 +2532,7 @@ static void library_no_space_show(void)
             break;
     }
     library_press_over();
+    backlight_keep_on_aside(false);
 }
 
 #ifdef ITUNESDB_HAVE_ART
