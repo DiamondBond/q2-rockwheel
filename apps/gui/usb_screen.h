@@ -51,7 +51,7 @@ bool usb_charge_screen_due(void);
    USB under it, for the screen below (usb_work_activity()). was_up is for
    usb_charge_after_session(), which follows: until a button or the cable
    out if wait, else closed at once, as when another session came
-   meanwhile. Each session's screen keeps its own was_up, so one within
+   meanwhile or the cable is out already. Each session's screen keeps its own was_up, so one within
    another's leaves the charging screen's state as the outer found it. */
 bool usb_charge_after_session_open(bool *was_up);
 void usb_charge_after_session(bool wait, bool was_up);

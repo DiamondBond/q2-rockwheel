@@ -1400,7 +1400,10 @@ bool usb_charge_after_session_open(bool *was_up)
 
 void usb_charge_after_session(bool wait, bool was_up)
 {
-    if (wait)
+    /* the cable pulled meanwhile, as during a long Updating Library: on at
+       once to the screen next, never the charging screen again for the
+       instant before the loop would see the cable gone */
+    if (wait && usb_inserted())
     {
         /* drawn again: Updating Library may have come over it */
         ipod_usb_prepare();
