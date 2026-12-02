@@ -697,32 +697,55 @@ static void check_failed(void)
 /* the file layer tells a song's reads failed from its tags not making
    sense (file_watch_reads()) */
 #define TAGCACHE_READ_WATCH
+#include "hang.h"
 /* Songs whose reads all succeeded, one cut short only by the file's end
    aside, and whose tags still couldn't be made out: the same at the next
    check, while the file is as it is. The fingerprint holds each by its
    name, size and FAT time, and by a hash of its whole content made then,
    which the decision to skip the check reads again (fp_unreadable_same()):
    a good copy put in its place with the same name, size and time is seen.
-   As many as UNREADABLE_MAX don't keep the check from being skipped; more
-   do. Noted, the first by its path, for a user to find. Counted from each
-   check's start, as check_failures. */
+   As many as UNREADABLE_MAX, of UNREADABLE_BYTES_MAX in all, don't keep
+   the check from being skipped; more do, as one larger does, the full
+   check then reading only its head as it parses it. Noted, the first by
+   its path, for a user to find. Counted from each check's start, as
+   check_failures. */
 #define UNREADABLE_MAX 8
+/* The bytes of the songs remembered so, each and in all: the decision to
+   skip reads them again whole on the UI thread, at boot and after USB, the
+   menu waiting meanwhile. 16 MB is a few seconds from the iPod's drive,
+   well within the hang catcher's 20 s for a UI away from its buttons
+   (hang.h), which a sideloaded video or a damaged album-long FLAC could
+   otherwise pass. */
+#define UNREADABLE_BYTES_MAX (16 * 1024 * 1024)
 struct fp_unreadable
 {
     uint64_t content;          /* content_hash() */
     char path[MAX_PATH];
 };
-static unsigned int check_unreadable;
+static unsigned int check_unreadable;  /* all met, remembered or not */
+static unsigned int unreadable_kept;   /* in unreadable[] */
+static off_t unreadable_bytes;         /* theirs */
+static unsigned int unreadable_too_big;
 static struct fp_unreadable unreadable[UNREADABLE_MAX];
+static char unreadable_first[MAX_PATH]; /* for the note */
 
-/* the reads of a song's content, a buffer each for the database's thread
-   (the check) and the UI's (the decision to skip it) */
-#define CONTENT_BUF 1024
-static unsigned char check_content_buf[CONTENT_BUF];
+/* The reads of a song's content: the database thread's for the check, in
+   1 KB; the UI's for the decision to skip, in 8 KB, its read again then
+   fewer reads of the disk. Any size that is a multiple of 4 gives the same
+   sum (content_hash()). */
+#define CHECK_CONTENT_BUF 1024
+#define SKIP_CONTENT_BUF  8192
+static unsigned char check_content_buf[CHECK_CONTENT_BUF];
 
 /* A file's whole content from its start, a 64-bit FNV-1a sum of its 32-bit
-   words in CONTENT_BUF reads, then of its length: false if a read failed */
-static bool content_hash(int fd, uint64_t *hash, unsigned char *buf)
+   words, then of its length: false if a read failed. Read in reads of size
+   bytes, a multiple of 4, each but the last whole, so the words are the
+   same whatever the size. On the UI thread (ui), each read tells the hang
+   catcher the UI goes on (hang_ui_alive()): the bytes are bounded
+   (UNREADABLE_BYTES_MAX), and the loop ends at the file's end or a
+   failed read. */
+static bool content_hash(int fd, uint64_t *hash, unsigned char *buf,
+                         size_t size, bool ui)
 {
     uint64_t h = 0xcbf29ce484222325ull, len = 0;
     if (lseek(fd, 0, SEEK_SET) != 0)
@@ -730,8 +753,10 @@ static bool content_hash(int fd, uint64_t *hash, unsigned char *buf)
     file_watch_reads(fd);
     ssize_t n;
     unsigned int chunks = 0;
-    while ((n = read(fd, buf, CONTENT_BUF)) > 0)
+    while ((n = read(fd, buf, size)) > 0)
     {
+        if (ui)
+            hang_ui_alive();
         ssize_t i = 0;
         for (; i + 4 <= n; i += 4)
         {
@@ -770,17 +795,33 @@ static bool read_song_tags(struct mp3entry *id3, const char *path, int afmt,
     file_watch_reads(-1);
     if (!got && !failed)
     {
-        uint64_t content = 0;
-        failed = !content_hash(fd, &content, check_content_buf);
-        if (!failed && check_unreadable < UNREADABLE_MAX)
+        /* too big to read again at each decision to skip: as a ninth */
+        const off_t size = ffilesize(fd);
+        if (size < 0 || size > UNREADABLE_BYTES_MAX
+            || unreadable_bytes + size > UNREADABLE_BYTES_MAX)
         {
-            struct fp_unreadable *u = &unreadable[check_unreadable];
-            u->content = content;
-            memset(u->path, 0, sizeof(u->path));
-            strmemccpy(u->path, path, sizeof(u->path));
+            if (!unreadable_too_big++)
+                health_note("library check: an unreadable song too big to"
+                            " remember, %ld bytes: %s", (long)size, path);
+            if (!check_unreadable++)
+                strmemccpy(unreadable_first, path, sizeof(unreadable_first));
         }
-        if (!failed)
-            check_unreadable++;
+        else
+        {
+            uint64_t content = 0;
+            failed = !content_hash(fd, &content, check_content_buf,
+                                   CHECK_CONTENT_BUF, false);
+            if (!failed && unreadable_kept < UNREADABLE_MAX)
+            {
+                struct fp_unreadable *u = &unreadable[unreadable_kept++];
+                u->content = content;
+                memset(u->path, 0, sizeof(u->path));
+                strmemccpy(u->path, path, sizeof(u->path));
+                unreadable_bytes += size;
+            }
+            if (!failed && !check_unreadable++)
+                strmemccpy(unreadable_first, path, sizeof(unreadable_first));
+        }
     }
     close(fd);
     if (got)
@@ -12463,7 +12504,7 @@ static bool fp_files_now(const char *what, struct fp_record *now)
 }
 
 #ifdef TAGCACHE_READ_WATCH
-static unsigned char skip_content_buf[CONTENT_BUF]; /* the UI thread's */
+static unsigned char skip_content_buf[SKIP_CONTENT_BUF]; /* the UI's */
 
 /* The unreadable songs the last check that went through listed, after its
    record in FP_FILE: each read again whole and summed as then. NULL if
@@ -12494,7 +12535,8 @@ static const char *fp_unreadable_same(void)
         u.path[sizeof(u.path) - 1] = '\0';
         const int song = open(u.path, O_RDONLY);
         uint64_t content;
-        if (song < 0 || !content_hash(song, &content, skip_content_buf))
+        if (song < 0 || !content_hash(song, &content, skip_content_buf,
+                                      SKIP_CONTENT_BUF, true))
             why = "an unreadable song not read again";
         else if (content != u.content)
             why = "an unreadable song's content";
@@ -12631,8 +12673,8 @@ static void fp_check_end(const char *incomplete)
     r.unreadable = r.unreadable_crc = 0;
 #ifdef TAGCACHE_READ_WATCH
     list = unreadable;
-    list_size = check_unreadable * sizeof(unreadable[0]);
-    r.unreadable = check_unreadable;
+    list_size = unreadable_kept * sizeof(unreadable[0]);
+    r.unreadable = unreadable_kept;
     r.unreadable_crc = crc_32(unreadable, list_size, 0xffffffff);
 #endif
     r.crc = fp_crc(&r);
@@ -12821,6 +12863,8 @@ static const char *check_incomplete(bool passes)
     if (check_failures)
         return "a file or folder failed";
 #ifdef TAGCACHE_READ_WATCH
+    if (unreadable_too_big)
+        return "an unreadable song too big to remember";
     if (check_unreadable > UNREADABLE_MAX)
         return "more unreadable songs than are remembered";
 #endif
@@ -12858,7 +12902,8 @@ static void check_outside(void)
 #endif
     check_failures = 0;
 #ifdef TAGCACHE_READ_WATCH
-    check_unreadable = 0;
+    check_unreadable = unreadable_kept = unreadable_too_big = 0;
+    unreadable_bytes = 0;
 #endif
     /* new files one waits with, from before: their entries are looked for
        too, in memory */
@@ -12880,7 +12925,7 @@ static void check_outside(void)
 #ifdef TAGCACHE_READ_WATCH
     if (check_unreadable)
         health_note("library check: %u files unreadable, left out: %s",
-                    check_unreadable, unreadable[0].path);
+                    check_unreadable, unreadable_first);
 #endif
 #ifdef TAGCACHE_FINGERPRINT
     fp_check_end(check_incomplete(passes));
