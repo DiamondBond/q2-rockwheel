@@ -1406,6 +1406,14 @@ unsigned int plugin_buffer_gen(void)
     return plugin_buffer_generation;
 }
 
+size_t plugin_buffer_room(void)
+{
+    if (current_plugin_handle)
+        return plugin_size >= PLUGIN_BUFFER_SIZE
+               ? 0 : PLUGIN_BUFFER_SIZE - plugin_size;
+    return PLUGIN_BUFFER_SIZE;
+}
+
 void* plugin_get_buffer(size_t *buffer_size)
 {
     int buffer_pos;

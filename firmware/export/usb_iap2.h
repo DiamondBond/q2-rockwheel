@@ -92,14 +92,17 @@ void iap2_apply(bool on);
 /* SYS_IAP2_FREE, on the UI thread: a car's session over, the memory given
  * back if iPhone Mode was switched off during it */
 void iap2_session_ended(void);
-/* the setting's change in Settings: the table made too, at once */
+/* the setting's change in Settings: the table had too, at once, from its
+ * copy, or made on Updating Library's screen, music playing on */
 void iap2_setting(bool on);
 /* the setting on and its memory had */
 bool usb_iap2_enabled(void);
-/* The table of the library's songs and playlists made again, for the
- * database as it is: at Updating Library, music stopped, while go_on says,
- * the memory taken first if it was refused before. UI thread. Due only
- * with the setting on. */
+/* The table of the library's songs and playlists for the library as it
+ * is, read from its copy or made again and the copy written: at Updating
+ * Library, music stopped, while go_on says, the memory taken first if it
+ * was refused before. UI thread. Due with the setting on, and with a copy
+ * there (iPhone Mode used before), made again for a library changed since
+ * in memory taken for the step alone. */
 bool iap2_library_due(void);
 void iap2_library_update(bool (*go_on)(void));
 

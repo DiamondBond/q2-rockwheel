@@ -67,7 +67,7 @@
    again as it scrolled past one, and looked up each title as it showed,
    yielding to the music each time: they scrolled by fits and starts. */
 
-#define LP_DIR     ROCKBOX_DIR "/playlist_index"
+#define LP_DIR     LP_INDEX_DIR
 /* A playlist made on the iPod plays from a copy of it, as Rockbox keeps a
    playing playlist by the places of its lines in its file: one changed as it
    played would have lost its place, at the next boot too. Two, taken in

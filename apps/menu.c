@@ -1981,12 +1981,20 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                         break;
                     }
                     const int theme = global_settings.ui_theme;
+#ifdef HAVE_TAGCACHE
+                    const unsigned int work = library_work_screens();
+#endif
                     transition_begin(TRANSITION_FORWARD);
                     do_setting_from_menu(temp, vps);
                     /* back with a slide, but not off the old theme's
-                       screen into another: it comes up whole, as after a
-                       change in place */
-                    if (global_settings.ui_theme == theme)
+                       screen into another, nor off Updating Library's, as
+                       iPhone Mode's table made when it's chosen: it comes
+                       up whole, as after a change in place */
+                    if (global_settings.ui_theme == theme
+#ifdef HAVE_TAGCACHE
+                        && library_work_screens() == work
+#endif
+                        )
                         transition_begin(TRANSITION_BACK);
                     init_menu_lists(menu, &lists, selected, false, vps, buf, sizeof buf);
                     redraw_lists = true;

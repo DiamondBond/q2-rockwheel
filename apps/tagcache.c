@@ -11977,13 +11977,15 @@ static bool fp_saved_valid;
 static struct fp_record fp_pending;
 static bool fp_pending_valid;
 
-enum { FP_OUTSIDE, FP_FINDER, FP_DATABASE, FP_ITUNES };
+enum { FP_OUTSIDE, FP_FINDER, FP_DATABASE, FP_ITUNES, FP_TAKE };
 
 struct fp_sum
 {
     uint64_t h;
     uint32_t files;
     const char *doubt;  /* why it can't stand for the check, NULL if it can */
+    /* FP_TAKE's: what of each entry is summed (tagcache_folder_sum()) */
+    int (*take)(const char *name, bool folder, int depth);
 };
 
 struct fp_info
@@ -11998,6 +12000,7 @@ static void fp_sum_init(struct fp_sum *s)
     s->h = 0xcbf29ce484222325ull;
     s->files = 0;
     s->doubt = NULL;
+    s->take = NULL;
 }
 
 static void fp_add(struct fp_sum *s, const void *data, size_t len)
@@ -12023,6 +12026,7 @@ static bool fp_entry(struct fp_sum *s, int mode, int depth, const char *path,
                      const char *name, const struct fp_info *info)
 {
     const bool folder = info->attr & ATTR_DIRECTORY;
+    int took = TAGCACHE_SUM_ENTER;
     if (is_dotdir_name(name))
         return false;
     switch (mode)
@@ -12074,6 +12078,11 @@ static bool fp_entry(struct fp_sum *s, int mode, int depth, const char *path,
             if (folder || strcasecmp(name, "iTunesDB"))
                 return false;
             break;
+        case FP_TAKE:
+            took = s->take(name, folder, depth);
+            if (took == TAGCACHE_SUM_SKIP)
+                return false;
+            break;
     }
     fp_add_u32(s, depth);
     fp_add_name(s, name);
@@ -12086,7 +12095,7 @@ static bool fp_entry(struct fp_sum *s, int mode, int depth, const char *path,
         if (mode == FP_OUTSIDE || mode == FP_FINDER)
             s->files++;
     }
-    return folder && mode != FP_DATABASE;
+    return folder && mode != FP_DATABASE && took == TAGCACHE_SUM_ENTER;
 }
 
 #ifndef HAVE_DIRCACHE
@@ -12404,6 +12413,93 @@ static void fp_check_end(const char *incomplete)
     fp_saved_valid = true;
     health_note("library check: fingerprint saved, %lu files",
                 (unsigned long)r.files);
+}
+
+/* why the database in memory can't be told by its identity now, as for the
+   car's table: NULL if it can */
+static const char *table_doubt(void)
+{
+    if (!tc_stat.ready || !tc_stat.ramcache || !tcramcache.hdr
+        || tagcache_ram_pending())
+        return "the database not in memory";
+    if (tc_stat.commit_step > 0 || import_phase != TAGCACHE_IMPORT_NONE)
+        return "the database being changed";
+    if (no_space || tc_stat.commit_delayed || commit_no_memory
+        || update_left_out)
+        return "a commit put off";
+    if (!ram_paths_all())
+        return "the songs' paths not all in memory";
+#ifdef HAVE_DIRCACHE
+    struct dircache_info info;
+    dircache_get_info(&info);
+    if (info.status != DIRCACHE_READY)
+        return "the dircache not ready";
+    if (info.full_count)
+        return "files the dircache had no room for";
+#endif
+    return NULL;
+}
+
+/* Each entry, a byte: deleted (the iPod's own Delete makes no commit), or
+   else its kind (ram_kinds_refresh() changes it without one) and whether
+   its path is in memory; a deleted one's are never read, and a load leaves
+   them out. The paths themselves are those of the database's files as they
+   were loaded (ram_path_add()), which the identity tells. Without a yield,
+   as a load after a commit would free what it reads: a few ms. */
+static void fp_entries(struct fp_sum *s)
+{
+    const long n = current_tcmh.tch.entry_count;
+    const uint32_t *offsets = core_get_data_pinned(ram_paths_handle);
+    unsigned char run[256];
+    size_t k = 0;
+    fp_add_u32(s, n);
+    for (long i = 0; i < n; i++)
+    {
+        const struct index_entry *idx = &tcramcache.hdr->indices[i];
+        run[k++] = (idx->flag & FLAG_DELETED)
+                   ? 0x01 : ram_kind(i) << 1 | (offsets[i] ? 0x10 : 0);
+        if (k == sizeof(run))
+        {
+            fp_add(s, run, k);
+            k = 0;
+        }
+    }
+    fp_add(s, run, k);
+    core_put_data_pinned((void *)offsets);
+}
+
+bool tagcache_table_identity(uint64_t *sum, const char **doubt)
+{
+    const char *why = table_doubt();
+    struct fp_sum s;
+    fp_sum_init(&s);
+    if (!why && !fp_identity(&s))
+        why = s.doubt;
+    /* again after the walk's yields, a commit's load maybe begun meanwhile;
+       then none until the pass is over. ram_paths_all() says the offsets
+       are there for every entry. */
+    if (!why)
+        why = table_doubt();
+    if (!why)
+        fp_entries(&s);
+    *sum = s.h;
+    *doubt = why;
+    return !why;
+}
+
+bool tagcache_folder_sum(uint64_t *sum, const char *top,
+                         int (*take)(const char *name, bool folder, int depth),
+                         const char **doubt)
+{
+    struct fp_sum s;
+    fp_sum_init(&s);
+    s.h = *sum;
+    s.take = take;
+    fp_add_name(&s, top);
+    fp_walk(&s, FP_TAKE, top);
+    *sum = s.h;
+    *doubt = s.doubt;
+    return !s.doubt;
 }
 #endif /* TAGCACHE_FINGERPRINT */
 

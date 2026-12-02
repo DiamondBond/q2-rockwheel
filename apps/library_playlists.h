@@ -31,6 +31,9 @@
    only places the songs a live smart one gains on the iPod (lp_merge()).
    The file, which plays, is in the same order. */
 
+/* where the indexes are, each "<path hash>.idx" */
+#define LP_INDEX_DIR ROCKBOX_DIR "/playlist_index"
+
 #define LP_NO_LINE 0xffffffffu
 /* songs in one, as many as the Songs of a full iPod */
 #define LP_MAX     32000

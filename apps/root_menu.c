@@ -2169,9 +2169,10 @@ static void library_update_show(const char *text, int percent)
 /* The steps after the import that aren't the tagcache's, all under Updating
    Library's words, each with a bar of its own: Cover Flow's album list; the
    covers of songs Finder made none for, copied or synced, then the lists'
-   and the artists' covers; Songs; Search's letters */
+   and the artists' covers; Songs; Search's letters. And work of the
+   library's on that screen out of Updating Library (library_work_shown()) */
 enum { UPDATE_STEP_ALBUMS, UPDATE_STEP_COVERS, UPDATE_STEP_SONGS,
-       UPDATE_STEP_LETTERS };
+       UPDATE_STEP_LETTERS, UPDATE_STEP_WORK };
 /* the step library_update_forward() drew last, none at each screen's start:
    the same step of a screen before, as Songs after USB, had its bar go on
    from that screen's */
@@ -2234,6 +2235,39 @@ void library_update_songs_progress(int done, int total)
 static void library_letters_progress(int done, int total)
 {
     library_update_forward(UPDATE_STEP_LETTERS, done, total);
+}
+
+/* library_work_shown()'s: and the UI going on, for the hang catcher */
+static void library_work_progress(int done, int total)
+{
+    library_update_forward(UPDATE_STEP_WORK, done, total);
+    hang_ui_alive();
+}
+
+/* the screens shown for work of the library's out of Updating Library */
+static unsigned int work_screens;
+
+unsigned int library_work_screens(void)
+{
+    return work_screens;
+}
+
+void library_work_shown(void (*work)(void (*progress)(int done, int total)))
+{
+    work_screens++;
+    FOR_NB_SCREENS(i)
+        viewportmanager_theme_enable(i, false, NULL);
+    shown_text = NULL;
+    forward_step = -1;
+    library_update_count(UPDATE_COUNT_NONE, 0, 0);
+    library_update_show(str(LANG_UPDATING_LIBRARY), 0);
+    work(library_work_progress);
+    /* as Updating Library's own screen ends */
+    lcd_set_background(global_settings.bg_color);
+    lcd_set_foreground(global_settings.fg_color);
+    lcd_clear_display();
+    FOR_NB_SCREENS(i)
+        viewportmanager_theme_undo(i, true);
 }
 
 /* USB or power off, come as Cover Flow's plugin made the covers: it stops for
@@ -2846,8 +2880,10 @@ static bool library_update_screen(const char *words)
         if (current_tick - step_start >= HZ)
             step_end(STEP_PLAYLISTS);
         /* With Car's iPhone Mode, the songs and playlists an iAP2 car is sent,
-           by the database and the playlists' indexes as they are now: made
-           here, and never as a car connects */
+           by the database and the playlists' indexes as they are now: read
+           from its copy, or made here and the copy written, and never as a
+           car connects; with it off, its copy, if there is one, made again
+           for a library changed since (firmware/usbstack/iap2/library.c) */
         if (iap2_library_due() && !held_event)
         {
             step_begin();

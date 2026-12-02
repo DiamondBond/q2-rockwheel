@@ -33,11 +33,14 @@
  *   chosen and at Updating Library, music stopped, when the database has
  *   outgrown it.
  * The audio buffer gives way to either: a playing track starts again where
- * it was.
+ * it was. With the mode off, both are taken at Updating Library for its
+ * step alone, music stopped, to make the table's copy again.
  *
- * The table is made at Updating Library (iap2_library_update()) and as the
- * mode is chosen, never as a car connects: every song of music by
- * its database entry, with its key.
+ * The table is ready from Updating Library (iap2_library_update()) and
+ * from the moment the mode is chosen, never made as a car connects: read
+ * from its copy on the disk when that is of the library as it is, else
+ * made (below, "the table's copy"). Every song of music by its database
+ * entry, with its key.
  * A key is what the car keeps a track by, across connections and boots:
  * - for a song Finder synced, iTunesDB's dbid, from the ids the import
  *   keeps (itunesdb_ids.dat): it stays the same when a sync writes the song
@@ -78,15 +81,17 @@
 #include "misc.h"
 #include "storage.h"
 #include "string-extra.h"
+#include "health_log.h"
+#include "root_menu.h"
 #include "logf.h"
 
 #include "usb_iap2.h"
 #include "iap2.h"
 
-/* the playlists' songs, by their database entries */
-#define POOL_MAX   4096
 /* the keys of one PlayMediaLibraryItems: a message of 8 KB holds 1000 */
 #define JOB_MAX    1024
+/* the table's copy (below, "the table's copy") */
+#define TABLE_FILE ROCKBOX_DIR "/iap2_table.dat"
 
 /* the block of a fixed size, taken as Car's iPhone Mode is chosen */
 struct block
@@ -99,7 +104,7 @@ struct block
     struct mp3entry reader_id3;
     struct iap2_list lists[IAP2_LISTS_MAX];
     uint32_t list_first[IAP2_LISTS_MAX];   /* its first song in pool */
-    uint32_t pool[POOL_MAX];
+    uint32_t pool[IAP2_POOL_MAX];
     uint32_t job[JOB_MAX];
     /* the worker's: a track's names as the car is sent them, and the
      * search and the path a job plays the car's songs by */
@@ -130,7 +135,9 @@ static volatile bool ready;
 static int entries;             /* keys[] in use: the database's entries */
 static int live;                /* of them, songs: order[] in use */
 static uint32_t revision;
+static uint32_t dbids_n;        /* of them, keyed by dbid */
 static int lists_n = -1;
+static uint32_t pool_used;
 
 /* ---- the memory --------------------------------------------------------- */
 
@@ -280,11 +287,12 @@ void iap2_apply(bool on)
     }
 }
 
-static void library_update(bool (*go_on)(void), bool at_switch);
+static void library_update(bool (*go_on)(void), bool at_switch_now);
 
-/* Switched on in Settings: the block and the table at once, the library
- * read as at Updating Library, for a car connected before the next. A
- * refusal before is tried again here. */
+/* Switched on in Settings: the block and the table at once, for a car
+ * connected before the next Updating Library: read from its copy, or made
+ * on Updating Library's screen (table_at_switch()). A refusal before is
+ * tried again here. */
 void iap2_setting(bool on)
 {
     refused = false;
@@ -293,9 +301,10 @@ void iap2_setting(bool on)
         library_update(NULL, true);
 }
 
+/* with iPhone Mode on, or its copy there to be kept up (copy_at_update()) */
 bool iap2_library_due(void)
 {
-    return wanted;
+    return wanted || file_exists(TABLE_FILE);
 }
 
 void iap2_library_update(bool (*go_on)(void))
@@ -369,10 +378,13 @@ static uint64_t key_of_path(const char *path)
     return h ? h : 1;
 }
 
+static void note_progress(int idx);
+
 static void note_entry(int idx, const char *filename,
                        const struct tagcache_numbers *n, void *data)
 {
     (void)data;
+    note_progress(idx);
     if (idx < 0 || idx >= entries || !filename || n->kind != 0)
         return;
     keys[idx] = key_of_path(filename);
@@ -446,8 +458,14 @@ static uint32_t take_dbids(void)
             keys[order[i]] = found[i];
     if (n)
         qsort(order, live, sizeof(*order), cmp_order);
-    /* Two songs of one key, as a dbid equal to another song's path hash
-     * would make, one in 2^64: the second is left out, so a key names one */
+    return n;
+}
+
+/* Two songs of one key, as a dbid equal to another song's path hash would
+ * make, one in 2^64, or a path twice in a damaged database: the second is
+ * left out, so a key names one, with the ids or without them */
+static void one_song_a_key(void)
+{
     int w = 0;
     for (int i = 0; i < live; i++)
     {
@@ -457,7 +475,6 @@ static uint32_t take_dbids(void)
             order[w++] = order[i];
     }
     live = w;
-    return n;
 }
 
 static void list_name(struct iap2_list *l, const char *file)
@@ -493,9 +510,9 @@ static void read_playlist(const char *path, const char *name, uint32_t *used)
     size_t size = 0;
     struct lp_song *songs = plugin_is_running() ? NULL
                                                 : plugin_get_buffer(&size);
-    if (!songs || lists_n >= IAP2_LISTS_MAX || *used >= POOL_MAX)
+    if (!songs || lists_n >= IAP2_LISTS_MAX || *used >= IAP2_POOL_MAX)
         return;
-    const int max = MIN(size / sizeof(*songs), POOL_MAX - *used);
+    const int max = MIN(size / sizeof(*songs), IAP2_POOL_MAX - *used);
     struct lp_state state;
     const int n = lp_index_read(path, songs, max, &state);
     if (n <= 0)
@@ -519,16 +536,23 @@ static void read_playlist(const char *path, const char *name, uint32_t *used)
     lists_n++;
 }
 
-static void read_playlists(const char *dir, int depth, uint32_t *used,
+/* false if go_on() cut it short */
+static bool read_playlists(const char *dir, int depth, uint32_t *used,
                            bool (*go_on)(void))
 {
     DIR *d = opendir(dir);
     if (!d)
-        return;
+        return true;
     struct dirent *e;
     char path[MAX_PATH];
-    while ((e = readdir(d)) && (!go_on || go_on()))
+    bool whole = true;
+    while (whole && (e = readdir(d)))
     {
+        if (go_on && !go_on())
+        {
+            whole = false;
+            break;
+        }
         if (e->d_name[0] == '.')
             continue;
         snprintf(path, sizeof(path), "%s/%s", dir, e->d_name);
@@ -536,24 +560,276 @@ static void read_playlists(const char *dir, int depth, uint32_t *used,
         if (info.attribute & ATTR_DIRECTORY)
         {
             if (depth == 0)
-                read_playlists(path, 1, used, go_on);
+                whole = read_playlists(path, 1, used, go_on);
         }
         else if (is_playlist(e->d_name))
             read_playlist(path, e->d_name, used);
     }
     closedir(d);
+    return whole;
 }
 
-/* At Updating Library, and as Car's iPhone Mode is chosen: the table taken
- * for the database as it is now, if it outgrew the last, and made again.
- * Memory is taken with music playing only at the switch; Updating
- * Library's music is stopped, and a refused block is tried again there. */
-static void library_update(bool (*go_on)(void), bool at_switch)
+static void not_ready(void)
 {
-    free_if_off();
-    if (!wanted)
-        return;
-    const bool may_alloc = at_switch || !(audio_status() & AUDIO_STATUS_PLAY);
+    take_lock();
+    ready = false;
+    give_lock();
+}
+
+/* On Updating Library's screen at the switch: its bar by the entries read,
+   then by the steps after them */
+static void (*build_progress)(int done, int total);
+
+static void build_step(int done, int total)
+{
+    if (build_progress)
+        build_progress(done, total);
+}
+
+static void note_progress(int idx)
+{
+    if (build_progress && !(idx & 255))
+        build_progress(idx * 7 / 10, entries);
+}
+
+/* The table made of the library as it is now, in the memory taken: false
+   without the database, or with its playlists cut short by go_on() (then
+   ready, but not for its copy) */
+static bool table_build(bool (*go_on)(void))
+{
+    not_ready();
+    entries = MIN(tagcache_entry_count(), capacity);
+    live = 0;
+    memset(keys, 0, (size_t)entries * sizeof(uint64_t));
+    if (!tagcache_read_entries(note_entry, NULL, true))
+    {
+        logf("iap2 table: no database");
+        return false;   /* ready stays false */
+    }
+    qsort(order, live, sizeof(*order), cmp_order);
+    build_step(8, 10);
+    dbids_n = take_dbids();
+    one_song_a_key();
+    build_step(9, 10);
+
+    /* the revision: the database's commit, its songs and how many have
+     * dbids; 0 and 1 are the car's for a partial library and the playing
+     * track alone */
+    uint32_t rev = (uint32_t)tagcache_get_commitid() * 2654435761u
+                   ^ (uint32_t)live << 8 ^ dbids_n * 40503u;
+    revision = rev > 1 ? rev : 2;
+
+    pool_used = 0;
+    char dir[MAX_PATH];
+    lists_n = 0;
+    bool whole = true;
+    if (catalog_directory_name(dir, sizeof(dir)))
+        whole = read_playlists(dir, 0, &pool_used, go_on);
+    build_step(10, 10);
+
+    take_lock();
+    ready = true;
+    give_lock();
+    logf("iap2 table: %d songs, %lu by dbid, %d playlists",
+         live, (unsigned long)dbids_n, lists_n);
+    return whole;
+}
+
+/* ---- the table's copy --------------------------------------------------- */
+
+/* The table is made of the library as it is: a copy of it on the disk
+ * stands for it, read in a fraction of a second, only while the stamp of
+ * everything it is made of is the same as when it was written. The stamp
+ * (table_stamp()), each a 64-bit FNV-1a sum, from memory and the dircache
+ * alone (tagcache.h):
+ * - this format: the copy's version, the lists' and the pool's sizes, an
+ *   index's song, and the plugin buffer's room, which says whether the
+ *   dbids are read and how many of a playlist's songs;
+ * - the database (tagcache_table_identity()): the library check's identity,
+ *   its commit id, entries and data size, the size and FAT time of its files
+ *   (the statistics' aside), Finder's Sort fields and iTunesDB; and each
+ *   entry: deleted (the iPod's own Delete makes no commit), its kind (a
+ *   sync that changes only that makes none), its path in memory. The paths
+ *   themselves, which the keys are hashes of, are those of the database's
+ *   files as loaded;
+ * - the dbids: itunesdb_ids.dat by its size and FAT time;
+ * - the playlists: the catalogue's folder by its path, its playlists and
+ *   folders as read_playlists() takes them, in its order, each file by its
+ *   size and FAT time; and every index of playlist_index by the same.
+ *   lp_index_read() reads an index only if it is of the database's commit
+ *   and entries and of the playlist's size.
+ * Any doubt has the table made: a plugin running, the database not wholly
+ * in memory with its paths, being changed or with a commit put off, the
+ * dircache not ready whole, a folder not cached whole. A copy short,
+ * damaged or not as table_build() makes them is never taken (copy.c).
+ *
+ * Written at Updating Library, music stopped, never in the background: with
+ * iPhone Mode on, when it was made there; with it off, if a copy is there
+ * (iPhone Mode was used) and of another library, made for it in memory
+ * taken for that step alone. Read as iPhone Mode is chosen, and at Updating
+ * Library with it on. A table read or made gives a car the same: the
+ * same keys, order, playlists and revision. */
+#define STAMP_VERSION 1
+
+static uint64_t stamp_add(uint64_t h, const void *data, size_t len)
+{
+    const unsigned char *p = data;
+    for (size_t i = 0; i < len; i++)
+        h = (h ^ p[i]) * 0x100000001b3ull;
+    return h;
+}
+
+#ifdef HAVE_TC_RAMCACHE
+/* the folders' entries the table reads, as read_playlists() and
+   take_dbids() read them */
+static int take_ids(const char *name, bool folder, int depth)
+{
+    return !folder && depth == 0
+           && !strcasecmp(name, strrchr(ITUNESDB_IDS_FILE, '/') + 1)
+           ? TAGCACHE_SUM_TAKE : TAGCACHE_SUM_SKIP;
+}
+
+static int take_playlist(const char *name, bool folder, int depth)
+{
+    if (name[0] == '.')
+        return TAGCACHE_SUM_SKIP;
+    if (folder)
+        return depth == 0 ? TAGCACHE_SUM_ENTER : TAGCACHE_SUM_SKIP;
+    return is_playlist(name) ? TAGCACHE_SUM_TAKE : TAGCACHE_SUM_SKIP;
+}
+
+static int take_index(const char *name, bool folder, int depth)
+{
+    const char *dot = strrchr(name, '.');
+    return !folder && depth == 0 && dot && !strcasecmp(dot, ".idx")
+           ? TAGCACHE_SUM_TAKE : TAGCACHE_SUM_SKIP;
+}
+#endif
+
+/* The stamp of the library as it is now: false, with why, for any doubt */
+static bool table_stamp(uint64_t *stamp, const char **why)
+{
+#ifdef HAVE_TC_RAMCACHE
+    if (plugin_is_running())
+    {
+        *why = "a plugin running";
+        return false;
+    }
+    uint64_t h;
+    if (!tagcache_table_identity(&h, why))
+        return false;
+    char dir[MAX_PATH];
+    const bool lists = catalog_directory_name(dir, sizeof(dir));
+    const uint32_t format[] = {
+        STAMP_VERSION, sizeof(struct iap2_list), IAP2_LISTS_MAX,
+        IAP2_POOL_MAX, sizeof(struct lp_song), plugin_buffer_room(), lists,
+    };
+    h = stamp_add(h, format, sizeof(format));
+    if (!tagcache_folder_sum(&h, ROCKBOX_DIR, take_ids, why)
+        || (lists && !tagcache_folder_sum(&h, dir, take_playlist, why))
+        || !tagcache_folder_sum(&h, LP_INDEX_DIR, take_index, why))
+        return false;
+    *stamp = h;
+    return true;
+#else
+    *why = "no database in memory";
+    return false;
+#endif
+}
+
+static void table_view(struct iap2_table *t)
+{
+    t->keys = keys;
+    t->order = order;
+    t->entries = entries;
+    t->live = live;
+    t->lists = blk->lists;
+    t->list_first = blk->list_first;
+    t->pool = blk->pool;
+    t->lists_n = lists_n;
+    t->used = pool_used;
+    t->dbids = dbids_n;
+    t->revision = revision;
+}
+
+/* The copy read into the table, ready if it was taken: with the library's
+   stamp the same after the read as before it, as the stamp's walks yield
+   and a commit could have come between its parts */
+static enum iap2_copy_result table_load(uint64_t stamp)
+{
+    struct iap2_table t;
+    not_ready();
+    table_view(&t);
+    const enum iap2_copy_result rc =
+        iap2_copy_load(TABLE_FILE, &t, stamp, tagcache_entry_count(), capacity);
+    if (rc != IAP2_COPY_LOADED)
+        return rc;
+    uint64_t again;
+    const char *why;
+    if (!table_stamp(&again, &why) || again != stamp)
+        return IAP2_COPY_STALE;
+    entries = t.entries;
+    live = t.live;
+    lists_n = t.lists_n;
+    pool_used = t.used;
+    dbids_n = t.dbids;
+    revision = t.revision;
+    take_lock();
+    ready = true;
+    give_lock();
+    return rc;
+}
+
+/* The table just made written, if it was made whole of the library of
+   stamp, which is still the library's: "" or why not */
+static const char *table_save(bool whole, bool stamped, uint64_t stamp)
+{
+    if (!stamped)
+        return "the library in doubt";
+    if (!whole || !ready)
+        return "made in part";
+    uint64_t now;
+    const char *why;
+    if (!table_stamp(&now, &why) || now != stamp)
+        return "the library changed meanwhile";
+    struct iap2_table t;
+    table_view(&t);
+    return iap2_copy_save(TABLE_FILE, &t, stamp) ? "" : "not written";
+}
+
+static const char *copy_said(const char *why, enum iap2_copy_result rc)
+{
+    if (why)
+        return why;
+    switch (rc)
+    {
+    case IAP2_COPY_NONE:  return "no copy";
+    case IAP2_COPY_STALE: return "the copy of another library";
+    default:              return "the copy damaged";
+    }
+}
+
+static unsigned long now_us(void)
+{
+#ifdef USEC_TIMER
+    return USEC_TIMER;
+#else
+    return (unsigned long)current_tick * (1000000 / HZ);
+#endif
+}
+
+static long ms_since(unsigned long start)
+{
+    return (long)((now_us() - start) / 1000);
+}
+
+/* ---- the table, as iPhone Mode is chosen and at Updating Library -------- */
+
+/* The block, and room in the table for the database's entries now, taken
+   if may_alloc: false, the table not ready, without them or without the
+   database in memory */
+static bool table_memory(bool may_alloc)
+{
     if (!blk && may_alloc)
     {
         refused = !take_block();
@@ -561,59 +837,160 @@ static void library_update(bool (*go_on)(void), bool at_switch)
             logf("iap2: no memory for its block");
     }
     if (!blk)
-        return;
+        return false;
     if (!tagcache_is_in_ram())
     {
         /* the last table may be of an older database: none, until the
          * database is in memory again */
-        take_lock();
-        ready = false;
-        give_lock();
-        return;
+        not_ready();
+        return false;
     }
     const int n = tagcache_entry_count();
     if ((!keys || capacity < n) && (!may_alloc || !take_table(n)))
     {
         logf("iap2 table refused: %d entries", n);
-        take_lock();
-        ready = false;
-        give_lock();
+        not_ready();
+        return false;
+    }
+    return true;
+}
+
+/* the switch's, for its screen */
+static struct
+{
+    bool stamped, load;
+    uint64_t stamp;
+    enum iap2_copy_result rc;
+} at_switch;
+
+static void switch_work(void (*progress)(int done, int total))
+{
+    if (at_switch.load)
+    {
+        at_switch.rc = table_load(at_switch.stamp);
+        if (at_switch.rc == IAP2_COPY_LOADED)
+            return;
+    }
+    build_progress = progress;
+    table_build(NULL);
+    build_progress = NULL;
+}
+
+/* As iPhone Mode is chosen, music maybe playing: the copy read if it's of
+   the library now; else, or for a hard disk asleep, whose spin-up the read
+   would wait for, Updating Library's screen first, the table made under it
+   (and the copy read first if it can be). Nothing is written. */
+static void table_at_switch(void)
+{
+    const unsigned long start = now_us();
+    const char *why = NULL;
+    at_switch.stamped = table_stamp(&at_switch.stamp, &why);
+    at_switch.rc = IAP2_COPY_NONE;
+    const bool asleep = !disk_is_flash() && !storage_disk_is_active();
+    at_switch.load = at_switch.stamped && asleep;
+    if (at_switch.stamped && !asleep)
+    {
+        at_switch.rc = table_load(at_switch.stamp);
+        if (at_switch.rc == IAP2_COPY_LOADED)
+        {
+            health_note("newer cars: iPhone Mode chosen, the table read, "
+                        "%d songs, %ld ms", live, ms_since(start));
+            return;
+        }
+    }
+    library_work_shown(switch_work);
+    if (at_switch.rc == IAP2_COPY_LOADED)
+        health_note("newer cars: iPhone Mode chosen, the table read under "
+                    "Updating Library (the disk asleep), %d songs, %ld ms",
+                    live, ms_since(start));
+    else
+        health_note("newer cars: iPhone Mode chosen, the table made under "
+                    "Updating Library (%s), %d songs, %ld ms",
+                    copy_said(why, at_switch.rc), ready ? live : 0,
+                    ms_since(start));
+}
+
+/* At Updating Library with iPhone Mode on: the copy read if it's of the
+   library now, else the table made and written */
+static void table_at_update(bool (*go_on)(void))
+{
+    const unsigned long start = now_us();
+    uint64_t stamp = 0;
+    const char *why = NULL;
+    const bool stamped = table_stamp(&stamp, &why);
+    enum iap2_copy_result rc = IAP2_COPY_NONE;
+    if (stamped)
+    {
+        rc = table_load(stamp);
+        if (rc == IAP2_COPY_LOADED)
+        {
+            health_note("newer cars: the table read, %d songs, %ld ms", live,
+                        ms_since(start));
+            return;
+        }
+    }
+    const bool whole = table_build(go_on);
+    const char *not_saved = table_save(whole, stamped, stamp);
+    health_note("newer cars: the table made (%s), %d songs, %ld ms, %s%s",
+                copy_said(why, rc), ready ? live : 0, ms_since(start),
+                *not_saved ? "not written: " : "written", not_saved);
+}
+
+/* At Updating Library with iPhone Mode off, music stopped: a copy there, as
+   iPhone Mode was used, made again if the library changed since, in memory
+   taken for this step and given back after */
+static void copy_at_update(bool (*go_on)(void))
+{
+    uint64_t was;
+    if (blk || (audio_status() & AUDIO_STATUS_PLAY)
+        || !file_exists(TABLE_FILE))
+        return;
+    const unsigned long start = now_us();
+    uint64_t stamp = 0;
+    const char *why = NULL;
+    const bool stamped = table_stamp(&stamp, &why);
+    if (!stamped)
+    {
+        /* made again at the next one, or at the switch */
+        health_note("newer cars: the copy not looked at (%s), %ld ms", why,
+                    ms_since(start));
         return;
     }
-    take_lock();
-    ready = false;
-    give_lock();
-    entries = MIN(n, capacity);
-    live = 0;
-    memset(keys, 0, (size_t)entries * sizeof(uint64_t));
-    if (!tagcache_read_entries(note_entry, NULL, true))
+    if (iap2_copy_stamp(TABLE_FILE, &was) && was == stamp)
+        return;
+    if (!tagcache_is_in_ram() || !take_block())
+        return;
+    bool whole = false;
+    const char *not_saved = "no memory";
+    if (take_table(tagcache_entry_count()))
     {
-        logf("iap2 table: no database");
-        return;     /* ready stays false */
+        whole = table_build(go_on);
+        not_saved = table_save(whole, stamped, stamp);
     }
-    qsort(order, live, sizeof(*order), cmp_order);
-    const uint32_t dbids = take_dbids();
+    health_note("newer cars: the copy made again, %d songs, %ld ms, %s%s",
+                ready ? live : 0, ms_since(start),
+                *not_saved ? "not written: " : "written", not_saved);
+    free_blocks();
+}
 
-    /* the revision: the database's commit, its songs and how many have
-     * dbids; 0 and 1 are the car's for a partial library and the playing
-     * track alone */
-    uint32_t rev = (uint32_t)tagcache_get_commitid() * 2654435761u
-                   ^ (uint32_t)live << 8 ^ dbids * 40503u;
-    revision = rev > 1 ? rev : 2;
-
-    uint32_t used = 0;
-    char dir[MAX_PATH];
-    lists_n = 0;
-    if (catalog_directory_name(dir, sizeof(dir)))
-        read_playlists(dir, 0, &used, go_on);
-
-    take_lock();
-    ready = true;
-    give_lock();
-    /* not a car's doing: logf, not the accessory log; its time is in
-     * health.log's Updating Library line, as "newer cars" */
-    logf("iap2 table: %d songs, %lu by dbid, %d playlists",
-         live, (unsigned long)dbids, lists_n);
+static void library_update(bool (*go_on)(void), bool at_switch_now)
+{
+    free_if_off();
+    if (!wanted)
+    {
+        if (!at_switch_now)
+            copy_at_update(go_on);
+        return;
+    }
+    /* memory is taken with music playing only at the switch; Updating
+       Library's music is stopped, and a refused block is tried again there */
+    if (!table_memory(at_switch_now
+                      || !(audio_status() & AUDIO_STATUS_PLAY)))
+        return;
+    if (at_switch_now)
+        table_at_switch();
+    else
+        table_at_update(go_on);
 }
 
 /* ---- the library, for the control session ------------------------------- */

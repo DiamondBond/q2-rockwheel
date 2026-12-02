@@ -31,7 +31,8 @@
 #   make -C tests check-bar      a bar's slider's place and the skins'
 #                                percentages, against the old 32-bit maths
 #   make -C tests check-iap2     iAP2's link layer and control session
-#                                against a car the test plays
+#                                against a car the test plays; the car
+#                                table's copy on the disk
 #   make -C tests check-usblog   a host's USB requests in the accessory log
 #   make -C tests check-usbfallback
 #                                USB Drive's fallback to a plain drive, its
@@ -101,8 +102,8 @@ LIB_OBJ := $(OBJ)/lib/check.o $(OBJ)/lib/stubs.o $(OBJ)/lib/simfs.o \
 all: $(BUILD)/test_keys $(BUILD)/test_itunesdb $(BUILD)/test_covers \
 	$(BUILD)/test_wheel $(BUILD)/test_panic_record $(BUILD)/test_hang \
 	$(BUILD)/test_fw $(BUILD)/test_orders $(BUILD)/test_skin_ratio \
-	$(BUILD)/test_iap $(BUILD)/test_iap2 $(BUILD)/test_usb_acclog \
-	$(BUILD)/test_usb_fallback
+	$(BUILD)/test_iap $(BUILD)/test_iap2 $(BUILD)/test_iap2_copy \
+	$(BUILD)/test_usb_acclog $(BUILD)/test_usb_fallback
 
 check: check-keys check-itunesdb check-covers check-wheel check-codecs \
 	check-compilations check-disk check-lines check-panic check-hang \
@@ -521,8 +522,28 @@ $(BUILD)/test_iap2: $(OBJ)/iap2/test_iap2.o $(IAP2_OBJ) $(OBJ)/lib/check.o
 	@echo LD $(notdir $@)
 	@$(HOST_CC) $(LDFLAGS) -o $@ $^
 
-check-iap2: $(BUILD)/test_iap2
+# The car table's copy (iap2/copy.c), written and read over simfs.c with
+# file_write.c as they are: whole, damaged, cut short, of another stamp
+$(OBJ)/iap2copy/copy.o: $(IAP2_DIR)/copy.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(CFLAGS) -I$(IAP2_DIR) -Wall -Wextra -MMD -c $< -o $@
+
+$(OBJ)/iap2copy/test_iap2_copy.o: $(TESTS)/iap2/test_iap2_copy.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(CFLAGS) -I$(IAP2_DIR) -Wall -Wextra -MMD -c $< -o $@
+
+$(BUILD)/test_iap2_copy: $(OBJ)/iap2copy/test_iap2_copy.o \
+		$(OBJ)/iap2copy/copy.o $(LIB_OBJ) $(FIRMWARE_OBJ)
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+IAP2COPY_RUN := $(BUILD)/iap2copy
+check-iap2: $(BUILD)/test_iap2 $(BUILD)/test_iap2_copy
 	@$(BUILD)/test_iap2
+	@rm -rf $(IAP2COPY_RUN)
+	@$(BUILD)/test_iap2_copy $(IAP2COPY_RUN)
 
 # A host's USB requests in the accessory log: usb_acclog.c and acclog.c as
 # they are, built as the iPod builds them (HAVE_ACCLOG, HAVE_USB_ACCLOG and

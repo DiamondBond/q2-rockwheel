@@ -191,6 +191,50 @@ struct iap2_list
 /* the playlists made at Updating Library: how many, -1 without the table */
 int iap2_lib_playlists(const struct iap2_list **all);
 uint64_t iap2_lib_list_key(const struct iap2_list *l, uint32_t i);
+/* the playlists' songs, by their database entries */
+#define IAP2_POOL_MAX 4096
+
+/* ---- the table's copy on the disk (copy.c) ------------------------------- */
+
+/* The table as library.c holds it, and as its copy has it: a key by
+ * database entry, 0 for none; the songs' entries in order[], sorted by key,
+ * each key once; the playlists, their songs in pool[], one list after
+ * another. */
+struct iap2_table
+{
+    uint64_t *keys;             /* entries of them */
+    uint32_t *order;            /* live of them */
+    int entries, live;
+    struct iap2_list *lists;    /* lists_n of them, and list_first[] */
+    uint32_t *list_first;
+    uint32_t *pool;             /* used of them */
+    int lists_n;
+    uint32_t used;
+    uint32_t dbids, revision;
+};
+/* The copy is of the table made of the library whose stamp it has, and
+ * stands for it only while the library's stamp now is the same: library.c
+ * makes the stamp of everything the table is made of. Written whole or not
+ * at all (FW_CACHE). False if it isn't in place. */
+bool iap2_copy_save(const char *file, const struct iap2_table *t,
+                    uint64_t stamp);
+/* The stamp of the copy there, false without a copy of this format */
+bool iap2_copy_stamp(const char *file, uint64_t *stamp);
+/* Read into t's arrays, which have room for capacity entries, IAP2_LISTS_MAX
+ * lists and IAP2_POOL_MAX songs, if it has this stamp and this many
+ * entries, and is whole: its crc and every index checked, each key once and
+ * in order, each list and song within the table. Anything else leaves in
+ * t's arrays what was read, which the caller makes again: never taken as a
+ * table. */
+enum iap2_copy_result {
+    IAP2_COPY_LOADED,
+    IAP2_COPY_NONE,         /* no file */
+    IAP2_COPY_STALE,        /* of another library */
+    IAP2_COPY_DAMAGED,      /* short, too large, or not as written */
+};
+enum iap2_copy_result iap2_copy_load(const char *file, struct iap2_table *t,
+                                     uint64_t stamp, int entries,
+                                     int capacity);
 
 /* The playing track, for Now Playing: false when nothing is loaded. */
 struct iap2_now

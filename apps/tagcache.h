@@ -527,6 +527,28 @@ void tagcache_screensync_enable(bool state);
 bool tagcache_is_in_ram(void);
 bool tagcache_ram_pending(void);
 void tagcache_ram_load_now(void);
+/* For a copy of something made of the database, as the car's table
+   (firmware/usbstack/iap2/library.c), to be known as made of the database
+   as it is now. 64-bit FNV-1a sums, from memory and the dircache alone, no
+   disk read (the simulator, without a dircache, reads its host's folders):
+   - tagcache_table_identity(): the library check's identity of the database
+     (its commit id, entries, data size, the size and FAT time of its files
+     but the statistics', Finder's Sort fields and iTunesDB) and of each
+     entry in memory: deleted, its kind, its path there. False, with
+     doubt, when the database isn't wholly in memory with its paths, is
+     being changed or has a commit put off, or the dircache isn't ready
+     whole;
+   - tagcache_folder_sum(): the folder top's path, then its entries in the
+     order a readdir() gives them, each that take() sums (not SKIP) by its
+     depth, name and directory bit and a file by its size and FAT time,
+     going into the folders it says ENTER; added to sum. False, with doubt,
+     for a folder not cached whole, or the cache changing under the walk. A
+     top that isn't there is summed as an empty one. */
+enum { TAGCACHE_SUM_SKIP, TAGCACHE_SUM_TAKE, TAGCACHE_SUM_ENTER };
+bool tagcache_table_identity(uint64_t *sum, const char **doubt);
+bool tagcache_folder_sum(uint64_t *sum, const char *top,
+                         int (*take)(const char *name, bool folder, int depth),
+                         const char **doubt);
 #ifdef HAVE_DIRCACHE
 bool tagcache_fill_tags(struct mp3entry *id3, const char *filename);
 int tagcache_get_rating(const char *filename);

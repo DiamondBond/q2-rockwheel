@@ -63,6 +63,9 @@
 
 void* plugin_get_buffer(size_t *buffer_size);
 unsigned int plugin_buffer_gen(void);
+/* the bytes plugin_get_buffer() would give now, 0 for none, without taking
+   the buffer from those who borrowed it */
+size_t plugin_buffer_room(void);
 size_t plugin_reserve_buffer(size_t buffer_size);
 int plugin_open(const char *plugin, const char *parameter);
 

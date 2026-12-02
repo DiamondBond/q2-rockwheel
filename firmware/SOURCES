@@ -1003,6 +1003,7 @@ usbstack/usb_acclog.c
 usbstack/usb_fallback.c
 usbstack/iap2/artwork.c
 usbstack/iap2/control.c
+usbstack/iap2/copy.c
 usbstack/iap2/library.c
 usbstack/iap2/link.c
 usbstack/iap2/port.c
