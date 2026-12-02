@@ -21,7 +21,8 @@
 /* A cover or bytes that aren't one (apps/cover_noise.c): pictures of the
    kinds that fooled a test of brightness, as grain and fine stripes, against
    random bytes, text, a frame overwritten in part, zeros, a slide stored
-   column after column, and iTunesDB's records. The thresholds themselves come from real covers: the
+   column after column, iTunesDB's records, and another artwork file's
+   pixels at another width. The thresholds themselves come from real covers: the
    report of item 8 in 2.2.1. */
 
 #include <stdio.h>
@@ -225,6 +226,42 @@ static void test_records(void)
     CHECK_EQ(cover_noise_records(px, SIDE, SIDE, SIDE, 2), 2);
 }
 
+/* another artwork file's pixels: a picture 56 px a row, as the iPod photo's
+   small frames, written over a 140 px frame, as in its own artwork */
+static void test_stride(void)
+{
+    check_case = "stride";
+    static const int lags[] = { 56, 176 };
+    const int w = 140, h = 140;
+    /* the picture itself, at its own width: not */
+    picture(px, w, h);
+    int own;
+    CHECK(cover_noise_stride(px, w * h, w, lags, 2, &own) < COVER_NOISE_STRIDE);
+    CHECK(!cover_noise_stride_frame(px, w, h, lags, 2));
+    /* small pictures 56 px a row, one after another, read 140 a row */
+    for (int i = 0; i < w * h; i++)
+    {
+        const int x = i % 56, y = (i / 56) % 56, tile = i / (56 * 56);
+        px[i] = rgb((x * 4 + tile * 40) & 255, (y * 4) & 255,
+                    (x + y) * 2 & 255);
+    }
+    CHECK(cover_noise_stride(px, w * h, w, lags, 2, &own)
+          >= 2 * COVER_NOISE_STRIDE);
+    CHECK(own >= COVER_NOISE_STRIDE_OWN);
+    CHECK(cover_noise_stride_frame(px, w, h, lags, 2));
+    /* and as colour and records see it: a picture */
+    CHECK(!cover_noise_frame(px, w, h, w));
+    /* a faint, near-blank cover isn't, whatever its ratio */
+    for (int i = 0; i < w * h; i++)
+        px[i] = rgb(224, 216, 200) - ((i % 56) == 3 ? 0x0841 : 0);
+    CHECK(!cover_noise_stride_frame(px, w, h, lags, 2));
+    /* no lag, a lag of nothing, too few pixels: no ratio */
+    CHECK_EQ(cover_noise_stride(px, w * h, w, lags, 0, &own), 0);
+    static const int bad[] = { 0 };
+    CHECK_EQ(cover_noise_stride(px, w * h, w, bad, 1, &own), 0);
+    CHECK_EQ(cover_noise_stride(px, 100, w, lags, 2, &own), 0);
+}
+
 int main(void)
 {
     check_time_limit(30);
@@ -233,5 +270,6 @@ int main(void)
     test_part();
     test_turned();
     test_records();
+    test_stride();
     return check_done("noise");
 }

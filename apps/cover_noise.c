@@ -24,6 +24,8 @@
 #include "cover_noise.h"
 
 /* the pixel's colour without its brightness, each in 6 bits' scale */
+#define LUMA(v) ((int)((v) >> 11) * 2 + (int)(((v) >> 5) & 0x3f) \
+                 + (int)((v) & 0x1f) * 2)
 #define C1(v) ((int)(((v) >> 10) & 0x3e) - (int)(((v) >> 5) & 0x3f))
 #define C2(v) ((int)(((v) & 0x1f) << 1) - (int)(((v) >> 5) & 0x3f))
 
@@ -102,4 +104,54 @@ bool cover_noise_frame(const uint16_t *pixels, int width, int height,
            >= threshold
            || cover_noise_records(pixels, width, height, pitch,
                                   COVER_NOISE_RECORDS) >= COVER_NOISE_RECORDS;
+}
+
+int cover_noise_stride(const uint16_t *pixels, int count, int width,
+                       const int *lags, int nlags, int *own)
+{
+    uint32_t sum_own = 0, sum[COVER_NOISE_LAGS_MAX] = { 0 }, n = 0;
+    int top = width;
+    *own = 0;
+    if (nlags < 1 || nlags > COVER_NOISE_LAGS_MAX || width < 1)
+        return 0;
+    for (int k = 0; k < nlags; k++)
+    {
+        if (lags[k] < 1)
+            return 0;
+        if (lags[k] > top)
+            top = lags[k];
+    }
+    for (int i = top; i < count; i += COVER_NOISE_STRIDE_STEP, n++)
+    {
+        const int l = LUMA(pixels[i]);
+        sum_own += absdiff(l, LUMA(pixels[i - width]));
+        for (int k = 0; k < nlags; k++)
+            sum[k] += absdiff(l, LUMA(pixels[i - lags[k]]));
+    }
+    if (!n)
+        return 0;
+    /* the least, at half a step of luma at least: a frame flat at a lag
+       isn't taken for another's pixels for that alone */
+    uint32_t best = sum[0];
+    for (int k = 1; k < nlags; k++)
+    {
+        if (sum[k] < best)
+            best = sum[k];
+    }
+    if (best < (n + 1) / 2)
+        best = (n + 1) / 2;
+    *own = (int)(sum_own / n);
+    /* under 2^32: 187 a pixel, a frame's 7,200 looked at at most (240x240) */
+    return (int)(sum_own * 100 / best);
+}
+
+bool cover_noise_stride_frame(const uint16_t *pixels, int width, int height,
+                              const int *lags, int nlags)
+{
+    const int threshold = width * height <= 100 * 100
+                          ? COVER_NOISE_STRIDE_SMALL : COVER_NOISE_STRIDE;
+    int own;
+    return cover_noise_stride(pixels, width * height, width, lags, nlags,
+                              &own) >= threshold
+           && own >= COVER_NOISE_STRIDE_OWN;
 }
