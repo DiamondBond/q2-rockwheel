@@ -29,6 +29,7 @@
 #include "lcd.h"
 #include "language.h" /* is_lang_rtl() */
 #include "iap-usb.h"
+#include "usb_iap2.h"
 #include "rbpaths.h"
 
 #ifdef HAVE_DIRCACHE
@@ -72,8 +73,11 @@
 #include "open_plugin.h"
 #include "drive_info.h"
 #include "health_log.h"
+#include "acclog.h"
 #include "free_space.h"
+#include "disk_use.h"
 #include "statusbar-skinned.h"
+#include "gui/classic_power.h"
 
 #include "debug.h"
 
@@ -134,17 +138,19 @@ const unsigned char * const byte_units[] =
 const unsigned char * const * const kibyte_units = &byte_units[1];
 
 /* units used with format_time_auto, option_select.c->option_get_valuestring(),
-   read with unit_string(): the time units, ms to hr, are the menu language's
-   phrases */
+   read with unit_string(): those a language may write in its own letters are
+   the menu language's phrases. No setting shows per sec, MB or kb/s (only
+   spoken, talk.c); % is the same in every language, and the peak meter's
+   units/10ms is in none of RockWheel's menus */
 static const unsigned char * const unit_strings_core[] =
 {
     [UNIT_INT] = "",    [UNIT_MS]  = ID2P(LANG_UNIT_MS),
     [UNIT_SEC] = ID2P(LANG_UNIT_SEC), [UNIT_MIN] = ID2P(LANG_UNIT_MIN),
-    [UNIT_HOUR]= ID2P(LANG_UNIT_HOUR), [UNIT_KHZ] = "kHz",
-    [UNIT_DB]  = "dB",  [UNIT_PERCENT] = "%",
-    [UNIT_MAH] = "mAh", [UNIT_PIXEL] = "px",
+    [UNIT_HOUR]= ID2P(LANG_UNIT_HOUR), [UNIT_KHZ] = ID2P(LANG_UNIT_KHZ),
+    [UNIT_DB]  = ID2P(LANG_UNIT_DB),  [UNIT_PERCENT] = "%",
+    [UNIT_MAH] = ID2P(LANG_UNIT_MAH), [UNIT_PIXEL] = ID2P(LANG_UNIT_PX),
     [UNIT_PER_SEC] = "per sec",
-    [UNIT_HERTZ] = "Hz",
+    [UNIT_HERTZ] = ID2P(LANG_UNIT_HZ),
     [UNIT_MB]  = "MB",  [UNIT_KBIT]  = "kb/s",
     [UNIT_PM_TICK] = "units/10ms",
 };
@@ -392,6 +398,7 @@ static void system_flush(void)
     codec_cop_note_counts();
 #endif
     health_flush();
+    acclog_flush();
     call_storage_idle_notifys(true); /*doesnt work on usb and shutdown from ata thread */
 }
 
@@ -403,6 +410,17 @@ static void system_restore(void)
     lyrics_forget();
 }
 
+/* The screen a USB session returned to, while the work after it runs
+   under the charging screen after an eject, the cable still in: that screen
+   pushes its own activity, but the work is the one below's */
+static bool work_under_set;
+static enum current_activity work_under;
+
+enum current_activity usb_work_activity(void)
+{
+    return work_under_set ? work_under : get_current_activity();
+}
+
 #ifdef HAVE_TAGCACHE
 /* Updating Library after USB, for a screen that keeps what it has in the
    plugins' buffer, which the update writes over: a plugin, the playlist
@@ -412,7 +430,7 @@ static bool library_update_waits(void)
 {
     if (plugin_is_running())
         return true;
-    switch (get_current_activity())
+    switch (usb_work_activity())
     {
         case ACTIVITY_MAINMENU:
         case ACTIVITY_WPS:
@@ -433,6 +451,90 @@ static void system_restore_database(void)
 #ifdef HAVE_TAGCACHE
     tagcache_start_scan();
 #endif
+}
+
+/* USB sessions begun: one within the work after another has its own */
+static unsigned int usb_sessions;
+/* The work after a USB session, owed from the session's end until the screen
+   it returned to has drawn itself again and reads its events: SYS_USB_AFTER
+   has it done then, the screen with its text up meanwhile. A screen that
+   drops the event (button_clear_queue()) leaves it to the main menu's loop
+   (usb_after_session_work()), or to the next session's end. */
+static bool usb_after_owed;
+static unsigned int usb_after_clears; /* button_queue_clears() at its post */
+
+/* The work: true if the screen should be drawn again, the library's screen
+   having come over it or changed what the library lists */
+static bool usb_after_work(void)
+{
+    bool redraw = false;
+    /* held as the screen it returns to is, whatever USB's screen it runs
+       under: every aside lifted, as for the charging screen after an eject
+       or a session within Ask Every Time's, and put back after */
+    const int aside = backlight_keep_on_aside_lift();
+#ifdef HAVE_TAGCACHE
+    /* After a sync, the new songs before anything else, as after a boot:
+       from within a plugin's screen only once that has closed, as plugins
+       do after USB: it took the plugins' buffer from under the plugin
+       itself. Once the dircache is built again, as at boot: before it,
+       every folder and file was looked up on the disk. The free space is
+       counted first, as the room of the library's files goes by it. The
+       library isn't checked again after a USB session answered during the
+       count: that session's own pass checks it, or leaves it to the main
+       menu. */
+    library_take_no_room(); /* of before the computer had the disk */
+    if (library_update_waits())
+        library_update_after_usb();
+    else if (!library_free_recount())
+        redraw = library_check_after_usb();
+#endif
+#ifdef ITUNESDB_HAVE_ART
+    /* by the library as the check left it */
+    menu_cover_resume_look();
+#endif
+    system_restore_database();
+    backlight_keep_on_aside_put(aside);
+    return redraw;
+}
+
+/* The work owed, the light first, the screen being drawn: true if it should
+   be drawn again, as after the library's screen, or another session */
+static bool usb_after_run(void)
+{
+    if (!usb_after_owed)
+        return false;
+    usb_after_owed = false;
+    FOR_NB_SCREENS(i)
+        screens[i].backlight_on();
+    const unsigned int sessions = usb_sessions;
+    const bool redraw = usb_after_work();
+    return redraw || usb_sessions != sessions;
+}
+
+void usb_after_session_work(void)
+{
+    /* not while the event waits: the menu is drawn first */
+    if (button_queue_clears() != usb_after_clears)
+        usb_after_run();
+}
+
+/* SYS_USB_AFTER ahead of the events come since the session ended, as keys
+   pressed then: the work's own waits (library_playlists_go_on()) read and
+   drop them, as when it ran as the session ended */
+static void usb_after_post(void)
+{
+    long events[QUEUE_LENGTH];
+    intptr_t data[QUEUE_LENGTH];
+    int n = 0;
+    while (n < QUEUE_LENGTH && !button_queue_empty())
+    {
+        events[n] = button_get(false);
+        data[n++] = button_get_data();
+    }
+    button_queue_post(SYS_USB_AFTER, 0);
+    for (int i = 0; i < n; i++)
+        button_queue_post(events[i], data[i]);
+    usb_after_clears = button_queue_clears();
 }
 
 static bool clean_shutdown(enum shutdown_type sd_type,
@@ -500,6 +602,13 @@ static bool clean_shutdown(enum shutdown_type sd_type,
         else
         {
             msg_id = LANG_WARNING_BATTERY_EMPTY;
+#ifdef USB_IPOD_IDENTITY
+            /* Classic's: the iPod classic's Connect to Power, its words
+               spoken too */
+            if (classic_power_empty_screen())
+                msg_id = LANG_CONNECT_TO_POWER;
+            else
+#endif
             splashf(0, "%s %s", str(LANG_WARNING_BATTERY_EMPTY),
                                 str(LANG_SHUTTINGDOWN));
         }
@@ -529,6 +638,10 @@ static bool clean_shutdown(enum shutdown_type sd_type,
             audio_close_recording();
 #endif
 
+#ifdef IPOD_ACCESSORY_PROTOCOL
+            /* the settings saved above are only written by system_flush() */
+            iap_prepare_shutdown(true);
+#endif
             system_flush();
 #ifdef HAVE_EEPROM_SETTINGS
             if (firmware_settings.initialized)
@@ -539,9 +652,17 @@ static bool clean_shutdown(enum shutdown_type sd_type,
             }
 #endif
         }
-#if defined(HAVE_DIRCACHE) && defined(HAVE_DISK_STORAGE)
+#ifdef HAVE_DISK_STORAGE
         else
+        {
+#ifdef IPOD_ACCESSORY_PROTOCOL
+            /* the settings saved above may still be written */
+            iap_prepare_shutdown(false);
+#endif
+#ifdef HAVE_DIRCACHE
             dircache_disable();
+#endif
+        }
 #endif
 
         if(global_settings.talk_menu)
@@ -782,6 +903,7 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
         case SYS_USB_CONNECTED:
         {
             intptr_t seqnum = button_get_data();
+            usb_sessions++;
             /* the other threads wait on USB, and the flush takes what it
                takes: no hang catcher until the USB screen ends, D2's count
                begun again then, as the calibration's "usb" phase was */
@@ -790,12 +912,19 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 callback(parameter);
             health_note_free();
             free_space_usb_connected();
+            disk_use_usb_connected();
             system_flush();
 #ifdef BOOTFILE
 #if !defined(USB_NONE) && !defined(USB_HANDLED_BY_OF)
             check_bootfile(false); /* gets initial size */
 #endif
 #endif
+            /* USB's screen, and the charging screen's wait after an eject,
+               go by the light's timeout: a hold of the boot's or Updating
+               Library's set aside meanwhile (backlight_keep_on()), and back
+               for the work after it (usb_after_work()) and the screen it
+               returns to */
+            backlight_keep_on_aside(true);
             gui_usb_screen_run(false, seqnum);
             hang_hold(HANG_HOLD_USB, false);
 #ifdef BOOTFILE
@@ -806,30 +935,70 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             system_restore();
             /* the computer may have left FSInfo's count of free clusters off */
             free_space_usb_ended();
-#ifdef HAVE_TAGCACHE
-            /* After a sync, the new songs before anything else, as after a
-               boot: at once, as a browser stays open after USB, and from
-               within a plugin's screen once that has closed, as plugins do
-               after USB: it took the plugins' buffer from under the plugin
-               itself. Once the dircache is built again, as at boot: before
-               it, every folder and file was looked up on the disk. The free
-               space is counted first, as the room of the library's files
-               goes by it. The library isn't checked again after a USB
-               session answered during the count: that session's own pass
-               here checked it, or left it to the main menu. */
-            library_take_no_room(); /* of before the computer had the disk */
-            if (library_update_waits())
-                library_update_after_usb();
-            else if (!library_free_recount() && tagcache_check_sync())
-                show_library_update();
-#endif
+            /* and may have added or removed songs and photos */
+            disk_use_usb_ended();
 #ifdef ITUNESDB_HAVE_ART
-            /* the song to resume, or its cover, may be another after USB */
+            /* the song to resume, or its cover, may be another after USB: as
+               the screen next is drawn, and again after the library's check */
             menu_cover_resume_look();
 #endif
-            system_restore_database();
+            /* The screen next first, whole, then the work after USB, behind
+               it: the theme without its list showed for the work's seconds */
+#ifdef HAVE_USB_ASK
+            /* the disk given back after an eject, the cable still in: the
+               charging screen, as a stock 5G's, and the work under it, for
+               the screen the session returned to, below the charging
+               screen (usb_work_activity()): Updating Library comes over it
+               when due. A session within it has its own screen and work */
+            const enum current_activity under = usb_work_activity();
+            bool charge_was_up;
+            if (usb_charge_after_session_open(&charge_was_up))
+            {
+                const bool was_set = work_under_set;
+                const enum current_activity was_under = work_under;
+                work_under = under;
+                work_under_set = true;
+                usb_after_owed = false;
+                const unsigned int sessions = usb_sessions;
+                usb_after_work();
+                usb_charge_after_session(usb_sessions == sessions,
+                                         charge_was_up);
+                backlight_keep_on_aside(false);
+                work_under = was_under;
+                work_under_set = was_set;
+                return SYS_USB_CONNECTED;
+            }
+#endif
+            backlight_keep_on_aside(false);
+            /* the screen the session returned to, drawn by its caller as
+               after any session, then the work as it reads SYS_USB_AFTER */
+            usb_after_owed = true;
+            usb_after_post();
             return SYS_USB_CONNECTED;
         }
+        case SYS_USB_AFTER:
+            if (!usb_after_run())
+                return SYS_USB_AFTER;
+            /* as for SYS_USB_CHARGE_HOST: the caller's cleanup (a plugin's,
+               exit_on_usb()), then SYS_USB_CONNECTED, so that it draws its
+               screen again or leaves */
+            if (callback != NULL)
+                callback(parameter);
+            return SYS_USB_CONNECTED;
+#ifdef HAVE_USB_ASK
+        /* a computer has the iPod in charge-only: Ask Every Time's question
+           or the charging screen, unless it waits for the main menu. As for
+           SYS_USB_CONNECTED, the caller's cleanup comes first (a plugin's,
+           exit_on_usb()), and once it has, SYS_USB_CONNECTED, so that the
+           caller leaves */
+        case SYS_USB_CHARGE_HOST:
+            if (!usb_charge_screen_due())
+                return 0;
+            if (callback != NULL)
+                callback(parameter);
+            usb_charge_screen();
+            return SYS_USB_CONNECTED;
+#endif
 
 #ifdef HAVE_IDLE_SLEEP
         case SYS_SLEEP_FLUSH:
@@ -887,6 +1056,25 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
         case SYS_CAR_ADAPTER_RESUME:
             unpause_action(true);
             return SYS_CAR_ADAPTER_RESUME;
+#endif
+#ifdef IPOD_ACCESSORY_PROTOCOL
+        case SYS_IAP_LOAD_PLAYLIST:
+            iap_load_playlist_ui();
+            return SYS_IAP_LOAD_PLAYLIST;
+#endif
+#ifdef USB_ENABLE_IAP
+        /* a car or dock over USB asked for the music: resumed here, as the
+           list to resume is the UI's to load */
+        case SYS_IAP_USB_RESUME:
+            iap_usb_resume_ui();
+            return SYS_IAP_USB_RESUME;
+#endif
+#ifdef HAVE_USB_IAP2
+        /* a car's session over: iPhone Mode's memory given back, if it was
+           switched off during it */
+        case SYS_IAP2_FREE:
+            iap2_session_ended();
+            return SYS_IAP2_FREE;
 #endif
 #ifdef HAVE_HOTSWAP_STORAGE_AS_MAIN
         case SYS_FS_CHANGED:
@@ -1489,6 +1677,19 @@ const char *speech_speed_name(int percent, bool as_number)
         return str(LANG_AUDIOBOOK_NORMAL);
     return str(names[MAX(0, MIN((percent - 75) / 25, (int)ARRAYLEN(names) - 1))]);
 }
+
+int music_pitch_percent(void)
+{
+    return MAX(MUSIC_PITCH_MIN, MIN(global_settings.music_pitch, MUSIC_PITCH_MAX));
+}
+
+const char *music_pitch_name(int percent, char *buf, size_t size)
+{
+    if (percent == 100)
+        return str(LANG_AUDIOBOOK_NORMAL);
+    snprintf(buf, size, "%d%%", percent);
+    return buf;
+}
 #endif
 
 /* Update DSP's replaygain from global settings */
@@ -1537,16 +1738,82 @@ int volume_step_nearest(int vol)
     return volume_steps[nearest];
 }
 
-const char *format_volume_step(char *buf, size_t buf_sz, int vol)
+/* the table's percentage nearest vol, 100 for its top */
+static int volume_table_percent(int vol)
 {
     const int step = volume_step_nearest(vol);
     int i = 0;
     while (volume_steps[i] != step)
         i++;
-    if (i == 0)
+    return 100 - 5 * i;
+}
+
+const char *format_volume_step(char *buf, size_t buf_sz, int vol)
+{
+    const int percent = volume_table_percent(vol);
+    if (percent == 100)
         return str(LANG_OFF);
-    snprintf(buf, buf_sz, "%d%%", 100 - 5 * i);
+    snprintf(buf, buf_sz, "%d%%", percent);
     return buf;
+}
+
+int volume_limit_volume(int step)
+{
+    if (step >= VOLUME_LIMIT_NONE)
+        return sound_max(SOUND_VOLUME);
+    step = MAX(step, 1);
+#ifdef HAVE_PERCEPTUAL_VOLUME
+    return volume_of_step(step, VOLUME_LIMIT_NONE);
+#else
+    return volume_steps[MIN((100 - step + 2) / 5, VOLUME_STEPS - 1)];
+#endif
+}
+
+int volume_limit_step(void)
+{
+    const int limit = global_settings.volume_limit;
+    const int step = global_settings.volume_limit_step;
+    /* checked against its volume: one set without it, as Night Mode lowers
+       the limit, is that volume's */
+    if (step > 0 && step < VOLUME_LIMIT_NONE && volume_limit_volume(step) == limit)
+        return step;
+    return limit >= sound_max(SOUND_VOLUME) ? VOLUME_LIMIT_NONE
+                                             : volume_table_percent(limit);
+}
+
+void volume_limit_set(int step)
+{
+    step = MAX(1, MIN(step, VOLUME_LIMIT_NONE));
+    global_settings.volume_limit_step = step;
+    global_settings.volume_limit = volume_limit_volume(step);
+}
+
+const char *format_volume_limit_step(char *buf, size_t buf_sz, int step)
+{
+    if (step >= VOLUME_LIMIT_NONE)
+        return str(LANG_OFF);
+    snprintf(buf, buf_sz, "%d%%", step);
+    return buf;
+}
+
+const char *format_volume_limit(char *buf, size_t buf_sz)
+{
+    return format_volume_limit_step(buf, buf_sz, volume_limit_step());
+}
+
+bool volume_at_limit(void)
+{
+    if (volume_limit_step() >= VOLUME_LIMIT_NONE)
+        return false;
+#ifdef HAVE_PERCEPTUAL_VOLUME
+    /* by the step: the steps under it with the same volume aren't at it */
+    if (global_settings.volume_adjust_mode == VOLUME_ADJUST_PERCEPTUAL)
+    {
+        int count;
+        return volume_get_step(&count) >= volume_top_step(count);
+    }
+#endif
+    return global_status.volume >= global_settings.volume_limit;
 }
 
 /* format a sound value as "-1.05 dB", or "1.05 dB": no space in front, as the
@@ -1581,6 +1848,39 @@ const char *plural_str(long n, int one, int few, int many)
         return (const char *)str(many);
     }
     return (const char *)str(n == 1 ? one : many);
+}
+
+void format_count_grouped(char *buf, size_t size, unsigned long n)
+{
+    char digits[24];
+    const int len = snprintf(digits, sizeof(digits), "%lu", n);
+    /* the language's 1234 and 12345: four digits ungrouped if the first is
+       written so; the mark between "12" and "345" of the second, none for
+       one of another shape */
+    const char *form = (const char *)str(LANG_DIGIT_GROUP);
+    const char *large = strrchr(form, ' ');
+    large = large ? large + 1 : form;
+    const size_t large_len = strlen(large);
+    const char *group = large + 2;
+    size_t group_len = 0;
+    if (large_len >= 5 && !strncmp(large, "12", 2)
+        && !strcmp(large + large_len - 3, "345"))
+        group_len = large_len - 5;
+    const int least = strncmp(form, "1234 ", 5) ? 4 : 5;
+    size_t at = 0;
+    for (int i = 0; i < len && at + 1 < size; i++)
+    {
+        if (i && group_len && len >= least && (len - i) % 3 == 0)
+        {
+            if (at + group_len + 1 >= size)
+                break;
+            memcpy(buf + at, group, group_len);
+            at += group_len;
+        }
+        buf[at++] = digits[i];
+    }
+    if (size)
+        buf[at] = '\0';
 }
 
 #endif /* !defined(__PCTOOL__) */
@@ -2538,7 +2838,7 @@ long from_normalized_volume(long norm, long min_vol, long max_vol, long max_norm
 #ifdef HAVE_PERCEPTUAL_VOLUME
 /* The volume by even steps of the bar, as its percentages say it, the wheel's
    one a step: each step's volume the volume step nearest its place on the
-   bar's curve, as the limit's (volume_steps), the codec having none between,
+   bar's curve, as the table's (volume_steps), the codec having none between,
    so that steps next to each other can have the same, at the top. The steps
    of a table of those rounded down, the same ones left out, went by 1, 3 and
    4% of the bar, and the bar by fits. A step stays as long as the volume is
@@ -2552,8 +2852,9 @@ static int volume_of_step(int step, int count)
         return min;
     if (step >= count)
         return max;
-    /* at a step of the limit's, the volume its table has: on the Video the
-       curve's fixed point is a dB under it at 10%, which the wheel didn't reach */
+    /* at a step of the table's (volume_steps, Night Mode's), the volume it
+       has: on the Video the curve's fixed point is a dB under it at 10%,
+       which the wheel didn't reach */
     if ((step * 100) % (count * 5) == 0)
     {
         const int i = (100 - step * 100 / count) / 5;
@@ -2561,21 +2862,19 @@ static int volume_of_step(int step, int count)
             return volume_steps[i];
     }
     long vol = from_normalized_volume_fixed(step, min, max, count);
-    /* to the nearest unit of the codec's */
+    /* to the nearest unit of the codec's, a unit under the top at most: a
+       step under the top is quieter than it. 99% was the top's 0 dB, and a
+       limit there limited nothing */
     vol = ((vol + ((long)unit << (NVOL_FRACBITS - 1))) >> NVOL_FRACBITS) / unit * unit;
-    return MAX(min, MIN(vol, max));
+    return MAX(min, MIN(vol, max - unit));
 }
 
-/* the limit's step: its percentage's, as steps of the same volume as the
-   limit's above it went past it, 91% with a limit of 90; or the top */
+/* the limit's step of the bar, its percentage's, as steps of the same volume
+   as the limit's above it would go past it, 74% with a limit of 73; or the
+   top */
 static int volume_top_step(int count)
 {
-    for (int i = 0; i < VOLUME_STEPS; i++)
-    {
-        if (volume_steps[i] == global_settings.volume_limit)
-            return (100 - 5 * i) * count / 100;
-    }
-    return count;
+    return volume_limit_step() * count / VOLUME_LIMIT_NONE;
 }
 
 int volume_get_step(int *count)
@@ -2592,7 +2891,17 @@ int volume_get_step(int *count)
         return volume_step;
     }
 
-    /* a volume of the limit's table is at its percentage, as it was left: by
+    /* the limit's volume is at its step, as it was left at it: the steps
+       under it with the same volume aren't at the limit (volume_at_limit()) */
+    if (top < n && global_status.volume == global_settings.volume_limit)
+    {
+        volume_step = top;
+        volume_step_count = n;
+        volume_step_volume = global_status.volume;
+        return top;
+    }
+
+    /* a volume of the table's is at its percentage, as it was left: by
        the curve alone, 80% came back as 79% after a start */
     for (int i = 0; i < VOLUME_STEPS; i++)
     {

@@ -68,6 +68,7 @@ static fb_data *lcd_fb;
 #define PF_SORTING_PREV (LAST_ACTION_PLACEHOLDER + 4)
 #define PF_ALBUM_FIRST (LAST_ACTION_PLACEHOLDER + 5)
 #define PF_ALBUM_LAST (LAST_ACTION_PLACEHOLDER + 6)
+#define PF_REMOTE_PLAY (LAST_ACTION_PLACEHOLDER + 7)
 
 #if defined(HAVE_SCROLLWHEEL) || CONFIG_KEYPAD == IRIVER_H10_PAD || \
     CONFIG_KEYPAD == MPIO_HD300_PAD
@@ -176,6 +177,11 @@ const struct button_mapping pf_context_buttons[] =
     {PF_CONTEXT,      BUTTON_SELECT|BUTTON_REPEAT, BUTTON_SELECT},
     {ACTION_NONE,     BUTTON_SELECT|BUTTON_MENU,  BUTTON_NONE},
     {ACTION_NONE,     BUTTON_SELECT|BUTTON_PLAY,  BUTTON_NONE},
+#ifdef BUTTON_RC_PLAY
+    /* a remote's Play only plays and pauses, as in the lists (tree.c); its
+       other buttons go on to the lists' map */
+    {PF_REMOTE_PLAY,  BUTTON_RC_PLAY|BUTTON_REL,  BUTTON_RC_PLAY},
+#endif
 #else
     {PF_SORTING_NEXT, BUTTON_SELECT|BUTTON_MENU,  BUTTON_NONE},
     {PF_SORTING_PREV, BUTTON_SELECT|BUTTON_PLAY,  BUTTON_NONE},
@@ -1351,7 +1357,8 @@ const struct custom_format format_transposed = {
 
 static const struct button_mapping* get_context_map(int context)
 {
-    context &= ~CONTEXT_LOCKED;
+    /* a remote's buttons come with CONTEXT_REMOTE, the same maps for them */
+    context &= ~(CONTEXT_LOCKED | CONTEXT_REMOTE);
     return pf_contexts[context & ~CONTEXT_PLUGIN];
 }
 
@@ -1538,6 +1545,81 @@ static void take_album_dates(void)
                   : rb->album_date(a->seek, a->artist_seek);
     }
 #endif
+}
+
+/* The album of the table of years (album_years.h) a slide is of, if it's of a
+   name's compilations, which Music's lists, Search and Cover Flow have as one
+   album: the first of them's number; -1 for another, or without the table */
+static int slide_compilation(int slide_index)
+{
+    if (slide_index < 0 || slide_index >= pf_idx.album_ct)
+        return -1;
+    const struct album_data *a = &pf_idx.album_index[slide_index];
+    if (a->name_idx == (int)pf_idx.album_untagged_idx)
+        return -1;
+    return rb->album_years_compilation_first(
+               rb->album_years_number(a->seek, a->artist_seek));
+}
+
+/* merge_compilations()'s keys: an entry's compilations' first's number,
+   twice, and 1 more for an entry that isn't of that first one */
+static const int *merge_keys;
+
+static int compare_merge(const void *a, const void *b)
+{
+    const int x = *(const int *)a, y = *(const int *)b;
+    if (merge_keys[x] != merge_keys[y])
+        return merge_keys[x] < merge_keys[y] ? -1 : 1;
+    return (x > y) - (x < y);
+}
+
+/* A name's compilations, of every album artist, are one album in Music's
+   lists: one slide here too, the entry of the album their row there stands
+   for, the first of them (album_years_compilation_first()), at its artist's
+   place and their date (take_album_dates()); or the first of theirs here if
+   that one has none. The others' entries go. Of the table of years as it is,
+   at each start, as the dates are: the list saved keeps each album of each
+   artist apart, as an import changes the marks without a commit. With room
+   for two numbers an entry in scratch, borrowed; without it, or without the
+   table, the albums stay apart */
+static void merge_compilations(void *scratch, size_t size)
+{
+    const int n = pf_idx.album_ct;
+    ALIGN_BUFFER(scratch, size, sizeof(int));
+    if (n <= 0 || !rb->album_years_ready() || size / (2 * sizeof(int)) < (size_t)n)
+        return;
+    int *keys = scratch, *order = keys + n;
+    int m = 0;
+    for (int i = 0; i < n; i++)
+    {
+        const struct album_data *a = &pf_idx.album_index[i];
+        const int no = a->name_idx == (int)pf_idx.album_untagged_idx ? -1
+                       : rb->album_years_number(a->seek, a->artist_seek);
+        const int first = rb->album_years_compilation_first(no);
+        keys[i] = first < 0 ? -1 : 2 * first + (no != first);
+        if (first >= 0)
+            order[m++] = i;
+    }
+    if (m < 2)
+        return;
+    merge_keys = keys;
+    pf_sort(order, m, sizeof(int), compare_merge);
+    /* the first of each: kept; the others marked to go */
+    for (int k = 1, kept_first = keys[order[0]] / 2; k < m; k++)
+    {
+        const int first = keys[order[k]] / 2;
+        if (first == kept_first)
+            keys[order[k]] = -2;
+        kept_first = first;
+    }
+    int kept = 0;
+    for (int i = 0; i < n; i++)
+    {
+        if (keys[i] != -2)
+            pf_idx.album_index[kept++] = pf_idx.album_index[i];
+    }
+    /* the room of those gone is left till the end, as of the repeats */
+    pf_idx.album_ct = kept;
 }
 
 /* by artist, then album: the entries of one album of one artist come side
@@ -2431,6 +2513,15 @@ static char* get_album_artist(const int slide_index)
     return "?";
 }
 
+/* the album artist shown for a slide: "Various Artists" for a name's
+   compilations of several, one album, as iTunes names it */
+static const char *get_album_artist_shown(const int slide_index)
+{
+    if (rb->album_years_compilation_shared(slide_compilation(slide_index)))
+        return rb->str(LANG_VARIOUS_ARTISTS);
+    return get_album_artist(slide_index);
+}
+
 /* An album's year, of its date or as counted here; and its artist with it,
    "LINKIN PARK · 2000" */
 static int album_shown_year(const int slide_index)
@@ -2443,7 +2534,7 @@ static int album_shown_year(const int slide_index)
 static const char *get_album_artist_year(const int slide_index, char *buf,
                                          size_t size)
 {
-    const char *artist = get_album_artist(slide_index);
+    const char *artist = get_album_artist_shown(slide_index);
     const int year = album_shown_year(slide_index);
     if (year <= 0)
         return artist;
@@ -2503,7 +2594,20 @@ static int id3_get_index(struct mp3entry *id3)
                 !rb->strcasecmp(pf_idx.artist_names + artist_idx, current_artist))
                 return i;
         }
-
+        /* a compilation's song: the slide of its name's compilations,
+           which has another of their album artists. By its entry, or by
+           its file for tags filled without one (retrieve_id3()) */
+        const long idx_id = id3->tagcache_idx > 0 ? id3->tagcache_idx - 1
+                            : rb->tagcache_find_entry(id3->path);
+        if (idx_id >= 0 && rb->tagcache_track_compilation(idx_id))
+        {
+            for (i = 0; i < pf_idx.album_ct; i++)
+            {
+                if (!rb->strcmp(get_album_name(i), current_album)
+                    && slide_compilation(i) >= 0)
+                    return i;
+            }
+        }
     }
     rb->splash(HZ/2, "Album Not Found!");
     return pf_cfg.last_album;
@@ -2632,7 +2736,10 @@ static void create_track_index(const int slide_index)
     rb->tagcache_search_add_filter(&tcs, tag_album,
                                    pf_idx.album_index[slide_index].seek);
 
-    if (pf_idx.album_index[slide_index].artist_idx >= 0)
+    /* a name's compilations' songs, of music, of every album artist, as
+       their row in Albums has them (tag_virt_compilation) */
+    const bool compilations = slide_compilation(slide_index) >= 0;
+    if (pf_idx.album_index[slide_index].artist_idx >= 0 && !compilations)
         rb->tagcache_search_add_filter(&tcs, tag_albumartist,
             pf_idx.album_index[slide_index].artist_seek);
 
@@ -2641,6 +2748,9 @@ static void create_track_index(const int slide_index)
 
     while (rb->tagcache_get_next(&tcs, tcs_buf, tcs_bufsz))
     {
+        if (compilations && (!rb->tagcache_track_compilation(tcs.idx_id)
+                             || rb->tagcache_kind_if_known(tcs.idx_id) > 0))
+            continue;
         int disc_num = rb->tagcache_get_numeric(&tcs, tag_discnumber);
         int track_num = rb->tagcache_get_numeric(&tcs, tag_tracknumber);
         disc_num = disc_num > 0 ? disc_num : 0;
@@ -2870,6 +2980,19 @@ static bool find_ipod_cover(const int slide_index, struct itunesdb_art *art)
         }
     }
     rb->tagcache_search_finish(&tcs);
+    /* else the album's cover as its header and row have it: of the first of
+       its songs that has one, the song first looked at too, here by the
+       cover of the album of its own name and album artist; a name's
+       compilations' of all of theirs (album_header_cover_song()) */
+    if (!found && album->name_idx != (int)pf_idx.album_untagged_idx)
+    {
+        const int reason = art->reason;
+        const int32_t song = rb->album_header_cover_song(
+            rb->album_years_number(album->seek, album->artist_seek));
+        found = song >= 0 && rb->album_header_find_art(song, art) > 0;
+        if (!found)
+            art->reason = reason;
+    }
     return found;
 }
 #endif /* ITUNESDB_HAVE_ART */
@@ -5431,7 +5554,7 @@ static void draw_track_panel(bool loading)
     if (album_shown_year(idx) > 0)
         rb->snprintf(year, sizeof(year), " · %d", album_shown_year(idx));
     const int year_w = rb->lcd_getstringsize(year, NULL, NULL);
-    const char *artist = get_album_artist(idx);
+    const char *artist = get_album_artist_shown(idx);
     rb->font_set_text_form(rb->font_text_form((const unsigned char *)artist, -1));
     artist = fit_text(artist, text_w - year_w, buf, sizeof(buf));
     const int artist_w = rb->lcd_getstringsize(artist, NULL, NULL);
@@ -6537,9 +6660,13 @@ static int context_menu(void)
                         sort_by,
                         ID2P(LANG_CANCEL_0));
     /* with Play Next and Play Last: whenever songs can be queued, with the
-       music stopped into the list to resume too */
+       music stopped into the list to resume too. Go to Artist where it's
+       offered, but not for a compilation's song while Music has
+       Compilations, whose artist Artists leaves out */
     const bool playing = rb->playlist_queue_possible();
-    const bool go_to = rb->root_menu_go_to_later(NULL);
+    const bool go_to = rb->root_menu_go_to_later(NULL)
+        && !rb->tagtree_path_in_compilations(
+               get_track_filename(insert_whole_album ? 0 : pf_tracks.sel));
     const int sort_row = (playing ? 4 : 2) + (go_to ? 1 : 0);
 
     int chosen = rb->do_menu(playing ? (go_to ? &playing_menu : &playing_menu_here)
@@ -6560,8 +6687,9 @@ static int context_menu(void)
     {
         case PF_GO_TO_ARTIST:
         {
-            /* a slide's songs have one album artist: the song's, or the
-               album's first */
+            /* by the song's album artist, or the album's first song's by
+               disc and track: a slide's songs have one but for a name's
+               compilations', offered only with Compilations off */
             const char *path = get_track_filename(insert_whole_album ? 0
                                                                      : pf_tracks.sel);
             if (!path)
@@ -6598,10 +6726,6 @@ static int context_menu(void)
 
 
 
-/* the album played by Play on its cover, not from a track chosen: with
-   Shuffle on, from any of its tracks, as on a stock iPod */
-static bool play_whole_album;
-
 #ifdef ITUNESDB_HAVE_ART
 /* Opened again from the history by Menu, as it was left from an album's
    tracks (ITUNESDB_COVER_FLOW_BACK, back_to_tracks): those tracks shown at
@@ -6610,6 +6734,33 @@ static bool play_whole_album;
    them: the screen before, as Now Playing, stays meanwhile, as Cover Flow
    loads */
 static bool open_tracks_at_start;
+
+/* the music paused as Cover Flow opened (coverflow_pause), to play on as it
+   quits; not once Play played or paused it meanwhile */
+static bool paused_music;
+
+/* Play on the covers, the iPod's and a remote's alike, and a remote's on an
+   album's tracks too: it only plays and pauses, as in a list where no row
+   plays. The radio, if it's on (as a remote's Play does it in the lists);
+   else the music, for good as Cover Flow quits. Stopped, true to go to Now
+   Playing, which plays it on from where it was, if it has a song */
+static bool play_pause(void)
+{
+#if CONFIG_TUNER
+    if (rb->radio_play_pause())
+        return false;
+#endif
+    const int status = rb->audio_status();
+    if (status & AUDIO_STATUS_PAUSE)
+        rb->audio_resume();
+    else if (status & AUDIO_STATUS_PLAY)
+        rb->audio_pause();
+    else
+        return rb->global_status->resume_index != -1
+               || rb->file_exists(PLAYLIST_CONTROL_FILE);
+    paused_music = false;
+    return false;
+}
 
 /* the track there as it was left, from the history (back_sel), unless the
    album's own is playing: that one */
@@ -6736,12 +6887,7 @@ static bool start_playback_(bool return_to_WPS)
 #endif
             return false;
         }
-        if (shuffle && play_whole_album)
-        {
-            rb->playlist_shuffle(0, -1);
-            start_index = 0;
-        }
-        else if (shuffle)
+        if (shuffle)
             start_index = rb->playlist_shuffle(0, pf_tracks.sel);
     }
     rb->playlist_start(start_index, 0, 0);
@@ -7002,6 +7148,11 @@ static bool init(void)
                 rb->splash(HZ, "Could not write index");
         }
     }
+
+    /* a name's compilations one slide, in the room after the list, not as
+       saved */
+    if (ret == 0)
+        merge_compilations(pf_idx.buf, pf_idx.buf_sz);
 
     if (ret == ERROR_BUFFER_FULL)
     {
@@ -7743,7 +7894,7 @@ static int pictureflow_main(void)
         /* The screen dark, at its timeout as anywhere: nothing still is drawn
            until it's lit again, and then it is */
 #ifdef HAS_BUTTON_HOLD
-        /* on Hold its own setting, by default off */
+        /* on Hold, Dark on Hold decides */
         const bool lit = rb->is_backlight_on(rb->button_hold());
 #else
         const bool lit = rb->is_backlight_on(false);
@@ -8025,32 +8176,21 @@ static int pictureflow_main(void)
 #ifdef ITUNESDB_HAVE_ART
         case ACTION_LIST_PLAYPAUSE:
 #if PF_PLAYBACK_CAPABLE
-            /* Play on an album plays it from its first track, or with Shuffle
-               on from any, and on a track from that one, as Select on a
-               track, as on a stock iPod; Now Playing comes as after Select
-               (auto_wps, never 0 here). Nothing while a cover turns */
-            if (pf_state == pf_scrolling)
-            {
-                set_current_slide(target);
-                pf_state = pf_idle;
-            }
-            if (pf_state == pf_idle
-                || (pf_state == pf_show_tracks && !show_tracks_while_browsing))
+            /* on an album's tracks, as in every list: the track selected
+               played, and the album on from it, as Select on it; Now Playing
+               comes as after Select (auto_wps, never 0 here) */
+            if (pf_state == pf_show_tracks && !show_tracks_while_browsing)
             {
                 drop_frame();
-                /* the album's tracks made for it on a cover, from its first
-                   (start_playback()), or with Shuffle on from any, and given
-                   back if it doesn't play, as after its menu
-                   (context_menu_cleanup()) */
-                play_whole_album = pf_state != pf_show_tracks;
-                const bool played = start_playback(true);
-                play_whole_album = false;
-                if (played)
+                if (start_playback(true))
                     return PLUGIN_GOTO_WPS;
-                if (pf_state != pf_show_tracks)
-                    free_borrowed_tracks();
+                break;
             }
 #endif
+            /* on the covers it only plays and pauses: an album plays from
+               its tracks, which Select shows, or from its menu */
+            if (play_pause())
+                return PLUGIN_GOTO_WPS;
             break;
         case ACTION_TREE_STOP:
             /* held, to Now Playing if it has a song, as from the lists:
@@ -8060,6 +8200,13 @@ static int pictureflow_main(void)
                 || rb->file_exists(PLAYLIST_CONTROL_FILE))
                 return PLUGIN_GOTO_WPS;
             break;
+#ifdef BUTTON_RC_PLAY
+        case PF_REMOTE_PLAY:
+            /* a remote's, on the covers and the tracks alike */
+            if (play_pause())
+                return PLUGIN_GOTO_WPS;
+            break;
+#endif
 #endif
         case PF_WPS:
             return PLUGIN_GOTO_WPS;
@@ -8566,9 +8713,222 @@ static uint32_t image_stamp_time(const char *path, uint32_t *mtime)
     return stamp;
 }
 
-static uint32_t image_stamp(const char *path)
+/** The looks for a folder's image made once for its songs. Within a making
+    nothing changes in the music's folders nor in .rockbox/albumart: USB and
+    switching off end it first (covers_stop()), and it writes only the
+    covers' own files. A look by path walks each folder on the way from its
+    first entry, and a song without a picture took 21 such looks. So the
+    core's search of a song's folder and its parent, for songs of the same
+    folder, album and artist, the PNGs beside them, and an image's size and
+    stamp are kept, the last of each: the songs come in the database's order,
+    as a rule a folder's together. A song's own name is still looked for, as
+    the search does last. Forgotten as a making starts. **/
+
+static struct {
+    bool kept, found;           /* found: by the folder's names */
+    bool album_none, artist_none;
+    size_t dir_len;
+    char dir[MAX_PATH];
+    char album[TAGCACHE_BUFSZ], artist[TAGCACHE_BUFSZ];
+    char image[MAX_PATH];
+} folder_look;
+
+static struct {
+    bool kept;
+    int found;                  /* of folder_png()'s names, -1 for none */
+    size_t dir_len;
+    char dir[MAX_PATH];
+} png_look;
+
+static struct {
+    bool kept, size_kept, stamp_kept;
+    off_t size;
+    uint32_t stamp, mtime;
+    char path[MAX_PATH];
+} image_look;
+
+static void folder_looks_forget(void)
 {
-    return image_stamp_time(path, NULL);
+    folder_look.kept = false;
+    png_look.kept = false;
+    image_look.kept = false;
+}
+
+/* The image search_albumart_files() takes by the song's own name, its last
+   look (with ":" as the size, as here): the name without its extension and
+   each of the core's extensions, a long one passed over. With look, the
+   first that is there into image; else whether image is one of those names,
+   which the folder's names can be too. */
+static bool song_name_image(const char *track, char *image, size_t size,
+                            bool look)
+{
+    static const char * const exts[] = { "jpeg", "jpg", "bmp" };
+    char path[MAX_PATH + 11];
+    rb->strip_extension(path, sizeof(path) - 4, track);
+    rb->strcat(path, ".");
+    const size_t len = rb->strlen(path);
+    for (unsigned i = 0; i < ARRAYLEN(exts); i++)
+    {
+        if (rb->strlen(exts[i]) + len > MAX_PATH)
+            continue;
+        rb->strcpy(path + len, exts[i]);
+        if (!look)
+        {
+            if (!rb->strcmp(image, path))
+                return true;
+        }
+        else if (rb->file_exists(path))
+        {
+            rb->strlcpy(image, path, size);
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool look_string_same(bool none, const char *kept, const char *s)
+{
+    return s ? !none && !rb->strcmp(kept, s) : none;
+}
+
+/* search_albumart_files(tags, ":", image, size), by the last folder's */
+static bool folder_image(const struct mp3entry *tags, char *image, size_t size)
+{
+    const char *track = tags->path;
+    const char *slash = rb->strrchr(track, '/');
+    /* the artist the search goes by */
+    const char *artist = tags->albumartist ? tags->albumartist : tags->artist;
+    const size_t dir_len = slash ? (size_t)(slash - track) + 1 : 0;
+    const bool keyed = slash && dir_len < sizeof(folder_look.dir)
+        && (!tags->album
+            || rb->strlen(tags->album) < sizeof(folder_look.album))
+        && (!artist || rb->strlen(artist) < sizeof(folder_look.artist));
+    if (keyed && folder_look.kept && folder_look.dir_len == dir_len
+        && !rb->memcmp(folder_look.dir, track, dir_len)
+        && look_string_same(folder_look.album_none, folder_look.album,
+                            tags->album)
+        && look_string_same(folder_look.artist_none, folder_look.artist,
+                            artist))
+    {
+        if (folder_look.found)
+        {
+            rb->strlcpy(image, folder_look.image, size);
+            return true;
+        }
+        return song_name_image(track, image, size, true);
+    }
+    const bool found = search_albumart_files(tags, ":", image, size);
+    folder_look.kept = false;
+    /* none at all, or one the folder's names gave: not one of the song's
+       own names, which can be those too and say nothing of the folder's */
+    if (!keyed || (found && (rb->strlen(image) + 1 >= size
+                             || rb->strlen(image) >= sizeof(folder_look.image)
+                             || song_name_image(track, image, 0, false))))
+        return found;
+    folder_look.kept = true;
+    folder_look.found = found;
+    folder_look.dir_len = dir_len;
+    rb->memcpy(folder_look.dir, track, dir_len);
+    folder_look.album_none = !tags->album;
+    rb->strlcpy(folder_look.album, tags->album ? tags->album : "",
+                sizeof(folder_look.album));
+    folder_look.artist_none = !artist;
+    rb->strlcpy(folder_look.artist, artist ? artist : "",
+                sizeof(folder_look.artist));
+    if (found)
+        rb->strlcpy(folder_look.image, image, sizeof(folder_look.image));
+    return found;
+}
+
+/* folder_png(), by the last folder's */
+static bool folder_png_image(const char *path, char *image, size_t size)
+{
+    static const char * const names[] = { "cover.png", "folder.png" };
+    const char *slash = rb->strrchr(path, '/');
+    if (!slash)
+        return false;
+    const size_t dir_len = slash - path;
+    if (png_look.kept && png_look.dir_len == dir_len
+        && !rb->memcmp(png_look.dir, path, dir_len))
+    {
+        if (png_look.found < 0)
+            return false;
+        rb->snprintf(image, size, "%.*s/%s", (int)dir_len, path,
+                     names[png_look.found]);
+        return true;
+    }
+    const bool found = folder_png(path, image, size);
+    png_look.kept = dir_len < sizeof(png_look.dir);
+    if (png_look.kept)
+    {
+        png_look.dir_len = dir_len;
+        rb->memcpy(png_look.dir, path, dir_len);
+        png_look.found = -1;
+        for (unsigned i = 0; found && i < ARRAYLEN(names); i++)
+        {
+            const char *name = rb->strrchr(image, '/');
+            if (name && !rb->strcmp(name + 1, names[i]))
+                png_look.found = i;
+        }
+        /* a name cut short by size: looked at again */
+        if (found && png_look.found < 0)
+            png_look.kept = false;
+    }
+    return found;
+}
+
+/* the last image's, kept: false for another, which takes its place */
+static bool image_look_at(const char *path)
+{
+    if (image_look.kept && !rb->strcmp(image_look.path, path))
+        return true;
+    image_look.kept = rb->strlen(path) < sizeof(image_look.path);
+    image_look.size_kept = image_look.stamp_kept = false;
+    if (image_look.kept)
+        rb->strcpy(image_look.path, path);
+    return false;
+}
+
+/* image_stamp_time(), by the last image's, kept only when it found the
+   image: a listing that failed is made again for the next song */
+static uint32_t image_stamp_kept(const char *path, uint32_t *mtime)
+{
+    if (image_look_at(path) && image_look.stamp_kept)
+    {
+        if (mtime)
+            *mtime = image_look.mtime;
+        return image_look.stamp;
+    }
+    uint32_t t;
+    const uint32_t stamp = image_stamp_time(path, &t);
+    if (mtime)
+        *mtime = t;
+    if (image_look.kept && stamp)
+    {
+        image_look.stamp = stamp;
+        image_look.mtime = t;
+        image_look.stamp_kept = true;
+    }
+    return stamp;
+}
+
+/* the size of the image file at path, 0 for none, by the last image's, kept
+   only when it opened and isn't empty: an open that failed is tried again
+   for the next song */
+static off_t image_size_kept(const char *path)
+{
+    if (image_look_at(path) && image_look.size_kept)
+        return image_look.size;
+    const int fd = rb->open(path, O_RDONLY);
+    const off_t size = fd >= 0 ? rb->ffilesize(fd) : 0;
+    if (fd >= 0)
+        rb->close(fd);
+    if (image_look.kept && size > 0)
+    {
+        image_look.size = size;
+        image_look.size_kept = true;
+    }
+    return size;
 }
 
 /** Covers the core's decoder can't read, a PNG or a progressive JPEG, aren't
@@ -8580,19 +8940,22 @@ static uint32_t image_stamp(const char *path)
 static int covers_unshown;
 
 /* why a picture at pos of the file isn't decoded, by its header: a PNG, a
-   progressive JPEG, or another the decoder turned down */
-static int picture_kind(const char *file, off_t pos)
+   progressive JPEG, or another the decoder turned down. *end: past the last
+   byte it read */
+static int picture_kind(const char *file, off_t pos, off_t *end)
 {
     static const unsigned char png_sig[8] =
         { 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a };
     unsigned char b[8];
     int kind = ITUNESDB_COVER_UNREADABLE;
+    *end = pos;
     int fd = rb->open(file, O_RDONLY);
     if (fd < 0)
         return kind;
     if (rb->lseek(fd, pos, SEEK_SET) == pos
         && rb->read(fd, b, sizeof(b)) == (ssize_t)sizeof(b))
     {
+        *end = pos + sizeof(b);
         if (!rb->memcmp(b, png_sig, sizeof(png_sig)))
             kind = ITUNESDB_COVER_PNG;
         else if (b[0] == 0xff && b[1] == 0xd8)
@@ -8603,8 +8966,10 @@ static int picture_kind(const char *file, off_t pos)
             {
                 unsigned char m[4];
                 if (rb->lseek(fd, at, SEEK_SET) != at
-                    || rb->read(fd, m, sizeof(m)) != (ssize_t)sizeof(m)
-                    || m[0] != 0xff)
+                    || rb->read(fd, m, sizeof(m)) != (ssize_t)sizeof(m))
+                    break;
+                *end = MAX(*end, at + (off_t)sizeof(m));
+                if (m[0] != 0xff)
                     break;
                 if (m[1] == 0xff)
                 {
@@ -8704,11 +9069,22 @@ static void collect_song_job(int idx_id, const int32_t *seek, void *data)
         rb->itunesdb_song_keep(hash);
         return;
     }
+    /* Nor, after that sync, for one whose cover it left out, which a later
+       one should bring (itunesdb_song_waiting()): only the computer's covers
+       of its picture, if they have it; else its record is kept as it is */
+    bool inbox = known == 3;
+    if (rb->itunesdb_song_waiting(hash))
+    {
+        rb->itunesdb_song_keep(hash);
+        if (!rb->itunesdb_inbox_offered())
+            return;
+        inbox = true;
+    }
     struct song_job *job = &c->jobs[c->count++];
     job->track = idx_id;
     job->mtime = mtime;
     job->images = known == 2;
-    job->inbox = known == 3;
+    job->inbox = inbox;
 #ifdef ITUNESDB_FINDER_LARGE
     job->finder = false;
 #endif
@@ -8732,9 +9108,9 @@ static uint32_t folder_source(int32_t track, const char *path)
             tags.artist = artist;
         rb->tagcache_search_finish(&tcs);
     }
-    if (search_albumart_files(&tags, ":", image, sizeof(image))
-        || folder_png(path, image, sizeof(image)))
-        return image_stamp(image);
+    if (folder_image(&tags, image, sizeof(image))
+        || folder_png_image(path, image, sizeof(image)))
+        return image_stamp_kept(image, NULL);
     return 0;
 }
 
@@ -8813,6 +9189,56 @@ static struct {
 } covers_time;
 #define COVERS_NOTED 12 /* pictures with a line each, the first ones */
 
+/** A progressive JPEG the decoder refused isn't tried again within a making
+    for the next songs with the same bytes, its sums and size, as an album's
+    songs have: each attempt, and the mark in the songs' file before it, gave
+    the same refusal, by the frame's marker that picture_kind() finds in the
+    picture's bytes. A picture that fails otherwise is tried again, as a read
+    that failed can't be told from it. Forgotten as a making starts. **/
+#define REFUSED_KEPT 8
+static struct {
+    uint32_t crc, adler, size;
+} refused[REFUSED_KEPT];
+static int refused_count, refused_next;
+
+/* of song_picture()'s last picture: refused before, or its decode failed */
+static struct {
+    bool refused, failed;
+} tried;
+
+static bool picture_refused(const struct itunesdb_song_cover *song)
+{
+    for (int i = 0; i < refused_count; i++)
+    {
+        if (refused[i].crc == song->crc && refused[i].adler == song->adler
+            && refused[i].size == song->pic_size)
+            return true;
+    }
+    return false;
+}
+
+/* why the picture song_picture() tried last for the song, at pos of file,
+   isn't shown (picture_kind()): a progressive one refused now noted, so that
+   it isn't tried again, if what picture_kind() read was the picture's */
+static int tried_picture_kind(const struct itunesdb_song_cover *song,
+                              const char *file, off_t pos)
+{
+    if (tried.refused)
+        return ITUNESDB_COVER_PROGRESSIVE;
+    off_t end;
+    const int kind = picture_kind(file, pos, &end);
+    if (tried.failed && kind == ITUNESDB_COVER_PROGRESSIVE
+        && end <= pos + (off_t)song->pic_size && !picture_refused(song))
+    {
+        refused[refused_next].crc = song->crc;
+        refused[refused_next].adler = song->adler;
+        refused[refused_next].size = song->pic_size;
+        refused_next = (refused_next + 1) % REFUSED_KEPT;
+        refused_count = MIN(refused_count + 1, REFUSED_KEPT);
+    }
+    return kind;
+}
+
 /* A picture tried for the song, in a file of that time, as the disk has it:
    the computer's cover of it, found by its size and quick key and taken with
    its sums as they say, unread, if the file's time is trusted; else its sums,
@@ -8827,6 +9253,7 @@ static int song_picture(struct itunesdb_song_cover *song, const char *file,
     song->pic_pos = pos;
     song->pic_size = size;
     song->source = source;
+    tried.refused = tried.failed = false;
     long t = *rb->current_tick;
     uint32_t quick;
     /* asked with the time of the picture's file, the song's own or its
@@ -8883,6 +9310,11 @@ static int song_picture(struct itunesdb_song_cover *song, const char *file,
     }
     if (!decode)
         return 0;
+    if (picture_refused(song))
+    {
+        tried.refused = true;
+        return 0;
+    }
     /* said first, so that a picture which crashes the decoder or hangs it
        is given up rather than tried at every boot */
     rb->itunesdb_song_making(song);
@@ -8904,7 +9336,10 @@ static int song_picture(struct itunesdb_song_cover *song, const char *file,
                         t * 1000 / HZ, got > 0 ? "" : ", not shown");
     }
     if (got <= 0)
+    {
+        tried.failed = true;
         return 0;
+    }
     const int made = rb->itunesdb_song_put(song, &bm, ITUNESDB_COVER_SHOWN);
     return made < 0 ? -1 : 1;
 }
@@ -9002,7 +9437,7 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         if (made)
             return made;
         if (type == AA_TYPE_JPG)
-            reason = picture_kind(path, aa.pos);
+            reason = tried_picture_kind(&song, path, aa.pos);
         else
         {
             reason = type == AA_TYPE_PNG ? ITUNESDB_COVER_PNG
@@ -9013,14 +9448,12 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         }
     }
     /* the folder's image, the core's search's */
-    if (search_albumart_files(tags, ":", image, sizeof(image)))
+    if (folder_image(tags, image, sizeof(image)))
     {
-        const int fd = rb->open(image, O_RDONLY);
-        const off_t size = fd >= 0 ? rb->ffilesize(fd) : 0;
-        if (fd >= 0)
-            rb->close(fd);
+        const off_t size = image_size_kept(image);
         uint32_t image_mtime;
-        const uint32_t stamp = image_stamp_time(image, &image_mtime);
+        const uint32_t stamp = image_stamp_kept(image, &image_mtime);
+        tried.refused = tried.failed = false; /* if it isn't tried */
         made = size > 0 ? song_picture(&song, image, 0, size, stamp,
                                        image_mtime, NULL, decode, buf,
                                        buf_size)
@@ -9028,19 +9461,16 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         if (made)
             return made;
         if (!reason)
-            reason = picture_kind(image, 0);
+            reason = tried_picture_kind(&song, image, 0);
     }
     /* a PNG beside it, which the search passes over: only the computer's */
-    else if (!reason && folder_png(path, image, sizeof(image)))
+    else if (!reason && folder_png_image(path, image, sizeof(image)))
     {
         uint32_t image_mtime;
-        const uint32_t stamp = image_stamp_time(image, &image_mtime);
+        const uint32_t stamp = image_stamp_kept(image, &image_mtime);
         if (rb->itunesdb_inbox_offered())
         {
-            const int fd = rb->open(image, O_RDONLY);
-            const off_t size = fd >= 0 ? rb->ffilesize(fd) : 0;
-            if (fd >= 0)
-                rb->close(fd);
+            const off_t size = image_size_kept(image);
             made = size > 0 ? song_picture(&song, image, 0, size, stamp,
                                            image_mtime, NULL, false, buf,
                                            buf_size)
@@ -9236,6 +9666,8 @@ static void prepare_covers(void)
     covers_time.started = *rb->current_tick;
     bool whole = true, held = false;
     covers_unshown = 0;
+    folder_looks_forget();
+    refused_count = refused_next = 0;
 
     /* the songs: those to make, in the room after the albums' starts, which
        their names' order there is done with */
@@ -9472,7 +9904,7 @@ enum plugin_status plugin_start(const void *parameter)
     const char *file = parameter;
     bool file_id3 = (parameter && (((char *) parameter)[0] == '/'));
 #ifdef ITUNESDB_HAVE_ART
-    bool paused_music = false;
+    paused_music = false;
     /* opened again from the history, by Menu: as it was left, the music as
        it is (ITUNESDB_COVER_FLOW_BACK, its state after it, state_left()) */
     const bool back = parameter

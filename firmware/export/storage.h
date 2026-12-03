@@ -134,14 +134,20 @@ static inline int stub_storage_event(long id, intptr_t data)
     { return 0; (void)id; (void)data; }
 static inline void storage_sleep(void) {};
 static inline void storage_wake_ahead(void) {};
+static inline void storage_wake_disk(void) {};
 #else /* ndef HAVE_HOSTFS */
 #if (CONFIG_STORAGE & STORAGE_ATA)
 void storage_sleep(void);
 /* the disk will soon be wanted: one that takes long to come on starts now */
 void storage_wake_ahead(void);
+/* the same for a hard disk too, spun up on the storage's thread, the caller
+   not waiting; one already on stays on its full idle time from now. Nothing
+   is read. */
+void storage_wake_disk(void);
 #else
 static inline void storage_sleep(void) {};
 static inline void storage_wake_ahead(void) {};
+static inline void storage_wake_disk(void) {};
 #endif
 #endif /* HAVE_HOSTFS */
 

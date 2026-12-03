@@ -33,9 +33,9 @@ void free_space_usb_connected(void);
 void free_space_usb_ended(void);
 /* The count owed, if one is: from the main thread, into the plugins' buffer,
    so with no plugin running, and with the music stopped. go_on, if any, is
-   asked before each of its reads, and false stops it there, as music starting
-   does: it goes on from there the next time, unless the volume is mounted or
-   unmounted meanwhile, as for USB, which begins it again. True once none is
+   asked before each of its steps, a part of the FAT each, and false stops it
+   there, as music starting does: it goes on from there the next time, a USB
+   session meanwhile adding the parts the computer wrote. True once none is
    owed. */
 bool free_space_recount(bool (*go_on)(void));
 #else

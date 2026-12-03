@@ -35,6 +35,8 @@
 #include "menu.h"
 #include "quickscreen.h"
 #include "gui/ui_theme.h"
+#include "night_mode.h"
+#include "brightness_strip.h"
 
 /* HASFLAG compares value to flags returns true if set, false otherwise */
 #define HASFLAG(settings_list, flag) ((settings_list->flags & (flag)) == (flag))
@@ -576,6 +578,32 @@ static void colour_row_draw(struct list_putlineinfo_t *info)
 }
 #endif
 
+/* A setting whose values have hints, the function that gives a value's: Car's,
+   Night Mode's (night_choice) and USB's; NULL for another */
+typedef const char *value_hint_fn(int value);
+static value_hint_fn *value_hints(const struct settings_list *setting)
+{
+#ifdef HAVE_CAR_SETTING
+    if (setting->setting == &global_settings.car_mode)
+        return car_value_hint;
+#endif
+    if (setting->setting == &night_choice)
+        return night_choice_hint;
+#ifdef HAVE_USB_ASK
+    if (setting->setting == &global_settings.usb_mode)
+        return usb_value_hint;
+#endif
+    return NULL;
+}
+
+/* the value selected, its hint, in the band as the settings' rows have
+   theirs (menu.c) */
+static const char *value_list_hint(int item, void *data)
+{
+    const struct settings_list *setting = data;
+    return value_hints(setting)(selection_to_val(setting, item));
+}
+
 bool option_screen(const struct settings_list *setting,
                    struct viewport parent[NB_SCREENS],
                    bool use_temp_var, const unsigned char* option_title)
@@ -588,6 +616,12 @@ bool option_screen(const struct settings_list *setting,
     bool allow_wrap = (!HASFLAG(setting, F_NO_WRAP));
     bool cb_on_select_only = HASFLAG(setting, F_CB_ON_SELECT_ONLY);
     bool cb_on_changed = HASFLAG(setting, F_CB_ONLY_IF_CHANGED);
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    /* not a list of its values: the stock slider */
+    if (setting->setting == &global_settings.brightness)
+        return brightness_slider_screen();
+#endif
 
     int var_type = setting->flags&F_T_MASK;
     void (*function)(int) = NULL;
@@ -631,6 +665,9 @@ bool option_screen(const struct settings_list *setting,
 #endif
     if(global_settings.talk_menu)
         gui_synclist_set_voice_callback(&lists, option_talk);
+    /* only in the wide lists, as the rows' hints */
+    if (value_hints(setting) && menu_wide())
+        gui_synclist_set_hint_callback(&lists, value_list_hint);
 
     val_to_selection(setting, oldvalue, &nb_items, &selected, &function);
     gui_synclist_set_nb_items(&lists, nb_items);

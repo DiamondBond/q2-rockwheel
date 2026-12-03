@@ -184,6 +184,9 @@ struct audio_resume_info
     unsigned long elapsed;
     unsigned long offset;
     bool paused; /* from stopped: paused from the start (audio_play_paused()) */
+    bool goes_on; /* a play a reload stopped going on (audio_reload_end()): at
+                     its place as it was, without Rewind Before Resume */
+    bool sounded; /* and paused, it had sounded before: a play all the same */
 };
 
 /* Peeking functions can yield and mess us up */
@@ -347,6 +350,23 @@ static unsigned int track_event_flags = TEF_NONE; /* (A, O-) */
    track that finishes so was not played, though its place may be far in.
    Until it's resumed, or the music stops. (A) */
 static bool paused_unheard = false;
+/* Started paused again by a reload after it had sounded: paused_unheard keeps
+   its place as at any start paused, though the track was played. (A) */
+static bool paused_sounded = false;
+
+/* Q_AUDIO_STOP's data: 1 for a hard stop, which clears the queue; a reload's
+   (audio_reload_begin()), and the audio buffer's as it gives way, which
+   clears it too (shrink_callback()), stop a play that goes on after them:
+   it doesn't end there, which stop_goes_on says while it stops. (A) */
+#define AUDIO_STOP_RELOAD 2
+#define AUDIO_STOP_GIVE_WAY 3
+static bool stop_goes_on = false;
+/* What a stop that goes on held, a reload's or the audio buffer's, taken as
+   it stopped: where it goes on from, until it starts again, or a stop, USB
+   or other music leaves it stopped. (A; read elsewhere: whether it holds,
+   and the place once the stop has replied) */
+static bool reload_held = false;
+static struct audio_resume_info reload_resume;
 
 /* Pending manual track skip offset */
 static int skip_offset = 0; /* (A, O) */
@@ -421,6 +441,7 @@ enum audio_start_playback_flags
 static void audio_start_playback(const struct audio_resume_info *resume_info,
                                  unsigned int flags);
 static void audio_stop_playback(void);
+static bool audio_stop_to_go_on(void);
 /* the stop asked for is without the fade (audio_stop_at_once()) */
 static volatile bool stop_at_once = false;
 static void buffer_event_buffer_low_callback(unsigned short id, void *data, void *user_data);
@@ -519,11 +540,20 @@ struct mp3entry* get_temp_mp3entry(struct mp3entry *free)
     return temp_id3;
 }
 
+#ifdef HAVE_PITCHCONTROL
+/* audio_track_kind() of the track PLAYING_ID3 holds, -1 until it's asked */
+static int heard_kind = -1;
+#endif
+
 /* Copy an mp3entry into one of the mp3 entries */
 static void id3_write(enum audio_id3_types id3_num,
                       const struct mp3entry *id3_src)
 {
     struct mp3entry *dest_id3 = id3_get(id3_num);
+#ifdef HAVE_PITCHCONTROL
+    if (id3_num == PLAYING_ID3)
+        heard_kind = -1;
+#endif
 
     if (id3_src)
         copy_mp3entry(dest_id3, id3_src);
@@ -1034,8 +1064,6 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
         { Q_AUDIO_PLAY, Q_AUDIO_PLAY },
     };
 
-    static struct audio_resume_info resume;
-
     bool give_up = false;
 
     /* filebuflen is, at this point, the buffering.c buffer size,
@@ -1058,48 +1086,32 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
 
 
     /* TODO: Do it without stopping playback, if possible */
-    struct mp3entry *id3 = audio_current_track();
-    unsigned long elapsed = id3->elapsed;
-    unsigned long offset = id3->offset;
-    /* resume if playing */
-    bool playing = (audio_status() == AUDIO_STATUS_PLAY);
-    /* There's one problem with stoping and resuming: If it happens in a too
-     * frequent fashion, the codecs lose the resume postion and playback
-     * begins from the beginning.
-     * To work around use queue_post() to effectively delay the resume in case
-     * we're called another time. However this has another problem: id3->offset
-     * gets zero since playback is stopped. Therefore, try to peek at the
-     * queue_post from the last call to get the correct offset. This also
-     * lets us conviniently remove the queue event so Q_AUDIO_PLAY is only
-     * processed once. */
+    /* The music stops, playing or paused, and unless the buffer is given up
+     * goes on after from its place as it was, as the same play: the stop
+     * takes the place (audio_stop_to_go_on()). The start is posted, not
+     * sent: a call again before it's taken finds it and posts it again, so
+     * that it comes once, after the last call, from the place the first
+     * stop took; stopped meanwhile, the track's id3 has no place left. */
     bool play_queued = queue_peek_ex(&audio_queue, &ev, QPEEK_REMOVE_EVENTS,
                                      filter_list);
-    /* a start asked for paused stays so; music playing goes on playing */
-    resume.paused = play_queued
-                    && ((struct audio_resume_info *)ev.data)->paused;
-
-    if (playing && (elapsed > 0 || offset > 0))
-    {
-        if (play_queued)
-            resume = *(struct audio_resume_info *)ev.data;
-
-        /* current id3->elapsed/offset are king */
-        if (elapsed > 0)
-            resume.elapsed = elapsed;
-
-        if (offset > 0)
-            resume.offset = offset;
-    }
+    bool stopped = false;
 
     /* don't call audio_hard_stop() as it frees this handle */
     if (thread_self() == audio_thread_id)
     {   /* inline case Q_AUDIO_STOP (audio_hard_stop() response
          * if we're in the audio thread */
-        audio_stop_playback();
+        if (give_up)
+        {
+            reload_held = false;
+            audio_stop_playback();
+        }
+        else
+            stopped = audio_stop_to_go_on();
         queue_clear(&audio_queue);
     }
     else
-        audio_queue_send(Q_AUDIO_STOP, 1);
+        stopped = audio_queue_send(Q_AUDIO_STOP,
+                                   give_up ? 1 : AUDIO_STOP_GIVE_WAY);
 #ifdef PLAYBACK_VOICE
     voice_stop();
 #endif
@@ -1125,10 +1137,10 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
             audio_reset_buffer_noalloc(start + wanted_size);
             break;
     }
-    if (playing || play_queued)
+    if (stopped || (play_queued && reload_held))
     {
         /* post, to make subsequent calls not break the resume position */
-        audio_queue_post(Q_AUDIO_PLAY, (intptr_t)&resume);
+        audio_queue_post(Q_AUDIO_PLAY, (intptr_t)&reload_resume);
     }
 
     return BUFLIB_CB_OK;
@@ -1474,9 +1486,15 @@ static void audio_playlist_track_finish(void)
     struct mp3entry *id3 = valid_mp3entry(ply_id3);
 
     playlist_update_resume_info(filling == STATE_ENDED ? NULL : id3);
-    if (id3)
+    if (id3 && stop_goes_on)
     {
-        if (!paused_unheard)
+        /* no play ends, for the statistics or the log: the scrobbler alone
+           is told of the stop, to take its play up again as at any resume */
+        scrobbler_track_finish(id3, track_event_flags);
+    }
+    else if (id3)
+    {
+        if (!audio_paused_unheard())
             add_playbacklog(id3);
         send_track_event(PLAYBACK_EVENT_TRACK_FINISH,
                          track_event_flags, id3);
@@ -1769,7 +1787,7 @@ static void resume_rewind_adjust_progress(const struct mp3entry *id3,
                                           unsigned long *elapsed,
                                           unsigned long *offset)
 {
-    unsigned int rewind = paused_unheard ? 0
+    unsigned int rewind = audio_paused_unheard() ? 0
                           : MAX(global_settings.resume_rewind, 0);
     unsigned long d_e = rewind*1000;
     *elapsed = id3->elapsed - MIN(id3->elapsed, d_e);
@@ -1898,16 +1916,68 @@ static int speech_kind(const struct mp3entry *id3)
 /* the kind of the track the DSP's speed was set for last: the codec's */
 static int speed_kind;
 
-/* Podcasts and audiobooks play at the speeds set for them, the rest at the
-   normal one. Set as the codec starts on a track, or goes back to one, which
-   is where the DSP is in the music. */
-static void set_track_speed(const struct mp3entry *id3)
+/* The kinds the codec's last tracks were played as, by their paths'
+   itunesdb_path_hash(): the screen's for them (audio_track_kind()), which
+   the database alone could tell otherwise while its copy in memory isn't
+   ready. More than one, as the codec can be tracks ahead of the one heard. */
+static struct {
+    uint64_t hash;
+    int kind;
+} played_kinds[4];
+static unsigned played_kinds_last; /* the latest's place */
+
+int audio_track_kind(const struct mp3entry *id3)
 {
-    const int kind = speech_kind(id3);
+    if (!id3)
+        return 0;
+    const bool heard = id3 == id3_get(PLAYING_ID3);
+    if (heard && heard_kind >= 0)
+        return heard_kind;
+    const uint64_t hash = itunesdb_path_hash(id3->path);
+    int kind = -1;
+    /* from the newest: a track played twice as the codec ran ahead has the
+       kind it was last played as */
+    for (unsigned i = 0; i < ARRAYLEN(played_kinds) && kind < 0; i++)
+    {
+        const unsigned at = (played_kinds_last + ARRAYLEN(played_kinds) - i)
+                            % ARRAYLEN(played_kinds);
+        if (played_kinds[at].hash == hash)
+            kind = played_kinds[at].kind;
+    }
+    if (kind < 0)
+        kind = speech_kind(id3);
+    if (heard)
+        heard_kind = kind;
+    return kind;
+}
+
+/* A kind's rate in the DSP: a podcast's or an audiobook's speed, set for
+   it, by timestretch at its own pitch; music's Pitch (music_pitch), speed
+   and pitch together, by the resampler at timestretch's normal speed */
+static void set_kind_rate(int kind)
+{
     const int *speed = speech_speed_setting(kind);
     speed_kind = kind;
     dsp_set_timestretch(speech_speed_percent(kind, speed ? *speed : 0)
                         * PITCH_SPEED_PRECISION);
+    sound_set_pitch((kind ? 100 : music_pitch_percent()) * PITCH_SPEED_PRECISION);
+}
+
+/* Each track at its kind's rate. Set as the codec starts on a track, or goes
+   back to one, which is where the DSP is in the music: the seconds of the
+   track before it still in the PCM buffer play at theirs, gapless or in a
+   crossfade, as they were decoded. */
+static void set_track_speed(const struct mp3entry *id3)
+{
+    const int kind = speech_kind(id3);
+    const uint64_t hash = itunesdb_path_hash(id3->path);
+    /* the same track again, as the codec goes back to it, in its own place */
+    if (played_kinds[played_kinds_last].hash != hash)
+        played_kinds_last = (played_kinds_last + 1) % ARRAYLEN(played_kinds);
+    played_kinds[played_kinds_last].hash = hash;
+    played_kinds[played_kinds_last].kind = kind;
+    heard_kind = -1;
+    set_kind_rate(kind);
 }
 
 static void set_heard_track_speed(void)
@@ -1919,8 +1989,10 @@ static void set_heard_track_speed(void)
 
 /* Heard at once in a track of that kind: it is decoded again from where it
    plays, between a pause's fade out and in, where a seek alone cuts the sound.
-   One being decoded behind another's last seconds takes it from there. */
-void audio_speech_speed_changed(int kind)
+   One being decoded behind another's last seconds takes it from there: its
+   first seconds, decoded before, keep the old rate, music's Pitch as a
+   podcast's speed. */
+void audio_rate_changed(int kind)
 {
     struct mp3entry *id3 = audio_current_track();
     if (id3 && speech_kind(id3) == kind)
@@ -1935,9 +2007,7 @@ void audio_speech_speed_changed(int kind)
             audio_resume();
     }
     else if (speed_kind == kind)
-        dsp_set_timestretch(speech_speed_percent(kind,
-                                *speech_speed_setting(kind))
-                            * PITCH_SPEED_PRECISION);
+        set_kind_rate(kind);
 }
 #endif /* HAVE_PITCHCONTROL */
 
@@ -2314,6 +2384,12 @@ static int audio_load_albumart(struct track_info *infop, bool is_current_track,
 static bool audio_buffer_codec(struct track_info *track_infop,
                                struct mp3entry *track_id3)
 {
+    /* A retried load (after the buffer was full) already has the codec:
+       opening another would leave the first handle on the buffer with
+       nothing referencing it, never read and never closed */
+    if (track_infop->codec_hid >= 0)
+        return true;
+
     /* This will not be the current track -> it cannot be the first and the
        current track cannot be ahead of buffering -> there is a previous
        track entry which is either current or ahead of the current */
@@ -3427,7 +3503,17 @@ static void audio_start_playback(const struct audio_resume_info *resume_info,
         return;
     }
 #endif
-    static struct audio_resume_info resume = { 0, 0, false };
+    /* a reload's (audio_reload_end()) only while its stop holds the music:
+       a stop, USB or other music meanwhile has left it stopped */
+    if (resume_info && resume_info->goes_on && !reload_held)
+    {
+        queue_reply(&audio_queue, 0);
+        return;
+    }
+    if (!(flags & AUDIO_START_RESTART))
+        reload_held = false;
+
+    static struct audio_resume_info resume = { 0, 0, false, false, false };
     enum play_status old_status = play_status;
 
     /* something chosen to play; a changed queue was counted afresh at its
@@ -3440,6 +3526,10 @@ static void audio_start_playback(const struct audio_resume_info *resume_info,
     {
         resume.elapsed = resume_info->elapsed;
         resume.offset = resume_info->offset;
+        /* at 0:00 an autoresume, which the adjustments include, still finds
+           the place of a podcast just begun */
+        skip_resume_adjustments = resume_info->goes_on
+                                  && (resume.elapsed || resume.offset);
     }
     else
     {
@@ -3532,6 +3622,7 @@ static void audio_start_playback(const struct audio_resume_info *resume_info,
         /* Update our state */
         play_status = paused ? PLAY_PAUSED : PLAY_PLAYING;
         paused_unheard = paused;
+        paused_sounded = paused && resume_info->sounded;
         iap_on_play_status(play_status);
     }
 
@@ -3648,13 +3739,53 @@ static void audio_stop_playback(void)
     scrobbler_stopped();
 }
 
+/* The music stopped to go on after, as the same play, by a reload
+   (audio_reload_end()) or the audio buffer once it has given way
+   (shrink_callback()): what it stops, and where, taken here, where no
+   track's end or pause can come between. True if anything stopped (A) */
+static bool audio_stop_to_go_on(void)
+{
+    if (play_status == PLAY_STOPPED)
+        return false;
+    const struct mp3entry *id3 = id3_get(PLAYING_ID3);
+    reload_resume = (struct audio_resume_info){
+        .elapsed = id3->elapsed, .offset = id3->offset,
+        .paused = play_status == PLAY_PAUSED, .goes_on = true,
+        .sounded = !audio_paused_unheard() };
+    reload_held = true;
+    stop_goes_on = true;
+    audio_stop_playback();
+    stop_goes_on = false;
+    return true;
+}
+
+/* Taken while stopped, outside the playback's loop (audio_thread.c): a pause
+   or a resume is what the music a reload holds goes on as; another stop, USB
+   or recording leaves it stopped (A) */
+void audio_stopped_event(const struct queue_event *ev)
+{
+    if (!reload_held)
+        return;
+    if (ev->id == Q_AUDIO_PAUSE)
+        reload_resume.paused = ev->data;
+    else if (ev->id != Q_AUDIO_STOP || (ev->data != AUDIO_STOP_RELOAD
+                                        && ev->data != AUDIO_STOP_GIVE_WAY))
+        reload_held = false;
+}
+
 /* Pause the playback of the current track
    (Q_AUDIO_PAUSE) */
 static void audio_on_pause(bool pause)
 {
     logf("%s(%s)", __func__, pause ? "true" : "false");
 
-    if (play_status == PLAY_STOPPED || pause == (play_status == PLAY_PAUSED))
+    if (play_status == PLAY_STOPPED)
+    {
+        if (reload_held)
+            reload_resume.paused = pause; /* what it goes on as */
+        return;
+    }
+    if (pause == (play_status == PLAY_PAUSED))
         return;
 
     play_status = pause ? PLAY_PAUSED : PLAY_PLAYING;
@@ -4009,7 +4140,7 @@ static void audio_on_ff_rewind(long time)
             }
             codec_seeking = false;
             // track is not yet loaded so simply update resume details for upcoming finish_load_track and quit
-            playing_id3_sync(&cur_info, &(struct audio_resume_info){ time, 0, false }, true);
+            playing_id3_sync(&cur_info, &(struct audio_resume_info){ time, 0, false, false, false }, true);
             return;
         }
 
@@ -4312,6 +4443,20 @@ void audio_playback_handler(struct queue_event *ev)
         case SYS_USB_CONNECTED:
         case Q_AUDIO_STOP:
             LOGFQUEUE("playback < Q_AUDIO_STOP");
+            if (ev->id == Q_AUDIO_STOP && (ev->data == AUDIO_STOP_RELOAD
+                                           || ev->data == AUDIO_STOP_GIVE_WAY))
+            {
+                /* replied whether anything stopped, for it to go on */
+                const bool stopped = audio_stop_to_go_on();
+                if (ev->data == AUDIO_STOP_GIVE_WAY)
+                {
+                    queue_clear(&audio_queue);
+                    seeks_taken = seeks_posted; /* and any seek with it */
+                }
+                queue_reply(&audio_queue, stopped);
+                return; /* no more playback */
+            }
+            reload_held = false; /* what a reload held stays stopped */
             audio_stop_playback();
             /* Unplug can queue the disconnect while playback stops.
              * Leave it for usb_wait_for_disconnect() to consume. */
@@ -4703,7 +4848,7 @@ void audio_play(unsigned long elapsed, unsigned long offset)
 
     LOGFQUEUE("audio >| audio Q_AUDIO_PLAY: %lu %lX", elapsed, offset);
     audio_queue_send(Q_AUDIO_PLAY,
-                     (intptr_t)&(struct audio_resume_info){ elapsed, offset, false });
+                     (intptr_t)&(struct audio_resume_info){ elapsed, offset, false, false, false });
 }
 
 /* audio_play() from stopped, but paused from the start: the track loads and
@@ -4713,12 +4858,12 @@ void audio_play_paused(unsigned long elapsed, unsigned long offset)
 {
     LOGFQUEUE("audio >| audio Q_AUDIO_PLAY paused: %lu %lX", elapsed, offset);
     audio_queue_send(Q_AUDIO_PLAY,
-                     (intptr_t)&(struct audio_resume_info){ elapsed, offset, true });
+                     (intptr_t)&(struct audio_resume_info){ elapsed, offset, true, false, false });
 }
 
 bool audio_paused_unheard(void)
 {
-    return paused_unheard;
+    return paused_unheard && !paused_sounded;
 }
 
 /* Stop playback if playing */
@@ -4735,6 +4880,49 @@ void audio_stop_at_once(void)
     stop_at_once = true;
     audio_stop();
     stop_at_once = false;
+}
+
+/* The outer reload under way, if any, and whether its stop stopped the
+   music. (O) */
+static int reload_depth;
+static bool reload_stopped;
+
+/* For memory taken and given back with no music playing, as by another
+   theme's fonts and skins: the music stops, and at audio_reload_end() goes on
+   from its place, playing or paused as it was, as the same play. A reload
+   within another stops and starts nothing. */
+void audio_reload_begin(void)
+{
+    if (reload_depth++ > 0)
+        return;
+    /* none sent with nothing playing, as at boot, before the audio thread */
+    reload_stopped = playback_status() != PLAY_STOPPED
+                     && audio_queue_send(Q_AUDIO_STOP, AUDIO_STOP_RELOAD);
+}
+
+void audio_reload_end(void)
+{
+    if (reload_depth <= 0 || --reload_depth > 0 || !reload_stopped)
+        return;
+    reload_stopped = false;
+    LOGFQUEUE("audio >| audio Q_AUDIO_PLAY: reload %lu %lX",
+              reload_resume.elapsed, reload_resume.offset);
+    audio_queue_send(Q_AUDIO_PLAY, (intptr_t)&reload_resume);
+}
+
+bool audio_reload_held(void)
+{
+    return reload_held;
+}
+
+/* Before other music replaces the current list: what plays, or a stop holds
+   to go on, stopped at once, an ordinary stop. Under music the list's load
+   buffer could make the audio buffer give way, and its restart then run
+   against the list being replaced */
+void audio_stop_for_other_music(void)
+{
+    if ((playback_status() & AUDIO_STATUS_PLAY) || reload_held)
+        audio_stop_at_once();
 }
 
 /* Pause playback if playing */
@@ -4993,6 +5181,31 @@ struct bitmap *playback_current_largest_art_of(long *tagcache_idx)
 {
     return largest_art(tagcache_idx);
 }
+
+#ifdef USB_ENABLE_IAP
+struct bitmap *playback_largest_art_at(int offset, const char *path)
+{
+    struct track_info info;
+    struct bitmap *largest = NULL;
+
+    if (skip_offset + skip_under_way != 0
+        || !track_list_user_current(offset, &info))
+        return NULL;
+    const struct mp3entry *id3 = bufgetid3(info.id3_hid);
+    if (!id3 || strcmp(id3->path, path))
+        return NULL;
+    FOREACH_ALBUMART(i)
+    {
+        struct bitmap *bmp;
+        if (info.aa_hid[i] >= 0
+            && bufgetdata(info.aa_hid[i], 0, (void *)&bmp) > 0
+            && (!largest || bmp->width * bmp->height
+                            > largest->width * largest->height))
+            largest = bmp;
+    }
+    return largest;
+}
+#endif
 
 /* The colour of the cover of the track that gives the handle above */
 uint32_t playback_current_cover_colour(void)

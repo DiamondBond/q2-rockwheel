@@ -55,8 +55,8 @@ BIG_ART = (55, 16, 264)
 
 # the Video's glyphs, as they are; the status line's on the same rows of the
 # same bar, in either look
-GLYPHS = ("Ratings", "Scrub Knob", "Scrub Hints", "Volume Left", "Volume Right",
-          "Repeat Icon", "Shuffle Icon", "Status Shuffle Albums", "Disk Fill")
+GLYPHS = ("Ratings", "Half Star", "Scrub Knob", "Scrub Hints", "Volume Left", "Volume Right",
+          "Volume Lock", "Pitch Slower", "Pitch Faster", "Pitch Normal", "Repeat Icon", "Shuffle Icon", "Status Shuffle Albums", "Disk Fill")
 STATUS = ("Status Battery", "Status Hold", "Status Night", "Status Playing")
 
 
@@ -139,18 +139,8 @@ def art_mask():
 
 
 def stars():
-    """the Video's, as wide as the bar, their pale ground, which ends under the
-    cover's right edge there, to its right edge here too: each pixel of the
-    columns between on the row's pale as it was on white"""
-    rows = padded(read_bmp(os.path.join(LIGHT, "Stars.bmp")), BAR_W)
-    ink = min(min(p) for row in rows for p in row)
-    white = rows[0].index((255, 255, 255))
-    for row in rows:
-        pale = row[0]
-        row[white:ART[2] - BAR_X] = [
-            tuple(round(g + (c - 255) * (g - ink) / (255 - ink)) for c, g in zip(p, pale))
-            for p in row[white:ART[2] - BAR_X]]
-    return rows
+    """the Video's, as wide as the bar"""
+    return padded(read_bmp(os.path.join(LIGHT, "Stars.bmp")), BAR_W)
 
 
 def now_playing(screen):

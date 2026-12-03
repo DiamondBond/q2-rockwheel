@@ -103,6 +103,15 @@
 #define USB_FIREWIRE_HANDLING
 #endif
 
+/* RockWheel's USB row (Settings > USB): Sync, Charge Only or Ask Every
+ * Time, the question at a computer's connection and the charging screen,
+ * which follows an eject too (apps/gui/usb_screen.c): with the iPod's own
+ * mass storage, and in the iPods' simulator, to be seen */
+#if defined(HAVE_USB_POWER) && defined(IPOD_ARCH) && !defined(BOOTLOADER) \
+    && defined(USB_IPOD_IDENTITY) && (defined(HAVE_USBSTACK) || defined(SIMULATOR))
+#define HAVE_USB_ASK
+#endif
+
 /* Messages from usb_tick and thread states */
 enum
 {
@@ -130,6 +139,9 @@ enum
 #ifdef HAVE_BOOTLOADER_USB_MODE
     USB_HANDLED,             /* Bootloader status code */
 #endif
+#if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
+    USB_RECONNECT,           /* Event: data its reason (usb.c) */
+#endif
 };
 
 /* Supported usb modes. */
@@ -137,7 +149,13 @@ enum
 {
     USB_MODE_MASS_STORAGE,
     USB_MODE_CHARGE,
+#ifdef HAVE_USB_ADB
     USB_MODE_ADB
+#else
+    /* Ask Every Time: charge-only until the question at a computer's
+       connection is answered with Sync (HAVE_USB_ASK) */
+    USB_MODE_ASK
+#endif
 };
 
 #ifdef HAVE_USB_POWER
@@ -265,6 +283,38 @@ void usb_release_exclusive_storage(void);
 bool usb_storage_ejected(void);
 #endif
 
+#ifdef HAVE_USB_ASK
+/* A computer has the iPod in charge-only by the USB row (Charge Only, Sync
+ * with a button held at connection, or Ask Every Time not yet answered) and
+ * chose configuration 1 in this connection: the number of such connections
+ * since boot, for the UI to show its screen once each
+ * (SYS_USB_CHARGE_HOST), 0 while there is none. Not a car on iAP
+ * (configuration 2) nor one known for an iPhone Mode car, nor the
+ * charge-only that follows an eject. From any thread. */
+unsigned int usb_charge_host(void);
+/* that connection waits for Ask Every Time's answer */
+bool usb_charge_host_asks(void);
+/* Ask Every Time answered Sync: the disk offered, by a soft reconnect */
+void usb_offer_disk(void);
+/* The host ejected every disk it was shown, the cable still in: the disk
+ * given back to the player, by a soft reconnect in charge-only, which ends
+ * the session as an unplug does (SYS_USB_DISCONNECTED). Asked from the USB
+ * screen; nothing if the session is no longer so by then. */
+void usb_hand_back(void);
+#ifdef HAVE_USBSTACK
+/* a host's choice of a configuration (0 none), on the USB thread
+ * (usb_core.c) */
+void usb_host_configured(int config);
+/* Car's value changed what configuration 2 does (usb_iap2.h): a host that
+ * has the iPod, the disk not handed over nor about to be, sees it leave the
+ * bus and come back, and enumerates the new offer, by a soft reconnect that
+ * keeps the USB row's mode; so does the plain drive of USB Drive's fallback,
+ * its host quiet or not, which gets the iPod's IDs back (usb_fallback.h);
+ * nothing without a host. From the UI thread. */
+void usb_car_changed(void);
+#endif
+#endif
+
 #ifdef USB_FIREWIRE_HANDLING
 bool firewire_detect(void);
 void usb_firewire_connect_event(void);
@@ -318,6 +368,13 @@ void usb_set_skip_first_drive(bool skip);
 /* read the iPod's description, which mass storage gives a computer as
  * Apple's firmware does; false when the disk has none */
 bool usb_storage_load_ipod_xml(void);
+#if (defined(IPOD_VIDEO) || defined(IPOD_COLOR)) && !defined(SIMULATOR)
+/* A text in Apple's SysCfg in the flash, by its tag as Apple names it:
+ * "SrNm" the serial number, "Mod#" the model number. Its printable
+ * characters up to the first other or a space, into text of size; false
+ * when the flash has none. None in the simulator, which has no flash */
+bool usb_storage_ipod_syscfg_text(const char *tag, char *text, size_t size);
+#endif
 #ifdef IPOD_COLOR
 /* the USB serial number Apple's disk mode gives the iPod photo, into 17
  * chars; false when the flash holds no GUID */

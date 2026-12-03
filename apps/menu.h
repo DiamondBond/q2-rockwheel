@@ -145,6 +145,7 @@ enum menu_panel {
     MENU_PANEL_SETTINGS = 1,
     MENU_PANEL_EXTRAS,
     MENU_PANEL_PHOTOS,
+    MENU_PANEL_RADIO,   /* a skin of four options shows its last, the music's */
     MENU_PANEL_NONE,
 };
 enum menu_panel menu_selected_panel(void);
@@ -154,6 +155,14 @@ enum menu_panel menu_selected_panel(void);
 void menu_set_selected_panel(enum menu_panel panel);
 /* Whether a screen is taking the whole width, with nothing of the theme beside it */
 bool menu_wide(void);
+#ifdef HAVE_CAR_SETTING
+/* a value of Car's, its hint (menu.c) */
+const char *car_value_hint(int value);
+#endif
+#ifdef HAVE_USB_ASK
+/* a value of USB's, its hint (menu.c) */
+const char *usb_value_hint(int value);
+#endif
 #ifdef UI_MAIN_MENU_PANE
 /* and as the theme lays it out (%LW, a wide backdrop): the main menu too
    with Cover Beside Menu off */
@@ -166,10 +175,10 @@ void menu_set_wide(bool wide);
    has the screen without it. Drawn at once, it took 110-230 ms then. */
 void menu_set_wide_later(bool wide);
 void menu_draw_value_line(struct list_putlineinfo_t *info);
-/* the colour of a value in a list's rows not selected, beside its name
-   (menu_draw_value_line()) or under it (the iPod photo's Settings): a
-   value's grey; in Settings' own lists the theme's for them
-   (ui_theme_settings_value()) */
+/* the colour of a value under its name in Settings' rows of two lines, not
+   selected: grey; in the lists of settings, Settings' own and those of the
+   menu over Now Playing, the theme's for them (ui_theme_settings_value()). A
+   value beside its name goes by row_is_setting() (menu_draw_value_line()) */
 unsigned menu_value_colour(const struct gui_synclist *list);
 /* in a row's text for that, before a lighter text drawn right after the
    name, as an album's artist in Search's list */

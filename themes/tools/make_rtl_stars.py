@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 # Makes the stars' pictures for a language written right to left: each
-# theme's Ratings.bmp and Stars.bmp mirrored, as Ratings RTL.bmp and
-# Stars RTL.bmp beside them, in every theme's folders (light and dark, the
-# Video's and the iPod photo's). A skin shows them where %Sr says the
-# language is one: the stars at the right end of the details' column, set
-# from the right. Their frames are stacked from the top, so each row of the
-# picture mirrored is each frame's. Run it after what makes the pictures it
-# mirrors, make_theme_glyphs.py, make_modern_glyphs.py,
-# make_classic_ratings.py, make_classic_220x176.py and make_dark_theme.py:
+# theme's Ratings.bmp, Stars.bmp and Half Star.bmp mirrored, as Ratings
+# RTL.bmp, Stars RTL.bmp and Half Star RTL.bmp beside them, in every theme's
+# folders (light and dark, the Video's and the iPod photo's). A skin shows
+# them where %Sr says the language is one: the stars at the right end of the
+# details' column, set from the right. Their frames are stacked from the
+# top, so each row of the picture mirrored is each frame's. Run it after
+# what makes the pictures it mirrors, make_theme_glyphs.py,
+# make_modern_glyphs.py, make_assets.py, make_classic_ratings.py,
+# make_classic_220x176.py and make_dark_theme.py:
 #
 #   themes/tools/make_rtl_stars.py
 #
@@ -26,7 +27,7 @@ THEMES = (("Neo", ("Neo", "Neo-Dark")),
 SIZES = (".rockbox", os.path.join("220x176", ".rockbox"))
 # Classic's alone has the Shanling Q2's 375x320
 CLASSIC_SIZES = SIZES + (os.path.join("375x320", ".rockbox"),)
-PICTURES = ("Ratings", "Stars")
+PICTURES = ("Ratings", "Stars", "Half Star")
 
 
 def mirrored(src):

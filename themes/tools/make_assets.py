@@ -8,6 +8,8 @@ Plain Python, no imaging libraries. Usage:
 writes into the image folder of each theme:
   Stars.bmp        rating view, 6 frames (0..5 stars) stacked vertically,
                    covering the progress bar trough of the backdrop
+  Half Star.bmp    a half star's box, drawn over the star after the whole
+                   ones where the rating has a half (HALF_BOX)
   Scrub Knob.bmp   scrubber slider, 32 bit with alpha, as tall as the bar
   Art Mask.bmp     album art view, hides the backdrop next to the art
 (the note on the menus' panel and Now Playing's placeholder are from
@@ -22,22 +24,6 @@ ICLASSIC = os.path.join(HERE, '..', 'iClassic-Square', '.rockbox', 'wps',
                         'iClassic-Square')
 
 SS = 4  # supersampling per axis
-
-
-def read_bmp(path):
-    d = open(path, 'rb').read()
-    off, = struct.unpack_from('<I', d, 10)
-    w, h, _, bpp = struct.unpack_from('<iiHH', d, 18)
-    bottom_up = h > 0
-    h = abs(h)
-    row = (w * bpp // 8 + 3) & ~3
-    px = []
-    for y in range(h):
-        base = off + (h - 1 - y if bottom_up else y) * row
-        px.append([tuple(reversed(d[base + x * bpp // 8:
-                                    base + x * bpp // 8 + 3]))
-                   for x in range(w)])
-    return px
 
 
 def write_bmp(path, px, alpha=None):
@@ -101,19 +87,37 @@ def diamond(cx, cy, a, b):
     return lambda x, y: abs(x - cx) / a + abs(y - cy) / b <= 1
 
 
+# the half star's box in the rating view's viewport, for the first star:
+# x, y, width, height; each star's is PITCH further. The skins place it so
+# (iClassic-Square.wps, either screen's)
+HALF_BOX = (42, 3, 10, 16)
+PITCH = 26
+
+
 def make_stars(folder, plain, cy):
-    """Rating view, drawn over plain: the backdrop without the trough"""
+    """Rating view, drawn over plain: the backdrop without the trough. The
+    whole stars' frames, and a half star's box drawn over them where the
+    rating has a half: the left half of a star, nothing at its right, the
+    dots of the unset ones after it (the owner's pick, 2026-11-29). Each
+    half's frame is drawn whole as well and checked to be the whole one
+    with the box over it"""
     h, w = len(plain), len(plain[0])
     star_col, dot_col = (74, 74, 74), (140, 140, 140)
-    pitch, r_out = 26, 8.5
+    pitch, r_out = PITCH, 8.5
     first = w / 2 - 2 * pitch
     frames = []
-    for n in range(6):
+    for rating in range(11):
+        n, half = divmod(rating, 2)
         shapes = []
         for i in range(5):
             cx = first + i * pitch
+            whole = star(cx, cy, r_out, r_out * 0.4)
             if i < n:
-                shapes.append((star(cx, cy, r_out, r_out * 0.4), star_col))
+                shapes.append((whole, star_col))
+            elif i == n and half:
+                # its middle on a column's edge: the cut is sharp
+                shapes.append((lambda x, y, s=whole, cx=cx: x < cx and s(x, y),
+                               star_col))
             else:
                 shapes.append((disc(cx, cy, 1.8), dot_col))
         frame = [row[:] for row in plain]
@@ -123,8 +127,17 @@ def make_stars(folder, plain, cy):
                     a = coverage(inside, x, y)
                     if a:
                         frame[y][x] = blend(frame[y][x], col, a)
-        frames += frame
-    write_bmp(os.path.join(folder, 'Stars.bmp'), frames)
+        frames.append(frame)
+    x, y, bw, bh = HALF_BOX
+    half = [row[x:x + bw] for row in frames[1][y:y + bh]]
+    for n in range(5):
+        over = [row[:] for row in frames[2 * n]]
+        for yy in range(bh):
+            over[y + yy][x + n * pitch:x + n * pitch + bw] = half[yy]
+        assert over == frames[2 * n + 1], n
+    write_bmp(os.path.join(folder, 'Stars.bmp'),
+              [row for frame in frames[0::2] for row in frame])
+    write_bmp(os.path.join(folder, 'Half Star.bmp'), half)
 
 
 def make_knob(folder, h, cy, a, b):
@@ -156,11 +169,11 @@ def make_mask(folder, w, h):
 
 
 def iclassic():
-    # trough at x 58..261, y 206..229; the album art reflection fades down
-    # its left part (same in every column, sampled at x=30), white elsewhere
-    bg = read_bmp(os.path.join(ICLASSIC, 'iClassic_bg.bmp'))
-    plain = [[bg[206 + y][30] if 58 + x <= 147 else (255, 255, 255)
-              for x in range(204)] for y in range(24)]
+    # trough at x 58..261, y 206..229: white, as the backdrop beside it. Its
+    # left part had the grey of the album art's reflection the backdrop had
+    # when Stars.bmp was first drawn (97b6aba738), gone from it since
+    # b3f388bea1
+    plain = [[(255, 255, 255)] * 204 for _ in range(24)]
     make_stars(ICLASSIC, plain, 11.5)
     # the blue part of the 23px bar is its top 14 rows
     make_knob(ICLASSIC, 23, 7, 5.5, 7)

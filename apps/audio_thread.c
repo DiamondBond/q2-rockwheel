@@ -88,10 +88,18 @@ static void NORETURN_ATTR audio_thread(void)
             audio_playback_handler(&ev);
             break;
 
+        /* stopped, for what music a reload holds (playback.c); also the stop
+           the playback's loop returned on, continued here: nothing then */
+        case Q_AUDIO_PAUSE:
+        case Q_AUDIO_STOP:
+            audio_stopped_event(&ev);
+            break;
+
 #ifdef AUDIO_HAVE_RECORDING
         /* Starts the recording engine branch */
         case Q_AUDIO_INIT_RECORDING:
             LOGFQUEUE("audio < Q_AUDIO_INIT_RECORDING");
+            audio_stopped_event(&ev);
             audio_recording_handler(&ev);
             continue;
 #endif
@@ -99,6 +107,7 @@ static void NORETURN_ATTR audio_thread(void)
         /* All return upon USB */
         case SYS_USB_CONNECTED:
             LOGFQUEUE("audio < SYS_USB_CONNECTED");
+            audio_stopped_event(&ev);
             voice_stop();
             usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
             usb_wait_for_disconnect(&audio_queue);

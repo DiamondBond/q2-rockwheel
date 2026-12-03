@@ -33,6 +33,7 @@
 #include "filetypes.h"
 #include "talk.h"
 #include "playlist.h"
+#include "playback.h"
 #include "lang.h"
 #include "language.h"
 #include "screens.h"
@@ -42,6 +43,7 @@
 #include "cuesheet.h"
 #include "filetree.h"
 #include "hang_text.h"
+#include "gui/classic_power.h"
 #include "misc.h"
 #include "strnatcmp.h"
 #include "keyboard.h"
@@ -158,6 +160,7 @@ bool ft_play_playlist(char* pathname, char* dirname, char* filename)
 
     splash(0, ID2P(LANG_WAIT));
 
+    audio_stop_for_other_music();
     if (playlist_create(dirname, filename) != -1)
     {
         if (global_settings.playlist_shuffle)
@@ -588,6 +591,7 @@ static void ft_load_font(char *file)
     viewportmanager_theme_changed(THEME_UI_VIEWPORT);
     /* the HANG screen's in it too: no skins are loaded again for it */
     hang_text_render();
+    classic_power_prime();
 }
 
 static void ft_apply_skin_file(char *buf, char *file)
@@ -816,6 +820,9 @@ int ft_enter(struct tree_context* c)
                 set_file(buf, (char *)global_settings.lang_file);
                 talk_init(); /* use voice of same language */
                 viewportmanager_theme_changed(THEME_LANGUAGE);
+#ifdef HAVE_TAGCACHE
+                library_language_stop_music();
+#endif
                 settings_apply_skins();
 #ifdef HAVE_TAGCACHE
                 /* the library in its alphabets' order at once */

@@ -316,6 +316,17 @@ void dc_commit_all(IF_MV_NONVOID(int volume))
     }
 }
 
+/* whether a sector of the volume waits to be written back; with the lock */
+bool dc_dirty_any(IF_MV_NONVOID(int volume))
+{
+    FOR_EACH_BITARRAY_SET_BIT(&CACHE_VOL_MAP(volume), index)
+    {
+        if (cache_entry[index].flags & DCE_DIRTY)
+            return true;
+    }
+    return false;
+}
+
 /* discard all cache entries from the specified volume */
 void dc_discard_all(IF_MV_NONVOID(int volume))
 {

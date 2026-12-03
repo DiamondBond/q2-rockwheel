@@ -530,13 +530,16 @@ static unsigned mix_color(unsigned c1, unsigned c2, int pct)
 
 /* The look's bevel on a gradient selection bar (Dieter's): its top row
    bevel[0] percent of the way to white, its last two bevel[1] and bevel[2]
-   to black, by the look's values */
+   to black, by the look's values. A bar right under the status line has no
+   lit top row: the line's hairline is its edge, and a lit row between them
+   read as a gap */
 static void draw_bevel(struct screen *display, int x, int y, int width,
                        int height, struct line_desc *line,
                        const signed char *bevel)
 {
     unsigned fg = display->get_foreground();
-    if (line->line == 0 && line->row_top == 0)
+    if (line->line == 0 && line->row_top == 0
+        && (*display->current_viewport)->y + y != ui_metric(UI_METRIC_STATUS_ROWS))
     {
         display->set_foreground(mix_color(line->line_color, LCD_WHITE, bevel[0]));
         display->hline(x, x + width - 1, y);
@@ -1476,7 +1479,11 @@ void line_draw_lead(struct screen *display, int font, int shift, int x, int y,
     const int height = line->height == -1 ? display->getcharheight() : line->height;
     struct viewport *vp = *display->current_viewport;
     const int name_font = vp->font;
-    y += height/2 - display->getcharheight()/2 + shift;
+    /* by the name it's before; in the name's part of a row of two lines, as
+       a song's number in Classic's All Songs, the name's text moved in it
+       too (text_dy), which a row of one line leaves out */
+    y += height/2 - display->getcharheight()/2 + shift
+         + (line->row_height > 0 ? line->text_dy : 0);
     const unsigned fg = display->get_foreground();
 #ifdef HAVE_LCD_COLOR
     if (coloured(line, STYLE_COLORED|STYLE_COLORBAR|STYLE_GRADIENT))

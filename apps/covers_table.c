@@ -17,28 +17,67 @@
  * KIND, either express or implied.
  *
  ****************************************************************************/
+#include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 #include "covers_table.h"
 
-/* zlib's: the polynomial reflected, the sum inverted before and after */
-static uint32_t crc_table[256];
+/* Updating Library sums every copied song's picture, the same picture once
+   for each song of its album: where the CPU reads words little-endian, as
+   the iPod's does, the sums take an aligned word at a time, with the same
+   values as a byte at a time (tests/covers checks them against those) */
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define SUMS_BY_WORD
+typedef uint32_t __attribute__((__may_alias__)) sums_word;
+#endif
 
-uint32_t covers_crc32(uint32_t crc, const void *data, size_t size)
+/* zlib's: the polynomial reflected, the sum inverted before and after; the
+   three tables after the first take a word's other bytes (zlib's
+   slice-by-4) */
+static uint32_t crc_table[4][256];
+static bool crc_tables_made;
+
+static void crc_tables_make(void)
 {
-    if (!crc_table[1])
+    for (uint32_t n = 0; n < 256; n++)
+    {
+        uint32_t c = n;
+        for (int k = 0; k < 8; k++)
+            c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+        crc_table[0][n] = c;
+    }
+    for (int t = 1; t < 4; t++)
     {
         for (uint32_t n = 0; n < 256; n++)
         {
-            uint32_t c = n;
-            for (int k = 0; k < 8; k++)
-                c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
-            crc_table[n] = c;
+            const uint32_t c = crc_table[t - 1][n];
+            crc_table[t][n] = crc_table[0][c & 0xff] ^ (c >> 8);
         }
     }
+    crc_tables_made = true;
+}
+
+uint32_t covers_crc32(uint32_t crc, const void *data, size_t size)
+{
+    if (!crc_tables_made)
+        crc_tables_make();
     const unsigned char *p = data;
     crc = ~crc;
+#ifdef SUMS_BY_WORD
+    while (size && ((uintptr_t)p & 3))
+    {
+        crc = crc_table[0][(crc ^ *p++) & 0xff] ^ (crc >> 8);
+        size--;
+    }
+    for (; size >= 4; size -= 4, p += 4)
+    {
+        crc ^= *(const sums_word *)p;
+        crc = crc_table[3][crc & 0xff] ^ crc_table[2][(crc >> 8) & 0xff]
+              ^ crc_table[1][(crc >> 16) & 0xff] ^ crc_table[0][crc >> 24];
+    }
+#endif
     while (size--)
-        crc = crc_table[(crc ^ *p++) & 0xff] ^ (crc >> 8);
+        crc = crc_table[0][(crc ^ *p++) & 0xff] ^ (crc >> 8);
     return ~crc;
 }
 
@@ -55,6 +94,28 @@ uint32_t covers_adler32(uint32_t adler, const void *data, size_t size)
     {
         size_t n = size < ADLER_NMAX ? size : ADLER_NMAX;
         size -= n;
+#ifdef SUMS_BY_WORD
+        /* the bytes added in their order, as below, so the sums are the
+           same whatever they wrap to in 32 bits */
+        while (n && ((uintptr_t)p & 3))
+        {
+            a += *p++;
+            b += a;
+            n--;
+        }
+        for (; n >= 4; n -= 4, p += 4)
+        {
+            const uint32_t w = *(const sums_word *)p;
+            a += w & 0xff;
+            b += a;
+            a += (w >> 8) & 0xff;
+            b += a;
+            a += (w >> 16) & 0xff;
+            b += a;
+            a += w >> 24;
+            b += a;
+        }
+#endif
         while (n--)
         {
             a += *p++;

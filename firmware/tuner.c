@@ -35,7 +35,9 @@ const struct fm_region_data fm_region_data[TUNER_NUM_REGIONS] =
     [REGION_JAPAN]     = { 76000000,  90000000, 100000, 50 },
     [REGION_KOREA]     = { 87500000, 108000000, 200000, 50 },
     [REGION_ITALY]     = { 87500000, 108000000,  50000, 50 },
-    [REGION_OTHER]     = { 87500000, 108000000,  50000, 50 }
+    /* Settings > Radio Region's Asia (apps/menus/radio_menu.c): the band
+       and the 100 kHz steps a stock iPod tunes there */
+    [REGION_OTHER]     = { 87500000, 108000000, 100000, 50 }
 };
 
 #ifndef SIMULATOR

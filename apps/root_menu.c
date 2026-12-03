@@ -91,12 +91,15 @@
 #include "backlight.h"
 #include "icons.h"
 #include "free_space.h"
+#include "disk_use.h"
 #ifdef HAVE_TAGCACHE
 #include "music_search.h"
 #include "album_years.h"
 #include "list_covers.h"
 #include "artist_rows.h"
+#include "usb_iap2.h"
 #endif
+#include "usb_screen.h"
 #include "hang.h"
 
 struct root_items {
@@ -1238,7 +1241,7 @@ static const struct root_items items[] = {
 #endif
 
 #if CONFIG_TUNER
-    [GO_TO_FM] =            { radio, NULL, &radio_settings_menu },
+    [GO_TO_FM] =            { radio, NULL, NULL }, /* no menu: a stock iPod's radio */
 #endif
 
     [GO_TO_RECENTBMARKS] =  { load_bmarks, NULL, &bookmark_settings_menu },
@@ -1382,7 +1385,9 @@ MENUITEM_RETURNVALUE(rec, ID2P(LANG_RECORDING), GO_TO_RECSCREEN,
                         NULL, Icon_Recording);
 #endif
 #if CONFIG_TUNER
-MENUITEM_RETURNVALUE(fm, ID2P(LANG_FM_RADIO), GO_TO_FM,
+/* Radio, after Extras as on a stock iPod 5G, while the Radio Remote is
+   attached: the menu is made again as it comes and goes (menu.c) */
+MENUITEM_RETURNVALUE(fm, ID2P(LANG_RADIO), GO_TO_FM,
                         item_callback, Icon_Radio_screen);
 #endif
 MENUITEM_RETURNVALUE(menu_, ID2P(LANG_SETTINGS), GO_TO_MAINMENU,
@@ -1512,10 +1517,10 @@ void root_menu_set_default(void* setting, void* defaultval)
 #ifdef HAVE_TAGCACHE
     char order[] = "bookmarks, database, cover_flow, search, playlists, artists, "
                    "albums, compilations, songs, podcasts, genres, composers, "
-                   "audiobooks, photos, extras, settings, shuffle_songs, "
+                   "audiobooks, photos, extras, radio, settings, shuffle_songs, "
                    "shuffle, wps";
 #else
-    char order[] = "bookmarks, database, photos, extras, settings, shuffle_songs, shuffle, wps";
+    char order[] = "bookmarks, database, photos, extras, radio, settings, shuffle_songs, shuffle, wps";
 #endif
     (void)defaultval;
 
@@ -1628,8 +1633,13 @@ static int item_callback(int action,
             else if (this_item == &wps_item)
             {
                 /* as Now Playing on a stock iPod: none with nothing to play,
-                   rather than Resume Playback that plays nothing */
-                if (!now_playing_available())
+                   rather than Resume Playback that plays nothing; the radio
+                   left playing by Menu is what plays */
+                if (!now_playing_available()
+#if CONFIG_TUNER
+                    && get_radio_status() == FMRADIO_OFF
+#endif
+                   )
                     return ACTION_EXIT_MENUITEM;
             }
 #ifdef HAVE_TAGCACHE
@@ -1954,6 +1964,16 @@ static int root_menu_setup_screens(void)
     return new_screen;
 }
 
+/* The boot until the menu's loop, Updating Library's steps and the free
+   space's count: their loops pass system events on, so an accessory's
+   request for the saved playlist (SYS_IAP_LOAD_PLAYLIST) waits for them to
+   end, and the boot's own preload, at the end of those steps, to load it */
+static int library_busy = 1; /* the boot's */
+
+bool root_menu_playlist_ready(void)
+{
+    return library_busy == 0;
+}
 
 #ifdef HAVE_TAGCACHE
 /* the step of the import after a sync, each with a bar of its own */
@@ -2020,6 +2040,40 @@ static void library_update_count(int kind, int done, int total)
     count_kind = total > 0 ? kind : UPDATE_COUNT_NONE;
     count_done = MAX(0, MIN(done, total));
     count_total = total;
+}
+
+/* The light held on while Updating Library's screen shows, at the boot,
+   after USB, as iPhone Mode is chosen or the library sorted for a language:
+   its timeout counts from the screen after it (backlight_keep_on()). Taken
+   as the screen is first drawn, let go as the screen that took it ends
+   (screen_light_end()); set aside while Not Enough Space waits for a press,
+   and under a USB session answered meanwhile (misc.c) */
+static bool screen_light_held;
+
+static void screen_light_hold(void)
+{
+    if (!screen_light_held)
+    {
+        screen_light_held = true;
+        backlight_keep_on(true);
+    }
+}
+
+static void screen_light_let_go(void)
+{
+    if (screen_light_held)
+    {
+        screen_light_held = false;
+        backlight_keep_on(false);
+    }
+}
+
+/* at the end of a screen: let go if it took the hold, not one shown within
+   another's, which holds it on */
+static void screen_light_end(bool held_before)
+{
+    if (!held_before)
+        screen_light_let_go();
 }
 
 /* the screen with this step and how far it is: drawn for a change, and every
@@ -2144,14 +2198,16 @@ static void library_update_show(const char *text, int percent)
     lcd_set_drawmode(DRMODE_SOLID);
     lcd_update();
     backlight_on();
+    screen_light_hold();
 }
 
 /* The steps after the import that aren't the tagcache's, all under Updating
    Library's words, each with a bar of its own: Cover Flow's album list; the
-   covers of songs outside Finder's folder, then the lists' and the artists'
-   covers; Songs; Search's letters */
+   covers of songs Finder made none for, copied or synced, then the lists'
+   and the artists' covers; Songs; Search's letters. And work of the
+   library's on that screen out of Updating Library (library_work_shown()) */
 enum { UPDATE_STEP_ALBUMS, UPDATE_STEP_COVERS, UPDATE_STEP_SONGS,
-       UPDATE_STEP_LETTERS };
+       UPDATE_STEP_LETTERS, UPDATE_STEP_WORK };
 /* the step library_update_forward() drew last, none at each screen's start:
    the same step of a screen before, as Songs after USB, had its bar go on
    from that screen's */
@@ -2181,7 +2237,7 @@ void library_update_progress(int done, int total)
     library_update_forward(UPDATE_STEP_ALBUMS, done, total);
 }
 
-/* the covers of songs outside Finder's folder, of albums done of total */
+/* the covers of songs Finder made none for, of albums done of total */
 void library_update_covers_progress(int done, int total)
 {
     library_update_forward(UPDATE_STEP_COVERS, done, total);
@@ -2216,6 +2272,41 @@ static void library_letters_progress(int done, int total)
     library_update_forward(UPDATE_STEP_LETTERS, done, total);
 }
 
+/* library_work_shown()'s: and the UI going on, for the hang catcher */
+static void library_work_progress(int done, int total)
+{
+    library_update_forward(UPDATE_STEP_WORK, done, total);
+    hang_ui_alive();
+}
+
+/* the screens shown for work of the library's out of Updating Library */
+static unsigned int work_screens;
+
+unsigned int library_work_screens(void)
+{
+    return work_screens;
+}
+
+void library_work_shown(void (*work)(void (*progress)(int done, int total)))
+{
+    work_screens++;
+    const bool light_held = screen_light_held;
+    FOR_NB_SCREENS(i)
+        viewportmanager_theme_enable(i, false, NULL);
+    shown_text = NULL;
+    forward_step = -1;
+    library_update_count(UPDATE_COUNT_NONE, 0, 0);
+    library_update_show(str(LANG_UPDATING_LIBRARY), 0);
+    work(library_work_progress);
+    /* as Updating Library's own screen ends */
+    lcd_set_background(global_settings.bg_color);
+    lcd_set_foreground(global_settings.fg_color);
+    lcd_clear_display();
+    FOR_NB_SCREENS(i)
+        viewportmanager_theme_undo(i, true);
+    screen_light_end(light_held);
+}
+
 /* USB or power off, come as Cover Flow's plugin made the covers: it stops for
    it, its files closed, and it's answered then. Waited for, the computer saw
    no disk for as long as the covers took. */
@@ -2242,20 +2333,84 @@ static bool library_playlists_go_on(void)
 /* The disk's free clusters counted again, if that's owed (free_space.c), as
    Updating Library's steps go: under the boot logo or what USB's screen
    left, nothing new shown. USB or a switch off come meanwhile stop it and are
-   answered after it: a count stopped for USB begins again after that session,
-   the volume mounted again; one stopped as music started goes on from where
-   it stopped. Before the library's check, whose room goes by that count, and
-   not under an import, whose writes would wait for each of its reads. True
-   if it answered USB, whose session checked the library after it, or left
-   it pending. */
+   answered after it: a count stopped for USB goes on after that session, the
+   parts of the FAT the computer wrote added to it; one stopped as music
+   started goes on from where it stopped. Before the library's check, whose
+   room goes by that count, and not under an import, whose writes would wait
+   for each of its reads. True if it answered USB, whose session checked the
+   library after it, or left it pending. */
 bool library_free_recount(void)
 {
+    library_busy++;
     free_space_recount(library_playlists_go_on);
+    library_busy--;
     if (!held_event)
         return false;
     const long event = held_event;
     held_event = 0;
     return default_event_handler(event) == SYS_USB_CONNECTED;
+}
+
+/* The dircache built again after USB, waited for: the walks after it read it
+   in memory. The wait reads the events every twentieth of a second, as the
+   walks do, and not dircache_wait(), which answered nothing, nor fed the
+   hang catcher, for as long as the build took. USB or a switch off come
+   meanwhile end it, held (held_event) */
+static void library_dircache_wait(void)
+{
+#ifdef HAVE_DIRCACHE
+    struct dircache_info info;
+    dircache_get_info(&info);
+    while (info.status == DIRCACHE_SCANNING && library_playlists_go_on())
+    {
+        sleep(HZ / 20);
+        dircache_get_info(&info);
+    }
+#endif
+}
+
+/* the event held during a step, answered after it: true if it was USB */
+static bool library_answer_held(void)
+{
+    if (!held_event)
+        return false;
+    const long event = held_event;
+    held_event = 0;
+    return default_event_handler(event) == SYS_USB_CONNECTED;
+}
+
+/* About's count of the disk's use, owed after USB (disk_use.c), where the
+   library's check doesn't run, whose Updating Library makes it: the dircache
+   waited for first; nothing new shown, as for the free space. USB or a
+   switch off come meanwhile, as during the walk, stop it and are answered
+   after it */
+static void library_use_count(void)
+{
+    if (!disk_use_due())
+        return;
+    library_busy++;
+    library_dircache_wait();
+    if (!held_event)
+        disk_use_count(library_playlists_go_on);
+    library_busy--;
+    library_answer_held();
+}
+
+bool library_check_after_usb(void)
+{
+    /* the dircache first, behind the screen USB returned to: the check's
+       fingerprint is read from it (tagcache_check_sync()), and the check
+       waited for it under its screen */
+    library_busy++;
+    library_dircache_wait();
+    library_busy--;
+    /* that session's own work checks it */
+    if (library_answer_held())
+        return true;
+    if (tagcache_check_sync())
+        return show_library_update();
+    library_use_count();
+    return false;
 }
 
 /* the bytes of text's first line in width: up to a space, or the characters
@@ -2275,6 +2430,27 @@ int text_line_bytes(const unsigned char *text, int width)
         fit++;
     while ((text[fit] & 0xc0) == 0x80);
     return fit;
+}
+
+/* The release and repeats of the press that ended a note, which aren't the
+   menu's; the system's events are answered, as Play held to switch off, and
+   USB or a switch off held */
+static void library_press_over(void)
+{
+    long button;
+    do
+    {
+        button = button_get_w_tmo(HZ / 50);
+        if (button == SYS_USB_CONNECTED || button == SYS_POWEROFF
+            || button == SYS_REBOOT)
+        {
+            held_event = button;
+            return;
+        }
+        if (IS_SYSEVENT(button))
+            default_event_handler(button);
+    }
+    while (button != BUTTON_NONE || button_status() != BUTTON_NONE);
 }
 
 /* Not Enough Space under the boot logo until a button is pressed, the theme
@@ -2328,6 +2504,9 @@ static void library_no_space_show(void)
     }
     lcd_set_drawmode(DRMODE_SOLID);
     lcd_update();
+    /* a message waiting for a press: by the light's timeout, as any, the
+       boot's hold and Updating Library's set aside until it's over */
+    backlight_keep_on_aside(true);
     backlight_on();
     shown_text = NULL; /* Updating Library's screen drawn whole again */
 
@@ -2338,6 +2517,7 @@ static void library_no_space_show(void)
             || button == SYS_REBOOT)
         {
             held_event = button;
+            backlight_keep_on_aside(false);
             return;
         }
         if (IS_SYSEVENT(button))
@@ -2351,25 +2531,52 @@ static void library_no_space_show(void)
                 )
             break;
     }
-    /* its release and repeats aren't the menu's; the system's events are
-       answered, as Play held to switch off */
-    long button;
-    do
+    library_press_over();
+    backlight_keep_on_aside(false);
+}
+
+#ifdef ITUNESDB_HAVE_ART
+/* After Rebuild Synced Covers, the covers the syncs since have left out, which
+   the next should bring: said at the end of each Updating Library, as the
+   covers in a format not shown are (pictureflow.c), until a press or five
+   seconds. USB or a switch off come meanwhile are answered after it. */
+static void library_waiting_show(void)
+{
+    const int waiting = itunesdb_covers_waiting();
+    if (waiting <= 0)
+        return;
+    char number[24];
+    format_count_grouped(number, sizeof(number), waiting);
+    splashf(0, plural_str(waiting, LANG_COVERS_WAITING_ONE,
+                          LANG_COVERS_WAITING_FEW, LANG_COVERS_WAITING_MANY),
+            number);
+    const long until = current_tick + 5 * HZ;
+    while (TIME_BEFORE(current_tick, until))
     {
-        button = button_get_w_tmo(HZ / 50);
+        const long button = button_get_w_tmo(HZ / 10);
         if (button == SYS_USB_CONNECTED || button == SYS_POWEROFF
             || button == SYS_REBOOT)
         {
             held_event = button;
-            return;
+            break;
         }
         if (IS_SYSEVENT(button))
             default_event_handler(button);
+        /* a press, not Menu still held from leaving the covers, nor a turn
+           of the wheel */
+        else if (button != BUTTON_NONE
+                 && !(button & (BUTTON_REL | BUTTON_REPEAT))
+#ifdef BUTTON_SCROLL_FWD
+                 && !(button & (BUTTON_SCROLL_FWD | BUTTON_SCROLL_BACK))
+#endif
+                )
+        {
+            library_press_over();
+            break;
+        }
     }
-    while (button != BUTTON_NONE || button_status() != BUTTON_NONE);
 }
 
-#ifdef ITUNESDB_HAVE_ART
 /* whether Cover Flow's album list is of the database: its magic, commit,
    entries and albums' file size, as pictureflow.c's load_album_index() checks
    them. Not Cover Flow's own cache version (pictureflow.cfg): after its
@@ -2419,7 +2626,7 @@ static void photos_making(void)
    at the end of the screen, of those that ran, if they took a second or
    more */
 enum { STEP_ALBUMS, STEP_YEARS, STEP_ROW_COVERS, STEP_SONGS, STEP_LETTERS,
-       STEP_PLAYLISTS, STEPS };
+       STEP_PLAYLISTS, STEP_CARS, STEPS };
 static long step_ticks[STEPS];
 static bool step_ran[STEPS];
 static long step_start;
@@ -2427,7 +2634,8 @@ static long step_start;
 static unsigned long step_fat[STEPS], step_fat_us[STEPS];
 static unsigned long step_fat_at, step_fat_us_at;
 static const char * const step_names[STEPS] = {
-    "albums", "years", "row covers", "songs", "letters", "playlists"
+    "albums", "years", "row covers", "songs", "letters", "playlists",
+    "newer cars"
 };
 
 static void step_begin(void)
@@ -2478,12 +2686,17 @@ static void steps_note(void)
  * the step and how far that is under it, until it's done. Menu left it to
  * finish behind the menu, where it took the memory of music started then,
  * which stopped, and the caches made here weren't. */
-static void library_update_screen(const char *words)
+static bool library_update_screen(const char *words)
 {
+    /* Raised here and lowered at the very end: no return before that, or
+       accessories' loads of the saved playlist are held for good
+       (root_menu_playlist_ready()) */
+    library_busy++;
     /* for this screen, not one shown within it, as after USB */
     const char *outer = update_words;
     update_words = words;
     forward_step = -1;
+    const bool light_held = screen_light_held;
     int done, total, phase;
     bool shown = false;
     /* The check after USB of the songs outside Finder's folder shows only once
@@ -2561,9 +2774,11 @@ static void library_update_screen(const char *words)
     bool letters_stale = phase == TAGCACHE_IMPORT_NONE
                          && music_search_letters_stale();
 #ifdef ITUNESDB_HAVE_ART
-    /* the covers of songs outside Finder's folder, not made yet, or cut short
-       by Menu or USB: by Cover Flow's plugin, without which nothing's made,
-       from the database in memory, without which it finds no album */
+    /* the covers of songs Finder made none for, copied or synced without its
+       image, not made yet, or cut short by Menu or USB (or said to be, as the
+       songs that waited for Finder's are made here): by Cover Flow's plugin,
+       without which nothing's made, from the database in memory, without
+       which it finds no album */
     const struct tagcache_stat *tc = tagcache_get_stat();
     const bool covers_stale = phase == TAGCACHE_IMPORT_NONE
                               && tc->ready && tc->ramcache
@@ -2707,19 +2922,49 @@ static void library_update_screen(const char *words)
         /* noted only where it took long: it runs after every screen */
         if (current_tick - step_start >= HZ)
             step_end(STEP_PLAYLISTS);
+        /* With Car's iPhone Mode, the songs and playlists an iAP2 car is sent,
+           by the database and the playlists' indexes as they are now: read
+           from its copy, or made here and the copy written, and never as a
+           car connects; with it off, its copy, if there is one, made again
+           for a library changed since (firmware/usbstack/iap2/library.c) */
+        if (iap2_library_due() && !held_event)
+        {
+            step_begin();
+            iap2_library_update(library_playlists_go_on);
+            step_end(STEP_CARS);
+        }
     }
     /* the free space counted again, if it wasn't before an import the boot
        began (root_menu()): once its writes are over, USB or a switch off come
        meanwhile held, as by the playlists' indexing above, for what follows */
     if (phase == TAGCACHE_IMPORT_NONE && !held_event)
         free_space_recount(library_playlists_go_on);
+    /* About's audio and photos (disk_use.c): counted again where the
+       library changed, which at boot is a change made without RockWheel (the
+       photos' by their database's stamp, kept with the count), and when
+       they're owed, as after USB. After the library's check, which after a
+       sync or with the database in memory has waited for the dircache: the
+       walk of the folders then reads it in memory, else the disk */
+    if (phase == TAGCACHE_IMPORT_NONE && !held_event)
+    {
+        if (imported)
+            disk_use_library_changed();
+        disk_use_count(library_playlists_go_on);
+    }
     /* The list to resume, read again after all that may have written a
        playlist's file, while this or the boot's logo shows and the disk
        spins: Resume Playback then starts at once. For the main menu, which
-       knows nothing wrote one since; not with USB or a switch off waiting */
-    playlist_resume_forget();
-    if (!held_event && get_current_activity() == ACTIVITY_MAINMENU)
-        playlist_preload();
+       knows nothing wrote one since, also under the charging screen after
+       an eject; not with USB or a switch off waiting.
+       Kept if it's still what a read would make (playlist_resumed()), as
+       after a USB session whose check changed nothing: USB's screen read it
+       as the session ended. Not after an import, whatever it changed */
+    if (imported || !playlist_resumed())
+    {
+        playlist_resume_forget();
+        if (!held_event && usb_work_activity() == ACTIVITY_MAINMENU)
+            playlist_preload();
+    }
     no_space |= library_take_no_room();
     /* an update's new songs left out for want of memory, the rest of the
        library imported: said once, over Updating Library's screen at its end.
@@ -2767,12 +3012,17 @@ static void library_update_screen(const char *words)
            them was over a mix of the two */
         if (memory_note)
             splash(HZ * 5, ID2P(LANG_LIBRARY_NEW_SONGS_NO_MEMORY));
+#ifdef ITUNESDB_HAVE_ART
+        if (phase == TAGCACHE_IMPORT_NONE && !held_event)
+            library_waiting_show();
+#endif
         lcd_set_background(global_settings.bg_color);
         lcd_set_foreground(global_settings.fg_color);
         lcd_clear_display();
         FOR_NB_SCREENS(i)
             viewportmanager_theme_undo(i, true);
     }
+    screen_light_end(light_held);
 #ifdef ITUNESDB_HAVE_ART
     /* the computer's covers and the scan's tags, the lists' covers made of
        them too */
@@ -2787,11 +3037,13 @@ static void library_update_screen(const char *words)
         default_event_handler(event);
     }
     update_words = outer;
+    library_busy--;
+    return shown || imported;
 }
 
-void show_library_update(void)
+bool show_library_update(void)
 {
-    library_update_screen(NULL);
+    return library_update_screen(NULL);
 }
 #endif /* HAVE_TAGCACHE */
 
@@ -2837,10 +3089,10 @@ static bool library_update_pending = false;
 
 #ifdef HAVE_TAGCACHE
 /* The menu language chosen has other alphabets first than the library was
-   sorted with: sorted again for it at once, the music stopped as for another
-   theme, on Updating Library's screen, and what's made of the order made
-   again, as after a sync. True if it was. One that can't be now, with
-   another import, waits for the next boot or Updating Library. */
+   sorted with: sorted again for it at once, the music stopped for it, on
+   Updating Library's screen, and what's made of the order made again, as
+   after a sync. True if it was. One that can't be now, with another import,
+   waits for the next boot or Updating Library. */
 bool library_language_changed(void)
 {
     if (!tagcache_language_resort_due())
@@ -2858,6 +3110,15 @@ bool library_language_changed(void)
 #endif
     return true;
 }
+
+/* Before the skins of a language that library_language_changed() will sort
+   the library for: the music stopped for good now, not started again after
+   the skins (audio_reload_end()) only for the sort to stop it */
+void library_language_stop_music(void)
+{
+    if (tagcache_language_resort_due() && (audio_status() & AUDIO_STATUS_PLAY))
+        audio_stop();
+}
 #endif
 
 void library_update_after_usb(void)
@@ -2872,6 +3133,11 @@ static int saved_screen(int screen)
 {
     if (screen == GO_TO_ROOT || screen == GO_TO_PLUGIN)
         return screen;
+#if CONFIG_TUNER
+    /* not the radio: at the boot the Radio Remote hasn't spoken yet */
+    if (screen == GO_TO_FM)
+        return GO_TO_ROOT;
+#endif
     return screen >= 0 && screen < NUM_ITEMS && items[screen].function
            ? screen : GO_TO_ROOT;
 }
@@ -2939,14 +3205,24 @@ void root_menu(void)
     extern volatile bool sim_boot_done;
     sim_boot_done = true;
 #endif
+    /* The light, held from power-on through the logo and the boot's Updating
+       Library, but not under USB's screens (misc.c), goes by its timeout from
+       the first screen, as a stock iPod's: counted from settings_apply(), it
+       went out under the logo, and with Keep Picture Off the panel slept
+       before the first screen was drawn */
+    backlight_keep_on(false);
     /* with no settings yet, the language is asked for first, as on a stock iPod */
     if (settings_first_start())
         language_screen();
     next_screen = root_menu_setup_screens();
     hang_run();
+    library_busy--; /* the boot's steps are over */
 
     while (true)
     {
+        /* the work after a USB session, should a screen have dropped its
+           event (SYS_USB_AFTER) */
+        usb_after_session_work();
 #ifdef HAVE_TAGCACHE
         /* the import begins as it shows, not behind whatever was open */
         /* not under music, started meanwhile: an import's memory stops it,
@@ -2956,8 +3232,8 @@ void root_menu(void)
             library_update_pending = false;
             /* not again after a USB session answered during the count, whose
                own pass checked the library or left it pending again */
-            if (!library_free_recount() && tagcache_check_sync())
-                show_library_update();
+            if (!library_free_recount())
+                library_check_after_usb();
 #ifdef ITUNESDB_HAVE_ART
             menu_cover_resume_look();
 #endif
@@ -2971,6 +3247,12 @@ void root_menu(void)
             tagtree_albums_reordered();
             list_covers_load();
         }
+#endif
+#ifdef HAVE_USB_ASK
+        /* a computer's charge-only screen come during the boot or Updating
+           Library, as the menu shows: its button goes to the menu */
+        if (usb_charge_screen() == SYS_USB_CONNECTED)
+            next_screen = GO_TO_ROOT;
 #endif
         switch (next_screen)
         {
@@ -3002,6 +3284,11 @@ void root_menu(void)
                 ui_theme_set_section(UI_SECTION_SYSTEM, true);
 
                 next_screen = do_menu(&root_menu_, &selected, NULL, false);
+#if CONFIG_TUNER
+                /* Now Playing with the radio left on by Menu: the radio */
+                if (next_screen == GO_TO_WPS && get_radio_status() != FMRADIO_OFF)
+                    next_screen = GO_TO_FM;
+#endif
 #ifdef HAVE_TAGCACHE
                 music_from_main_menu = next_screen == GO_TO_DBBROWSER;
                 if (next_screen == GO_TO_SEARCH)
@@ -3061,6 +3348,12 @@ void root_menu(void)
                    to the screen left, as from any other way there (the
                    owner's decision, 2026-11-25) */
                 next_screen = previous_music;
+#if CONFIG_TUNER
+                /* the radio only while it is on: turned off, held Play is
+                   Now Playing's again */
+                if (next_screen == GO_TO_FM && get_radio_status() == FMRADIO_OFF)
+                    next_screen = previous_music = GO_TO_WPS;
+#endif
                 break;
             case GO_TO_ROOTITEM_CONTEXT:
                 next_screen = load_context_screen(selected);

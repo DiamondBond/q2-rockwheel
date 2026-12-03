@@ -27,8 +27,10 @@
 # left; a book's author, chapter, place and speed. Skins place nothing by
 # what is shown, so each of these has its viewports, named by what it holds:
 # s<lines><stars><format>, e<lines>, b<lines><speed>. The rating view leaves
-# the small stars out, the speed view a book's speed: neither moves as it is set
-%?if(%mw, <, 3)<%?kk<%?nW(title)<%?St(now playing format)<%?St(now playing rating)<%Vd(s211)|%?rr<%Vd(s201)|%Vd(s211)>|%Vd(s201)>|%?St(now playing rating)<%Vd(s210)|%?rr<%Vd(s200)|%Vd(s210)>|%Vd(s200)>>|%?St(now playing format)<%?St(now playing rating)<%Vd(s111)|%?rr<%Vd(s101)|%Vd(s111)>|%Vd(s101)>|%?St(now playing rating)<%Vd(s110)|%?rr<%Vd(s100)|%Vd(s110)>|%Vd(s100)>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?mw<||||%?kk<%?nW(title)<%?St(now playing format)<%Vd(s201)|%Vd(s200)>|%?St(now playing format)<%Vd(s101)|%Vd(s100)>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?kk<|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%Vd(b20)|%Vd(b10)>>>>
+# the small stars out, the speed view a book's speed: neither moves as it is set.
+# A song's place has Pitch's mark beside it (s<lines><stars><format>p) or not
+# (s<lines><stars><format>n); its speed view is its Pitch's
+%?if(%mw, <, 3)<%?kk<%?nW(title)<%?St(now playing format)<%?St(now playing rating)<%Vd(s211)%?kp<%Vd(s211p)|%Vd(s211n)>|%?rr<%Vd(s201)%?kp<%Vd(s201p)|%Vd(s201n)>|%Vd(s211)%?kp<%Vd(s211p)|%Vd(s211n)>>|%Vd(s201)%?kp<%Vd(s201p)|%Vd(s201n)>>|%?St(now playing rating)<%Vd(s210)%?kp<%Vd(s210p)|%Vd(s210n)>|%?rr<%Vd(s200)%?kp<%Vd(s200p)|%Vd(s200n)>|%Vd(s210)%?kp<%Vd(s210p)|%Vd(s210n)>>|%Vd(s200)%?kp<%Vd(s200p)|%Vd(s200n)>>>|%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%?kp<%Vd(s111p)|%Vd(s111n)>|%?rr<%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>|%Vd(s111)%?kp<%Vd(s111p)|%Vd(s111n)>>|%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>>|%?St(now playing rating)<%Vd(s110)%?kp<%Vd(s110p)|%Vd(s110n)>|%?rr<%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>|%Vd(s110)%?kp<%Vd(s110p)|%Vd(s110n)>>|%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?mw<||||%?kk<%?nW(title)<%?St(now playing format)<%Vd(s201)%?kp<%Vd(s201p)|%Vd(s201n)>|%Vd(s200)%?kp<%Vd(s200p)|%Vd(s200n)>>|%?St(now playing format)<%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>|%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?kk<%?nW(title)<%?St(now playing format)<%?St(now playing rating)<%Vd(s211)%Vd(s211n)|%?rr<%Vd(s201)%Vd(s201n)|%Vd(s211)%Vd(s211n)>|%Vd(s201)%Vd(s201n)>|%?St(now playing rating)<%Vd(s210)%Vd(s210n)|%?rr<%Vd(s200)%Vd(s200n)|%Vd(s210)%Vd(s210n)>|%Vd(s200)%Vd(s200n)>>|%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%Vd(s111n)|%?rr<%Vd(s101)%Vd(s101n)|%Vd(s111)%Vd(s111n)>|%Vd(s101)%Vd(s101n)>|%?St(now playing rating)<%Vd(s110)%Vd(s110n)|%?rr<%Vd(s100)%Vd(s100n)|%Vd(s110)%Vd(s110n)>|%Vd(s100)%Vd(s100n)>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%Vd(b20)|%Vd(b10)>>>>
 # repeat and shuffle under the status line's right end, repeat at the margin
 %?mw<%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)|||%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)>
 # the cover, its top corners as round as the theme has them; without one, a
@@ -45,12 +47,12 @@
 %s%ac%Sx(Now Playing)
 %Vl(pnpclock,10,1,31,14,5)%Vf(524D4A)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(pnptitle0,46,1,95,14,5)%Vf(292421)
+%Vl(pnptitle0,46,1,94,14,5)%Vf(292421)
 %s%ac%Sx(Now Playing)
-%Vl(pnptitle1,46,1,80,14,5)%Vf(292421)
+%Vl(pnptitle1,46,1,79,14,5)%Vf(292421)
 %s%ac%Sx(Now Playing)
 %V(0,15,220,1,-)%Vb(E7DFD6)
-%?St(battery percentage)<%Vd(pbat)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pglyphs1i)|%Vd(pglyphs1)>|%?if(%bl, <, 20)<%Vd(pglyphs2i)|%?if(%bl, <, 100)<%Vd(pglyphs2)|%Vd(pglyphs)>>>%?nN<%Vd(ppct)|%Vd(ppct)>|%Vd(bat)%?nN<%Vd(moon)%Vd(playn1)|%Vd(playn0)>>
+%?St(battery percentage)<%Vd(pbat)%?if(%bl, <, 10)<%Vd(pglyphs1)|%?if(%bl, <, 100)<%Vd(pglyphs2)|%Vd(pglyphs)>>%?nN<%Vd(ppct)|%Vd(ppct)>|%Vd(bat)%?nN<%Vd(moon)%Vd(playn1)|%Vd(playn0)>>
 %Vl(bat,191,2,19,10,-)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
 %Vl(playn0,178,2,8,10,-)
@@ -63,15 +65,11 @@
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
 %Vl(ppct,157,1,32,14,5)%Vf(524D4A)
 %aR%?bl<|%bl%%>
-%Vl(pglyphs,131,2,23,10,-)
+%Vl(pglyphs,130,2,23,10,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
 %Vl(pglyphs2,137,2,23,10,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
-%Vl(pglyphs2i,138,2,23,10,-)
-%?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
 %Vl(pglyphs1,144,2,23,10,-)
-%?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
-%Vl(pglyphs1i,145,2,23,10,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)>>>
 %Vl(mode1,202,20,12,11,-)
 %?mm<%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)>
@@ -115,16 +113,24 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s100,110,76,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s100,110,92,104,14,4)%Vf(524D4A)
+%Vl(s100n,110,92,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s100p,110,92,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s100p,182,92,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s101,110,39,104,15,2)%Vf(292421)
 %nw(1)
 %Vl(s101,110,54,104,14,6)%Vf(52554A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s101,110,68,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s101,110,84,104,14,4)%Vf(524D4A)
+%Vl(s101n,110,84,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s101p,110,84,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s101p,182,84,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s101,110,100,104,14,4)%Vf(524D4A)
 %fB
 %Vl(s110,110,39,104,15,2)%Vf(292421)
@@ -133,8 +139,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s110,110,68,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s110,110,84,104,14,4)%Vf(524D4A)
+%Vl(s110n,110,84,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s110p,110,84,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s110p,182,84,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s110,109,101,106,12,-)
 %?Sr<%?rr<%xd(ga)|%xd(gb)|%xd(gc)|%xd(gd)|%xd(ge)|%xd(gf)|%xd(gg)|%xd(gh)|%xd(gi)|%xd(gj)|%xd(gk)>|%?rr<%xd(Ga)|%xd(Gb)|%xd(Gc)|%xd(Gd)|%xd(Ge)|%xd(Gf)|%xd(Gg)|%xd(Gh)|%xd(Gi)|%xd(Gj)|%xd(Gk)>>
 %Vl(s111,110,33,104,15,2)%Vf(292421)
@@ -143,8 +153,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s111,110,62,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s111,110,78,104,14,4)%Vf(524D4A)
+%Vl(s111n,110,78,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s111p,110,78,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s111p,182,78,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s111,109,95,106,12,-)
 %?Sr<%?rr<%xd(ga)|%xd(gb)|%xd(gc)|%xd(gd)|%xd(ge)|%xd(gf)|%xd(gg)|%xd(gh)|%xd(gi)|%xd(gj)|%xd(gk)>|%?rr<%xd(Ga)|%xd(Gb)|%xd(Gc)|%xd(Gd)|%xd(Ge)|%xd(Gf)|%xd(Gg)|%xd(Gh)|%xd(Gi)|%xd(Gj)|%xd(Gk)>>
 %Vl(s111,110,108,104,14,4)%Vf(524D4A)
@@ -184,8 +198,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s200,110,83,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s200,110,99,104,14,4)%Vf(524D4A)
+%Vl(s200n,110,99,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s200p,110,99,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s200p,182,99,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s201,110,33,104,30,2)%Vf(292421)
 %nw(1)
 %nw(2)
@@ -193,8 +211,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s201,110,77,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s201,110,93,104,14,4)%Vf(524D4A)
+%Vl(s201n,110,93,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s201p,110,93,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s201p,182,93,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s201,110,109,104,14,4)%Vf(524D4A)
 %fB
 %Vl(s210,110,33,104,30,2)%Vf(292421)
@@ -204,8 +226,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s210,110,77,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s210,110,93,104,14,4)%Vf(524D4A)
+%Vl(s210n,110,93,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s210p,110,93,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s210p,182,93,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s210,109,110,106,12,-)
 %?Sr<%?rr<%xd(ga)|%xd(gb)|%xd(gc)|%xd(gd)|%xd(ge)|%xd(gf)|%xd(gg)|%xd(gh)|%xd(gi)|%xd(gj)|%xd(gk)>|%?rr<%xd(Ga)|%xd(Gb)|%xd(Gc)|%xd(Gd)|%xd(Ge)|%xd(Gf)|%xd(Gg)|%xd(Gh)|%xd(Gi)|%xd(Gj)|%xd(Gk)>>
 %Vl(s211,110,33,104,30,2)%Vf(292421)
@@ -215,8 +241,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s211,110,77,104,14,6)%Vf(524D4A)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s211,110,93,104,14,4)%Vf(524D4A)
+%Vl(s211n,110,93,104,14,4)%Vf(524D4A)
 %al%pp %Sx(of) %pe
+%Vl(s211p,110,93,66,14,4)%Vf(524D4A)
+%al%pp %Sx(of) %pe
+%Vl(s211p,182,93,32,14,4)%Vf(52554A)
+%ar%?kp<%kp|>
 %Vl(s211,109,110,106,12,-)
 %?Sr<%?rr<%xd(ga)|%xd(gb)|%xd(gc)|%xd(gd)|%xd(ge)|%xd(gf)|%xd(gg)|%xd(gh)|%xd(gi)|%xd(gj)|%xd(gk)>|%?rr<%xd(Ga)|%xd(Gb)|%xd(Gc)|%xd(Gd)|%xd(Ge)|%xd(Gf)|%xd(Gg)|%xd(Gh)|%xd(Gi)|%xd(Gj)|%xd(Gk)>>
 %Vl(s211,110,123,104,14,4)%Vf(524D4A)
@@ -279,26 +309,50 @@
 %Vl(hints,71,154,78,14,4)%Vf(524D4A)
 %ac-15 / +30
 # the volume in the bar's place, as the wheel turns, shorter between its marks,
-# whose ink is as far from it on either side
+# whose ink is as far from it on either side; at a limit under the most a lock
+# in the right one's place, where its ink starts (%nL)
 %xl(W,Volume Track.bmp,0,0)
 %xl(v,Volume Left.bmp,0,0)
 %xl(V,Volume Right.bmp,0,0)
+%xl(lk,Volume Lock.bmp,1,0)
 %Vl(volume,0,142,220,11,-)
 %pv(30,0,160,11,Volume Fill.bmp,backdrop,W)
 %Vl(volume,18,143,7,10,-)
 %xd(v)
 %Vl(volume,195,143,15,10,-)
-%xd(V)
+%nL(V,lk)
 %Vl(volume,6,154,208,14,4)%Vf(524D4A)
 %ac%nv
-# rating: five large stars in the bar's place, the wheel sets them; right to
-# left their mirror, set from the right
+# rating: five large stars in the bar's place, by the whole stars (%rr:
+# none, then by halves), and a half star's picture over the star after them
+# where the rating has a half; the wheel sets them; right to left their
+# mirror, set from the right
 %xl(T,Stars.bmp,0,0,6)
 %xC(T)
 %xl(t,Stars RTL.bmp,0,0,6)
 %xC(t)
+%xl(hsl0,Half Star.bmp,0,0)
+%xC(hsl0)
+%xl(hsr0,Half Star RTL.bmp,103,0)
+%xC(hsr0)
+%xl(hsl1,Half Star.bmp,26,0)
+%xC(hsl1)
+%xl(hsr1,Half Star RTL.bmp,77,0)
+%xC(hsr1)
+%xl(hsl2,Half Star.bmp,52,0)
+%xC(hsl2)
+%xl(hsr2,Half Star RTL.bmp,51,0)
+%xC(hsr2)
+%xl(hsl3,Half Star.bmp,78,0)
+%xC(hsl3)
+%xl(hsr3,Half Star RTL.bmp,25,0)
+%xC(hsr3)
+%xl(hsl4,Half Star.bmp,104,0)
+%xC(hsl4)
+%xl(hsr4,Half Star RTL.bmp,-1,0)
+%xC(hsr4)
 %Vl(rating,49,141,121,17,-)
-%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tb)|%xd(tc)|%xd(tc)|%xd(td)|%xd(td)|%xd(te)|%xd(te)|%xd(tf)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tb)|%xd(Tc)|%xd(Tc)|%xd(Td)|%xd(Td)|%xd(Te)|%xd(Te)|%xd(Tf)|%xd(Tf)>>
+%?Sr<%?rr<%xd(ta)|%xd(ta)%xd(hsr0)|%xd(tb)|%xd(tb)%xd(hsr1)|%xd(tc)|%xd(tc)%xd(hsr2)|%xd(td)|%xd(td)%xd(hsr3)|%xd(te)|%xd(te)%xd(hsr4)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Ta)%xd(hsl0)|%xd(Tb)|%xd(Tb)%xd(hsl1)|%xd(Tc)|%xd(Tc)%xd(hsl2)|%xd(Td)|%xd(Td)%xd(hsl3)|%xd(Te)|%xd(Te)%xd(hsl4)|%xd(Tf)>>
 # the large cover, and the note in its place
 %Vl(bigart,40,26,140,140,-)
 %Cl(0,0,140,140,c,c)
@@ -307,7 +361,22 @@
 %xN(L)
 %Vl(bignote,40,26,140,140,-)%Vb(DEDBD6)
 %xd(L)%nc
-# the lyrics, lines of the text font, over the bar; and the speeds: the WPS
-# code draws into these
+# the lyrics, lines of the text font, over the bar
 %Vl(lyrics,6,22,208,115,3)%Vf(292421)
-%Vl(speed,0,136,220,40,4)%Vf(52514A)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the value the wheel has it at (%kv) in the level's place, first,
+# as the bar's mark under it goes over that line's room; the bar in its place
+# (%kb), a mark under it at Normal (its picture's y under the bar's top); a
+# tortoise for slower and a hare for faster in the speakers' places, their ink
+# as far from the bar
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,12)
+%Vl(speed,6,154,208,14,4)%Vf(524D4A)
+%ac%kv
+%Vl(speed,27,142,163,15,-)
+%kb(3,0,160,11,Volume Fill.bmp,backdrop,W,mark,normal)
+%Vl(speed,12,144,13,9,-)
+%xd(slower)
+%Vl(speed,196,143,12,10,-)
+%xd(faster)

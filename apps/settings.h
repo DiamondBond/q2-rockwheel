@@ -34,6 +34,8 @@
 #include "gui/list.h"
 #include "gui/ui_theme.h" /* UI_MAIN_MENU_PANE */
 #include "eq_files.h" /* EQ_PATH_MAX */
+#include "usb_iap2.h" /* HAVE_CAR_SETTING */
+#include "usb.h" /* HAVE_USB_ASK */
 
 struct opt_items {
     unsigned const char* string;
@@ -359,6 +361,12 @@ void settings_apply_skins(void);
 
 void settings_apply(bool read_disk);
 void settings_apply_pm_range(void);
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+/* the timeout on external power from Backlight's and Always On When
+   Charging's values, which may be ones being chosen, to the backlight and
+   to backlight_timeout_plugged */
+void settings_backlight_plugged(int timeout, bool always_on);
+#endif
 #ifdef HAVE_IDLE_SLEEP
 /* Turn Off After Sleep's choice to the power management */
 void sleep_poweroff_apply(int choice);
@@ -822,6 +830,10 @@ struct user_settings
     int  return_to_wps; /* the screen gone dark during music opens Now Playing:
                            RETURN_WPS_* */
 #if CONFIG_CHARGING
+    /* on external power: not a row of its own but backlight_timeout, or 0
+       (always on) with backlight_always_on_charging, set as either changes
+       and by settings_apply() (settings_backlight_plugged()); plugins'
+       helpers put it back */
     int backlight_timeout_plugged;
 #endif
 #ifndef HAS_BUTTON_HOLD
@@ -832,7 +844,8 @@ struct user_settings
     bool bl_selective_actions; /* backlight disable on some actions */
     int  bl_selective_actions_mask;/* mask of actions that will not enable backlight */
     int backlight_on_button_hold; /* what to do with backlight when hold
-                                     switch is on */
+                                     switch is on; with a Hold switch,
+                                     Settings > Dark on Hold: 0 Off, 1 On */
 #ifdef HAVE_LCD_SLEEP_SETTING
     int lcd_sleep_after_backlight_off; /* Keep Picture: the seconds the LCD
                                           stays awake after the backlight has
@@ -1070,7 +1083,11 @@ struct user_settings
 #if defined(DX50) || defined(DX90)
     int governor;
 #endif
-#if !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
+#if (!defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))) \
+    || defined(HAVE_USB_ASK)
+    /* Settings > USB, under General, with HAVE_USB_ASK: USB_MODE_MASS_STORAGE
+       (Sync), USB_MODE_CHARGE (Charge Only) or USB_MODE_ASK (Ask Every
+       Time), usb.h */
     int usb_mode;
 #endif
 #if defined(BUTTON_REC) || \
@@ -1210,6 +1227,69 @@ struct user_settings
        with an order to choose is entered (tree.c): how many times so far, up
        to SORT_BY_HINTS, which the first menu with Sort By sets too */
     int sort_by_hints;
+#ifdef HAVE_CAR_SETTING
+    /* Settings > Car, under General: CAR_MODE_IAP (Standard), CAR_MODE_IAP2
+       (iPhone Mode, iAP2, its memory taken as it is chosen) or
+       CAR_MODE_USB_DRIVE (iAP's configuration offered but not answering, a
+       car given the plain drive): usb_iap2.h */
+    int car_mode;
+#endif
+#ifdef HAVE_LCD_TINT
+    /* Night Mode's Night Shift: while the mode is on, the screen warmer,
+       less blue (lcd_set_tint()), by this strength in percent, 10 to 100 by
+       NIGHT_SHIFT_STEP; NIGHT_SHIFT_OFF (0) at first, Settings > Display's
+       night_shift then in effect (night_mode.h) */
+    int night_night_shift;
+#endif
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    /* Settings > Brightness Shortcut: Select and Menu pressed together open
+       the brightness strip over the screen (brightness_strip.h); off at
+       first */
+    bool brightness_shortcut;
+#endif
+#ifdef HAVE_PITCHCONTROL
+    /* Settings > Playback > Pitch, and Now Playing's view of it: how fast
+       and how high music plays, speed and pitch together as on a turntable,
+       in per cent, MUSIC_PITCH_MIN to MUSIC_PITCH_MAX (misc.h); 100, Normal,
+       at first. Music only: podcasts and audiobooks play at their speeds
+       (playback.c set_kind_rate()) */
+    int music_pitch;
+#endif
+    /* Volume Limit's step of the volume bar, as chosen: 1 to 99, or
+       VOLUME_LIMIT_NONE (misc.h) for none. volume_limit is its volume, which
+       steps near the top share; a limit whose volume isn't its step's, as
+       Night Mode's, is at the table's step nearest that volume
+       (volume_limit_step()) */
+    int volume_limit_step;
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    /* the step of the limit Night Mode puts back, with night_old_limit */
+    int night_old_limit_step;
+#endif
+#ifdef HAVE_LCD_TINT
+    /* Settings > Display > Night Shift: the screen warmer all the time, in
+       night_night_shift's values; NIGHT_SHIFT_OFF at first. Night Mode's
+       night_night_shift is in effect instead while the mode is on and it
+       isn't Off (night_mode.c) */
+    int night_shift;
+#endif
+    /* Settings > Appearance > Half Stars: Now Playing's rating view steps by
+       half stars; off at first, by whole ones. Either way a half from the
+       Mac is shown as it is (wps.c display_mode_turn()) */
+    bool half_stars;
+#ifdef HAVE_PITCHCONTROL
+    /* Settings > Playback > Pitch in Now Playing: music's Pitch a view of
+       Now Playing's cycle by Select too, after the scrubber, as a podcast's
+       or an audiobook's speed is (wps.c); Off at first, its view then only
+       from Now Playing's menu */
+    bool music_pitch_view;
+#endif
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+    /* Settings > Always On When Charging, under Backlight: the screen lit
+       all the time on external power, a charger, a computer, a dock or a
+       car; Off at first, Backlight's timer then on power too, as a stock
+       iPod's single timer (backlight_timeout_plugged) */
+    bool backlight_always_on_charging;
+#endif
 };
 
 /* the times the hint of where Sort By is shows at most (sort_by_hints) */

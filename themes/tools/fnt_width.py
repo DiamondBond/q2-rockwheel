@@ -69,28 +69,52 @@ def ink_start(font, char):
 LEVEL_CHAIN = ("", 100), ("2", 20), ("2i", 10), ("1", 0), ("1i", 1)
 
 
+def digits_ink_start(font):
+    """where a level's first digit's ink starts, by the digit: in a font whose
+    digits are all as wide, tabular figures, the column where most of them
+    start, for every digit, so that the place goes by the level's length
+    alone (Classic's fonts, make_fonts.sh: Inter's 4 starts a column before
+    the rest, its bar's end); in a font of proportional digits each digit's
+    own"""
+    digits = "0123456789"
+    starts = [ink_start(font, d) for d in digits]
+    if len({width(font, d) for d in digits}) == 1:
+        starts = [max(sorted(set(starts)), key=starts.count)] * len(digits)
+    return dict(zip(digits, starts))
+
+
 def level_places(font, right, before):
     """for each level 0 to 100 the x of a glyph that starts `before` columns
-    left of the first digit's ink of the level, which ends at column right - 1:
-    one whose ink ends at its column e stands a gap of g from it with
-    before = 1 + g + e"""
-    return [right - width(font, "%d%%" % n) + ink_start(font, str(n)[0]) - before
+    left of the first digit's ink of the level (digits_ink_start()), which
+    ends at column right - 1: one whose ink ends at its column e stands a gap
+    of g from it with before = 1 + g + e"""
+    starts = digits_ink_start(font)
+    return [right - width(font, "%d%%" % n) + starts[str(n)[0]] - before
             for n in range(101)]
 
 
 def level_cases(places):
     """the viewports' cases for those places: (suffix, x) each, and a function
     making the skin's conditional that shows show(suffix) for the level shown.
-    Where the level's digits are of one width the chain of %?if: 100, 20-99,
-    10-19, 0 and 2-9, and 1 (a 1's ink starts later); otherwise %?bl itself,
-    one option a level, a case for each place (its first, unknown, shows the
-    case of 0). In the simulator an option of one %Vd parses to about 180
-    bytes; a chain of %?if halving the levels' runs of one place took more,
-    about 420 a test, so a case is best one %Vd"""
+    Where the level's digits are of one width the chain of %?if: 100, 10-99
+    and 0-9 where a 1 starts as the others do (tabular figures); else 100,
+    20-99, 10-19, 0 and 2-9, and 1 (a 1's ink starts later); otherwise %?bl
+    itself, one option a level, a case for each place (its first, unknown,
+    shows the case of 0). In the simulator an option of one %Vd parses to
+    about 180 bytes; a chain of %?if halving the levels' runs of one place
+    took more, about 420 a test, so a case is best one %Vd"""
     groups = {"": [100], "2": range(20, 100), "2i": range(10, 20), "1": [0] + list(range(2, 10)),
               "1i": [1]}
     if all(len({places[n] for n in groups[s]}) == 1 for s in groups):
-        cases = [(s, places[groups[s][0]]) for s, _ in LEVEL_CHAIN]
+        place = {s: places[groups[s][0]] for s in groups}
+        if place["2i"] == place["2"] and place["1i"] == place["1"]:
+            cases = [(s, place[s]) for s in ("", "2", "1")]
+
+            def select(show):
+                return ("%?if(%bl, <, 10)<" + show("1") + "|%?if(%bl, <, 100)<" + show("2") +
+                        "|" + show("") + ">>")
+            return cases, select
+        cases = [(s, place[s]) for s, _ in LEVEL_CHAIN]
 
         def select(show):
             return ("%?if(%bl, <, 10)<%?if(%bl, =, 1)<" + show("1i") + "|" + show("1") +

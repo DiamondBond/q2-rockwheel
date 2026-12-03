@@ -103,6 +103,7 @@ enum {
     LCD_POWER,
 #endif
     BACKLIGHT_UNLOCK,
+    BACKLIGHT_KEEP_ON,
 #ifdef HAVE_BUTTON_LIGHT
     BUTTON_LIGHT_ON,
     BUTTON_LIGHT_OFF,
@@ -130,6 +131,19 @@ static unsigned int backlight_thread_id = 0;
 int backlight_brightness = DEFAULT_BRIGHTNESS_SETTING;
 #endif
 static int backlight_timer SHAREDBSS_ATTR;
+/* The holds of backlight_keep_on(), the boot's from power-on, and the
+   screens that set them aside (backlight_keep_on_aside()): while a hold is
+   on and none sets it aside, the light's timeout isn't counted. Written by
+   the UI thread alone, read here: never sent through the queue, which drops
+   its oldest event when full, and a lost let-go would keep the light on */
+static volatile int keep_on_holds = 1;
+static volatile int keep_on_aside;
+
+static bool keep_on_held(void)
+{
+    return keep_on_holds > 0 && keep_on_aside == 0;
+}
+
 static int backlight_timeout_normal = 5*HZ;
 #if CONFIG_CHARGING
 static int backlight_timeout_plugged = 5*HZ;
@@ -273,9 +287,11 @@ static int backlight_fading_state = NOT_FADING;
 #define BL_PWM_BITS     8
 #define BL_PWM_COUNT    (1<<BL_PWM_BITS)
 
-/* s15.16 fixed point variables */
-static int32_t bl_fade_in_step  = ((BL_PWM_INTERVAL*BL_PWM_COUNT)<<16)/300;
-static int32_t bl_fade_out_step = ((BL_PWM_INTERVAL*BL_PWM_COUNT)<<16)/2000;
+/* s15.16 fixed point variables. The steps 0, no fade: the light on and off
+   at once, as the settings have it (settings_list.c), also before they are
+   applied */
+static int32_t bl_fade_in_step  = 0;
+static int32_t bl_fade_out_step = 0;
 static int32_t bl_dim_fraction  = 0;
 
 static int bl_dim_target  = 0;
@@ -541,9 +557,10 @@ static void lcd_sleep_if_asleep(void)
 #endif
 
 #ifdef HAVE_IDLE_SLEEP
-/* The light on or coming on, by the light, not by its setting: Always On and
-   Backlight on Hold = On under Hold say on whatever the iPod's sleep did.
-   The last branch, by the setting, is only the Video simulator's (no PWM) */
+/* The light on or coming on, by the light, not by its setting: Always On,
+   Backlight's or Always On When Charging's, says on whatever the iPod's
+   sleep did. The last branch, by the setting, is only the Video
+   simulator's (no PWM) */
 static bool backlight_lit_now(void)
 {
 #if CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM
@@ -588,8 +605,8 @@ static void backlight_update_state(void)
         do_backlight_off();
 #if defined(HAVE_TRANSFLECTIVE_LCD) && defined(HAVE_LCD_SLEEP)
 #ifdef LCD_SLEEP_ASLEEP_ONLY
-        /* not in the iPod's sleep, as Hold switched on asks with the light
-           off on Hold: the panel stays off, and comes on as the sleep ends
+        /* not in the iPod's sleep, as Hold switched on asks with Dark on
+           Hold on: the panel stays off, and comes on as the sleep ends
            (backlight_lcd_power()) */
         if (!powermgmt_asleep())
 #endif
@@ -713,14 +730,13 @@ void backlight_thread(void)
                 {
                     /* Asleep, the light goes out again whatever its
                        setting: by its timeout it stayed lit a whole one,
-                       and with Always On, or Backlight on Hold = On under
-                       Hold, which have none, until the sleep ended. Lit,
-                       it stays a few seconds for the refusal's message;
-                       dark already, do_backlight_off() at once puts the LCD
-                       that SYS_POWEROFF woke to sleep again. Either is a
-                       new time dark for backlight_off_since(), counted as
-                       one even if dark already: only Return to Now Playing
-                       reads it, and only with music playing. */
+                       and with Always On, which has none, until the sleep
+                       ended. Lit, it stays a few seconds for the refusal's
+                       message; dark already, do_backlight_off() at once
+                       puts the LCD that SYS_POWEROFF woke to sleep again.
+                       Either is a new time dark for backlight_off_since(),
+                       counted as one even if dark already: only Return to
+                       Now Playing reads it, and only with music playing. */
                     if (backlight_lit_now())
                     {
                         if (backlight_timer <= 0
@@ -778,6 +794,14 @@ void backlight_thread(void)
 
             case BACKLIGHT_OFF:
                 do_backlight_off();
+                break;
+
+            case BACKLIGHT_KEEP_ON:
+                /* the last hold let go: a light lit by its timeout goes by a
+                   whole one from now. Dark or always on, it stays. Lost from
+                   a full queue, the light goes by what it had left */
+                if (!keep_on_held() && backlight_timer > 0)
+                    backlight_update_state();
                 break;
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
             case BACKLIGHT_BRIGHTNESS_CHANGED:
@@ -859,10 +883,14 @@ static void backlight_timeout_handler(void)
 {
     if(backlight_timer > 0)
     {
-        backlight_timer -= BACKLIGHT_THREAD_TIMEOUT;
-        if(backlight_timer <= 0)
+        /* held, it stays lit as it is */
+        if (!keep_on_held())
         {
-            do_backlight_off();
+            backlight_timer -= BACKLIGHT_THREAD_TIMEOUT;
+            if(backlight_timer <= 0)
+            {
+                do_backlight_off();
+            }
         }
     }
 #ifdef HAVE_LCD_SLEEP
@@ -1013,6 +1041,34 @@ void backlight_off(void)
 void backlight_shutdown_cancelled(void)
 {
     queue_post(&backlight_queue, BACKLIGHT_UNLOCK, 0);
+}
+
+void backlight_keep_on(bool keep)
+{
+    if (keep)
+        keep_on_holds++;
+    else if (keep_on_holds > 0 && --keep_on_holds == 0 && !keep_on_aside)
+        queue_post(&backlight_queue, BACKLIGHT_KEEP_ON, 0);
+}
+
+void backlight_keep_on_aside(bool aside)
+{
+    if (aside)
+        keep_on_aside++;
+    else if (keep_on_aside > 0)
+        keep_on_aside--;
+}
+
+int backlight_keep_on_aside_lift(void)
+{
+    const int aside = keep_on_aside;
+    keep_on_aside = 0;
+    return aside;
+}
+
+void backlight_keep_on_aside_put(int aside)
+{
+    keep_on_aside += aside;
 }
 
 #ifdef LCD_SLEEP_ASLEEP_ONLY
@@ -1234,6 +1290,10 @@ void backlight_init(void)
 void backlight_on(void) {}
 void backlight_off(void) {}
 void backlight_shutdown_cancelled(void) {}
+void backlight_keep_on(bool keep) {(void)keep;}
+void backlight_keep_on_aside(bool aside) {(void)aside;}
+int backlight_keep_on_aside_lift(void) {return 0;}
+void backlight_keep_on_aside_put(int aside) {(void)aside;}
 void backlight_set_timeout(int value) {(void)value;}
 
 bool is_backlight_on(bool ignore_always_off)

@@ -53,7 +53,11 @@
 
 #ifdef USB_ENABLE_IAP
 #include "usb_iap.h"
+#include "usb_iap2.h"
 #endif
+#include "iap-usb.h"
+#include "usb_acclog.h"
+#include "usb_fallback.h"
 
 /* include order matters, include driver header before usb_drv.h */
 #if CONFIG_USBOTG == USBOTG_DESIGNWARE
@@ -84,13 +88,31 @@
 
 #ifdef USB_ENABLE_IAP
 #define NUM_CONFIGS 2
+/* Configuration 2, iAP's, offered only with its driver: in every Car
+   value, but not on USB Drive's plain drive, which a host is told has
+   configuration 1 alone (usb.c, usb_iap_offered()). With the driver, as
+   always before, both. Never a configuration of no interface, which
+   Windows can't take (PodBox d8baebfba4) */
+#define num_configs() (usb_cdrv_iap.enabled ? NUM_CONFIGS : 1)
 #else
 #define NUM_CONFIGS 1
+#define num_configs() NUM_CONFIGS
 #endif
 
 /*-------------------------------------------------------------------------*/
 /* USB protocol descriptors: */
 
+#ifdef USB_IPOD_IDENTITY
+#define BCD_DEVICE 0x0002 /* Apple's */
+#else
+#define BCD_DEVICE 0x0100
+#endif
+
+/* The IDs and names a host reads are the iPod's own, but after USB Drive's
+   fallback, until the cable or Car, the plain drive's: its IDs, and
+   "RockWheel" and "USB Drive" for the manufacturer's and product's names,
+   also given for Microsoft's string 0xEE (usb_fallback.h). The serial
+   number, the configurations and the endpoints are the same for both. */
 static struct usb_device_descriptor __attribute__((aligned(2)))
                                           device_descriptor=
 {
@@ -107,11 +129,7 @@ static struct usb_device_descriptor __attribute__((aligned(2)))
     .bMaxPacketSize0    = 64,
     .idVendor           = USB_VENDOR_ID,
     .idProduct          = USB_PRODUCT_ID,
-#ifdef USB_IPOD_IDENTITY
-    .bcdDevice          = 0x0002, /* Apple's */
-#else
-    .bcdDevice          = 0x0100,
-#endif
+    .bcdDevice          = BCD_DEVICE,
     .iManufacturer      = USB_STRING_INDEX_MANUFACTURER,
     .iProduct           = USB_STRING_INDEX_PRODUCT,
     .iSerialNumber      = USB_STRING_INDEX_SERIAL,
@@ -176,6 +194,29 @@ static const struct usb_string_descriptor* const usb_strings[USB_STRING_INDEX_MA
     [USB_STRING_INDEX_PRODUCT] = &usb_string_iProduct,
     [USB_STRING_INDEX_SERIAL] = &usb_string_iSerial,
 };
+
+#ifdef HAVE_USB_FALLBACK
+static const struct usb_string_descriptor usb_string_plain_manufacturer =
+USB_STRING_INITIALIZER(u"RockWheel");
+
+static const struct usb_string_descriptor usb_string_plain_product =
+USB_STRING_INITIALIZER(u"USB Drive");
+#endif
+
+/* a string below USB_STRING_INDEX_MAX, the plain drive's names in place of
+   the iPod's after USB Drive's fallback */
+static const struct usb_string_descriptor* usb_string_at(int index)
+{
+#ifdef HAVE_USB_FALLBACK
+    if(usb_fallback_plain()) {
+        if(index == USB_STRING_INDEX_MANUFACTURER)
+            return &usb_string_plain_manufacturer;
+        if(index == USB_STRING_INDEX_PRODUCT)
+            return &usb_string_plain_product;
+    }
+#endif
+    return usb_strings[index];
+}
 
 static int usb_address = 0;
 static int usb_config = 0;
@@ -519,6 +560,12 @@ void usb_core_init(void)
 
 void usb_core_exit(void)
 {
+    /* the connection's requests, counted, in the accessory log */
+    usb_acclog_ended();
+#ifdef HAVE_USB_IAP2
+    /* the cable gone: the next host is not known to be a car */
+    usb_iap2_host_new();
+#endif
     usb_core_do_set_config(0);
     /* Leaving USB: give the disk back even with a bus reset pending,
      * which made the SET_CONFIG(0) above keep it for the host. */
@@ -550,6 +597,7 @@ void usb_core_handle_transfer_completion(
     int num = EP_NUM(event->ep);
     int dir = EP_DIR(event->ep);
 
+    usb_acclog_catch_up();
     if(num == EP_CONTROL) {
         logf("ctrl handled %ld req=0x%x", current_tick,event->req->bRequest);
         usb_core_control_request_handler(event->req, usb_control_data, sizeof(usb_control_data));
@@ -817,6 +865,8 @@ static void control_request_handler_drivers(struct usb_ctrlrequest* req, uint8_t
         /* nope. flag error */
         logf("bad req 0x%x:0x%x:0x%x:0x%x:0x%x", req->bRequestType,req->bRequest,
             req->wValue, req->wIndex, req->wLength);
+        iap_trace_logf("usb STALL %02X:%02X v=%04X i=%04X", req->bRequestType,
+                       req->bRequest, req->wValue, req->wIndex);
         usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
     }
 }
@@ -831,13 +881,23 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
 
     switch(type) {
         case USB_DT_DEVICE:
+            device_descriptor.bNumConfigurations = num_configs();
+#ifdef HAVE_USB_FALLBACK
+            device_descriptor.idVendor = usb_fallback_plain()
+                                         ? USB_PLAIN_VENDOR_ID : USB_VENDOR_ID;
+            device_descriptor.idProduct = usb_fallback_plain()
+                                          ? USB_PLAIN_PRODUCT_ID
+                                          : USB_PRODUCT_ID;
+            device_descriptor.bcdDevice = usb_fallback_plain()
+                                          ? USB_PLAIN_BCD_DEVICE : BCD_DEVICE;
+#endif
             ptr = &device_descriptor;
             size = sizeof(struct usb_device_descriptor);
             break;
 
         case USB_DT_OTHER_SPEED_CONFIG:
         case USB_DT_CONFIG: {
-            if(index >= NUM_CONFIGS) {
+            if(index >= num_configs()) {
                 logf("invalid config dt index %u", index);
                 break;
             }
@@ -872,6 +932,13 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
             config_descriptor.bNumInterfaces = config_states[index].num_interfaces;
             config_descriptor.bConfigurationValue = index + 1;
             config_descriptor.wTotalLength = (uint16_t)size;
+#ifdef HAVE_USB_IAP2
+            /* an iPhone's name for the iAP configuration, with Car's iPhone
+               Mode; none for the disk's, as without it */
+            config_descriptor.iConfiguration =
+                index + 1 == usb_cdrv_iap.config && usb_iap2_config_string()
+                ? USB_STRING_INDEX_IAP2_CONFIG : 0;
+#endif
             memcpy(reqdata, &config_descriptor, sizeof(struct usb_config_descriptor));
 
             ptr = reqdata;
@@ -879,16 +946,23 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
         case USB_DT_STRING:
             logf("STRING %d", index);
             if((unsigned)index < USB_STRING_INDEX_MAX) {
-                size = usb_strings[index]->bLength;
-                ptr = usb_strings[index];
+                size = usb_string_at(index)->bLength;
+                ptr = usb_string_at(index);
             }
+#ifdef HAVE_USB_IAP2
+            else if(index == USB_STRING_INDEX_IAP2_CONFIG
+                    && usb_iap2_config_string()) {
+                ptr = usb_iap2_config_string();
+                size = ((const struct usb_string_descriptor *)ptr)->bLength;
+            }
+#endif
             else if(index == 0xee) {
                 /* We don't have a real OS descriptor, and we don't handle
                  * STALL correctly on some devices, so we return any valid
                  * string (we arbitrarily pick the manufacturer name)
                  */
-                size = usb_string_iManufacturer.bLength;
-                ptr = &usb_string_iManufacturer;
+                size = usb_string_at(USB_STRING_INDEX_MANUFACTURER)->bLength;
+                ptr = usb_string_at(USB_STRING_INDEX_MANUFACTURER);
             }
             else {
                 logf("bad string id %d", index);
@@ -897,8 +971,11 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
             break;
 
         case USB_DT_DEVICE_QUALIFIER:
-            ptr = &qualifier_descriptor;
             size = sizeof(struct usb_qualifier_descriptor);
+            memcpy(reqdata, &qualifier_descriptor, size);
+            ((struct usb_qualifier_descriptor *)reqdata)->bNumConfigurations =
+                num_configs();
+            ptr = reqdata;
             break;
 
         default:
@@ -920,6 +997,17 @@ static void request_handler_device_get_descriptor(struct usb_ctrlrequest* req, u
     }
 }
 
+#ifdef USB_ENABLE_IAP
+/* the serial number the host is given, hashed: for iAP2's device UUID */
+unsigned long usb_core_serial_hash(void)
+{
+    uint32_t h = 2166136261u;
+    for(int i = 0; i < (usb_string_iSerial.bLength - 2) / 2; i++)
+        h = (h ^ (uint16_t)usb_string_iSerial.wString[i]) * 16777619u;
+    return h;
+}
+#endif
+
 static void usb_core_init_interfaces(void)
 {
     if(usb_state == DEFAULT) {
@@ -936,6 +1024,7 @@ static void usb_core_set_address(uint8_t address)
       * the driver answers SET_ADDRESS itself, so nothing has been
       * allocated yet. */
     usb_core_init_interfaces();
+    usb_fallback_addressed();
     usb_address = address;
     usb_state = ADDRESS;
 }
@@ -948,11 +1037,23 @@ static void usb_core_set_address(uint8_t address)
 static int usb_core_do_set_config(uint8_t new_config)
 {
     logf("usb_core: SET_CONFIG %d to %d", usb_config, new_config);
+    iap_trace_logf("usb set_cfg %d->%d spd=%d", usb_config, new_config,
+                   usb_drv_port_speed());
 
-    if(new_config > NUM_CONFIGS) {
+    if(new_config > num_configs()) {
         logf("usb_core: invalid config number");
         return -1;
     }
+#ifdef HAVE_USB_ACCLOG
+    if(new_config != 0)
+        usb_acclog_config(new_config, new_config == usb_cdrv_iap.config,
+                          usb_drv_port_speed());
+#endif
+    /* a host that chose one: never USB Drive's fallback for want of one
+       in this connection, bus resets after it or not; but iAP's chosen in
+       USB Drive, a car's, has the plain drive at once (usb_fallback.h) */
+    if(new_config != 0)
+        usb_fallback_configured(new_config);
 
     /* deactivate old config */
     if(usb_config != 0) {
@@ -992,6 +1093,11 @@ static int usb_core_do_set_config(uint8_t new_config)
         }
     }
 
+#ifdef HAVE_USB_IAP2
+    /* a host that proved itself an iAP2 car is never handed the disk */
+    if(require_exclusive && usb_iap2_host_is_car())
+        require_exclusive = false;
+#endif
     if(require_exclusive) {
         /* Also preserve a pending handover across repeated SET_CONFIG.
          * Restarting it discards acknowledgements and races the USB UI. */
@@ -1017,6 +1123,12 @@ static int usb_core_do_set_config(uint8_t new_config)
     #ifdef HAVE_USB_CHARGING_ENABLE
     usb_charging_maxcurrent_change(usb_charging_maxcurrent());
     #endif
+
+#ifdef HAVE_USB_ASK
+    /* the configuration a host has the iPod in, for the charge-only
+       screens; with Sync it returns at once (usb.c) */
+    usb_host_configured(usb_config);
+#endif
 
     return 0;
 }
@@ -1071,6 +1183,11 @@ static void request_handler_device(struct usb_ctrlrequest* req, uint8_t* reqdata
             break;
         #endif
         default:
+#ifdef HAVE_USB_IAP2
+            /* 0x53, with Car's iPhone Mode */
+            if(usb_iap2_vendor_request(req, reqdata))
+                break;
+#endif
             logf("bad req:desc %d:%d", req->bRequest, req->wValue);
             usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
             break;
@@ -1205,6 +1322,17 @@ static void usb_core_control_request_handler(struct usb_ctrlrequest* req, uint8_
     }
 #endif
     usb_core_init_interfaces();
+    usb_acclog_request(req);
+    usb_fallback_request(req);
+#ifdef IAP_TRACE
+    /* on the USB thread, as the accessory log takes notes only from threads;
+       HID SET_REPORT carries the iAP packets, which the log has already */
+    if(!(req->bRequestType == 0x21 && req->bRequest == 0x09)) {
+        iap_trace_logf("usb setup %02X:%02X v=%04X i=%04X l=%u",
+                       req->bRequestType, req->bRequest, req->wValue,
+                       req->wIndex, req->wLength);
+    }
+#endif
 
     switch(req->bRequestType & USB_RECIP_MASK) {
         case USB_RECIP_DEVICE:
@@ -1221,6 +1349,7 @@ static void usb_core_control_request_handler(struct usb_ctrlrequest* req, uint8_
             usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
             break;
     }
+    usb_acclog_handled();
 }
 
 static void do_bus_reset(void) {
@@ -1238,6 +1367,7 @@ void usb_core_bus_reset(void)
     if(bus_reset_pending) {
         return;
     }
+    usb_fallback_bus_reset();
     bus_reset_pending = true;
     if(usb_config == 0) {
         do_bus_reset();
@@ -1270,6 +1400,7 @@ static void process_setup_request(struct usb_ctrlrequest* req) {
     /* start control out data phase without usb thread interaction */
     if(req->wLength > sizeof(usb_control_data)) {
         logf("usb_core: control write too large %u > %u", req->wLength, sizeof(usb_control_data));
+        usb_acclog_too_long(req);
         usb_drv_stall(EP_CONTROL, true, false);
         set_ep0_state(EP0_READY);
         return;
@@ -1354,6 +1485,7 @@ void usb_core_transfer_complete(int ep, int dir, int status, int length) {
 
 void usb_core_handle_notify(long id, intptr_t data)
 {
+    usb_acclog_catch_up();
     switch(id)
     {
         case USB_NOTIFY_SET_ADDR:
@@ -1363,6 +1495,8 @@ void usb_core_handle_notify(long id, intptr_t data)
             usb_core_do_set_config(data);
             break;
         case USB_NOTIFY_BUS_RESET:
+            iap_trace_logf("usb reset cfg=%d spd=%d", usb_config,
+                           usb_drv_port_speed());
             usb_core_do_set_config(0);
             do_bus_reset();
 #ifdef HAVE_USB_CHARGING_ENABLE
@@ -1420,6 +1554,8 @@ void usb_core_setup_received(struct usb_ctrlrequest* req) {
 
 void usb_core_control_response(enum usb_control_response response, const void* data, size_t size) {
     logf("usb_core: response ack=%d size=%u ep0_state=%d tick=%lu", response, size, ep0_state, current_tick);
+    /* the request being handled, its answer */
+    usb_acclog_answer(response == USB_CONTROL_STALL, data, size);
 
     int oldlevel = disable_irq_save();
     if(bus_reset_pending) {

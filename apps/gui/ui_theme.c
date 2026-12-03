@@ -374,6 +374,9 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_TEXT_INSET]           = 7,
             [UI_METRIC_INITIAL_HEIGHT]       = 64,
             [UI_METRIC_INITIAL_MARGIN]       = 12,
+            /* Now Playing's status bar with its hairline: a cover's room
+               round it stops under them (skin_display.c cover_area()) */
+            [UI_METRIC_STATUS_ROWS]          = 16,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             /* the chevron on columns 210 to 213 (UI_METRIC_CHEVRON_INSET) */
             [UI_METRIC_CHEVRON_MARGIN]       = 9,
@@ -467,6 +470,9 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_TEXT_INSET]           = 8,
             [UI_METRIC_INITIAL_HEIGHT]       = 72,
             [UI_METRIC_INITIAL_MARGIN]       = 16,
+            /* Now Playing's status bar with its hairline: a cover's room
+               round it stops under them (skin_display.c cover_area()) */
+            [UI_METRIC_STATUS_ROWS]          = 30,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             /* the chevron on columns 308 to 311 (UI_METRIC_CHEVRON_INSET) */
             [UI_METRIC_CHEVRON_MARGIN]       = 12,
@@ -679,7 +685,7 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_SPLASH_RADIUS]        = 7,
             [UI_METRIC_SPLASH_PAD_X]         = 10,
             [UI_METRIC_SPLASH_PAD_Y]         = 5,
-            [UI_METRIC_STATUS_ROWS]          = 17,
+            [UI_METRIC_STATUS_ROWS]          = 16,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             [UI_METRIC_CHEVRON_MARGIN]       = 6,
             [UI_METRIC_LEAD_GAP]             = 6,
@@ -782,7 +788,7 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_SPLASH_RADIUS]        = 9,
             [UI_METRIC_SPLASH_PAD_X]         = 14,
             [UI_METRIC_SPLASH_PAD_Y]         = 7,
-            [UI_METRIC_STATUS_ROWS]          = 21,
+            [UI_METRIC_STATUS_ROWS]          = 29,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             [UI_METRIC_CHEVRON_MARGIN]       = 8,
             [UI_METRIC_LEAD_GAP]             = 8,
@@ -1099,7 +1105,7 @@ static const struct ui_theme ui_themes[] = {
             [UI_METRIC_SPLASH_RADIUS]        = 4,
             [UI_METRIC_SPLASH_PAD_X]         = 14,
             [UI_METRIC_SPLASH_PAD_Y]         = 7,
-            [UI_METRIC_STATUS_ROWS]          = 22,
+            [UI_METRIC_STATUS_ROWS]          = 24,
             [UI_METRIC_PANEL_HEAD_PLAIN]     = 1,
             /* the chevron's right edge 14 px from the list's */
             [UI_METRIC_CHEVRON_MARGIN]       = 14,
@@ -1812,8 +1818,12 @@ unsigned ui_theme_settings_value(void)
     if (global_settings.ui_theme == UI_THEME_CLASSIC)
         return ui_colour(global_settings.dark_theme ? UI_COLOUR_SELECTOR_START
                                                     : UI_COLOUR_SELECTOR_END);
-#endif
+    if (ui_metric(UI_METRIC_SELECTION_SIGNAL))
+        return ui_colour(UI_COLOUR_SIGNAL);
+    return ui_colour(UI_COLOUR_ACCENT);
+#else
     return ui_colour(UI_COLOUR_VALUE);
+#endif
 }
 
 unsigned ui_theme_accent(unsigned colour, bool status)
@@ -1888,6 +1898,16 @@ static void tone_use(const struct tone_made *made)
 
 unsigned ui_theme_skin_text(unsigned colour)
 {
+    /* the theme's colour where a skin's text is in it, as Pitch's mark in
+       Now Playing: Classic's blue in Classic's colour, Dieter's orange in
+       its signal colour */
+#ifdef HAVE_ACCENT
+    if (accent)
+        colour = ui_theme_accent(colour, false);
+#endif
+    if (global_settings.ui_theme == UI_THEME_DIETER
+        && colour == signal_of(UI_SIGNAL_DEFAULT, global_settings.dark_theme))
+        return ui_theme_signal();
 #ifdef HAVE_COVER_TONE
     if (tone && tone != &tone_filled)
     {
@@ -2106,13 +2126,8 @@ void ui_theme_to_settings(bool dark)
     strmemccpy(s->wps_file, look->skin, sizeof(s->wps_file));
     strmemccpy(s->sbs_file, look->skin, sizeof(s->sbs_file));
 #if CONFIG_TUNER
-#ifdef UI_220X176
-    /* no theme has a radio screen of its own on this screen (it needs
-       Apple's remote tuner): the built-in one */
-    strmemccpy(s->fms_file, "-", sizeof(s->fms_file));
-#else
+    /* the radio with Apple's Radio Remote, on either screen */
     strmemccpy(s->fms_file, look->skin, sizeof(s->fms_file));
-#endif
 #endif
     strmemccpy(s->backdrop_file, look->backdrop, sizeof(s->backdrop_file));
     strmemccpy(s->font_file, theme->list_font, sizeof(s->font_file));
@@ -2149,6 +2164,20 @@ void ui_theme_to_settings(bool dark)
         s->lst_color = tone_now->colour[UI_COLOUR_SELECTOR_TEXT];
     }
 #endif
+}
+
+bool ui_theme_status_own(void)
+{
+    const struct user_settings *const s = &global_settings;
+    const struct ui_theme *const theme = ui_theme_current();
+    for (int dark = 0; dark < 2; dark++)
+    {
+        const struct ui_theme_look *const look = &theme->look[dark];
+        if (!strcmp(s->sbs_file, look->skin)
+            && !strcmp(s->backdrop_file, look->backdrop))
+            return true;
+    }
+    return false;
 }
 
 bool ui_theme_in_settings(void)

@@ -54,11 +54,13 @@
 #include "fixedpoint.h"
 #include "itunesdb.h"
 #include "covers_table.h"
+#include "cover_noise.h"
 #include "synced_covers.h"
 #include "health_log.h"
 #include "crc32.h"
 #include "sortkey.h"
 #include "mh_walk.h"
+#include "radix_sort.h"
 #ifdef ITUNESDB_HAVE_ART
 #include "skin_engine/cover_palette.h"
 #include "skin_engine/skin_engine.h"
@@ -120,7 +122,7 @@ static bool memory_short;
 #define PLAYLISTS_FILE  ITUNESDB_PLAYLISTS_LIST
 
 /* the folder where Finder keeps the music */
-#define MUSIC_DIR       "/iPod_Control/Music"
+#define MUSIC_DIR       ITUNESDB_MUSIC_DIR
 
 /* media types, which a track can have more than one of */
 #define MEDIA_PODCAST   0x04
@@ -132,6 +134,9 @@ static bool memory_short;
    dbid, by which ArtworkDB's image names it: its art until the images are
    read, which give it the image's id */
 #define ART_BY_SONG 0xffffffffu
+/* and such a track whose image ArtworkDB hasn't: none, which find_image()
+   finds, but one Finder is yet to write (waiting_note()) */
+#define ART_MISSING 0xfffffffeu
 static struct {
     int handle;
     int capacity;
@@ -211,7 +216,8 @@ struct state_entry {
 struct track {
     uint32_t id;     /* what playlists refer to */
     uint32_t path;   /* offset in the path pool, 0 for none */
-    uint32_t art;    /* the ArtworkDB image id of its cover, 0 for none */
+    uint32_t art;    /* the ArtworkDB image id of its cover, 0 for none;
+                        ART_BY_SONG, ART_MISSING */
     uint32_t album;  /* its album and the album's artist hashed, 0 for none */
     union {
         uint32_t pos;       /* of its mhit in iTunesDB, as it's read */
@@ -247,7 +253,8 @@ static struct {
 } db;
 static uint32_t db_size, db_mtime; /* of the iTunesDB read */
 
-static uint32_t le32(const unsigned char *p)
+/* inline everywhere, as -Os would call it: a few dozen times a track */
+static FORCE_INLINE uint32_t le32(const unsigned char *p)
 {
     return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
 }
@@ -299,28 +306,43 @@ static uint32_t track_released(const unsigned char *mhit)
     return date ? date : MIN(year, RELEASED_DATE - 1);
 }
 
-static const unsigned char *db_get(off_t pos, size_t len)
+/* db_get() of what isn't in the cache: filled from pos */
+static const unsigned char * NO_INLINE db_fill(off_t pos, size_t len)
 {
     if (len > CACHE_SIZE - READ_ALIGN || pos < 0 || pos > 0x7fffffff - (off_t)len)
         return NULL;
-    if (pos < db.cache_pos || pos + (off_t)len > db.cache_pos + db.cache_len)
+    off_t start = pos & ~(off_t)(READ_ALIGN - 1);
+    if (lseek(db.fd, start, SEEK_SET) != start)
+        return NULL;
+    db.cache_pos = start;
+    db.cache_len = read(db.fd, db.cache, CACHE_SIZE);
+    if (db.cache_len < (int)(pos - start + len))
     {
-        off_t start = pos & ~(off_t)(READ_ALIGN - 1);
-        if (lseek(db.fd, start, SEEK_SET) != start)
-            return NULL;
-        db.cache_pos = start;
-        db.cache_len = read(db.fd, db.cache, CACHE_SIZE);
-        if (db.cache_len < (int)(pos - start + len))
-        {
-            db.cache_len = 0;
-            return NULL;
-        }
+        db.cache_len = 0;
+        return NULL;
     }
     return db.cache + (pos - db.cache_pos);
 }
 
+/* len bytes at pos, NULL if they can't be read. Inline where the cache has
+   them, as for every part of a track once its record is in it
+   (read_track()): no call for each of its few dozen fields and strings.
+   FORCE_INLINE, as -Os calls a plain inline function. */
+static FORCE_INLINE const unsigned char *db_get(off_t pos, size_t len)
+{
+    /* db_fill()'s bounds first, then the cache's, with no sum that can pass
+       2 GB, off_t being 32 bits on the iPod: pos past cache_pos by less
+       than 2 GB, len by less than 64 KB, and cache_len never below 0 */
+    if (len <= CACHE_SIZE - READ_ALIGN && pos <= 0x7fffffff - (off_t)len
+        && pos >= db.cache_pos
+        && (size_t)(pos - db.cache_pos) + len <= (size_t)db.cache_len)
+        return db.cache + (pos - db.cache_pos);
+    return db_fill(pos, len);
+}
+
 /* the record with this tag at pos, at least len bytes of it */
-static const unsigned char *db_record(off_t pos, const char *tag, size_t len)
+static FORCE_INLINE const unsigned char *db_record(off_t pos, const char *tag,
+                                                   size_t len)
 {
     const unsigned char *p = db_get(pos, len);
     return (p && !memcmp(p, tag, 4)) ? p : NULL;
@@ -345,6 +367,20 @@ static bool mhod_decode(off_t pos, char *buf, size_t size, size_t most,
        past what was read */
     if (units > 0 && p[units * 2 - 1] >= 0xd8 && p[units * 2 - 1] < 0xdc)
         units--;
+    /* ASCII without a nil, as Finder's paths are: a byte a unit, as the
+       decoder would make them, and all of them taken (most < size) */
+    size_t ascii = 0;
+    while (ascii < units && !p[ascii * 2 + 1] && p[ascii * 2] - 1u < 0x7f)
+        ascii++;
+    if (ascii == units)
+    {
+        for (size_t i = 0; i < units; i++)
+            buf[i] = p[i * 2];
+        buf[units] = '\0';
+        if (whole)
+            *whole = units == all;
+        return true;
+    }
     char *end = (char *)utf16decode(p, (unsigned char *)buf, units, size - 1,
                                     true);
     *end = '\0';
@@ -448,6 +484,12 @@ uint64_t itunesdb_path_hash_in(const char *dir, const char *name)
     const uint64_t hash = path_hash_on(0xcbf29ce484222325ull, strip_volume(dir),
                                        &last);
     return path_hash_on(path_hash_on(hash, "/", &last), name, &last);
+}
+
+uint64_t itunesdb_path_hash_name(uint64_t dir_hash, const char *name)
+{
+    unsigned char last = '/'; /* the separator that dir_hash ends with */
+    return path_hash_on(dir_hash, name, &last);
 }
 
 /* the size and time of a file of a folder, as the disk has them */
@@ -783,6 +825,24 @@ static int cmp_u64(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
+/* the UI let run once a tick while a table is sorted, as by
+   qsort_yielding() */
+static void sort_yield(void)
+{
+    static long tick;
+    if (current_tick != tick)
+    {
+        tick = current_tick;
+        yield();
+    }
+}
+
+/* Path hashes and the tables of tracks by them, sorted in linear time
+   (radix_sort.h). Values come out as qsort() orders them, equal ones
+   too; a table of indexes or entries, only when its keys are distinct. */
+#define KEY_SELF(e) (e)
+RADIX_SORT(sort_u64, uint64_t, KEY_SELF, sort_yield)
+
 static int cmp_meta(const void *a, const void *b)
 {
     uint64_t x = ((struct meta_record *)(meta.pool + *(const uint32_t *)a))->hash;
@@ -839,7 +899,7 @@ static int load_known_hashes(int *handle)
         core_pin(*handle);
         hashes = core_get_data(*handle);
     }
-    qsort_yielding(hashes, n, sizeof(uint64_t), cmp_u64);
+    sort_u64(hashes, n);
     return n;
 }
 
@@ -969,11 +1029,18 @@ static uint32_t old_digest(uint64_t hash)
    disc numbers. Never 0. A change it can't see, as one past a string's
    first 1024 bytes, is past what a record takes too. */
 static uint32_t track_digest(const off_t *tags_at, uint32_t tracknum,
-                             uint32_t discnum)
+                             uint32_t discnum, const uint32_t *hashed)
 {
     uint32_t words[META_STRINGS + 2];
     for (int k = 0; k < META_STRINGS; k++)
-        words[k] = tags_at[k] ? mhod_hash(tags_at[k]) : 0;
+    {
+        /* the album's, the artist's and the album artist's as read_track()
+           hashed them, of the same mhods */
+        if (k == META_ALBUM || k == META_ARTIST || k == META_ALBUMARTIST)
+            words[k] = hashed[k];
+        else
+            words[k] = tags_at[k] ? mhod_hash(tags_at[k]) : 0;
+    }
     words[META_STRINGS] = MIN(tracknum, 0xffff);
     words[META_STRINGS + 1] = MIN(discnum, 0xffff);
     /* FNV-1a over their bytes */
@@ -1187,12 +1254,11 @@ static void metadata_end(void)
     meta.pool_size = meta.pool_used;
 }
 
-/* the record of the file at path, NULL for none */
-static const struct meta_record *find_record(const char *path)
+/* the record of the file of this path hash, NULL for none */
+static const struct meta_record *find_record(uint64_t hash)
 {
     if (meta.count == 0)
         return NULL;
-    const uint64_t hash = itunesdb_path_hash(path);
     int lo = 0, hi = meta.count - 1;
     while (lo <= hi)
     {
@@ -1209,16 +1275,16 @@ static const struct meta_record *find_record(const char *path)
     return NULL;
 }
 
-bool itunesdb_has_record(const char *path)
+bool itunesdb_has_record(uint64_t hash)
 {
-    return find_record(path) != NULL;
+    return find_record(hash) != NULL;
 }
 
-bool itunesdb_get_metadata(const char *path, struct mp3entry *id3,
+bool itunesdb_get_metadata(uint64_t hash, struct mp3entry *id3,
                            struct tagcache_runtime *rt, long *date,
                            long *added)
 {
-    const struct meta_record *r = find_record(path);
+    const struct meta_record *r = find_record(hash);
     if (!r)
         return false;
 
@@ -1519,6 +1585,12 @@ int itunesdb_read_notes(const char *path, char *buf, size_t size)
 static off_t read_track(off_t pos, off_t end, struct track *track)
 {
     char path[MAX_PATH];
+    /* the whole record in the cache at once, its strings and the notes and
+       tags read after it (notes_put(), add_metadata()) with it: read from
+       its start, rather than again for a part past the cache's end and back
+       for one before its start */
+    if (end - pos <= CACHE_SIZE - READ_ALIGN)
+        db_get(pos, end - pos);
     const unsigned char *p = db_record(pos, "mhit", 12);
     memset(track, 0, sizeof(*track));
     track->pos = pos;
@@ -1652,7 +1724,13 @@ static off_t read_track(off_t pos, off_t end, struct track *track)
     if (track->st.hash)
     {
         if (meta.digesting)
-            track->digest = track_digest(tags_at, tracknum, discnum);
+        {
+            uint32_t hashed[META_STRINGS];
+            hashed[META_ALBUM] = album;
+            hashed[META_ARTIST] = artist;
+            hashed[META_ALBUMARTIST] = album_artist;
+            track->digest = track_digest(tags_at, tracknum, discnum, hashed);
+        }
         new_track_metadata(track, end);
     }
     if (sorted)
@@ -1726,6 +1804,9 @@ static int cmp_hash(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
+#define KEY_TRACK_HASH(e) (db.tracks[e].st.hash)
+RADIX_SORT(sort_track_hash, uint32_t, KEY_TRACK_HASH, sort_yield)
+
 static struct track *find_by_id(uint32_t id)
 {
     int lo = 0, hi = db.count - 1;
@@ -1766,12 +1847,23 @@ static void playlist_dir(char *buf, size_t size)
    has no path where a playlist's has one. */
 
 /* What the list has, which the lists go by: 2, the smart ones' lines, and
-   Music's folders apart from the user's of the same name (1.4.1). A list of
-   an older version, or of none as 1.4.0 and before wrote it, has the
-   playlists made again at each boot without a sync until one of this version
-   is written (itunesdb_playlists_due()). The version's line is too short for
-   a playlist's, and 1.4.0's readers pass over it. */
-#define PLAYLISTS_VERSION 2
+   Music's folders apart from the user's of the same name (1.4.1); 3, files
+   in iTunesDB's order (2.2.0). A list of an older version, or of none as
+   1.4.0 and before wrote it, has the playlists made again at each boot
+   without a sync until one of this version is written
+   (itunesdb_playlists_due()). The version's line is too short for a
+   playlist's, and 1.4.0's readers pass over it. */
+#define PLAYLISTS_VERSION 3
+/* A list before 3 is of files an older firmware wrote again in their
+   column's order as lp_column_orders() takes it, over iTunesDB's: the same
+   lines, as large, which the list can't tell from those it wrote. Those
+   written again from iTunesDB, once; one that can't be leaves the new list
+   at the version before (pls.order_lost) */
+#define PLAYLISTS_STORED_ORDER 3
+/* that version's line written over this one's: of one digit each */
+#if PLAYLISTS_VERSION > 9
+#error "the version's line written again over its place grows"
+#endif
 /* The size and time of the iTunesDB whose playlists the boot's pass
    (itunesdb_import_playlists()) couldn't read, or whose songs found no memory
    at any of its tries: not tried again over it, as it would fail the same
@@ -1815,11 +1907,16 @@ static struct {
     /* a record of the playlists in iTunesDB couldn't be read, as of one cut
        short by a sync left off: the playlists after it would have looked gone */
     bool read_failed;
+    uint32_t version;           /* of the old list, 0 for none */
     /* one of iTunesDB's couldn't be written, as with the disk full: its old
        one may be any of those not written again, under its old name or in its
        old folder, so none of them goes this time (remove_old_playlists()). The
        file in its place, if any, stays as it was, though it's another's. */
     bool lost;
+    /* of those, one by a column, of a list before PLAYLISTS_STORED_ORDER:
+       still in an older firmware's order, so the new list says the version
+       before, for the boot's pass to come again */
+    bool order_lost;
 } pls;
 
 /* the last import's list as found */
@@ -1896,8 +1993,13 @@ static enum old_list load_old_playlists(int playlists)
     {
         char *file = line;
         /* none of one too long, nor the version's */
-        if (line[0] == '\0' || !strncmp(line, "version ", 8))
+        if (line[0] == '\0')
             continue;
+        if (!strncmp(line, "version ", 8))
+        {
+            pls.version = strtoul(line + 8, NULL, 10);
+            continue;
+        }
         if (!strncmp(line, "smart /", 7))
         {
             /* the mark of the playlist on the line before */
@@ -2317,18 +2419,16 @@ static bool out_open(const char *file, enum fw_policy policy)
     return fw_open(&out, file, policy, out_buf, sizeof(out_buf));
 }
 
-/* a line, never split between two writes; one longer than the buffer is
+/* a line into the block, which goes to the disk as it fills, each write
+   starting and ending at a sector's edge; one longer than the buffer is
    left out */
 static void writer_line(struct fw *w, const char *line)
 {
     size_t len = strlen(line);
-    if (w->used + len + 1 > w->size)
-        fw_flush(w);
     if (len + 1 > w->size)
         return;
-    memcpy(w->buf + w->used, line, len);
-    w->buf[w->used + len] = '\n';
-    w->used += len + 1;
+    fw_put(w, line, len);
+    fw_put(w, "\n", 1);
 }
 
 static void playlist_line(struct fw *w, const char *line, uint64_t *hash,
@@ -2346,17 +2446,24 @@ static void playlist_line(struct fw *w, const char *line, uint64_t *hash,
         writer_line(w, line);
 }
 
-/* the lines of a playlist's items from child on, to its end at end, into w
-   if there is one, and their hash and size; the videos are left out. How many
-   are written, and how many videos there were. Its order as Finder shows it,
-   if not its own, on a line of the head. */
-static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
-                          struct fw *w, uint64_t *hash, uint32_t *size,
-                          int *videos)
+/* The tracks of the lines the pass without a file found, for the one that
+   writes it right after: not read from iTunesDB again. In the room the
+   paths' pool has left, which nothing takes while the playlists are
+   written; -1 when they didn't fit. */
+static int items_kept = -1;
+
+static uint32_t *items_room(int *room)
 {
-    const unsigned char *p;
-    int written = 0;
-    *videos = 0;
+    const uintptr_t at = ALIGN_UP((uintptr_t)(db.pool + db.pool_used),
+                                  sizeof(uint32_t));
+    const uintptr_t end = (uintptr_t)(db.pool + db.pool_size);
+    *room = at < end ? (end - at) / sizeof(uint32_t) : 0;
+    return (uint32_t *)at;
+}
+
+static void playlist_head(struct fw *w, uint32_t sort, uint64_t *hash,
+                          uint32_t *size)
+{
     *hash = 0xcbf29ce484222325ULL;
     *size = 0;
     playlist_line(w, "#EXTM3U", hash, size);
@@ -2368,6 +2475,23 @@ static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
                  (unsigned long)sort);
         playlist_line(w, line, hash, size);
     }
+}
+
+/* the lines of a playlist's items from child on, to its end at end, into w
+   if there is one, and their hash and size; the videos are left out. How many
+   are written, and how many videos there were. The column the Mac shows it
+   by, if not its own order, on a line of the head. Without w, their tracks
+   are kept (items_kept) if there's room. */
+static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
+                          struct fw *w, uint64_t *hash, uint32_t *size,
+                          int *videos)
+{
+    const unsigned char *p;
+    int written = 0;
+    int room = 0;
+    uint32_t *kept = w ? NULL : items_room(&room);
+    *videos = 0;
+    playlist_head(w, sort, hash, size);
     for (int i = 0; i < items; i++)
     {
         p = db_record(child, "mhip", 28);
@@ -2383,11 +2507,26 @@ static int playlist_items(off_t child, off_t end, int items, uint32_t sort,
         else if (t && t->path)
         {
             playlist_line(w, db.pool + t->path, hash, size);
+            if (written < room)
+                kept[written] = t - db.tracks;
             written++;
         }
         child = next;
     }
+    items_kept = !w && written <= room ? written : -1;
     return written;
+}
+
+/* those lines written again from the tracks kept: as playlist_items()
+   would, iTunesDB the same and read the same */
+static void playlist_kept(struct fw *w, uint32_t sort, uint64_t *hash,
+                          uint32_t *size)
+{
+    int room;
+    const uint32_t *kept = items_room(&room);
+    playlist_head(w, sort, hash, size);
+    for (int i = 0; i < items_kept; i++)
+        playlist_line(w, db.pool + db.tracks[kept[i]].path, hash, size);
 }
 
 /* The folders the playlists are in on the computer, which Finder leaves out of
@@ -2741,7 +2880,8 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
     uint32_t header_len = le32(p + 4);
     int mhods = le32(p + 12);
     int items = le32(p + 16);
-    /* the column it's sorted by on the Mac, which a stock iPod shows it by */
+    /* the column the Mac shows it by, which places the songs a live smart
+       one gains on the iPod: its songs go in iTunesDB's order */
     const uint32_t sort = whole ? le32(p + 0x2c) : ITUNESDB_SORT_MANUAL;
     bool hidden = le32(p + 20) != 0;   /* the library itself */
     bool podcasts = (p[42] | p[43] << 8) != 0;
@@ -2800,7 +2940,10 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
         return;
     struct old_playlist *o = find_old_playlist(file);
     bool same = false;
-    if (o && o->hash == hash && o->size == size)
+    /* not by a column an older firmware wrote it again in
+       (PLAYLISTS_STORED_ORDER) */
+    if (o && o->hash == hash && o->size == size
+        && (pls.version >= PLAYLISTS_STORED_ORDER || !lp_column_orders(sort)))
     {
         int fd = open(file, O_RDONLY);
         if (fd >= 0)
@@ -2822,7 +2965,11 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
         bool ok = fw_open(w, file, FW_KEEP, out_buf, sizeof(out_buf));
         if (ok)
         {
-            playlist_items(child, end, items, sort, w, &hash, &size, &videos);
+            if (items_kept >= 0)
+                playlist_kept(w, sort, &hash, &size);
+            else
+                playlist_items(child, end, items, sort, w, &hash, &size,
+                               &videos);
             /* its list of songs is of the file before: one the same size,
                of the same database, still looked like it. Gone first, as
                the file may be new without it being so. */
@@ -2833,6 +2980,8 @@ static void write_playlist(off_t pos, off_t end, const char *dir,
         if (!fw_close(w, ok && pls.read_failed == read_failed))
         {
             pls.lost = true;
+            if (pls.version < PLAYLISTS_STORED_ORDER && lp_column_orders(sort))
+                pls.order_lost = true;
             if (!file_exists(file))
                 return;
             hash = 0;
@@ -2921,6 +3070,11 @@ static bool write_playlists(off_t list, off_t end, bool alone)
         /* the rules of all, or the old ones */
         smart_import_end(!pls.read_failed);
         readable = !pls.read_failed;
+        /* a column's file of an older list left in its old order: the
+           version before, over the first line, as the next boot's pass is
+           due then (itunesdb_playlists_due()); all else as this one's */
+        if (pls.order_lost && fw_seek(&list_out, 0))
+            list_line(&list_out, "version %d\n", PLAYLISTS_STORED_ORDER - 1);
         if (fw_close(&list_out, !pls.list_failed && !pls.read_failed))
             remove(PLAYLISTS_FAILED); /* of an iTunesDB before */
     }
@@ -3226,8 +3380,17 @@ static bool load_pending(void)
     return true;
 }
 
+#define KEY_PENDING_HASH(e) (pend.tracks[e].hash)
+RADIX_SORT(sort_pending_hash, uint32_t, KEY_PENDING_HASH, sort_yield)
+
 static void index_pending(void)
 {
+    for (uint32_t i = 0; i < pend.hdr.count; i++)
+        pend.by_hash[i] = i;
+    /* a path twice: by qsort() from their order, as before */
+    sort_pending_hash(pend.by_hash, pend.hdr.count);
+    if (sort_pending_hash_distinct(pend.by_hash, pend.hdr.count))
+        return;
     for (uint32_t i = 0; i < pend.hdr.count; i++)
         pend.by_hash[i] = i;
     qsort_yielding(pend.by_hash, pend.hdr.count, sizeof(uint32_t), cmp_pending_hash);
@@ -3848,7 +4011,16 @@ static bool db_load(void)
     /* behind the UI, 13000 tracks kept it waiting 190 ms; the table is
        pinned meanwhile */
     qsort_yielding(db.by_id, db.count, sizeof(uint32_t), cmp_id);
-    qsort_yielding(db.by_hash, db.count, sizeof(uint32_t), cmp_hash);
+    /* in linear time; a path twice, as in a damaged iTunesDB, by qsort()
+       from the tracks' order as before, whose order of the two the
+       lookups go by */
+    sort_track_hash(db.by_hash, db.count);
+    if (!sort_track_hash_distinct(db.by_hash, db.count))
+    {
+        for (int i = 0; i < db.count; i++)
+            db.by_hash[i] = i;
+        qsort_yielding(db.by_hash, db.count, sizeof(uint32_t), cmp_hash);
+    }
     return true;
 }
 
@@ -4130,6 +4302,7 @@ static struct {
     uint32_t *by_hash;
     struct played *now;
     int count;
+    int at;                      /* in by_hash, of walk_played() */
 } pc;
 
 static int cmp_state_hash(const void *a, const void *b)
@@ -4139,30 +4312,55 @@ static int cmp_state_hash(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-static int read_played(const char *path, struct tagcache_runtime *rt,
-                       void *data)
+#define KEY_STATE_HASH(e) (pc.state[e].hash)
+RADIX_SORT(sort_state_hash, uint32_t, KEY_STATE_HASH, sort_yield)
+
+static void played_put(uint32_t i, const struct tagcache_runtime *rt)
 {
-    (void)data;
-    uint64_t hash = itunesdb_path_hash(path);
+    pc.now[i].playcount = rt->playcount;
+    pc.now[i].lastplayed = rt->lastplayed;
+    pc.now[i].rating = MIN(rt->rating, 10);
+    pc.now[i].found = true;
+}
+
+/* the state's entry of the hash, -1 for none */
+static int find_state(uint64_t hash)
+{
     int lo = 0, hi = pc.count - 1;
     while (lo <= hi)
     {
         int mid = (lo + hi) / 2;
         uint32_t i = pc.by_hash[mid];
         if (pc.state[i].hash == hash)
-        {
-            pc.now[i].playcount = rt->playcount;
-            pc.now[i].lastplayed = rt->lastplayed;
-            pc.now[i].rating = MIN(rt->rating, 10);
-            pc.now[i].found = true;
-            break;
-        }
+            return i;
         if (pc.state[i].hash < hash)
             lo = mid + 1;
         else
             hi = mid - 1;
     }
+    return -1;
+}
+
+static int read_played(const char *path, struct tagcache_runtime *rt,
+                       void *data)
+{
+    (void)data;
+    const int i = find_state(itunesdb_path_hash(path));
+    if (i >= 0)
+        played_put(i, rt);
     return 0; /* only reading */
+}
+
+/* tagcache_runtime_by_hash()'s, the hashes rising: the state's met as they
+   come */
+static void walk_played(uint64_t hash, const struct tagcache_runtime *rt,
+                        void *data)
+{
+    (void)data;
+    while (pc.at < pc.count && pc.state[pc.by_hash[pc.at]].hash < hash)
+        pc.at++;
+    if (pc.at < pc.count && pc.state[pc.by_hash[pc.at]].hash == hash)
+        played_put(pc.by_hash[pc.at], rt);
 }
 
 /* the tracks of a state file, and what the database has of each */
@@ -4191,7 +4389,23 @@ static bool pc_load(const char *file, uint32_t count)
         return false;
     for (int i = 0; i < pc.count; i++)
         pc.by_hash[i] = i;
-    qsort(pc.by_hash, pc.count, sizeof(uint32_t), cmp_state_hash);
+    /* a path twice: by qsort() from their order, as before */
+    sort_state_hash(pc.by_hash, pc.count);
+    const bool distinct = sort_state_hash_distinct(pc.by_hash, pc.count);
+    if (!distinct)
+    {
+        for (int i = 0; i < pc.count; i++)
+            pc.by_hash[i] = i;
+        qsort(pc.by_hash, pc.count, sizeof(uint32_t), cmp_state_hash);
+    }
+    /* Both in the order of the hashes, the database's from its table of
+       names in memory: matched in one walk, no path read or hashed. Not
+       with a hash twice, whose binary search finds one by where it is, nor
+       with the empty path's, which an entry without a path gives the pass */
+    pc.at = 0;
+    if (distinct && find_state(itunesdb_path_hash("")) < 0
+        && tagcache_runtime_by_hash(walk_played, NULL))
+        return true;
     return tagcache_update_runtime(read_played, NULL);
 }
 
@@ -5199,10 +5413,39 @@ bool itunesdb_resumes(const char *path)
 /* and of an unsure one: this, with in its low half the hash of what it was
    made of (unsure_hash()), which older firmware took for one not made */
 #define SLIDE_UNSURE_MADE (SLIDE_UNSURE & 0xffff0000u)
+/* and of one none was made of, as every frame of its sources was noise
+   (cover_noise.h): this, with the same hash as an unsure one's, so that it
+   is tried again when Finder writes those frames again. Its album's songs
+   have no cover of Finder's meanwhile (itunesdb_find_art()): Updating
+   Library makes theirs of their own pictures. An older firmware takes it
+   for a slide not made, and makes it. */
+#define SLIDE_NOISE_MADE 0x36490000u /* "RBI6"'s high half */
 /* what the record says in memory: not made (0), made, or unsure by that
-   hash, which is 2 and up */
+   hash, which is 2 and up; of noise by that hash, with its flag set */
 #define MADE_SURE       1
 #define MADE_UNSURE_MIN 2
+/* The check of every slide made before, once, for one made of a frame that
+   was noise (cover_noise.h), as firmware before it made such slides and
+   kept them: at the first making after it, at Updating Library. Those found
+   so are made again, and noted in ITUNESDB_REMADE_FILE, whose albums'
+   covers in the lists aren't kept from before (list_covers.c). NOISE_FILE
+   says how far it went, so that one cut short by USB or a switch-off goes
+   on from there; done only when every slide was looked at and every one
+   found made again. One left short so, without the colours' records'
+   memory or by a making that failed, goes on at the next Updating Library,
+   NOISE_TRIES makings in a row at most, then is given up, and health.log
+   says why; its version done, there is no check again. */
+#define NOISE_FILE      ROCKBOX_DIR "/covers_noise.dat"
+#define NOISE_MAGIC     0x4e434252 /* "RBCN" */
+#define NOISE_VERSION   2   /* 2: tries */
+#define NOISE_TRIES     3
+struct noise_pass {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t slide;     /* the next of Finder's slides to look at */
+    uint32_t done;      /* 1 when every one was looked at, or given up */
+    uint32_t tries;     /* the makings in a row it was left short */
+};
 #define SLIDE_SOURCES   3
 /* The colour of each slide's cover, which Now Playing can take on: worked out with the
    slide, as a slide isn't made again, and known of each album when a track plays */
@@ -5713,6 +5956,8 @@ static int cmp_image(const void *a, const void *b)
 static struct art_image *find_image(struct art_image *images, int count,
                                     uint32_t id)
 {
+    if (id == ART_MISSING)
+        return NULL;
     int lo = 0, hi = count - 1;
     while (lo <= hi)
     {
@@ -5765,14 +6010,14 @@ static void art_song_found(uint64_t song, uint32_t image)
         db.tracks[art_songs.order[lo]].art = image;
 }
 
-/* those whose image wasn't found have none */
+/* those whose image wasn't found have none, still to come */
 static void art_songs_end(void)
 {
     for (int i = 0; i < art_songs.count; i++)
     {
         struct track *t = &db.tracks[art_songs.order[i]];
         if (t->art == ART_BY_SONG)
-            t->art = 0;
+            t->art = ART_MISSING;
     }
     forget_art_songs();
 }
@@ -6076,6 +6321,167 @@ static int read_old_slides(uint32_t *count)
     return handle;
 }
 
+/* Rebuild Synced Covers' wait for Finder's covers (synced_covers.h):
+   from the artwork set aside until a sync after which no song waits, the
+   synced songs whose iTunesDB links an image ArtworkDB hasn't, by their
+   paths' hashes in order, as the last import found them; its header alone,
+   of no import yet, as the set-aside leaves it. While it holds, the covers'
+   making decodes none of those songs' own pictures: Finder may take
+   more than one sync to write them, and between two the iPod decoded each,
+   half a second a song, only to have it written over. */
+#define COVERS_WAITING  ROCKBOX_DIR "/covers_waiting.dat"
+#define WAITING_MAGIC   0x57434252 /* "RBCW" */
+#define WAITING_VERSION 1
+struct waiting_header {
+    uint32_t magic;
+    uint32_t version;
+    uint32_t count;     /* the songs listed after it */
+    uint32_t db_size;   /* the iTunesDB they were found in, as db_stamp() */
+    uint32_t db_mtime;  /* has it; both 0 before an import listed them */
+    uint32_t images;    /* ArtworkDB's images then: 0 before a sync began the
+                           new artwork */
+};
+#define WAITING_BLOCK   32 /* hashes read or written at a time */
+
+/* the header of the wait's file open at fd, false if it isn't one; *listed
+   true for one with a whole list of songs from an import */
+static bool waiting_header_read(int fd, struct waiting_header *h,
+                                bool *listed)
+{
+    const bool ok = read(fd, h, sizeof(*h)) == sizeof(*h)
+                    && h->magic == WAITING_MAGIC
+                    && h->version == WAITING_VERSION;
+    *listed = ok && (h->db_size || h->db_mtime)
+              && h->count > 0 && h->count <= COUNT_MAX
+              && ffilesize(fd) == (off_t)sizeof(*h)
+                                  + (off_t)h->count * (off_t)sizeof(uint64_t);
+    return ok;
+}
+
+static void covers_said_cut(void);
+
+/* The track's cover Finder is yet to write: one it links, by id or by
+   dbid, whose image ArtworkDB hasn't, or whose frames read_image() didn't
+   take. By the image, not by the index: the photo's songs whose image lacks
+   the pane's frame have theirs. */
+static bool art_waiting(const struct track *t, struct art_image *images,
+                        int count)
+{
+    return t->path && t->art && !find_image(images, count, t->art);
+}
+
+/* The import's list of the songs waiting, while the wait holds: with none
+   left, it's over. A sync after which none of those listed before has its
+   image ends it too, as it would hold for good with a computer that doesn't
+   write them: their own pictures are made on the iPod then, the covers'
+   making said cut short for it. Not one after a list made with no image in
+   ArtworkDB (h.images 0), as Rebuild's own import and a sync that wrote
+   none leave it: the old artwork is still set aside then, and its question
+   offers it back. images and count as read_images() gave them, none if it
+   failed. Through no memory of its own: the tracks by their hashes, the
+   list in the same order. */
+static void waiting_note(struct art_image *images, int count)
+{
+    struct waiting_header h;
+    bool listed;
+    int fd = open(COVERS_WAITING, O_RDONLY);
+    if (fd < 0)
+        return;
+    if (!waiting_header_read(fd, &h, &listed))
+    {
+        close(fd);
+        remove(COVERS_WAITING);
+        return;
+    }
+    /* an iTunesDB other than the list's, a sync's, after one began the new
+       artwork */
+    const bool synced = listed && h.images
+                        && (h.db_size != db_size || h.db_mtime != db_mtime);
+    uint64_t block[WAITING_BLOCK];
+    uint32_t left = synced ? h.count : 0, waiting = 0;
+    int at = 0, got = 0;
+    bool brought = false;
+    for (int i = 0; i < db.count; i++)
+    {
+        const struct track *t = &db.tracks[db.by_hash[i]];
+        if (!t->path || !t->art)
+            continue;
+        if (art_waiting(t, images, count))
+        {
+            waiting++;
+            continue;
+        }
+        /* whether it was listed: the list read on to its hash */
+        while (!brought)
+        {
+            if (at == got)
+            {
+                const int n = MIN(left, (uint32_t)WAITING_BLOCK);
+                if (!n || read(fd, block, n * sizeof(uint64_t))
+                          != (ssize_t)(n * sizeof(uint64_t)))
+                {
+                    left = 0;
+                    break;
+                }
+                left -= n;
+                got = n;
+                at = 0;
+            }
+            if (block[at] >= t->st.hash)
+            {
+                brought = block[at] == t->st.hash;
+                break;
+            }
+            at++;
+        }
+    }
+    close(fd);
+    if (synced && !brought)
+    {
+        health_note("covers: none of the %lu waiting for Finder's came"
+                    " with the sync; they are made on the iPod",
+                    (unsigned long)h.count);
+        remove(COVERS_WAITING);
+        covers_said_cut();
+        return;
+    }
+    if (!waiting)
+    {
+        if (listed)
+            health_note("covers: Finder's have all come");
+        remove(COVERS_WAITING);
+        return;
+    }
+    const struct waiting_header now = {
+        WAITING_MAGIC, WAITING_VERSION, waiting, db_size, db_mtime, count
+    };
+    fd = whole_file_open(COVERS_WAITING);
+    bool ok = fd >= 0 && write(fd, &now, sizeof(now)) == sizeof(now);
+    int n = 0;
+    for (int i = 0; ok && i <= db.count; i++)
+    {
+        if (i < db.count)
+        {
+            const struct track *t = &db.tracks[db.by_hash[i]];
+            if (!art_waiting(t, images, count))
+                continue;
+            block[n++] = t->st.hash;
+        }
+        if (n == WAITING_BLOCK || (i == db.count && n))
+        {
+            ok = write(fd, block, n * sizeof(uint64_t))
+                 == (ssize_t)(n * sizeof(uint64_t));
+            n = 0;
+        }
+    }
+    /* not written: no wait, rather than one by the list before */
+    if (fd < 0 || !whole_file_close(fd, COVERS_WAITING, ok))
+        remove(COVERS_WAITING);
+    else
+        health_note("covers: %lu songs waiting for Finder's",
+                    (unsigned long)waiting);
+}
+
 /* The import left the covers' index as it was and made no slide: nothing
    made from them is made again. The old index by its header and a hash of the
    rest, before it's removed; and the commit then, which mustn't have changed. */
@@ -6156,6 +6562,9 @@ static bool write_art_index(int old_handle, uint32_t old_count,
        songs' files */
     const char *why = "not written";
     int handle = read_images(&images, &art_count);
+    /* the songs whose covers Finder is yet to write, whatever comes
+       of the index */
+    waiting_note(handle > 0 ? images : NULL, handle > 0 ? art_count : 0);
     if (handle <= 0 || art_hdr.nformats == 0)
     {
         why = !file_exists(ARTWORKDB_FILE) ? "no ArtworkDB"
@@ -6340,7 +6749,8 @@ void itunesdb_art_due(void)
 static struct index art_index = { 0, 0, sizeof(struct art_entry) };
 static struct index slides_index = { 0, 0, sizeof(uint64_t) }; /* the keys */
 /* of the slides, their colours as uint32_t, then what each one's record says
-   as uint16_t: 0 not made, MADE_SURE, or an unsure one's hash; 0 for none */
+   as uint16_t: 0 not made, MADE_SURE, or an unsure one's hash; then a byte
+   each, 1 for one of noise, whose record has its hash; 0 for none */
 static int colours_handle;
 /* those records were of version 2, some taken for not made: a making cut
    short goes on at the next boot, as after an import (SLIDES_TODO) */
@@ -6353,6 +6763,12 @@ static unsigned char frame_raw[FRAME_MAX * sizeof(fb_data) + 2 * READ_ALIGN]
 static const fb_data *frame_buf;
 static char frame_path[64];     /* where the frame is from, "" for none */
 static uint32_t frame_offset;
+/* whether frame_buf is noise (cover_noise.h): -1 not told yet */
+static int8_t frame_noise = -1;
+/* the frames the slides' making found noise, and the first slide of one,
+   from 1: for its note in health.log */
+static uint32_t noise_frames, noise_first;
+static bool stride_noise(const fb_data *pixels, int width, int height);
 /* one at a time: PictureFlow takes covers while playback does, the slides
    are made meanwhile, and the frame read last is shared */
 static struct mutex art_lock;
@@ -6436,14 +6852,19 @@ static uint64_t slide_key(uint32_t i)
 /* the colours file a stretch at a time: a read for each took 0.28 s at boot */
 static struct slide_colour colours_block[256];
 
-/* a record's made field in memory */
-static uint16_t record_made(uint32_t made)
+/* a record's made field in memory, and whether it is of noise */
+static uint16_t record_made(uint32_t made, bool *noise)
 {
+    *noise = false;
     if (made == SLIDE_MADE)
         return MADE_SURE;
-    if ((made & 0xffff0000u) == SLIDE_UNSURE_MADE
+    if (((made & 0xffff0000u) == SLIDE_UNSURE_MADE
+         || (made & 0xffff0000u) == SLIDE_NOISE_MADE)
         && (made & 0xffff) >= MADE_UNSURE_MIN)
+    {
+        *noise = (made & 0xffff0000u) == SLIDE_NOISE_MADE;
         return made & 0xffff;
+    }
     return 0;
 }
 
@@ -6454,16 +6875,18 @@ static void load_colours(void)
     if (slides_index.handle <= 0 || colours_handle > 0)
         return;
     int handle = db_alloc(slides_index.count
-                          * (sizeof(uint32_t) + sizeof(uint16_t)));
+                          * (sizeof(uint32_t) + sizeof(uint16_t) + 1));
     if (handle <= 0)
         return;
     core_pin(handle);
     uint32_t *colours = core_get_data(handle);
     uint16_t *made = (uint16_t *)(colours + slides_index.count);
+    uint8_t *noise = (uint8_t *)(made + slides_index.count);
     for (uint32_t i = 0; i < slides_index.count; i++)
     {
         colours[i] = COVER_COLOUR_UNKNOWN;
         made[i] = 0;
+        noise[i] = 0;
     }
     struct index_header h;
     colours_older = false;
@@ -6488,10 +6911,12 @@ static void load_colours(void)
                 {
                     if (c[k].key && c[k].key == slide_key(i))
                     {
+                        bool of_noise;
                         colours[i] = c[k].colour;
-                        made[i] = record_made(c[k].made);
+                        made[i] = record_made(c[k].made, &of_noise);
+                        noise[i] = of_noise;
                         if (made[i] >= MADE_UNSURE_MIN && !unsure_taken)
-                            made[i] = 0;
+                            made[i] = noise[i] = 0;
                     }
                 }
             }
@@ -6508,12 +6933,25 @@ static uint16_t *slides_made(void)
                         + slides_index.count);
 }
 
+static uint8_t *slides_noise(void)
+{
+    return (uint8_t *)(slides_made() + slides_index.count);
+}
+
+/* whether slide i (from 0) was found of noise, its album's songs without
+   Finder's cover then */
+static bool slide_of_noise(uint32_t i)
+{
+    return colours_handle > 0 && i < slides_index.count && slides_noise()[i];
+}
+
 static void colour_entry(uint32_t i, struct slide_colour *c)
 {
     c->key = slide_key(i);
     c->colour = ((const uint32_t *)core_get_data(colours_handle))[i];
     const uint16_t made = slides_made()[i];
-    c->made = made >= MADE_UNSURE_MIN ? SLIDE_UNSURE_MADE | made
+    c->made = made >= MADE_UNSURE_MIN
+              ? (slides_noise()[i] ? SLIDE_NOISE_MADE : SLIDE_UNSURE_MADE) | made
               : made ? SLIDE_MADE : 0;
 }
 
@@ -6595,11 +7033,16 @@ static bool art_place(uint8_t format, uint8_t file, uint32_t offset,
     return true;
 }
 
+/* Finder's cover of the song: none of an album whose frames were all noise
+   (SLIDE_NOISE_MADE), which then has the one Updating Library makes of its
+   own picture, as a song Finder made no cover of has; Finder's again as
+   Finder writes those frames anew */
 bool itunesdb_find_art(const char *path, struct itunesdb_art *art)
 {
     struct art_entry entry;
     if (art_index.handle <= 0
         || !find_in_index(&art_index, itunesdb_path_hash(path), &entry)
+        || (entry.slide > 0 && slide_of_noise(entry.slide - 1))
         || !art_place(entry.format, entry.file, entry.offset, art))
         return false;
     art->slide = entry.slide;
@@ -6755,7 +7198,7 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
     /* through the covers' own room, a part of the frame at a time */
     frame_path[0] = '\0';
     const int fd = open(art->path, O_RDONLY);
-    bool ok = fd >= 0;
+    bool ok = fd >= 0, of_noise = false;
     if (!ok)
         health_tally("pane frames not opened");
     for (int y = 0; ok && y < art->height; y += rows_most)
@@ -6769,6 +7212,11 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
         /* the last frame of a file may end before the sector does */
         ok = lseek(fd, start, SEEK_SET) == start
              && read(fd, frame_raw, want) >= (ssize_t)(skip + size);
+        /* another file's pixels (cover_noise.h): by the rows as stored, the
+           pitch's, the bars beside the picture with them */
+        if (ok && stride_noise((const fb_data *)(frame_raw + skip),
+                               art->pitch, rows))
+            of_noise = true;
         for (int k = 0; ok && k < rows; k++)
             memcpy((fb_data *)pixels + (y + k) * art->width,
                    frame_raw + skip + k * row + art->x * sizeof(fb_data),
@@ -6781,6 +7229,15 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
         close(fd);
     }
     mutex_unlock(&art_lock);
+    /* a picture of noise is none (cover_noise.h): the pane takes the 200 px
+       frame then, the car the same. Told as stored, before it's turned */
+    if (ok && (of_noise
+               || cover_noise_frame(pixels, art->width, art->height,
+                                    art->width)))
+    {
+        health_tally("pane frames that looked like noise");
+        ok = false;
+    }
     if (ok && art->turned)
     {
         if (art->width == art->height)
@@ -6789,6 +7246,85 @@ int itunesdb_load_large_art(const struct itunesdb_large_art *art,
             ok = false;
     }
     return ok ? (int)(art->width * art->height * sizeof(fb_data)) : -1;
+}
+
+/* Rows y to y + rows - 1 of the larger frame, upright, into pixels, its
+   width a row, through the covers' own room: a band of it at a time, for a
+   car's cover (usbstack/iap2/artwork.c). A frame stored turned is read
+   whole for each band, its rows being the band's columns. The bytes, or
+   -1. */
+int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
+                                 int y, int rows, void *pixels)
+{
+    const size_t row = art->pitch * sizeof(fb_data);
+    const int rows_most = (sizeof(frame_raw) - 2 * READ_ALIGN) / row;
+    const int n = art->width;
+    if (rows_most < 1 || y < 0 || rows < 1 || y + rows > art->height
+        || (art->turned && art->width != art->height))
+        return -1;
+    lock_art();
+    frame_path[0] = '\0';
+    const int fd = open(art->path, O_RDONLY);
+    bool ok = fd >= 0, of_noise = false;
+    /* the stored rows wanted: the band's, or all of a turned frame's */
+    const int first = art->turned ? 0 : y;
+    const int last = art->turned ? art->height : y + rows;
+    for (int r = first; ok && r < last; r += rows_most)
+    {
+        const int count = MIN(rows_most, last - r);
+        const off_t from = (off_t)art->offset + (off_t)(art->y + r) * row;
+        const off_t start = from & ~(off_t)(READ_ALIGN - 1);
+        const size_t skip = from - start, size = count * row;
+        const size_t want = (skip + size + READ_ALIGN - 1)
+                            & ~(size_t)(READ_ALIGN - 1);
+        /* the last frame of a file may end before the sector does */
+        ok = lseek(fd, start, SEEK_SET) == start
+             && read(fd, frame_raw, want) >= (ssize_t)(skip + size);
+        /* the band's stored rows noise or records (cover_noise.h): none,
+           and the car takes the 200 px frame; of a turned frame, read whole
+           for each band, told at the first band, and by stride too, as the
+           pane tells it. A band of 16 rows is too few for the stride test,
+           whose ratio reached 1.20 on real 320 px rows so cut. */
+        const fb_data *band = (const fb_data *)(frame_raw + skip) + art->x;
+        if (ok && (!art->turned || y == 0)
+            && (cover_noise_score(band, art->width, count, 1, art->pitch,
+                                  COVER_NOISE_FRAME) >= COVER_NOISE_FRAME
+                || cover_noise_records(band, art->width, count, art->pitch,
+                                       COVER_NOISE_RECORDS)
+                   >= COVER_NOISE_RECORDS
+                || (art->turned
+                    && stride_noise((const fb_data *)(frame_raw + skip),
+                                    art->pitch, count))))
+        {
+            health_tally("pane frames that looked like noise");
+            of_noise = true;
+            ok = false;
+        }
+        for (int k = 0; ok && k < count; k++)
+        {
+            const fb_data *src =
+                (const fb_data *)(frame_raw + skip + k * row) + art->x;
+            if (!art->turned)
+                memcpy((fb_data *)pixels + (r + k - y) * n, src,
+                       n * sizeof(fb_data));
+            else
+            {
+                /* upright (i, j) is stored (n - 1 - j, i), as turn_square()
+                   has it: this stored row is the band's column n - 1 - r */
+                const int j = n - 1 - (r + k);
+                for (int i = y; i < y + rows; i++)
+                    ((fb_data *)pixels)[(i - y) * n + j] = src[i];
+            }
+        }
+    }
+    if (fd >= 0)
+    {
+        if (!ok && !of_noise)
+            health_tally("pane frames read short");
+        close(fd);
+    }
+    mutex_unlock(&art_lock);
+    return ok ? (int)(rows * n * sizeof(fb_data)) : -1;
 }
 
 /* the frame read into raw, from the sector it starts in */
@@ -6824,12 +7360,60 @@ static const fb_data *get_frame(const struct itunesdb_art *art)
         return frame_buf;
 
     frame_path[0] = '\0';
+    frame_noise = -1;
     frame_buf = read_frame(art, frame_raw, sizeof(frame_raw));
     if (!frame_buf)
         return NULL;
     strmemccpy(frame_path, art->path, sizeof(frame_path));
     frame_offset = art->offset;
     return frame_buf;
+}
+
+/* The lags of the stride test (cover_noise.h) for a frame width pixels a
+   row: the widths of the index's other formats and the large frame's
+   pitch, the rows another artwork file's pixels have. How many. */
+static int stride_lags(int width, int lags[COVER_NOISE_LAGS_MAX])
+{
+    int n = 0;
+    for (uint32_t k = 0; k < index_hdr.nformats && k < ART_FORMATS; k++)
+    {
+        const int w = index_hdr.formats[k].width;
+        if (w >= 2 && w != width && n < COVER_NOISE_LAGS_MAX)
+            lags[n++] = w;
+    }
+    if (large_hdr.format && large_hdr.pitch >= 2
+        && (int)large_hdr.pitch != width && n < COVER_NOISE_LAGS_MAX)
+        lags[n++] = large_hdr.pitch;
+    return n;
+}
+
+/* the stride test of a picture stored whole, its rows one after another */
+static bool stride_noise(const fb_data *pixels, int width, int height)
+{
+    int lags[COVER_NOISE_LAGS_MAX];
+    return cover_noise_stride_frame(pixels, width, height, lags,
+                                    stride_lags(width, lags));
+}
+
+/* whether a frame read whole is noise, not a picture, by any test of
+   cover_noise.h: each one found tallied in health.log */
+static bool noise_of(const fb_data *frame, const struct itunesdb_art *art)
+{
+    if (!cover_noise_frame(frame, art->width, art->height, art->width)
+        && !stride_noise(frame, art->width, art->height))
+        return false;
+    health_tally("cover frames that looked like noise");
+    return true;
+}
+
+/* that of the frame get_frame() gave, told once a read: a frame that is
+   noise is none, for every reader, as one that didn't read */
+static bool frame_is_noise(const struct itunesdb_art *art,
+                           const fb_data *frame)
+{
+    if (frame_noise < 0)
+        frame_noise = noise_of(frame, art);
+    return frame_noise;
 }
 
 /* RGB565 spread over 32 bits, green up in the top half, so that there is
@@ -7084,6 +7668,8 @@ static int load_art(const struct itunesdb_art *art, struct bitmap *bm,
 
     lock_art();
     const fb_data *frame = get_frame(art);
+    if (frame && frame_is_noise(art, frame))
+        frame = NULL;
     const int size = frame ? art_put(frame, art->width, art->height, bm, w, h,
                                      average, filled) : -1;
     mutex_unlock(&art_lock);
@@ -7102,6 +7688,23 @@ static int scale_art(const struct bitmap *src, struct bitmap *bm, int max_size,
        in scale_frame's or shrink_frame's rows along with another thread */
     return art_put((const fb_data *)src->data, src->width, src->height, bm, w, h,
                    average, false);
+}
+
+int itunesdb_load_art_rows(const struct itunesdb_art *art, int y, int rows,
+                           void *pixels)
+{
+    if (y < 0 || rows < 1 || y + rows > art->height)
+        return -1;
+    lock_art();
+    /* the frame kept for the next band, unless another's is read between */
+    const fb_data *frame = get_frame(art);
+    if (frame && frame_is_noise(art, frame))
+        frame = NULL;
+    if (frame)
+        memcpy(pixels, frame + y * art->width,
+               rows * art->width * sizeof(fb_data));
+    mutex_unlock(&art_lock);
+    return frame ? (int)(rows * art->width * sizeof(fb_data)) : -1;
 }
 
 int itunesdb_load_art(const struct itunesdb_art *art, struct bitmap *bm,
@@ -7193,7 +7796,9 @@ int itunesdb_load_slide(const struct itunesdb_art *art, void *buf,
         /* not as the colours' record has it: every header is checked at the
            next making */
         if (colours_handle > 0 && (uint32_t)art->slide <= slides_index.count
-            && slides_made()[art->slide - 1])
+            && slides_made()[art->slide - 1]
+            /* one of noise has none to load */
+            && !slides_noise()[art->slide - 1])
         {
             slides_made()[art->slide - 1] = 0;
             if (!slides_suspect)
@@ -7295,29 +7900,48 @@ static uint16_t unsure_hash(const struct art_slide *slide,
     return folded < MADE_UNSURE_MIN ? folded + MADE_UNSURE_MIN : folded;
 }
 
+/* the sum of the first source's small frame, as unsure_same() reads it,
+   through small_raw; 0 for none or one that doesn't read */
+static uint32_t small0_sum(const struct art_slide *slide)
+{
+    struct itunesdb_art art;
+    const struct art_frame *g = &slide->source[0].small;
+    if (!g->file || !art_place(g->format, g->file, g->offset, &art))
+        return 0;
+    const fb_data *s = read_frame(&art, small_raw, sizeof(small_raw));
+    return s ? frame_sum(s, &art) : 0;
+}
+
 /* The cover to make a slide of, into art, with art_lock held: the first
    large frame like its small one or with none to tell, else the first small
    one, as one Finder hasn't written is more often the large, and then
-   *unsure. A frame that didn't read or is empty is none: a large one whose
-   small one is such is taken after the first small one, unsure too, and
-   then the small one of another source that differs. For an unsure one,
-   sums[] has the sums of the first source's large and small frames as they
-   read, 0 for one that didn't. *empty: a frame read empty. NULL without, and
-   *failed if a read failed: the making is then left short, and the slide
-   tried again at the next one (SLIDES_TRIES). */
+   *unsure. A frame that didn't read, is empty or is noise (cover_noise.h) is
+   none: a large one whose small one is empty or didn't read is taken after
+   the first small one, unsure too, and then the small one of another source
+   that differs; one whose small one is noise is taken at once, unsure, as
+   it may be another cover Finder hasn't written over yet. For an unsure
+   one, and for none as all were noise, sums[] has
+   the sums of the first source's large and small frames as they read, 0
+   for one that didn't. *empty: a frame read empty; *noisy: how many were
+   noise.
+   NULL without, and *failed if a read failed: the making is then left
+   short, and the slide tried again at the next one (SLIDES_TRIES). */
 static const fb_data *slide_frame(const struct art_slide *slide,
                                   struct itunesdb_art *art, bool *unsure,
-                                  uint32_t sums[2], bool *failed, bool *empty)
+                                  uint32_t sums[2], bool *failed, bool *empty,
+                                  int *noisy)
 {
     *unsure = false;
     *failed = false;
     *empty = false;
+    *noisy = 0;
     sums[0] = sums[1] = 0;
     int unchecked = -1;  /* the first source whose small frame couldn't tell */
     int differs = -1;    /* and the first whose small one differed */
     /* the first source's small frame, while small_raw still has it */
     struct itunesdb_art small0;
     const fb_data *s0 = NULL;
+    bool small0_read = false; /* it was read, and summed */
     for (int i = 0; i < SLIDE_SOURCES; i++)
     {
         const struct art_frame *f = &slide->source[i].large;
@@ -7326,12 +7950,35 @@ static const fb_data *slide_frame(const struct art_slide *slide,
         if (!f->file || !art_place(f->format, f->file, f->offset, art))
             break;
         const fb_data *frame = get_frame(art);
-        const bool large = frame && !frame_empty(frame, art, empty);
+        bool large = frame && !frame_empty(frame, art, empty);
+        if (large && frame_is_noise(art, frame))
+        {
+            large = false;
+            (*noisy)++;
+        }
         if (large
             && (!g->file || !art_place(g->format, g->file, g->offset, &small)))
             return frame;
         const fb_data *s = large ? read_frame(&small, small_raw,
                                               sizeof(small_raw)) : NULL;
+        if (i == 0)
+            small0_read = large;
+        /* a small one that is noise tells nothing: the large one, unsure,
+           made again if its frames change, rather than a slide of the noise;
+           the first source's sums as unsure_same() reads them */
+        if (s && noise_of(s, &small))
+        {
+            (*noisy)++;
+            *unsure = true;
+            if (i == 0)
+            {
+                sums[0] = frame_sum(frame, art);
+                sums[1] = frame_sum(s, &small);
+            }
+            else if (!small0_read)
+                sums[1] = small0_sum(slide);
+            return frame;
+        }
         const bool told = s && !frame_empty(s, &small, empty);
         if (told && frames_agree(frame, art->width, art->height,
                                  s, small.width, small.height))
@@ -7370,6 +8017,11 @@ static const fb_data *slide_frame(const struct art_slide *slide,
             if (!s)
                 *failed = true;
             sums[1] = s ? frame_sum(s, art) : 0;
+            if (s && noise_of(s, art))
+            {
+                (*noisy)++;
+                s = NULL;
+            }
         }
         if (s && !frame_empty(s, art, empty))
         {
@@ -7385,7 +8037,8 @@ static const fb_data *slide_frame(const struct art_slide *slide,
             const fb_data *frame = get_frame(art);
             if (!frame)
                 *failed = true;
-            else if (!frame_empty(frame, art, empty))
+            else if (!frame_empty(frame, art, empty)
+                     && !frame_is_noise(art, frame))
             {
                 *unsure = true;
                 return frame;
@@ -7400,7 +8053,7 @@ static const fb_data *slide_frame(const struct art_slide *slide,
             const fb_data *s = read_frame(art, small_raw, sizeof(small_raw));
             if (!s)
                 *failed = true;
-            else if (!frame_empty(s, art, empty))
+            else if (!frame_empty(s, art, empty) && !noise_of(s, art))
             {
                 *unsure = true;
                 return s;
@@ -7452,13 +8105,15 @@ static bool unsure_same(int index_fd, uint32_t i, uint16_t made)
 }
 
 /* what make_slide() did */
-enum { MAKE_FAILED, MAKE_DONE, MAKE_EMPTY };
+enum { MAKE_FAILED, MAKE_DONE, MAKE_EMPTY, MAKE_NOISE };
 
 /* makes slide i of the index in the slides file, which is *size long so
    far, of the sources read from the index: the slide first, then its header,
    so that a slide being made is never taken for the one it will be. *made:
    what its record is to say. MAKE_EMPTY: every frame read and none had a
-   pixel, and the slot is blank, written so unless it was (blank) */
+   pixel, and the slot is blank, written so unless it was (blank);
+   MAKE_NOISE: the same, but some were noise and none a picture, and *made
+   is the hash of the frames, as an unsure one's */
 static int make_slide(int fd, int index_fd, uint32_t i, uint64_t key,
                       off_t *size, uint16_t *made, bool blank)
 {
@@ -7485,9 +8140,10 @@ static int make_slide(int fd, int index_fd, uint32_t i, uint64_t key,
     lock_art();
     int w = 0, h = 0;
     bool unsure, failed, empty;
+    int noisy;
     uint32_t sums[2];
     const fb_data *frame = slide_frame(&slide, &art, &unsure, sums, &failed,
-                                       &empty);
+                                       &empty, &noisy);
     if (frame)
     {
         /* the largest that fits the slide, keeping the shape */
@@ -7503,17 +8159,23 @@ static int make_slide(int fd, int index_fd, uint32_t i, uint64_t key,
        so */
     if (empty)
         health_tally("cover slides with an empty frame");
+    noise_frames += noisy;
+    if (noisy && !noise_first)
+        noise_first = i + 1;
     if (!frame && failed)
         return MAKE_FAILED;
+    const int none = noisy ? MAKE_NOISE : MAKE_EMPTY;
+    if (noisy)
+        *made = unsure_hash(&slide, sums);
     if (!frame && blank)
-        return MAKE_EMPTY;
+        return none;
     /* with no frame, the slot blank: an old slide in it, of the same key,
        would show */
     if (write(fd, slide_slot, SLIDE_SLOT) != SLIDE_SLOT)
         return MAKE_FAILED;
     *size = MAX(*size, pos + (off_t)SLIDE_SLOT);
     if (!frame)
-        return MAKE_EMPTY;
+        return none;
     *made = unsure ? unsure_hash(&slide, sums) : MADE_SURE;
     head->magic = unsure ? SLIDE_UNSURE : SLIDE_MAGIC;
     head->width = w;
@@ -7549,6 +8211,8 @@ static int slides_tries(void)
     return tries;
 }
 
+static bool noise_pass_due(struct noise_pass *p);
+
 bool itunesdb_slides_todo(void)
 {
     struct art_header h = { 0 };
@@ -7578,6 +8242,10 @@ bool itunesdb_slides_todo(void)
         return true;
     if (h.magic != ART_MAGIC)
         return false;
+    /* the slides made before not checked for noise yet, once (NOISE_FILE) */
+    struct noise_pass pass;
+    if (h.nslides > 0 && noise_pass_due(&pass))
+        return true;
     /* slides of an older kind, by the mark of the first made of them, as one
        of another size isn't taken and Cover Flow then makes each of a cover;
        the making makes those slots again, or blanks them (none there) */
@@ -7651,6 +8319,117 @@ static void slides_left_short(uint32_t failures)
                 (unsigned long)failures);
 }
 
+/* NOISE_FILE's place, or one at the start; whether the check is still due */
+static bool noise_pass_due(struct noise_pass *p)
+{
+    const int fd = open(NOISE_FILE, O_RDONLY);
+    const bool had = fd >= 0 && read(fd, p, sizeof(*p)) == sizeof(*p)
+                     && p->magic == NOISE_MAGIC && p->version == NOISE_VERSION;
+    if (fd >= 0)
+        close(fd);
+    if (!had)
+    {
+        memset(p, 0, sizeof(*p));
+        p->magic = NOISE_MAGIC;
+        p->version = NOISE_VERSION;
+    }
+    return !p->done;
+}
+
+/* Whether slide i, recorded as made of key, was made of noise: its pixels
+   (cover_noise.h), read whole into slide_slot, which a scaled picture of
+   another file's pixels doesn't show; or the first source's frames, by
+   every test (noise_of()): its large one, of which a sure slide is made,
+   and an unsure one too unless its small one is a picture, of which it is
+   made first; or that small one. A slot that doesn't read or holds another
+   slide isn't: the making's own checks are for those. */
+static bool slide_made_of_noise(int fd, int index_fd, uint32_t i, uint64_t key)
+{
+    const struct slide_header *head = (const struct slide_header *)slide_slot;
+    const off_t pos = (off_t)i * SLIDE_SLOT;
+    if (lseek(fd, pos, SEEK_SET) != pos
+        || read(fd, slide_slot, SLIDE_SLOT) != SLIDE_SLOT
+        || (head->magic != SLIDE_MAGIC && head->magic != SLIDE_UNSURE)
+        || head->key != key || !head->width || !head->height
+        || head->width > ITUNESDB_SLIDE_SIZE
+        || head->height > ITUNESDB_SLIDE_SIZE)
+        return false;
+    /* column after column: (x, y) at x * height + y */
+    if (cover_noise_score((const fb_data *)(slide_slot + sizeof(*head)),
+                          head->width, head->height, head->height, 1,
+                          COVER_NOISE_SLIDE) >= COVER_NOISE_SLIDE)
+        return true;
+    const bool unsure = head->magic == SLIDE_UNSURE;
+    struct art_slide slide;
+    struct itunesdb_art art;
+    const struct art_frame *f = &slide.source[0].large;
+    const struct art_frame *g = &slide.source[0].small;
+    if (!read_slide_sources(index_fd, i, &slide))
+        return false;
+    lock_art();
+    bool large_noise = false;
+    if (f->file && art_place(f->format, f->file, f->offset, &art))
+    {
+        const fb_data *frame = get_frame(&art);
+        large_noise = frame && frame_is_noise(&art, frame);
+    }
+    /* the small one: noise, or a picture the unsure slide was made of */
+    bool small_noise = false, small_picture = false;
+    if (unsure && g->file && art_place(g->format, g->file, g->offset, &art))
+    {
+        bool seen;
+        const fb_data *s = read_frame(&art, small_raw, sizeof(small_raw));
+        small_noise = s && noise_of(s, &art);
+        small_picture = s && !small_noise && !frame_empty(s, &art, &seen);
+    }
+    mutex_unlock(&art_lock);
+    return small_noise || (large_noise && !(unsure && small_picture));
+}
+
+/* slide i made again as it was noise, for the lists' covers of its album */
+static void remade_note(uint32_t i)
+{
+    const uint32_t slide = i + 1;
+    const int fd = open(ITUNESDB_REMADE_FILE, O_WRONLY | O_CREAT | O_APPEND,
+                        0666);
+    if (fd < 0)
+        return;
+    write(fd, &slide, sizeof(slide));
+    close(fd);
+}
+
+/* The album of slide i, for health.log: of a song of it, by the database
+   in memory; "?" without. Through every song's path: once a making, and
+   only when one was noise. */
+static void slide_album(uint32_t i, char *buf, size_t size)
+{
+    static struct tagcache_search tcs;
+    static char path[MAX_PATH];
+    strmemccpy(buf, "?", size);
+    uint64_t hash = 0;
+    if (art_index.handle <= 0)
+        return;
+    const struct art_entry *e = core_get_data_pinned(art_index.handle);
+    for (uint32_t k = 0; k < art_index.count && !hash; k++)
+    {
+        if (e[k].slide == i + 1)
+            hash = e[k].hash;
+    }
+    core_put_data_pinned((void *)e);
+    if (!hash || !tagcache_search(&tcs, tag_filename))
+        return;
+    while (tagcache_get_next(&tcs, path, sizeof(path)))
+    {
+        if (itunesdb_path_hash(path) == hash)
+        {
+            if (!tagcache_retrieve(&tcs, tcs.idx_id, tag_album, buf, size))
+                strmemccpy(buf, "?", size);
+            break;
+        }
+    }
+    tagcache_search_finish(&tcs);
+}
+
 void itunesdb_make_slides(volatile int *done, volatile int *total,
                           bool (*stop)(void))
 {
@@ -7689,12 +8468,25 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
         close(open(SLIDES_TODO, O_WRONLY | O_CREAT | O_TRUNC, 0666));
     bool stopped = false, nospace = false;
     uint32_t failures = 0;
+    /* the check of the slides made before for noise, while it's due */
+    struct noise_pass pass;
+    const bool passing = noise_pass_due(&pass);
+    long pass_ticks = 0;
+    uint32_t pass_looked = 0, pass_found = 0, pass_first = 0, at = 0;
+    /* the first slide found noise whose making failed: looked at again */
+    uint32_t redo = UINT32_MAX;
+    /* the songs of an album found noise, or no longer so, have their covers
+       made of their own pictures, or no longer: by the covers' making, which
+       is then due */
+    bool noise_changed = false;
+    noise_frames = noise_first = 0;
     if (total)
         *total = count;
     cpu_boost(true);
     for (uint32_t i = 0; i < count; i++)
     {
         struct slide_header head;
+        at = i;
         if (done)
             *done = i;
         if (stop && stop())
@@ -7702,6 +8494,13 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
             complete = false;
             stopped = true;
             break;
+        }
+        /* how far the check went, as it goes: a cut goes on from there */
+        if (passing && colours_handle > 0 && i > pass.slide
+            && MIN(i, redo) > pass.slide && (i & 127) == 0)
+        {
+            pass.slide = MIN(i, redo);
+            whole_file_write(NOISE_FILE, &pass, sizeof(pass));
         }
         uint64_t key = slide_key(i);
         off_t pos = (off_t)i * SLIDE_SLOT;
@@ -7727,24 +8526,48 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
             continue;
         }
         /* made already, by the colours' record: no header read. An unsure
-           one is, while the frames it was made of are as they were. */
+           one is, while the frames it was made of are as they were; and one
+           of noise, which has no slide nor colour. */
         uint16_t record = colours_handle > 0 ? slides_made()[i] : 0;
+        const bool was_noise = record && slides_noise()[i];
         if (record >= MADE_UNSURE_MIN
-            && !(in_file && slide_colour(i) != COVER_COLOUR_UNKNOWN
+            && !((was_noise || (in_file
+                                && slide_colour(i) != COVER_COLOUR_UNKNOWN))
                  && unsure_same(index_fd, i, record)))
             record = 0;
+        if (was_noise && record)
+            continue;
+        /* one made before of noise, which the check finds once: made again;
+           looked at here, kept by its record, or below, by its header */
+        bool of_noise = false, looked = false;
+        const bool to_look = passing && i >= pass.slide && in_file && !older;
+        if (to_look && record)
+        {
+            const long t = current_tick;
+            looked = true;
+            pass_looked++;
+            of_noise = slide_made_of_noise(fd, index_fd, i, key);
+            pass_ticks += current_tick - t;
+            if (of_noise)
+            {
+                pass_found++;
+                record = 0;
+                if (!pass_first)
+                    pass_first = i + 1;
+            }
+        }
         if (!check_all && in_file && record && !older
             && slide_colour(i) != COVER_COLOUR_UNKNOWN)
             continue;
         if (colours_handle > 0)
-            slides_made()[i] = 0;
+            slides_made()[i] = slides_noise()[i] = 0;
         const bool head_read = in_file
                                && lseek(fd, pos, SEEK_SET) == pos
                                && read(fd, &head, sizeof(head)) == sizeof(head);
         /* none in it, as of an album no frame of which had a pixel: no
            change if there is none again */
         const bool blank = head_read && head.magic == 0;
-        bool made = head_read
+        bool made = head_read && !of_noise
                     && (head.magic == SLIDE_MAGIC
                         || (head.magic == SLIDE_UNSURE
                             && record >= MADE_UNSURE_MIN))
@@ -7753,6 +8576,21 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
                        of another, kept by its slot's being as big, it showed
                        smaller */
                     && MAX(head.width, head.height) == ITUNESDB_SLIDE_SIZE;
+        /* one to be kept by its header, as without its record: looked at */
+        if (to_look && made && !looked)
+        {
+            const long t = current_tick;
+            pass_looked++;
+            of_noise = slide_made_of_noise(fd, index_fd, i, key);
+            pass_ticks += current_tick - t;
+            if (of_noise)
+            {
+                made = false;
+                pass_found++;
+                if (!pass_first)
+                    pass_first = i + 1;
+            }
+        }
         /* its colour taken as it is only with a record: one that says not
            made can be of the slide that was in the slot before, as a version
            2 file cut short at its first making left them, or 2.0.1's of its
@@ -7777,8 +8615,15 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
                            : (lseek(fd, pos, SEEK_SET) == pos
                               && read(fd, slide_slot, SLIDE_SLOT) == SLIDE_SLOT)
                            ? MAKE_DONE : MAKE_FAILED;
-        if (result == MAKE_DONE && blank)
+        if ((result == MAKE_DONE || result == MAKE_NOISE) && blank)
             slides_changing(&remaking);
+        if (of_noise && result != MAKE_FAILED)
+            remade_note(i);
+        /* found and not made again: kept as it is, looked at again */
+        if (of_noise && result == MAKE_FAILED)
+            redo = MIN(redo, i);
+        if (was_noise && result != MAKE_FAILED)
+            noise_changed = true;
         if (result == MAKE_DONE)
         {
             note_slide_colour(i);
@@ -7786,6 +8631,19 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
                that finds its frames changed */
             if (colours_handle > 0)
                 slides_made()[i] = now;
+        }
+        else if (result == MAKE_NOISE)
+        {
+            /* none, tried again as Finder writes those frames anew; its
+               album's songs have their covers made of their own pictures */
+            if (colours_handle > 0)
+            {
+                ((uint32_t *)core_get_data(colours_handle))[i] =
+                    COVER_COLOUR_UNKNOWN;
+                slides_made()[i] = now;
+                slides_noise()[i] = 1;
+            }
+            noise_changed = true;
         }
         else if (result == MAKE_EMPTY)
         {
@@ -7838,6 +8696,58 @@ void itunesdb_make_slides(volatile int *done, volatile int *total,
     }
     else if (!stopped && !nospace)
         slides_left_short(failures);
+    char album[64];
+    if (noise_frames)
+    {
+        slide_album(noise_first - 1, album, sizeof(album));
+        health_note("covers: %lu frames looked like noise, the first %s",
+                    (unsigned long)noise_frames, album);
+    }
+    if (passing)
+    {
+        /* Done when every slide was looked at and each found made again; a
+           stop goes on from as far as it went. Without the colours' records
+           a slide found isn't known for made again, nor its record kept:
+           all of it again; one whose making failed, from it. NOISE_TRIES
+           makings in a row left short so, and it's given up. */
+        const char *why = NULL;
+        if (stopped || nospace)
+            pass.slide = MIN(MAX(pass.slide, at), redo);
+        else if (colours_handle <= 0)
+            why = "no memory for the colours' records";
+        else if (redo != UINT32_MAX)
+        {
+            why = "a slide found not made again";
+            pass.slide = redo;
+        }
+        else
+        {
+            pass.slide = count;
+            pass.done = 1;
+            pass.tries = 0;
+        }
+        if (why && ++pass.tries >= NOISE_TRIES)
+            pass.done = 1;
+        whole_file_write(NOISE_FILE, &pass, sizeof(pass));
+        if (pass_first)
+            slide_album(pass_first - 1, album, sizeof(album));
+        health_note("covers: the check for noise of the slides made before %s%s"
+                    "%s, %lu looked at, %lu made again%s%s, the check %ld ms",
+                    !why && pass.done ? "done"
+                    : why && pass.done ? "given up"
+                    : why ? "left short, to go on at the next Updating Library"
+                    : "cut short, to go on at the next Updating Library",
+                    why ? ": " : "", why ? why : "",
+                    (unsigned long)pass_looked, (unsigned long)pass_found,
+                    pass_first ? ", the first " : "", pass_first ? album : "",
+                    (long)(pass_ticks * 1000 / HZ));
+    }
+    /* The covers' making at this Updating Library, for those songs; and for
+       the albums of songs both Finder's and copied, whose cover of ours is
+       made of Finder's frame (itunesdb_cover_put()) and stamped with its
+       slide's colour, which a slide made again changes */
+    if (noise_changed || pass_found)
+        covers_said_cut();
 }
 
 /** The covers of the albums of songs copied outside Finder's folder **/
@@ -8013,15 +8923,32 @@ static bool cover_art(const struct cover_entry *e, struct itunesdb_art *art)
     return true;
 }
 
+/* whether Finder has a cover of the song, but of noise (itunesdb_find_art()) */
+static bool finder_noise(const char *path)
+{
+    struct art_entry entry;
+    return art_index.handle > 0
+           && find_in_index(&art_index, itunesdb_path_hash(path), &entry)
+           && entry.slide > 0 && slide_of_noise(entry.slide - 1);
+}
+
+static int song_cover(const struct mp3entry *id3, const char *path,
+                      struct itunesdb_art *art);
+
 bool itunesdb_find_album_art(const char *album, const char *artist,
                              const char *path, struct itunesdb_art *art)
 {
     struct cover_entry e;
     art->reason = ITUNESDB_COVER_SHOWN;
-    return covers_index.handle > 0
-           && find_in_index(&covers_index,
-                            itunesdb_album_key(album, artist, path), &e)
-           && cover_art(&e, art);
+    if (covers_index.handle > 0
+        && find_in_index(&covers_index,
+                         itunesdb_album_key(album, artist, path), &e)
+        && cover_art(&e, art))
+        return true;
+    /* An album all of Finder's songs, whose frames were noise: the cover
+       made of the song's own picture, which the album has none of. Cover
+       Flow asks this for the album's first song after Finder's. */
+    return path && finder_noise(path) && song_cover(NULL, path, art) > 0;
 }
 
 /* the picture in a slot, of the songs' */
@@ -8052,7 +8979,7 @@ static bool song_picture_of(uint32_t slot, struct song_picture *p)
 
 /* The cover made of the song's own picture: 1 into art; 0 none known of the
    song; -1 none, as its file changed since, or with art->reason why its
-   picture isn't shown */
+   picture isn't shown; -2 none, as the song has no picture */
 static int song_cover(const struct mp3entry *id3, const char *path,
                       struct itunesdb_art *art)
 {
@@ -8079,6 +9006,8 @@ static int song_cover(const struct mp3entry *id3, const char *path,
     art->reason = COVERS_REASON_OF(song.word);
     const uint32_t slot = COVERS_SLOT_OF(song.word);
     struct song_picture p;
+    if (!slot && !art->reason)
+        return -2;
     if (!slot || slot > COVERS_SLOTS_MAX || !covers_have_frames
         || !song_picture_of(slot, &p) || !p.width || !p.height
         || p.width * p.height > FRAME_MAX)
@@ -8103,7 +9032,7 @@ bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
     /* then the one made of its own picture, which a track whose picture
        isn't shown or whose file has changed goes without */
     const int own = song_cover(id3, path, art);
-    if (own)
+    if (own > 0 || own == -1)
         return own > 0;
     /* then its album's, for a track with no picture of its own; not for a
        song without an album, whose folder's cover is for Cover Flow */
@@ -8113,7 +9042,12 @@ bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
        without one */
     const char *artist = tag_given(id3->albumartist) ? id3->albumartist
                                                      : id3->artist;
-    return itunesdb_find_album_art(id3->album, artist, path, art);
+    if (itunesdb_find_album_art(id3->album, artist, path, art))
+        return true;
+    /* else the album's cover as its header and row have it, of the first
+       of its songs that has one, which Now Playing shows for the song as
+       well (the owner's decision, 2026-12-02) */
+    return album_header_album_art(id3, path, art);
 }
 
 /* the slide of one of ours, as itunesdb_load_slide() reads Finder's */
@@ -8524,6 +9458,120 @@ bool itunesdb_covers_aside(void)
 #endif
 }
 
+/* The covers' making said cut short, as Menu leaves it, with no album being
+   made: the next Updating Library makes the songs that waited for Finder's
+   covers. None to say it of is made anyway. */
+static void covers_said_cut(void)
+{
+    struct covers_header h;
+    const int fd = open(COVERS_FILE, O_RDWR);
+    if (fd < 0)
+        return;
+    if (read(fd, &h, sizeof(h)) == sizeof(h) && h.magic == COVERS_MAGIC
+        && h.version == COVERS_VERSION && h.commitid != COVERS_CUT_SHORT)
+    {
+        h.commitid = COVERS_CUT_SHORT;
+        h.making = 0;
+        h.making_stamp = 0;
+        h.making_tries = 0;
+        if (lseek(fd, 0, SEEK_SET) == 0)
+            write(fd, &h, sizeof(h));
+    }
+    close(fd);
+}
+
+/* the wait's list in a making, for itunesdb_song_waiting() */
+static int waiting_handle;
+static uint32_t waiting_count;
+
+static void waiting_free(void)
+{
+    if (waiting_handle > 0)
+        core_free(waiting_handle);
+    waiting_handle = 0;
+    waiting_count = 0;
+}
+
+/* the list into the making's memory, if the wait holds with an import's
+   list: none while the artwork is set aside, as all of Finder's songs are
+   passed over then. Without the memory for it, they're made as before. */
+static void waiting_load(void)
+{
+    struct waiting_header h;
+    bool listed = false;
+    waiting_free();
+    const int fd = open(COVERS_WAITING, O_RDONLY);
+    if (fd < 0)
+        return;
+    if (waiting_header_read(fd, &h, &listed) && listed
+        && !itunesdb_covers_aside())
+    {
+        const ssize_t size = h.count * sizeof(uint64_t);
+        waiting_handle = db_alloc(size);
+        if (waiting_handle > 0)
+        {
+            core_pin(waiting_handle);
+            const bool ok = read(fd, core_get_data(waiting_handle), size)
+                            == size;
+            core_unpin(waiting_handle);
+            if (ok)
+                waiting_count = h.count;
+            else
+                waiting_free();
+        }
+        else
+            waiting_handle = 0;
+    }
+    close(fd);
+}
+
+bool itunesdb_song_waiting(uint64_t path)
+{
+    if (waiting_handle <= 0)
+        return false;
+    const uint64_t *list = core_get_data(waiting_handle);
+    int lo = 0, hi = (int)waiting_count - 1;
+    while (lo <= hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (list[mid] == path)
+            return true;
+        if (list[mid] < path)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return false;
+}
+
+int itunesdb_covers_waiting(void)
+{
+    struct waiting_header h;
+    bool listed = false;
+    if (itunesdb_covers_aside())
+        return 0;
+    const int fd = open(COVERS_WAITING, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    waiting_header_read(fd, &h, &listed);
+    close(fd);
+    return listed ? (int)h.count : 0;
+}
+
+void itunesdb_covers_wait_begin(void)
+{
+    const struct waiting_header h = {
+        WAITING_MAGIC, WAITING_VERSION, 0, 0, 0, 0
+    };
+    whole_file_write(COVERS_WAITING, &h, sizeof(h));
+}
+
+void itunesdb_covers_wait_end(void)
+{
+    if (remove(COVERS_WAITING) == 0)
+        covers_said_cut();
+}
+
 bool itunesdb_covers_begin(int albums, int songs, bool images_changed)
 {
     itunesdb_covers_end(COVERS_CUT);
@@ -8661,10 +9709,14 @@ bool itunesdb_covers_begin(int albums, int songs, bool images_changed)
     /* after the rest: its allocations may move the making's */
     finder_work_load();
 #endif
-    /* the computer's, for a making of the songs: after the making's own
-       memory, which it may go without */
+    /* the songs waiting for Finder's covers, and the computer's, for a
+       making of the songs: after the making's own memory, which they may go
+       without */
     if (songs > 0)
+    {
+        waiting_load();
         inbox_load();
+    }
     return true;
 }
 
@@ -10209,6 +11261,7 @@ static void covers_progress(bool decoded)
 
 void itunesdb_covers_end(int how)
 {
+    waiting_free();
     if (work_handle <= 0)
     {
         songs_work_free();
@@ -11236,12 +12289,8 @@ static void notes_room_done(void)
    The dbid and path hash of each song of the last sync are kept, sorted by
    dbid; one of this sync with that dbid and another path is noted in the
    moved list by its old path, for the playlists made on the iPod to keep it. */
-#define IDS_FILE    ROCKBOX_DIR "/itunesdb_ids.dat"
-#define IDS_MAGIC   0x49445331  /* "IDS1" */
-struct id_pair {        /* as the file has them */
-    uint64_t dbid;
-    uint64_t hash;
-};
+#define IDS_FILE    ITUNESDB_IDS_FILE
+#define IDS_MAGIC   ITUNESDB_IDS_MAGIC
 struct id_track {       /* and with the track, to find its path */
     uint64_t dbid;
     uint64_t hash;
@@ -11253,6 +12302,9 @@ static int cmp_id_track(const void *a, const void *b)
     return cmp_u64(&((const struct id_track *)a)->dbid,
                    &((const struct id_track *)b)->dbid);
 }
+
+#define KEY_DBID(e) ((e).dbid)
+RADIX_SORT(sort_id_track, struct id_track, KEY_DBID, sort_yield)
 
 static int cmp_moved(const void *a, const void *b)
 {
@@ -11323,11 +12375,10 @@ bool itunesdb_moved_to(uint64_t old_hash, char *path, size_t size)
     return found;
 }
 
-int itunesdb_same_song(const char *path)
+int itunesdb_same_song(uint64_t hash)
 {
     if (meta.songs_handle <= 0)
         return -1;
-    const uint64_t hash = itunesdb_path_hash(path);
     const uint64_t *h = core_get_data(meta.songs_handle);
     if (known_hash(h + meta.songs_same, meta.songs_other, hash))
         return 0;
@@ -11385,8 +12436,8 @@ static void same_songs_end(bool whole)
     uint64_t *h = core_get_data(meta.songs_handle);
     memmove(h + meta.songs_same, h + same_songs_capacity - meta.songs_other,
             meta.songs_other * sizeof(*h));
-    qsort_yielding(h, meta.songs_same, sizeof(*h), cmp_u64);
-    qsort_yielding(h + meta.songs_same, meta.songs_other, sizeof(*h), cmp_u64);
+    sort_u64(h, meta.songs_same);
+    sort_u64(h + meta.songs_same, meta.songs_other);
     core_unpin(meta.songs_handle);
     core_shrink(meta.songs_handle, h,
                 MAX(meta.songs_same + meta.songs_other, 1) * sizeof(*h));
@@ -11410,17 +12461,30 @@ static void note_moved_songs(void)
     core_pin(handle);
     struct id_track *ids = core_get_data(handle);
     int count = 0;
-    for (int i = 0; i < n; i++)
+    for (int pass = 0; pass < 2; pass++)
     {
-        if (db.tracks[i].dbid && db.tracks[i].path)
+        count = 0;
+        for (int i = 0; i < n; i++)
         {
-            ids[count].dbid = db.tracks[i].dbid;
-            ids[count].hash = db.tracks[i].st.hash;
-            ids[count].track = i;
-            count++;
+            if (db.tracks[i].dbid && db.tracks[i].path)
+            {
+                ids[count].dbid = db.tracks[i].dbid;
+                ids[count].hash = db.tracks[i].st.hash;
+                ids[count].track = i;
+                count++;
+            }
         }
+        /* in linear time; a dbid twice, by qsort() from the tracks' order,
+           as before, whose order of the two the walk below goes by */
+        if (pass == 0)
+        {
+            sort_id_track(ids, count);
+            if (sort_id_track_distinct(ids, count))
+                break;
+        }
+        else
+            qsort_yielding(ids, count, sizeof(*ids), cmp_id_track);
     }
-    qsort_yielding(ids, count, sizeof(*ids), cmp_id_track);
 
     /* the last sync's, a block at a time: of the same dbid and another hash,
        moved */
@@ -11434,8 +12498,9 @@ static void note_moved_songs(void)
     {
         changed = head[1] != (uint32_t)count;
         same_songs_begin(head[1]);
-        struct id_pair small[64];
-        struct id_pair *old = block ? (struct id_pair *)(ids + n) : small;
+        struct itunesdb_id_pair small[64];
+        struct itunesdb_id_pair *old =
+            block ? (struct itunesdb_id_pair *)(ids + n) : small;
         const size_t old_size = block ? block : sizeof(small);
         int at = 0;
         ssize_t got;
@@ -11506,7 +12571,7 @@ static void note_moved_songs(void)
         fw_put(&out, head, sizeof(head));
         for (int i = 0; i < count; i++)
         {
-            const struct id_pair pair = { ids[i].dbid, ids[i].hash };
+            const struct itunesdb_id_pair pair = { ids[i].dbid, ids[i].hash };
             fw_put(&out, &pair, sizeof(pair));
         }
         fw_close(&out, true);
@@ -11633,7 +12698,13 @@ int itunesdb_import_tracks(bool synced, volatile int *done, volatile int *total)
     /* no iTunesDB: no flags, as before. One that couldn't be read leaves
        the old ones, with the marks made on the iPod, for the next try */
     if (!loaded && !itunesdb_exists())
+    {
         remove(FLAGS_FILE);
+#ifdef ITUNESDB_HAVE_ART
+        /* nor songs waiting for Finder's covers */
+        remove(COVERS_WAITING);
+#endif
+    }
     flags_import_end();
     db_unload();
     itunesdb_load_tracks();

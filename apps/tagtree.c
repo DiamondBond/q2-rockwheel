@@ -72,6 +72,7 @@
 #include "list_covers.h"
 #include "artist_rows.h"
 #include "hang.h"
+#include "disk_use.h"
 
 #define str_or_empty(x) (x ? x : "(NULL)")
 
@@ -285,7 +286,7 @@ static bool list_on_boot_screen;
    again, each time. */
 static uint32_t kept_hash = 0;
 static int kept_count, kept_offset, kept_entry_count, kept_special;
-static bool kept_dirfull, kept_years, kept_two_lines, kept_split;
+static bool kept_dirfull, kept_years, kept_two_lines, kept_split, kept_sections;
 static int kept_tracks, kept_groups;
 static int32_t kept_untagged;
 static int kept_initials, kept_initials_tag;
@@ -318,9 +319,14 @@ static int kept_songs_by;
 /* or songs album by album, each album's by disc and track, with their
    numbers: the digits of the largest, 0 for a list without them */
 static int entries_tracks;
-/* the grey bars among its songs, as Settings' groups: an album's discs, All
+/* the group bars among its songs, as Settings' groups: an album's discs, All
    Songs' albums (struct song_group); 0 for a list without them */
 static int entries_groups;
+/* and they're All Songs' albums: sections, whose names the list keeps over
+   it (list_pin_sections()); in Classic each name a row of two lines with its
+   cover, and every song's row too, its length under its title
+   (sections_two_lines()) */
+static bool entries_sections;
 /* the list's row of the songs without its tag, by its seek, as a tag may have
    the text that row shows: -1 if none, and in a list of songs, whose seeks are
    of another kind */
@@ -1038,6 +1044,7 @@ static void keep_list(struct tree_context *c, int count)
     kept_split = entries_split;
     kept_tracks = entries_tracks;
     kept_groups = entries_groups;
+    kept_sections = entries_sections;
     kept_untagged = entries_untagged;
     kept_initials = entries_initials;
     kept_initials_tag = entries_initials_tag;
@@ -1065,6 +1072,7 @@ static int kept_list(struct tree_context *c)
     entries_split = kept_split;
     entries_tracks = kept_tracks;
     entries_groups = kept_groups; /* with their bars, kept in the names' room */
+    entries_sections = kept_sections;
     entries_untagged = kept_untagged;
     entries_initials = kept_initials;
     entries_initials_tag = kept_initials_tag;
@@ -1714,6 +1722,19 @@ static int compare_rows(const struct tagentry *e1, const struct tagentry *e2)
 static int compare(const void *p1, const void *p2)
 {
     return compare_rows(p1, p2);
+}
+
+/* Songs by their titles' places as compare() orders them, each row's place
+   looked up once, not at each comparison: kept meanwhile in its
+   customaction, which each row of such a list has as
+   ONPLAY_NO_CUSTOMACTION and gets back after */
+static int compare_title_keys(const void *p1, const void *p2)
+{
+    const long a = ((const struct tagentry *)p1)->customaction;
+    const long b = ((const struct tagentry *)p2)->customaction;
+    if (sort_places_inverse)
+        return a < b ? 1 : a > b ? -1 : 0;
+    return a < b ? -1 : a > b;
 }
 
 /* an artist's albums by their years, the oldest first, those of a year by
@@ -3918,6 +3939,10 @@ static void album_view_make(struct tree_context *c)
         longest = MAX(longest, song_length);
         length += song_length;
     }
+    /* the album's number, whose cover and name it has: of a name's
+       compilations, their first's */
+    const int no = show ? -1
+        : album_years_number(album, tagcache_sort_key(idx, tag_albumartist));
     album_view = (struct tagtree_album){
         .songs = current_entry_count - first,
         .year = show ? 0 : albumartist >= 0 ? album_year(album, albumartist)
@@ -3928,6 +3953,7 @@ static void album_view_make(struct tree_context *c)
         .first = idx,
         .album = album,
         .albumartist = albumartist,
+        .no = no,
     };
 }
 
@@ -4005,19 +4031,6 @@ static bool album_row_own(int no, int j, bool music, bool compilations)
             return false;
     }
     return true;
-}
-
-/* an album's row is of a name's compilations, several: without one album
-   artist to show under it */
-static bool album_row_shared(int no)
-{
-    if (!album_is_compilation(no))
-        return false;
-    int n = 0, shared = 0;
-    const int first = album_years_find(album_years_album(no), &n);
-    for (int j = 0; first >= 0 && j < n && shared < 2; j++)
-        shared += album_is_compilation(first + j);
-    return shared > 1;
 }
 
 /* A list's conditions, of its levels down to last. Podcasts' and Audiobooks'
@@ -4236,6 +4249,7 @@ static int make_entries(struct tree_context *c, int offset, bool init)
     entries_split = false;
     entries_tracks = 0;
     entries_groups = 0;
+    entries_sections = false;
     entries_initials = INITIALS_NONE;
     entries_songs_by = -1;
     entries_shows = 0;
@@ -4856,13 +4870,26 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
 
         struct tagentry *entries = get_entries(c);
         newest_sums = counting.end;
-        qsort(&entries[c->special_entry_count],
-              current_entry_count - c->special_entry_count,
-              sizeof(struct tagentry),
+        int (*cmp)(const void *, const void *) =
               entries_years ? compare_years :
               shows_newest ? compare_newest :
-              c->currtable == TABLE_ALLSUBENTRIES_SORTED_BY_ALBUMS ? compare_with_albums : compare
-        );
+              c->currtable == TABLE_ALLSUBENTRIES_SORTED_BY_ALBUMS ? compare_with_albums : compare;
+        const int first = c->special_entry_count;
+        bool keyed = cmp == compare && sort_by_place
+                     && sort_places_tag == tag_title;
+        for (i = first; i < current_entry_count && keyed; i++)
+            keyed = entries[i].customaction == ONPLAY_NO_CUSTOMACTION;
+        if (keyed)
+        {
+            for (i = first; i < current_entry_count; i++)
+                entries[i].customaction =
+                    tagcache_sort_key(entries[i].extraseek, tag_title);
+            cmp = compare_title_keys;
+        }
+        qsort(&entries[first], current_entry_count - first,
+              sizeof(struct tagentry), cmp);
+        for (i = first; i < current_entry_count && keyed; i++)
+            entries[i].customaction = ONPLAY_NO_CUSTOMACTION;
     }
 
     /* Quick Scroll's letters, for rows of names in their order: sorted here,
@@ -5826,10 +5853,10 @@ static int go_to_song(int idx, bool artist, struct tagtree_place *back,
     struct tagcache_search tcs;
 
     /* A compilation's song, which Artists leaves out while Music has
-       Compilations: Compilations at the row of its album instead */
+       Compilations: Compilations at the row of its album instead, as a
+       go-to that lists ask before their menus' (tagtree_go_to_track()) */
     const int compilations = root_item_of(LANG_COMPILATIONS);
-    if (artist && compilations >= 0 && compilations_row()
-        && tagcache_track_compilation(idx))
+    if (artist && tagtree_song_in_compilations(idx))
     {
         if (!tagcache_search(&tcs, tag_title))
             return -1;
@@ -5949,13 +5976,30 @@ bool tagtree_row_goes_to(bool album)
     const struct tagentry *entry = tagtree_get_entry(c, c->selected_item);
     if (!entry)
         return false;
-    /* no Go to Artist on an episode or a book's part: Artists lists music */
+    /* no Go to Artist on an episode or a book's part: Artists lists music;
+       nor on a compilation's song or album while Music has Compilations,
+       whose artist Artists leaves out */
     if (entry->newtable == TABLE_PLAYTRACK)
         return album ? !album_list(c)
-                     : tagcache_track_kind(entry->extraseek) == 0;
+                     : tagcache_track_kind(entry->extraseek) == 0
+                       && !tagtree_song_in_compilations(entry->extraseek);
     return !album && c->currtable == TABLE_NAVIBROWSE
            && c->currextra < csi->tagorder_count
-           && csi->tagorder[c->currextra] == tag_album;
+           && csi->tagorder[c->currextra] == tag_album
+           && !(compilations_row()
+                && tagtree_song_in_compilations(first_song_of(c, entry)));
+}
+
+bool tagtree_song_in_compilations(int idx)
+{
+    return idx >= 0 && root_item_of(LANG_COMPILATIONS) >= 0
+           && compilations_row() && tagcache_track_compilation(idx);
+}
+
+bool tagtree_path_in_compilations(const char *path)
+{
+    return path && compilations_row()
+           && tagtree_song_in_compilations(tagcache_find_entry(path));
 }
 
 /* The section of Music whose screens a show or a book has, by one of its
@@ -7379,6 +7423,7 @@ static bool goto_all_songs(void)
     entries_years = false;
     entries_tracks = 0;
     entries_groups = 0;
+    entries_sections = false;
     entries_untagged = -1;
     entries_initials = INITIALS_NONE;
     album_view.songs = 0;
@@ -7628,6 +7673,7 @@ static int make_all_songs(struct tree_context *c, int extra, bool init)
     c->dirfull = false;
     entries_tracks = digits;
     entries_groups = groups;
+    entries_sections = groups > 0;
     entries_sort = LIST_SORT_ALL_SONGS;
     entries_untagged = -1;
     /* by name, by their titles' places or else by their names, as they could
@@ -8136,10 +8182,64 @@ static int tagtree_songs_slot(const struct search_instruction *songs,
     return -1;
 }
 
+/* what a song played within all songs is looked for in: its list's index,
+   or its playlist's text */
+static int32_t find_block[1024];
+
+/* The place of a song in a list's playlist, by the database's entries that
+   its index has after the places, written with it at the import: four bytes
+   a song, where the playlist has its path. fd is the index, read past its
+   header. -1 if the entry isn't known in memory, isn't in there, or the line
+   at its place isn't the path: the entry is found by its path's hash. */
+static int tagtree_find_in_index(int fd, const struct tagtree_list_header *h,
+                                 const char *file, const char *path)
+{
+    const long entry = tagcache_find_entry(path);
+    const size_t len = strlen(path);
+    if (entry < 0 || len >= sizeof(find_block)
+        || lseek(fd, sizeof(*h) + (off_t)h->count * sizeof(uint32_t),
+                 SEEK_SET) < 0)
+        return -1;
+
+    int place = -1;
+    for (uint32_t done = 0; place < 0 && done < h->count; )
+    {
+        const uint32_t n = MIN(h->count - done, ARRAYLEN(find_block));
+        const ssize_t want = n * sizeof(*find_block);
+        if (read(fd, find_block, want) != want)
+            return -1;
+        for (uint32_t i = 0; i < n; i++)
+        {
+            if (find_block[i] == entry)
+            {
+                place = done + i;
+                break;
+            }
+        }
+        done += n;
+    }
+
+    uint32_t seek;
+    if (place < 0
+        || lseek(fd, sizeof(*h) + (off_t)place * sizeof(seek), SEEK_SET) < 0
+        || read(fd, &seek, sizeof(seek)) != sizeof(seek))
+        return -1;
+    const int pfd = open(file, O_RDONLY);
+    if (pfd < 0)
+        return -1;
+    char * const line = (char *)find_block;
+    const bool same = lseek(pfd, seek, SEEK_SET) == (off_t)seek
+        && read(pfd, line, len + 1) == (ssize_t)(len + 1)
+        && !memcmp(line, path, len) && line[len] == '\n';
+    close(pfd);
+    return same ? place : -1;
+}
+
 /* the place of a line in a playlist file, -1 if it isn't there */
 static int tagtree_find_in_playlist(const char *file, const char *line)
 {
-    static char block[4096];
+    char * const block = (char *)find_block;
+    const size_t size = sizeof(find_block);
     const size_t len = strlen(line);
     size_t have = 0;
     int number = 0;
@@ -8150,7 +8250,7 @@ static int tagtree_find_in_playlist(const char *file, const char *line)
 
     while (result < 0)
     {
-        ssize_t got = read(fd, block + have, sizeof(block) - have);
+        ssize_t got = read(fd, block + have, size - have);
         if (got <= 0)
             break;
         have += got;
@@ -8168,7 +8268,7 @@ static int tagtree_find_in_playlist(const char *file, const char *line)
         have = end - start;
         memmove(block, start, have);
         /* longer than any line should be */
-        if (have == sizeof(block))
+        if (have == size)
             break;
     }
     close(fd);
@@ -8193,8 +8293,13 @@ bool tagtree_play_song_in_library(const char *path)
     cpu_boost(true);
     snprintf(file, sizeof(file), "%s/%s", TAGTREE_PLAYLIST_DIR,
              tagtree_playlist_names[slot]);
-    int index = tagtree_find_in_playlist(file, path);
-    bool ok = index >= 0 && index < (int)h.count;
+    /* the playlist's text, read up to the song, took ~430 ms on the Video;
+       its entries in the index are a few times fewer bytes */
+    int index = tagtree_find_in_index(fd, &h, file, path);
+    if (index < 0)
+        index = tagtree_find_in_playlist(file, path);
+    bool ok = index >= 0 && index < (int)h.count
+              && lseek(fd, sizeof(h), SEEK_SET) == sizeof(h);
     if (ok)
     {
         /* as when playing a list: at once, without the fade */
@@ -9120,10 +9225,23 @@ const unsigned char *tagtree_empty_text(struct tree_context *c)
     }
 }
 
+/* All Songs' sections in rows of two lines (approved mockup 8i): Classic's
+   alone, as the theme is now; the other themes keep their own flat bars
+   over rows of one line */
+static bool sections_two_lines(void)
+{
+    return entries_sections && global_settings.ui_theme == UI_THEME_CLASSIC;
+}
+
 bool tagtree_rows_two_lines(struct tree_context *c)
 {
     /* of the list made last, which Music's own menu isn't */
-    return c->currtable != TABLE_ROOT && entries_two_lines;
+    return c->currtable != TABLE_ROOT && (entries_two_lines || sections_two_lines());
+}
+
+bool tagtree_sections(struct tree_context *c)
+{
+    return c->currtable != TABLE_ROOT && entries_sections && entries_groups > 0;
 }
 
 bool tagtree_rows_covers(struct tree_context *c)
@@ -9485,6 +9603,7 @@ int tagtree_row_delete(void)
     char path[MAX_PATH];
     if (!tagcache_delete_track(entry->extraseek, path, sizeof(path)))
         return 0;
+    disk_use_flush(); /* About's count, less the file */
     unqueue(path);
     if (last)
         tagtree_exit(c, true);
@@ -9601,6 +9720,8 @@ int tagtree_show_delete_played(int most)
         if (n < SHOW_PLAYED_BATCH)
             break;
     }
+    /* About's count, less them all, written once */
+    disk_use_flush();
     cpu_boost(false);
     return failed ? -1 : done;
 }
@@ -9810,8 +9931,16 @@ const char *tagtree_album_subline(int no, int year, bool artist,
     if (no >= 0 && artist && len + gap < size)
     {
         char *name = buf + len + gap;
-        if (tagcache_tag_string(tag_albumartist, album_years_artist(no), name,
-                                size - len - gap)
+        /* a name's compilations of several album artists, one album, as
+           iTunes names it, where the album is shown whole; an artist's page,
+           with except, has the album artist, as before (the owner's
+           decision, 2026-12-02) */
+        const bool various = !except && album_years_compilation_shared(no);
+        if (various)
+            strlcpy(name, str(LANG_VARIOUS_ARTISTS), size - len - gap);
+        if ((various || tagcache_tag_string(tag_albumartist,
+                                            album_years_artist(no), name,
+                                            size - len - gap))
             && (!except || strcasecmp(name, except)))
             memcpy(buf + len, dot, gap);
         else
@@ -9883,6 +10012,16 @@ const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
     const struct tagentry *entry = tagtree_get_entry(c, row);
     if (!entry)
         return NULL;
+    /* in All Songs' sections a song's length, as the database's memory has
+       it, or nothing, its title in line with the others' */
+    if (entries_sections)
+    {
+        const long length = tagcache_sort_key(entry->extraseek, tag_length);
+        buf[0] = '\0';
+        if (length > 0)
+            format_time(buf, size, length);
+        return buf;
+    }
     if (entries_episodes)
         return entry->newtable == TABLE_PLAYTRACK ?
                episode_subline(entry->extraseek, buf, size) : NULL;
@@ -9928,8 +10067,9 @@ const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
     if (entry->newtable == TABLE_PLAYTRACK)
         return song_tag_name(entry->extraseek, entries_initials_tag, buf, size);
     const bool albums = (is_albums(csi) || is_recent(csi)) && c->currextra == 0;
-    /* the album artist of a row apart, but of a name's compilations' */
-    const bool split = entries_split && !album_row_shared(entry->album.no);
+    /* the album artist of a row apart, "Various Artists" for a name's
+       compilations' (tagtree_album_subline()) */
+    const bool split = entries_split;
     /* Albums by Year: one without a year has the dash where its year would be */
     if (is_albums(csi) && c->currextra == 0 && albums_setting() == ALBUMS_BY_YEAR
         && entry->album.year <= 0 && entry->extraseek != entries_untagged)
@@ -9954,7 +10094,8 @@ int tagtree_entry_album(struct tree_context *c, int row)
         || row >= c->filesindir)
         return -2;
     const struct tagentry *entry = tagtree_get_entry(c, row);
-    if (!entry)
+    /* All Songs' songs in sections: their sections' names have the covers */
+    if (!entry || entries_sections)
         return -2;
     /* Songs by name or by year: its rows keep no album, found as each is
        drawn, from memory */
@@ -10114,34 +10255,112 @@ int tagtree_group_at(struct tree_context *c, int group)
     return song_groups(c)[-1 - group].row;
 }
 
-/* A bar's text, from what was kept for it as the list was made: its year,
-   its album or what it's of instead, and its disc, those it has, as
-   "2017 · Tides & Tungsten · Disc 1" */
-const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
-                               size_t size)
+/* the texts of a bar joined, those it has, as "2017 · Disc 1" */
+static const char *join_parts(const char *const *parts, int n, char *buf,
+                              size_t size)
 {
-    const struct song_group *bar = &song_groups(c)[-1 - group];
-    const char *names = core_get_data(c->cache.name_buffer_handle);
-    char year[12] = "", disc[32] = "";
-    if (bar->year > 0)
-        itoa_buf(year, sizeof(year), bar->year);
-    if (bar->disc > 0)
-        snprintf(disc, sizeof(disc), str(LANG_DISC_NUMBER), (int)bar->disc);
-    const char *album = bar->album >= 0 ? &names[bar->album] : "";
-    if (bar->album == GROUP_SINGLES)
-        album = str(LANG_SINGLES);
-    else if (bar->album == GROUP_UNKNOWN)
-        album = untagged_name(tag_album);
-    const char *parts[] = { year, album, disc };
     size_t len = 0;
     buf[0] = '\0';
-    for (size_t i = 0; i < ARRAYLEN(parts) && len < size; i++)
+    for (int i = 0; i < n && len < size; i++)
     {
         if (parts[i][0])
             len += snprintf(&buf[len], size - len, "%s%s",
                             len ? " \xc2\xb7 " : "", parts[i]); /* U+00B7 */
     }
     return buf;
+}
+
+/* a bar's album, or what it's of instead */
+static const char *group_album(struct tree_context *c,
+                               const struct song_group *bar)
+{
+    const char *names = core_get_data(c->cache.name_buffer_handle);
+    if (bar->album == GROUP_SINGLES)
+        return str(LANG_SINGLES);
+    if (bar->album == GROUP_UNKNOWN)
+        return untagged_name(tag_album);
+    return bar->album >= 0 ? &names[bar->album] : "";
+}
+
+/* the list's row after a bar's songs: the next bar's, or the list's end */
+static int group_end(struct tree_context *c, int group)
+{
+    return group + 1 < entries_groups ? song_groups(c)[-2 - group].row
+                                      : c->filesindir;
+}
+
+/* A bar's text, from what was kept for it as the list was made: its year,
+   its album or what it's of instead, and its disc, those it has, as
+   "2017 · Tides & Tungsten · Disc 1". A section's of two lines
+   (sections_two_lines()) its album alone, the rest under it
+   (tagtree_group_subline()) */
+const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
+                               size_t size)
+{
+    const struct song_group *bar = &song_groups(c)[-1 - group];
+    const char *album = group_album(c, bar);
+    if (sections_two_lines())
+    {
+        strlcpy(buf, album, size);
+        return buf;
+    }
+    char year[12] = "", disc[32] = "";
+    if (bar->year > 0)
+        itoa_buf(year, sizeof(year), bar->year);
+    if (bar->disc > 0)
+        snprintf(disc, sizeof(disc), str(LANG_DISC_NUMBER), (int)bar->disc);
+    const char *parts[] = { year, album, disc };
+    return join_parts(parts, ARRAYLEN(parts), buf, size);
+}
+
+/* A section's second line (approved mockup 8i), as the list was made: its
+   year, its disc and how many songs it has, those it has, as "2017 · Disc 1
+   · 12 songs": the section's rows, to the next bar, the artist's songs of
+   that album or disc */
+const char *tagtree_group_subline(struct tree_context *c, int group, char *buf,
+                                  size_t size)
+{
+    if (!sections_two_lines() || group < 0 || group >= entries_groups)
+        return NULL;
+    const struct song_group *bar = &song_groups(c)[-1 - group];
+    const int songs = group_end(c, group) - bar->row;
+    char year[12] = "", disc[32] = "", count[32];
+    if (bar->year > 0)
+        itoa_buf(year, sizeof(year), bar->year);
+    if (bar->disc > 0)
+        snprintf(disc, sizeof(disc), str(LANG_DISC_NUMBER), (int)bar->disc);
+    snprintf(count, sizeof(count), plural_str(songs, LANG_ALBUM_SONGS_ONE,
+                                              LANG_ALBUM_SONGS_FEW,
+                                              LANG_ALBUM_SONGS_MANY), songs);
+    const char *parts[] = { year, disc, count };
+    return join_parts(parts, ARRAYLEN(parts), buf, size);
+}
+
+/* The albums of a section's cover, at most max (album_years.h): its album's,
+   by its first song; a year's singles' first ones, for a collage as All
+   Songs' row has; none for the songs without an album, which have the
+   note. -1 for a list without the sections' covers */
+int tagtree_group_albums(struct tree_context *c, int group, int *albums, int max)
+{
+    if (!tagtree_rows_covers(c) || !entries_sections || group < 0
+        || group >= entries_groups)
+        return -1;
+    const struct song_group *bar = &song_groups(c)[-1 - group];
+    if (bar->album == GROUP_UNKNOWN)
+        return 0;
+    const int end = group_end(c, group);
+    const int most = bar->album == GROUP_SINGLES ? max : MIN(max, 1);
+    int n = 0;
+    for (int row = bar->row; row < end && n < most; row++)
+    {
+        const struct tagentry *entry = tagtree_get_entry(c, row);
+        const int no = entry ? tagtree_song_album(entry->extraseek) : -1;
+        if (no >= 0)
+            albums[n++] = no;
+        else if (bar->album != GROUP_SINGLES)
+            break;
+    }
+    return n;
 }
 
 bool tagtree_album(struct tree_context *c, struct tagtree_album *album)

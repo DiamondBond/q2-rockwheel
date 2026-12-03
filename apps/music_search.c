@@ -51,6 +51,7 @@
 #include "splash.h"
 #include "album_years.h"
 #include "list_covers.h"
+#include "radio.h"
 
 /* The screen: the query, the row of letters under it and what matches under
    that, in groups as Music has them. The wheel goes along the letters and
@@ -385,6 +386,12 @@ static int fold_letters(ucschar_t c, ucschar_t out[FOLDED_MAX])
     return 1;
 }
 
+/* ASCII's letters as fold_letters() makes them, one each, from the same
+   sortkey_fold(), made at the first use: the most of the names' characters
+   without the decoder's and the folds' calls */
+static ucschar_t ascii_fold[0x80];
+static bool ascii_fold_made;
+
 /* s folded into out, a 0 after each word; how many there are in out. To its
    end and no further, as a character cut off by it would step past it */
 static int fold_words(const char *s, ucschar_t *out, int size)
@@ -392,11 +399,31 @@ static int fold_words(const char *s, ucschar_t *out, int size)
     int n = 0;
     bool in_word = false;
     const char *const end = s + strlen(s);
+    if (!ascii_fold_made)
+    {
+        for (ucschar_t c = 0; c < 0x80; c++)
+        {
+            ucschar_t letters[FOLDED_MAX];
+            fold_letters(c, letters);
+            ascii_fold[c] = letters[0];
+        }
+        ascii_fold_made = true;
+    }
     while (s < end && n < size - FOLDED_MAX)
     {
         ucschar_t c, letters[FOLDED_MAX];
-        s = (const char *)utf8decode((const unsigned char *)s, &c);
-        const int count = fold_letters(c, letters);
+        int count = 1;
+        const unsigned char b = *s;
+        if (b < 0x80)
+        {
+            letters[0] = ascii_fold[b];
+            s++;
+        }
+        else
+        {
+            s = (const char *)utf8decode((const unsigned char *)s, &c);
+            count = fold_letters(c, letters);
+        }
         for (int i = 0; i < count; i++)
         {
             c = letters[i];
@@ -428,7 +455,12 @@ static int folded_bytes(const ucschar_t *folded, int n, unsigned char *out, int 
     for (int i = 0; i < n; i++)
     {
         unsigned char utf8[8];
-        const int k = folded[i] ? utf8encode(folded[i], utf8) - utf8 : 1;
+        int k = 1;
+        /* ASCII as the encoder makes it, a byte */
+        if (folded[i] > 0 && folded[i] < 0x80)
+            utf8[0] = folded[i];
+        else if (folded[i])
+            k = utf8encode(folded[i], utf8) - utf8;
         if (len + k > room - 1)
             break;
         if (folded[i])
@@ -947,12 +979,27 @@ static bool albums_known;
 
 /* An album of the name of the one found before it, which the names' file has
    next to it: of another album artist, a row of its own only as Albums has
-   them apart (Artists in Albums), and with the numbers that tell them apart */
-static bool same_album_name(const char *name)
+   them apart (Artists in Albums), and with the numbers that tell them apart;
+   but for a name's compilations, one album there, its row the first of
+   theirs (album_years_compilation_first()) */
+static bool same_album_name(const char *name, int32_t idx_id)
 {
     const int n = group_count[GROUP_ALBUMS];
-    return (!global_settings.album_artists || !albums_known) && n > 0
-           && !strcmp(pool + results[group_first[GROUP_ALBUMS] + n - 1].name, name);
+    const struct result *found = &results[group_first[GROUP_ALBUMS]];
+    if (n <= 0 || strcmp(pool + found[n - 1].name, name))
+        return false;
+    if (!global_settings.album_artists || !albums_known)
+        return true;
+    const int compilations = idx_id >= 0 && idx_id < album_years_count()
+                             ? album_years_compilation_first(idx_id) : -1;
+    for (int i = n - 1; compilations >= 0 && i >= 0
+                        && !strcmp(pool + found[i].name, name); i--)
+    {
+        if (found[i].idx_id >= 0
+            && album_years_compilation_first(found[i].idx_id) == compilations)
+            return true;
+    }
+    return false;
 }
 
 static bool names_albums_known(const struct names_header *h)
@@ -981,6 +1028,13 @@ static const char *album_row_name(const struct result *r, char *buf, size_t size
     memcpy(buf, name, len);
     buf[len] = MENU_LIGHT_SEP;
 #ifdef HAVE_TC_RAMCACHE
+    /* "Various Artists" for a name's compilations of several, one album,
+       as Albums has it */
+    if (album_years_compilation_shared(no))
+    {
+        strlcpy(buf + len + 1, str(LANG_VARIOUS_ARTISTS), size - len - 1);
+        return buf;
+    }
     if (tagcache_tag_string(tag_albumartist, album_years_artist(no),
                             buf + len + 1, size - len - 1))
         return buf;
@@ -1089,7 +1143,7 @@ static bool search_names(bool stoppable, bool *stopped)
         char shown[NAME_BYTES + 1];
         memcpy(shown, name, name_len);
         shown[name_len] = '\0';
-        if (g == GROUP_ALBUMS && same_album_name(shown))
+        if (g == GROUP_ALBUMS && same_album_name(shown, idx_id))
             continue;
         if (!add_result(g, shown, idx_id))
             group_full[g] = true;
@@ -2826,8 +2880,10 @@ static int show_group(int g)
         if (covers && list_covers_poll())
             redraw = true;
         /* Play on any row, one found each: through the list as Select,
-           which takes Quick Scroll's letter off */
+           which takes Quick Scroll's letter off. Not a remote's Play, which
+           only plays and pauses (tree.c) */
         const bool play = action == ACTION_LIST_PLAYPAUSE
+                          && !(get_action_statuscode(NULL) & ACTION_REMOTE)
                           && gui_synclist_get_sel_pos(&list) >= 0;
         if (play)
             action = ACTION_STD_OK;
@@ -2984,11 +3040,13 @@ int music_search_screen(void *param)
         if (in_results)
         {
             /* Play on a row that plays: through the list as Select. Not the
-               song playing, where it pauses and goes on, as in Music's lists */
+               song playing, where it pauses and goes on, as in Music's lists,
+               nor a remote's Play, which only plays and pauses (tree.c) */
             int play_index;
             const int play_group = row_group(gui_synclist_get_sel_pos(&lists),
                                              &play_index);
             const bool play = action == ACTION_LIST_PLAYPAUSE
+                && !(get_action_statuscode(NULL) & ACTION_REMOTE)
                 && result_plays(play_group, play_index)
                 && !(play_group == GROUP_SONGS
                      && results[group_first[GROUP_SONGS] + play_index].idx_id + 1
@@ -3079,12 +3137,18 @@ int music_search_screen(void *param)
                 delete_char();
                 break;
             case ACTION_LIST_PLAYPAUSE:
-                if (search_waits)
+            {
+                /* a remote's Play only plays and pauses: the radio, if it's
+                   on, or what is loaded, as with nothing found (tree.c) */
+                const bool remote = get_action_statuscode(NULL) & ACTION_REMOTE;
+                if (remote && radio_play_pause())
+                    break;
+                if (search_waits && !remote)
                 {
                     run_search(false);
                     redraw = true;
                 }
-                if (row_count() > 0)
+                if (row_count() > 0 && !remote)
                 {
                     go_down();
                     redraw = true;
@@ -3092,6 +3156,7 @@ int music_search_screen(void *param)
                 else if (audio_status() & AUDIO_STATUS_PLAY)
                     wps_do_playpause(false);
                 break;
+            }
             case ACTION_STD_CANCEL:
                 transition_begin(TRANSITION_BACK);
                 ret = GO_TO_DBBROWSER;
@@ -3238,7 +3303,13 @@ int music_search_name(const char *title, char *buf, size_t size,
                 name_delete();
                 break;
             case ACTION_LIST_PLAYPAUSE:
-                done = name_ready();
+                /* a remote's Play only plays and pauses: the radio, if it's
+                   on, or what is loaded (tree.c) */
+                if (!(get_action_statuscode(NULL) & ACTION_REMOTE))
+                    done = name_ready();
+                else if (!radio_play_pause()
+                         && (audio_status() & AUDIO_STATUS_PLAY))
+                    wps_do_playpause(false);
                 break;
             case ACTION_STD_CANCEL:
             case ACTION_STD_MENU:

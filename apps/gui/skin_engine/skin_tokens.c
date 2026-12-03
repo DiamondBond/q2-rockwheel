@@ -37,6 +37,7 @@
 #include "sound.h"
 #include "debug.h"
 #include "cuesheet.h"
+#include "rating_lamp.h"
 #include "chapters.h"
 #include "replaygain.h"
 #include "core_alloc.h"
@@ -593,6 +594,15 @@ const char *get_id3_token(struct wps_token *token, struct mp3entry *id3,
             itoa_buf(buf, buf_size, rating);
             return buf;
         }
+        /* Dieter's half lamp as it flickers: lit, dim or out */
+        case SKIN_TOKEN_DATABASE_RATING_LAMP:
+        {
+            const int state = rating_lamp_state();
+            if (intval)
+                *intval = state + 1;
+            itoa_buf(buf, buf_size, state);
+            return buf;
+        }
         case SKIN_TOKEN_DATABASE_AUTOSCORE:
             if (intval)
                 *intval = id3->score + 1;
@@ -623,6 +633,17 @@ const char *get_id3_token(struct wps_token *token, struct mp3entry *id3,
             const int percent = speech_speed_percent(kind, speed ? *speed : 0);
             if (percent != 100 && dsp_timestretch_available())
                 return speech_speed_name(percent, true);
+#endif
+            return NULL;
+        }
+        case SKIN_TOKEN_TRACK_PITCH:
+        {
+#ifdef HAVE_PITCHCONTROL
+            /* the kind as playback has it, as Pitch's view's */
+            const int percent = music_pitch_percent();
+            if (percent != 100 && !audio_track_kind(id3)
+                && get_wps_state()->display_mode != WPS_MODE_SPEED)
+                return music_pitch_name(percent, buf, buf_size);
 #endif
             return NULL;
         }
@@ -707,10 +728,14 @@ const char *get_radio_token(struct wps_token *token, int preset_offset,
             if (tuner_get(RADIO_TUNED))
                 return "t";
             return NULL;
-        case SKIN_TOKEN_TUNER_SCANMODE:
-            if (radio_get_mode() == RADIO_SCAN_MODE)
-                return "s";
+        case SKIN_TOKEN_TUNER_SCANMODE: /* no modes: the favourites and the
+                                           search are each a button's */
             return NULL;
+        case SKIN_TOKEN_TUNER_VIEW:
+            if (intval)
+                *intval = radio_get_view();
+            itoa_buf(buf, buf_size, radio_get_view());
+            return buf;
         case SKIN_TOKEN_TUNER_STEREO:
             if (radio_is_stereo())
                 return "s";
@@ -762,8 +787,12 @@ const char *get_radio_token(struct wps_token *token, int preset_offset,
             preset %= preset_count;
             if (preset < 0)
                 preset += preset_count;
+            /* a favourite has a name only from a file of Rockbox's */
             if (token->type == SKIN_TOKEN_PRESET_NAME)
-                radio_get_preset_name(preset, buf, buf_size);
+            {
+                if (!radio_get_preset_name(preset, buf, buf_size) || !buf[0])
+                    return NULL;
+            }
             else if (token->type == SKIN_TOKEN_PRESET_FREQ)
                 format_freq_MHz(radio_get_preset_freq(preset),
                                 region_data->freq_step, buf, buf_size);
@@ -1928,9 +1957,9 @@ const char *get_token_value(struct gui_wps *gwps,
                iPod, whatever the skin */
             if (!global_settings.volume_number)
                 return NULL;
-            /* as much of the bar as it fills, rounded, or a step of the limit's
-               as the limit says it, so that the volume at a limit of 80% says 80%;
-               then the limit, if one is set */
+            /* as much of the bar as it fills, rounded, or a step of the table's
+               (volume_steps) as its percentage, so that a volume of 80% there
+               says 80%; then the limit, if one is set */
             long percent = -1;
 #ifdef HAVE_PERCEPTUAL_VOLUME
             /* by the volume's step of the bar's even ones, a step of the
@@ -1956,12 +1985,11 @@ const char *get_token_value(struct gui_wps *gwps,
                level beside the name */
             const char *name = token->value.i == 1 ? "" : (const char *)str(LANG_VOLUME);
             const char *colon = token->value.i == 1 ? "" : token->value.i == 2 ? " " : ": ";
-            if (global_settings.volume_limit < sound_max(SOUND_VOLUME))
+            if (volume_limit_step() < VOLUME_LIMIT_NONE)
             {
                 char limit[16];
                 snprintf(buf, buf_size, "%s%s%ld/%s", name, colon, percent,
-                         format_volume_step(limit, sizeof(limit),
-                                            global_settings.volume_limit));
+                         format_volume_limit(limit, sizeof(limit)));
             }
             else
                 snprintf(buf, buf_size, "%s%s%ld%%", name, colon, percent);
@@ -2039,6 +2067,12 @@ const char *get_token_value(struct gui_wps *gwps,
             numeric_buf = buf;
             goto gtv_ret_numeric_tag_info;
         }
+#else
+            return NULL;
+#endif
+        case SKIN_TOKEN_SPEED_VIEW_VALUE:
+#ifdef HAVE_PITCHCONTROL
+            return wps_speed_view_text(buf, buf_size);
 #else
             return NULL;
 #endif

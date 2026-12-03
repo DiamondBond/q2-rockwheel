@@ -53,6 +53,12 @@
 #define SYS_USB_LUN_LOCKED        MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 4)
 #define SYS_USB_READ_DATA         MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 5)
 #define SYS_USB_WRITE_DATA        MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 6)
+/* a computer has the iPod in charge-only: the UI's question or charging
+   screen (usb.h usb_charge_host()) */
+#define SYS_USB_CHARGE_HOST       MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 7)
+/* the UI's work after a USB session, once the screen the session returned
+   to has drawn itself again (apps/misc.c); posted to the button queue */
+#define SYS_USB_AFTER             MAKE_SYS_EVENT(SYS_EVENT_CLS_USB, 8)
 #define SYS_POWEROFF              MAKE_SYS_EVENT(SYS_EVENT_CLS_POWER, 0)
 #define SYS_CHARGER_CONNECTED     MAKE_SYS_EVENT(SYS_EVENT_CLS_POWER, 1)
 #define SYS_CHARGER_DISCONNECTED  MAKE_SYS_EVENT(SYS_EVENT_CLS_POWER, 2)
@@ -73,6 +79,9 @@
 #define SYS_CALL_INCOMING         MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 3)
 #define SYS_CALL_HUNG_UP          MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 4)
 #define SYS_VOLUME_CHANGED        MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 5)
+#define SYS_IAP_LOAD_PLAYLIST     MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 6)
+#define SYS_IAP_USB_RESUME        MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 7)
+#define SYS_IAP2_FREE             MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 8)
 
 #define IS_SYSEVENT(ev)           ((ev & SYS_EVENT) == SYS_EVENT)
 

@@ -67,6 +67,12 @@ struct file_counters
     unsigned int bad_closes, bad_reads, refused, most_open, slots;
 };
 void file_get_counters(struct file_counters *c);
+/* One descriptor's reads watched, as the library's check reads a song's
+   tags (tagcache.c): whether one failed since, a read cut short by the
+   file's end aside, which is the file's own. -1 for none. The iPod's file
+   layer and the simulator's. */
+void file_watch_reads(int fildes);
+bool file_watched_reads_failed(void);
 
 #ifndef FILEFUNCTIONS_DEFINED
 #ifndef open

@@ -71,7 +71,9 @@ PANE = ()
 # star has ink, so a pixel is wholly the one colour or the other: the
 # firmware knows the outline by its grey (UNSET) and draws it in the user's
 # colour. So no other pixel of a picture the skin marks %xC (these two) may
-# come to that grey in the screen's 16 bits: checked below
+# come to that grey in the screen's 16 bits: checked below. The rating
+# view's half stars are a picture of their own, one star's box drawn over
+# the whole stars (with_halves(), split_halves())
 STARS = {"Ratings": ("Ratings Ground", True, "PRIMARY", "UNSET", True),
          "Stars": ("Stars Ground", False, "DENSE", "TERTIARY", False)}
 # Now Playing's bar: its track and its fill, capsules 9 px thick in a box as
@@ -251,6 +253,60 @@ def disc(size, height):
     return shape(size, height, inside)
 
 
+# the rating view's stars as the mockups draw them (icons.js, "large"): the
+# first star's box at 0, each STEP further, SIZE wide, and a column more
+# for its edge
+LARGE_STARS = {"modern": (30, 22), "neo": (26, 17)}
+HALF_FAINT = 0.3  # a half star's right half, as the mockups' small ones in Modern
+
+
+def with_halves(theme, g, rows):
+    """the rating view's frames, none to five stars, with a frame of a half
+    star after each but the last: the next star's left half, its right half
+    faint, as the mockups' starRow() draws Modern's small halves (the left
+    half to the column of its box's middle, rounded up, the rest at 30 %);
+    Neo's the same (the owner's pick, 2026-11-29). The faint half lies over
+    the ground's unset star, as a whole one does"""
+    step, size = LARGE_STARS[theme]
+    h = g["height"]
+    frame = [rows[f * h:(f + 1) * h] for f in range(g["frames"])]
+    out = []
+    for n in range(g["frames"]):
+        out += frame[n]
+        if n == g["frames"] - 1:
+            break
+        x0, mid = n * step, n * step + (size + 1) // 2
+        for y in range(h):
+            row, nxt = bytearray(frame[n][y]), frame[n + 1][y]
+            # the next frame differs from this one in that star's box alone
+            assert all(row[x] == nxt[x] for x in range(len(row))
+                       if not x0 <= x < x0 + size + 1), (g["name"], n, y)
+            for x in range(x0, min(x0 + size + 1, len(row))):
+                row[x] = nxt[x] if x < mid else int(round(nxt[x] * HALF_FAINT))
+            out.append(bytes(row))
+    return dict(g, frames=len(out) // h), out
+
+
+def split_halves(theme, rows, h):
+    """the frames made with with_halves(), drawn, as the whole stars' frames
+    and one half star's box: the skins draw a half over the whole stars'
+    frame below it, at that star's place, so that the pictures in memory
+    grow by a box and not by five frames (the owner's ask, 2026-11-29). Each
+    half's frame is checked to be the whole one with that box over it"""
+    step, size = LARGE_STARS[theme]
+    frames = [rows[f * h:(f + 1) * h] for f in range(len(rows) // h)]
+    whole = [row for f in frames[0::2] for row in f]
+    half = [row[:size + 1] for row in frames[1]]
+    for n, f in enumerate(frames[1::2]):
+        x0 = n * step
+        for y in range(h):
+            over = list(frames[2 * n][y])
+            box = half[y][:len(over) - x0]
+            over[x0:x0 + len(box)] = box
+            assert over == list(f[y]), (theme, n, y)
+    return whole, half
+
+
 def catalogue_marks(w):
     """Playlists' marks before the names, filled, which read better than
     outlines at this size: two frames of w by 11, one for every playlist
@@ -398,6 +454,8 @@ def main():
                                               g["frames"]))
         for name, (ground_name, none, set_role, unset_role, outline) in STARS.items():
             g, rows = load(name)
+            if name == "Stars":
+                g, rows = with_halves(theme, g, rows)
             gg, ground = load(ground_name)
             assert (gg["width"], gg["height"]) == (g["width"], g["height"]), name
             h = g["height"]
@@ -420,6 +478,11 @@ def main():
                             "%s (%s) frame %d (%d, %d): a pixel that is no outline has the "
                             "outline's grey" % (name, look, f, x, y))
                     out.append(row)
+            if name == "Stars":
+                out, half = split_halves(theme, out, h)
+                bmp(os.path.join(folder_out, "Half Star.bmp"), len(half[0]), h, None, half)
+                if look == "Neo" and not screen:
+                    sizes.append("Half_Star %d %d 1" % (len(half[0]), h))
             bmp(os.path.join(folder_out, name + ".bmp"), g["width"], len(out), None, out)
             if look == "Neo" and not screen:
                 sizes.append("%s %d %d %d" % (name, g["width"], h, len(out) // h))

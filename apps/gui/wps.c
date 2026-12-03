@@ -72,6 +72,7 @@
 #include "lyrics.h"
 #include "night_mode.h"
 #include "skin_engine/cover_palette.h"
+#include "skin_engine/rating_lamp.h"
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
 #endif
@@ -136,6 +137,10 @@ void wps_do_action(enum wps_do_action_type action, bool updatewps)
     if (action == WPS_PLAYPAUSE) /* toggle the status */
     {
         struct wps_state *state = get_wps_state();
+        /* from the audio's own: a pause made outside Now Playing (headphones
+           out, an accessory, Cover Flow) left the flag behind, and the next
+           press paused what was paused */
+        state->paused = (audio_status() & AUDIO_STATUS_PAUSE) != 0;
         if (state->paused)
             action = WPS_PLAY;
 
@@ -583,6 +588,18 @@ static bool scrub_pending = false;
    again from where it is at each change. */
 static int speed_choice = -1;
 static int speed_choice_kind;
+/* Music's Pitch in the same view, opened from Now Playing's menu, or with
+   Pitch in Now Playing in the Select cycle: the value the wheel moved it to,
+   -1 until it does, the view showing the setting then.
+   Heard once the wheel has been still for PITCH_HEARD_DELAY, as each change
+   has the track decoded again from where it is; saved as the view is left.
+   pitch_view_asked: the menu's row chosen, the view to open as the menu
+   returns to Now Playing (pitch_view_open()); cleared as the menu opens and as
+   Now Playing does, so that a return the row didn't lead to doesn't open it */
+static int pitch_choice = -1;
+static bool pitch_unheard, pitch_unsaved, pitch_view_asked;
+static long pitch_last_turn;
+#define PITCH_HEARD_DELAY (HZ/3)
 #endif
 /* the wheel scrubbed in this scrubber view, or changed the rating in this
    rating view */
@@ -609,10 +626,14 @@ static void draw_lyrics(void)
         lyrics_draw(&screens[SCREEN_MAIN], vp);
 }
 
-/* the track's kind as iTunesDB has it: 0 music, 1 podcast, 2 audiobook */
+/* the track's kind, 0 music, 1 podcast, 2 audiobook, as playback plays it
+   (audio_track_kind()): so that a podcast it plays at its speed never has
+   Pitch's mark, row or view */
 static int track_kind(const struct mp3entry *id3)
 {
-#ifdef HAVE_TAGCACHE
+#ifdef HAVE_PITCHCONTROL
+    return audio_track_kind(id3);
+#elif defined(HAVE_TAGCACHE)
     return id3 ? tagcache_id3_kind(id3) : 0;
 #else
     (void)id3;
@@ -620,8 +641,11 @@ static int track_kind(const struct mp3entry *id3)
 #endif
 }
 
+static void set_display_mode(enum wps_display_mode mode);
+
 #ifdef HAVE_PITCHCONTROL
-/* the skin's viewport the speeds are drawn in */
+/* the first of the skin's viewports of its speed view, labelled "speed":
+   whether it has one */
 static struct viewport *speed_viewport(void)
 {
     struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
@@ -629,88 +653,105 @@ static struct viewport *speed_viewport(void)
     return svp ? &svp->vp : NULL;
 }
 
-#define SPEED_ROW_GAP 1 /* between "Speed" and the row */
-#define SPEED_BAR_PAD 3 /* of a speed's place left clear either side of the bar */
-
-/* "Speed" over the speeds of the track's kind in a row, the one the wheel is on, or
-   the one set, on the selection's bar (the text's colour in the cover's colours); left
-   to right in any language. */
-static void draw_speed(void)
+/* the Pitch the view shows: the wheel's, or the one set */
+static int pitch_shown(void)
 {
-    struct screen *display = &screens[SCREEN_MAIN];
-    struct viewport *vp = speed_viewport();
-    const int kind = track_kind(get_wps_state()->id3);
-    const int count = speech_speed_count(kind);
-    if (!vp || !count)
-        return;
-    const int chosen = speed_choice >= 0 && speed_choice_kind == kind ?
-                       speed_choice : *speech_speed_setting(kind);
-    struct viewport *last_vp = display->set_viewport_ex(vp,
-                                                        VP_FLAG_VP_SET_CLEAN);
-    const unsigned fg = display->get_foreground();
-    const int text_h = font_get(vp->font)->height;
-    const int row_y = text_h + SPEED_ROW_GAP, row_h = vp->height - row_y;
-    const int cell = vp->width / count;
-    const int left = (vp->width - cell * count) / 2;
-    const char *name = str(LANG_SPEED);
-    unsigned ground = vp->bg_pattern;
-    bool tinted = false;
-    int w;
-
-    /* a plain background: the backdrop has the empty progress bar here */
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-    const struct cover_palette *palette = cover_palette_get();
-    tinted = palette && palette->whole_screen;
-    if (tinted)
-        ground = palette->background;
-    if (!cover_palette_clear(display, vp))
-#endif
-    {
-        display->set_foreground(ground);
-        display->fillrect(0, 0, vp->width, vp->height);
-    }
-    display->set_foreground(fg);
-    display->set_drawmode(DRMODE_FG);
-    display->getstringsize(name, &w, NULL);
-    display->putsxy((vp->width - w) / 2, 0, name);
-    for (int i = 0; i < count; i++)
-    {
-        const int x = left + i * cell;
-        unsigned ink = fg;
-        if (i == chosen && tinted)
-        {
-            display->fillrect(x + SPEED_BAR_PAD, row_y,
-                              cell - 2 * SPEED_BAR_PAD, row_h);
-            ink = ground;
-        }
-        else if (i == chosen)
-            ink = line_selection_bar(display, x + SPEED_BAR_PAD, row_y,
-                                     cell - 2 * SPEED_BAR_PAD, row_h);
-        name = speech_speed_name(speech_speed_percent(kind, i), true);
-        display->getstringsize(name, &w, NULL);
-        display->set_foreground(ink);
-        display->set_drawmode(DRMODE_FG);
-        const int text_x = x + (cell - w) / 2;
-        display->putsxy(VP_IS_RTL(vp) ? vp->width - w - text_x : text_x,
-                        row_y + (row_h - text_h) / 2, name);
-    }
-    display->set_foreground(fg);
-    display->set_drawmode(DRMODE_SOLID);
-    display->update_viewport();
-    display->set_viewport_ex(last_vp, VP_FLAG_VP_SET_CLEAN);
+    return pitch_choice >= 0 ? pitch_choice : music_pitch_percent();
 }
 
-/* the speed the wheel chose: set, heard and saved, if it's another */
+/* The speed view, which the skin draws as its volume's (%kb, %kK, %kv): the
+   places on its scale, the first 0, of the value the wheel has it at, of
+   Normal and of the last. Music's Pitch MUSIC_PITCH_MIN to MUSIC_PITCH_MAX
+   by 1 %, or the speeds of the track's kind. False outside the view */
+bool wps_speed_view_place(int *at, int *normal, int *last)
+{
+    struct wps_state *state = get_wps_state();
+    if (state->display_mode != WPS_MODE_SPEED)
+        return false;
+    const int kind = track_kind(state->id3);
+    if (!kind)
+    {
+        *at = pitch_shown() - MUSIC_PITCH_MIN;
+        *normal = 100 - MUSIC_PITCH_MIN;
+        *last = MUSIC_PITCH_MAX - MUSIC_PITCH_MIN;
+        return true;
+    }
+    const int count = speech_speed_count(kind);
+    const int *speed = speech_speed_setting(kind);
+    if (count < 2 || !speed)
+        return false;
+    *at = speed_choice >= 0 && speed_choice_kind == kind ? speed_choice : *speed;
+    *normal = 0;
+    while (*normal < count - 1 && speech_speed_percent(kind, *normal) < 100)
+        (*normal)++;
+    *last = count - 1;
+    return true;
+}
+
+/* its value: "Normal", "85%", "1.5×" */
+const char *wps_speed_view_text(char *buf, size_t size)
+{
+    int at, normal, last;
+    if (!wps_speed_view_place(&at, &normal, &last))
+        return NULL;
+    const int kind = track_kind(get_wps_state()->id3);
+    if (!kind)
+        return music_pitch_name(MUSIC_PITCH_MIN + at, buf, size);
+    return speech_speed_name(speech_speed_percent(kind, at), false);
+}
+
+/* the Pitch the wheel is on, heard if it's another */
+static void pitch_hear(void)
+{
+    pitch_unheard = false;
+    if (pitch_choice < 0 || pitch_choice == global_settings.music_pitch)
+        return;
+    global_settings.music_pitch = pitch_choice;
+    pitch_unsaved = true;
+    audio_rate_changed(0);
+}
+
+/* the speed the wheel chose: set, heard and saved, if it's another; the
+   Pitch heard, if it isn't yet, and saved */
 static void speed_apply(void)
 {
+    if (pitch_unheard)
+        pitch_hear();
+    pitch_choice = -1;
+    if (pitch_unsaved)
+    {
+        pitch_unsaved = false;
+        settings_save();
+    }
     const int choice = speed_choice;
     int *speed = choice >= 0 ? speech_speed_setting(speed_choice_kind) : NULL;
     speed_choice = -1;
     if (!speed || *speed == choice)
         return;
     *speed = choice;
-    audio_speech_speed_changed(speed_choice_kind);
+    audio_rate_changed(speed_choice_kind);
     settings_save();
+}
+
+void wps_pitch_view_ask(void)
+{
+    pitch_view_asked = true;
+}
+
+bool wps_pitch_view_available(void)
+{
+    return !track_kind(get_wps_state()->id3) && speed_viewport();
+}
+
+/* Pitch's view, asked for by Now Playing's menu as it closed */
+static void pitch_view_open(void)
+{
+    if (!pitch_view_asked)
+        return;
+    pitch_view_asked = false;
+    if (!wps_pitch_view_available())
+        return;
+    set_display_mode(WPS_MODE_SPEED);
 }
 #endif /* HAVE_PITCHCONTROL */
 
@@ -722,10 +763,6 @@ void wps_view_redraw(void)
 {
     if (get_wps_state()->display_mode == WPS_MODE_LYRICS)
         draw_lyrics();
-#ifdef HAVE_PITCHCONTROL
-    else if (get_wps_state()->display_mode == WPS_MODE_SPEED)
-        draw_speed();
-#endif
 }
 
 static bool display_mode_available(enum wps_display_mode mode)
@@ -762,9 +799,12 @@ static bool display_mode_available(enum wps_display_mode mode)
         }
         case WPS_MODE_SPEED:
 #ifdef HAVE_PITCHCONTROL
-            /* a podcast's or an audiobook's, in a skin with a place for it */
-            return track_kind(id3) && dsp_timestretch_available()
-                   && speed_viewport();
+            /* a podcast's or an audiobook's speed, and with Pitch in Now
+               Playing music's Pitch, in a skin with a place for it */
+            if (!id3 || !speed_viewport())
+                return false;
+            return track_kind(id3) ? dsp_timestretch_available()
+                                   : global_settings.music_pitch_view;
 #else
             return false;
 #endif
@@ -807,7 +847,8 @@ static void set_display_mode(enum wps_display_mode mode)
 }
 
 /* in the stock iPod's order: the scrubber, the rating, the large cover, the
-   lyrics; a podcast's or an audiobook's speeds after the scrubber */
+   lyrics; a podcast's or an audiobook's speeds after the scrubber, and with
+   Pitch in Now Playing a song's Pitch */
 static void next_display_mode(void)
 {
     static const enum wps_display_mode order[WPS_MODE_COUNT] = {
@@ -947,6 +988,25 @@ static void display_mode_turn(int direction)
         scrub_last_turn = current_tick;
     }
 #ifdef HAVE_PITCHCONTROL
+    else if (state->display_mode == WPS_MODE_SPEED && !track_kind(id3))
+    {
+        /* Pitch by 1 % a step, by the wheel's stages as a list's rows go:
+           heard once the wheel rests */
+        int rows = 1;
+#ifdef HAVE_WHEEL_ACCELERATION
+        rows = MAX(1, wheel_data_rows(get_action_data()));
+#endif
+        const int from = pitch_shown();
+        const int value = MAX(MUSIC_PITCH_MIN, MIN(from + direction * rows,
+                                                   MUSIC_PITCH_MAX));
+        mode_moved = true;
+        if (value != from)
+        {
+            pitch_choice = value;
+            pitch_unheard = true;
+            pitch_last_turn = current_tick;
+        }
+    }
     else if (state->display_mode == WPS_MODE_SPEED)
     {
         /* a speed a wheel step: chosen, and set as the view is left */
@@ -963,22 +1023,25 @@ static void display_mode_turn(int direction)
         {
             speed_choice = value;
             speed_choice_kind = kind;
-            draw_speed();
         }
     }
 #endif
 #ifdef HAVE_TAGCACHE
     else if (state->display_mode == WPS_MODE_RATING)
     {
-        /* whole stars only, stored on the 0..10 database scale; from those it
-           has there, as its own may be of when it was buffered */
+        /* on the 0..10 database scale, from what it has there, as its own
+           may be of when it was buffered: by half stars with Half Stars on;
+           else by whole ones, a half (from the Mac) going to the star above
+           or below it */
         const int rating = tagcache_track_rating(id3);
-        int stars = (rating + 1) / 2 + direction;
-        stars = MAX(0, MIN(stars, 5));
-        id3->rating = stars * 2;
+        int next = global_settings.half_stars ? rating + direction
+                   : direction > 0 ? (rating / 2 + 1) * 2
+                   : ((rating + 1) / 2 - 1) * 2;
+        next = MAX(0, MIN(next, 10));
+        id3->rating = next;
         /* not again at none or five: each change has the smart playlists by
            ratings worked out again */
-        if (stars * 2 != rating)
+        if (next != rating)
         {
             mode_moved = true;
             tagcache_update_numeric(id3->tagcache_idx - 1, tag_rating,
@@ -1037,6 +1100,10 @@ static void display_mode_tick(void)
     }
     if (scrub_pending && TIME_AFTER(current_tick, scrub_last_turn + SCRUB_SEEK_DELAY))
         scrub_apply();
+#ifdef HAVE_PITCHCONTROL
+    if (pitch_unheard && TIME_AFTER(current_tick, pitch_last_turn + PITCH_HEARD_DELAY))
+        pitch_hear();
+#endif
     if ((state->display_mode == WPS_MODE_SCRUB
          || state->display_mode == WPS_MODE_RATING
          || state->display_mode == WPS_MODE_SPEED)
@@ -1260,6 +1327,10 @@ long gui_wps_show(void)
     bool exit = false;
     bool bookmark = false;
     bool update = false;
+    /* Now Playing's own updates come every HZ/5 as before; between them it
+       is woken for the steps of Dieter's flickering half lamp, drawn alone */
+    long update_due = current_tick;
+    bool lamp_wake = false;
     bool theme_enabled = true;
     long last_left = 0, last_right = 0;
     struct wps_state *state = get_wps_state();
@@ -1269,6 +1340,9 @@ long gui_wps_show(void)
 
     wps_state_init();
     state->display_mode = WPS_MODE_VOLUME;
+#ifdef HAVE_PITCHCONTROL
+    pitch_view_asked = false;
+#endif
     while ( 1 )
     {
         bool hotkey = false;
@@ -1317,6 +1391,11 @@ long gui_wps_show(void)
 #endif
                 {
                     bool full_update = skin_do_full_update(WPS, i);
+                    /* a step of Dieter's half lamp due with this update: it
+                       alone first, so that this one finds it on the screen */
+                    if (update && !full_update && i == SCREEN_MAIN
+                        && rating_lamp_due(state->id3))
+                        skin_update_lamp(WPS, SCREEN_MAIN);
                     if (update || full_update)
                     {
                         /* the lyrics or the speeds, cleared by a full one,
@@ -1337,11 +1416,22 @@ long gui_wps_show(void)
         if (button && !IS_SYSEVENT(button) )
             storage_spin();
 
-        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK, HZ/5);
+        if (!lamp_wake)
+            update_due = current_tick + HZ/5;
+        const int normal_wait = MAX(1, update_due - current_tick);
+        const int timeout = rating_lamp_wait(state->id3, normal_wait);
+        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK, timeout);
+        /* woken for the lamp: a wait it shortened, run out at its step;
+           not a BUTTON_NONE posted for a full update (the screen woken, a
+           track's cover), which takes the update below */
+        lamp_wake = button == ACTION_NONE && timeout < normal_wait
+                    && TIME_BEFORE(current_tick, update_due)
+                    && rating_lamp_due(state->id3);
 
         /* Exit if audio has stopped playing. This happens e.g. at end of
-           playlist or if using the sleep timer. */
-        if (!(audio_status() & AUDIO_STATUS_PLAY))
+           playlist or if using the sleep timer; not for music stopped to
+           go on, as by the audio buffer giving way (audio_reload_held()) */
+        if (!(audio_status() & AUDIO_STATUS_PLAY) && !audio_reload_held())
             exit = true;
 #ifdef HAVE_TOUCHSCREEN
         if (button == ACTION_TOUCHSCREEN)
@@ -1376,7 +1466,7 @@ long gui_wps_show(void)
                         gwps_leave_wps(true);
                         return GO_TO_PREVIOUS;
                     }
-                    if (!audio_status())
+                    if (!audio_status() && !audio_reload_held())
                     {
                         /* re-enable theme since we're returning to SBS */
                         gwps_leave_wps(true);
@@ -1399,6 +1489,9 @@ long gui_wps_show(void)
                    hotkey, which opens over it as it is, nothing drawn */
                 if (!hotkey)
                     transition_begin(TRANSITION_FORWARD);
+#ifdef HAVE_PITCHCONTROL
+                pitch_view_asked = false;
+#endif
                 gwps_leave_wps_as(true, !(hotkey
                     && HK_CTX_GET(0, global_settings.context_wps) == HOTKEY_COVER_FLOW));
                 int retval = onplay(state->id3->path,
@@ -1410,9 +1503,10 @@ long gui_wps_show(void)
                 /* the theme given back undrawn for Cover Flow, which didn't
                    come after all */
                 viewportmanager_theme_draw_unshown();
-                /* if music is stopped in the context menu we want to exit the wps */
+                /* if music is stopped in the context menu we want to exit the
+                   wps, not for music stopped to go on (audio_reload_held()) */
                 if (retval == ONPLAY_MAINMENU
-                    || !audio_status())
+                    || (!audio_status() && !audio_reload_held()))
                     return GO_TO_ROOT;
                 else if (retval == ONPLAY_REVEAL_FILE)
                     return GO_TO_FILEBROWSER;
@@ -1426,6 +1520,9 @@ long gui_wps_show(void)
                 }
 
                 night_mode_theme_changed(); /* set up again anyway */
+#ifdef HAVE_PITCHCONTROL
+                pitch_view_open();
+#endif
                 restore = true;
             }
             break;
@@ -1457,16 +1554,28 @@ long gui_wps_show(void)
                      || state->display_mode == WPS_MODE_RATING
                      || state->display_mode == WPS_MODE_SPEED) && mode_moved)
                     set_display_mode(WPS_MODE_VOLUME);
+#ifdef HAVE_PITCHCONTROL
+                /* Pitch's view, opened from the menu, isn't one of the
+                   track's views Select goes through, but with Pitch in
+                   Now Playing */
+                else if (state->display_mode == WPS_MODE_SPEED
+                         && !track_kind(state->id3)
+                         && !global_settings.music_pitch_view)
+                    set_display_mode(WPS_MODE_VOLUME);
+#endif
                 else
                     next_display_mode();
                 break;
 
             case ACTION_WPS_VOLUP: /* fall through */
             case ACTION_WPS_VOLDOWN:
-                if (state->display_mode == WPS_MODE_SCRUB
-                    || state->display_mode == WPS_MODE_LYRICS
-                    || state->display_mode == WPS_MODE_RATING
-                    || state->display_mode == WPS_MODE_SPEED)
+                /* the views turn by the wheel; a remote's volume buttons are
+                   the volume in every view */
+                if ((state->display_mode == WPS_MODE_SCRUB
+                     || state->display_mode == WPS_MODE_LYRICS
+                     || state->display_mode == WPS_MODE_RATING
+                     || state->display_mode == WPS_MODE_SPEED)
+                    && !(get_action_statuscode(NULL) & ACTION_REMOTE))
                 {
                     display_mode_turn(button == ACTION_WPS_VOLUP ? 1 : -1);
                     update = false;
@@ -1687,6 +1796,12 @@ long gui_wps_show(void)
                 }
                 break;
             case ACTION_NONE: /* Timeout, do a partial update */
+                if (lamp_wake)
+                {
+                    /* a step of Dieter's half lamp, it alone */
+                    skin_update_lamp(WPS, SCREEN_MAIN);
+                    break;
+                }
                 update = true;
                 ffwd_rew(button, false); /* hopefully fix the ffw/rwd bug */
                 display_mode_tick();

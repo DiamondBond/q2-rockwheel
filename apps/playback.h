@@ -48,6 +48,14 @@ struct bitmap *playback_current_largest_art(void);
    tagcache_idx, 0 for none), taken together: whose cover it is, as of a
    thread other than the UI's, which audio_current_track() isn't for */
 struct bitmap *playback_current_largest_art_of(long *tagcache_idx);
+#ifdef USB_ENABLE_IAP
+/* The largest picture the buffer holds of the user's track at an offset, 0
+   the current or 1 the next, if that track's file is path; NULL for none, or
+   while a skip is under way. Into the buffer: good until the caller yields.
+   For an iPhone Mode car's cover (firmware/usbstack/iap2/artwork.c), from
+   any thread of the CPU. */
+struct bitmap *playback_largest_art_at(int offset, const char *path);
+#endif
 uint32_t playback_current_cover_colour(void);
 /* Why the user's current track has no cover, its picture being in a format
    that isn't shown (enum itunesdb_cover_reason); 0 for a cover, or none */
@@ -115,9 +123,12 @@ void audio_set_playback_frequency(unsigned int sample_rate_hz);
 void set_albumart_mode(int setting);
 #endif
 #ifdef HAVE_PITCHCONTROL
-/* A podcast's (kind 1) or an audiobook's (kind 2) speed setting has changed:
-   heard at once in a track of that kind */
-void audio_speech_speed_changed(int kind);
+/* A podcast's (kind 1) or an audiobook's (kind 2) speed setting has changed,
+   or music's (kind 0) Pitch: heard at once in a track of that kind */
+void audio_rate_changed(int kind);
+/* 0 for music, 1 for a podcast, 2 for an audiobook: a track's kind as
+   playback plays it, the screen's too; the track heard's worked out once */
+int audio_track_kind(const struct mp3entry *id3);
 #endif
 
 size_t audio_get_filebuflen(void);
@@ -127,9 +138,18 @@ unsigned int playback_status(void);
 
 struct mp3entry* get_temp_mp3entry(struct mp3entry *free);
 
-/* started paused (audio_play_paused()), and nothing has sounded since: the
-   track that finishes was not played */
+/* started paused (audio_play_paused()), and nothing has sounded since, nor
+   before a reload that started it so: the track that finishes was not played */
 bool audio_paused_unheard(void);
+/* around a reload of what takes memory only with no music playing: the music
+   stops at the first, and goes on from its place at the second, playing or
+   paused, as the same play */
+void audio_reload_begin(void);
+void audio_reload_end(void);
+/* the music stopped by a reload, or by the audio buffer giving way, to go on
+   after it: a resume asked for meanwhile is what it goes on as */
+bool audio_reload_held(void);
+void audio_stop_for_other_music(void);
 void allocate_playback_log(void);
 void add_playbacklog(struct mp3entry *id3);
 

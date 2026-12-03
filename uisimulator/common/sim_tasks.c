@@ -29,6 +29,7 @@
 #include "usb.h"
 #include "mv.h"
 #include "ata_idle_notify.h"
+#include "button.h"
 
 #ifdef WIN32
 #include <windows.h>
@@ -45,6 +46,9 @@ enum {
     SIM_SCREENDUMP,
     SIM_USB_INSERTED,
     SIM_USB_EXTRACTED,
+#ifdef HAVE_USB_ASK
+    SIM_USB_RECONNECT,
+#endif
 #ifdef HAVE_HOTSWAP
     SIM_EXT_INSERTED,
     SIM_EXT_EXTRACTED,
@@ -53,6 +57,18 @@ enum {
 
 #ifdef HAVE_HOTSWAP
 extern void sim_ext_extracted(int drive);
+#endif
+
+static bool is_usb_inserted;
+#ifdef HAVE_USB_ASK
+/* The USB row's modes, as firmware/usb.c has them, with a computer at each
+   connection: Sync takes the disk at once; Charge Only and Ask Every Time
+   have the UI shown its screen (SYS_USB_CHARGE_HOST). No button is held in
+   the simulator. */
+static int sim_usb_mode = USB_MODE_MASS_STORAGE;
+static enum { SIM_CHARGE_NONE, SIM_CHARGE_SETTING, SIM_CHARGE_ASK,
+              SIM_CHARGE_EJECT } sim_charge_reason;
+static unsigned int sim_charge_seq;
 #endif
 
 void sim_thread(void)
@@ -114,6 +130,26 @@ void sim_thread(void)
                  * do it here anyway but don't depend on the acks */
                 queue_broadcast(SYS_USB_DISCONNECTED, 0);
                 break;
+#ifdef HAVE_USB_ASK
+            case SIM_USB_RECONNECT:
+                /* off the bus a moment, as usb.c's soft reconnect */
+                sleep(HZ/2);
+                if (!is_usb_inserted)
+                    break;
+                if (ev.data)
+                {
+                    /* the disk offered: a session as at a connection */
+                    sim_charge_reason = SIM_CHARGE_NONE;
+                    queue_post(&sim_queue, SIM_USB_INSERTED, 0);
+                }
+                else
+                {
+                    /* the disk given back after an eject, the cable in */
+                    sim_charge_reason = SIM_CHARGE_EJECT;
+                    queue_broadcast(SYS_USB_DISCONNECTED, 0);
+                }
+                break;
+#endif
 #ifdef HAVE_HOTSWAP
             case SIM_EXT_INSERTED:
             case SIM_EXT_EXTRACTED:
@@ -170,24 +206,71 @@ void sim_trigger_lo(bool inserted)
 }
 #endif
 
-static bool is_usb_inserted;
 void sim_trigger_usb(bool inserted)
 {
     int usbmode = -1;
     if (inserted)
     {
         send_event(SYS_EVENT_USB_INSERTED, &usbmode);
+#ifdef HAVE_USB_ASK
+        if (sim_usb_mode != USB_MODE_MASS_STORAGE)
+        {
+            sim_charge_reason = sim_usb_mode == USB_MODE_ASK
+                                ? SIM_CHARGE_ASK : SIM_CHARGE_SETTING;
+            sim_charge_seq++;
+            is_usb_inserted = true;
+            button_queue_post_remove_head(SYS_USB_CHARGE_HOST, 0);
+            return;
+        }
+        sim_charge_reason = SIM_CHARGE_NONE;
+#endif
         queue_post(&sim_queue, SIM_USB_INSERTED, 0);
     }
     else
     {
         send_event(SYS_EVENT_USB_EXTRACTED, NULL);
+#ifdef HAVE_USB_ASK
+        /* a disk session's end: none after charge-only */
+        if (sim_charge_reason == SIM_CHARGE_NONE)
+#endif
         queue_post(&sim_queue, SIM_USB_EXTRACTED, 0);
+#ifdef HAVE_USB_ASK
+        sim_charge_reason = SIM_CHARGE_NONE;
+#endif
         DEBUGF("USB %s.\n", inserted ? "inserted":"removed");
     }
     is_usb_inserted = inserted;
 
 }
+
+#ifdef HAVE_USB_ASK
+void usb_set_mode(int mode)
+{
+    sim_usb_mode = mode;
+}
+
+unsigned int usb_charge_host(void)
+{
+    return is_usb_inserted && (sim_charge_reason == SIM_CHARGE_SETTING
+                               || sim_charge_reason == SIM_CHARGE_ASK)
+           ? sim_charge_seq : 0;
+}
+
+bool usb_charge_host_asks(void)
+{
+    return sim_charge_reason == SIM_CHARGE_ASK;
+}
+
+void usb_offer_disk(void)
+{
+    queue_post(&sim_queue, SIM_USB_RECONNECT, 1);
+}
+
+void usb_hand_back(void)
+{
+    queue_post(&sim_queue, SIM_USB_RECONNECT, 0);
+}
+#endif
 
 int usb_detect(void)
 {

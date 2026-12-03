@@ -15,52 +15,53 @@
 %xl(R,Repeat.bmp,0,0,4)
 # the views, cycled with the centre button:
 # normal | scrubber | album art | lyrics | rating | speed
-%?mw<%?mv(2.0)<%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>%Vd(volume)|%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>%Vd(times)>|%Vd(lip)%?mp<%Vd(scp)|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>|%Vd(scp)|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>>%Vd(times)%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics)%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>|%Vd(rating)|%Vd(speed)>
+%?mw<%?mv(2.0)<%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>%Vd(volume)|%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>%Vd(times)>|%Vd(lip)%?mp<%Vd(scp)|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>|%Vd(scp)|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>|%?St(dieter colour)<%Vd(sc0)|%Vd(sc1)|%Vd(sc2)|%Vd(sc3)>>%Vd(times)%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics)%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>|%Vd(rating)|%Vd(lip)%?mp<%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%Vd(pbp)|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>|%?St(dieter colour)<%Vd(pb0)|%Vd(pb1)|%Vd(pb2)|%Vd(pb3)>>%Vd(speed)>
 # The track's details beside the cover, one block in the middle of its
 # height, as Neo's (make_neo_theme.py): s<lines><rating><format>, e<lines>,
-# b<lines><speed>
-%?if(%mw, <, 3)<%?kk<%?nW(title)<%?St(now playing format)<%?St(now playing rating)<%Vd(s211)%?Sr<%Vd(s211q)|%Vd(s211l)>|%?rr<%Vd(s201)|%Vd(s211)%?Sr<%Vd(s211q)|%Vd(s211l)>>|%Vd(s201)>|%?St(now playing rating)<%Vd(s210)%?Sr<%Vd(s210q)|%Vd(s210l)>|%?rr<%Vd(s200)|%Vd(s210)%?Sr<%Vd(s210q)|%Vd(s210l)>>|%Vd(s200)>>|%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%?Sr<%Vd(s111q)|%Vd(s111l)>|%?rr<%Vd(s101)|%Vd(s111)%?Sr<%Vd(s111q)|%Vd(s111l)>>|%Vd(s101)>|%?St(now playing rating)<%Vd(s110)%?Sr<%Vd(s110q)|%Vd(s110l)>|%?rr<%Vd(s100)|%Vd(s110)%?Sr<%Vd(s110q)|%Vd(s110l)>>|%Vd(s100)>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?mw<||||%?kk<%?nW(title)<%?St(now playing format)<%Vd(s201)|%Vd(s200)>|%?St(now playing format)<%Vd(s101)|%Vd(s100)>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?kk<|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%Vd(b20)|%Vd(b10)>>>>
+# b<lines><speed>; a song's place with Pitch's mark or without it,
+# s<lines><rating><format>p or n; a song's speed view is its Pitch's
+%?if(%mw, <, 3)<%?kk<%?nW(title)<%?St(now playing format)<%?St(now playing rating)<%Vd(s211)%?kp<%Vd(s211p)|%Vd(s211n)>%?Sr<%Vd(s211q)|%Vd(s211l)>|%?rr<%Vd(s201)%?kp<%Vd(s201p)|%Vd(s201n)>|%Vd(s211)%?kp<%Vd(s211p)|%Vd(s211n)>%?Sr<%Vd(s211q)|%Vd(s211l)>>|%Vd(s201)%?kp<%Vd(s201p)|%Vd(s201n)>>|%?St(now playing rating)<%Vd(s210)%?kp<%Vd(s210p)|%Vd(s210n)>%?Sr<%Vd(s210q)|%Vd(s210l)>|%?rr<%Vd(s200)%?kp<%Vd(s200p)|%Vd(s200n)>|%Vd(s210)%?kp<%Vd(s210p)|%Vd(s210n)>%?Sr<%Vd(s210q)|%Vd(s210l)>>|%Vd(s200)%?kp<%Vd(s200p)|%Vd(s200n)>>>|%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%?kp<%Vd(s111p)|%Vd(s111n)>%?Sr<%Vd(s111q)|%Vd(s111l)>|%?rr<%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>|%Vd(s111)%?kp<%Vd(s111p)|%Vd(s111n)>%?Sr<%Vd(s111q)|%Vd(s111l)>>|%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>>|%?St(now playing rating)<%Vd(s110)%?kp<%Vd(s110p)|%Vd(s110n)>%?Sr<%Vd(s110q)|%Vd(s110l)>|%?rr<%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>|%Vd(s110)%?kp<%Vd(s110p)|%Vd(s110n)>%?Sr<%Vd(s110q)|%Vd(s110l)>>|%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?mw<||||%?kk<%?nW(title)<%?St(now playing format)<%Vd(s201)%?kp<%Vd(s201p)|%Vd(s201n)>|%Vd(s200)%?kp<%Vd(s200p)|%Vd(s200n)>>|%?St(now playing format)<%Vd(s101)%?kp<%Vd(s101p)|%Vd(s101n)>|%Vd(s100)%?kp<%Vd(s100p)|%Vd(s100n)>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%?ks<%Vd(b21)|%Vd(b20)>|%?ks<%Vd(b11)|%Vd(b10)>>>|%?kk<%?nW(title)<%?St(now playing format)<%?St(now playing rating)<%Vd(s211)%Vd(s211n)%?Sr<%Vd(s211q)|%Vd(s211l)>|%?rr<%Vd(s201)%Vd(s201n)|%Vd(s211)%Vd(s211n)%?Sr<%Vd(s211q)|%Vd(s211l)>>|%Vd(s201)%Vd(s201n)>|%?St(now playing rating)<%Vd(s210)%Vd(s210n)%?Sr<%Vd(s210q)|%Vd(s210l)>|%?rr<%Vd(s200)%Vd(s200n)|%Vd(s210)%Vd(s210n)%?Sr<%Vd(s210q)|%Vd(s210l)>>|%Vd(s200)%Vd(s200n)>>|%?St(now playing format)<%?St(now playing rating)<%Vd(s111)%Vd(s111n)%?Sr<%Vd(s111q)|%Vd(s111l)>|%?rr<%Vd(s101)%Vd(s101n)|%Vd(s111)%Vd(s111n)%?Sr<%Vd(s111q)|%Vd(s111l)>>|%Vd(s101)%Vd(s101n)>|%?St(now playing rating)<%Vd(s110)%Vd(s110n)%?Sr<%Vd(s110q)|%Vd(s110l)>|%?rr<%Vd(s100)%Vd(s100n)|%Vd(s110)%Vd(s110n)%?Sr<%Vd(s110q)|%Vd(s110l)>>|%Vd(s100)%Vd(s100n)>>>|%?nW(title)<%Vd(e2)|%Vd(e1)>|%?nW(title)<%Vd(b20)|%Vd(b10)>>>>
 %?mw<%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)|||%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)>
-%?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|%?C<%Vd(art)|%Vd(noart)>>
+%?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|>
 %?St(battery percentage)<%Vd(npclock)%?nN<%Vd(nptitle)|%Vd(nptitle)>%Vd(bat)%?nN<%Vd(ppct)%?if(%bl, <, 10)<%Vd(pmoon1)%Vd(pplayn11)|%?if(%bl, <, 100)<%Vd(pmoon2)%Vd(pplayn12)|%Vd(pmoon)%Vd(pplayn1)>>|%Vd(ppct)%?if(%bl, <, 10)<%Vd(pplayn01)|%?if(%bl, <, 100)<%Vd(pplayn02)|%Vd(pplayn0)>>>|%Vd(npclock)%Vd(nptitle)%Vd(bat)%?nN<%Vd(moon)%Vd(playn1)|%Vd(playn0)>>
 # the status line on the backdrop's strip: the clock, the title, the glyphs;
 # with Battery Percentage the level left of the battery, the glyphs left of
 # it and the title shorter (np_status())
-%Vl(npclock,4,2,64,15,5)%Vf(EFEFEF)
+%Vl(npclock,4,4,64,15,5)%Vf(EFEFEF)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(nptitle,100,2,120,15,5)%Vf(EFEFEF)
+%Vl(nptitle,100,4,120,15,5)%Vf(EFEFEF)
 %s%ac%Sx(Now Playing)
-%Vl(bat,296,5,19,10,-)
+%Vl(bat,296,6,19,10,-)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(playn0,281,5,9,10,-)
+%Vl(playn0,281,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(moon,280,5,10,10,-)
+%Vl(moon,280,6,10,10,-)
 %xd(N)
-%Vl(playn1,265,5,9,10,-)
+%Vl(playn1,265,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(ppct,260,2,33,15,5)%Vf(EFEFEF)
+%Vl(ppct,260,4,33,15,5)%Vf(EFEFEF)
 %aR%?bl<|%bl%%>
-%Vl(pplayn0,245,5,9,10,-)
+%Vl(pplayn0,245,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pplayn02,250,5,9,10,-)
+%Vl(pplayn02,250,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pplayn01,258,5,9,10,-)
+%Vl(pplayn01,258,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon,244,5,10,10,-)
+%Vl(pmoon,244,6,10,10,-)
 %xd(N)
-%Vl(pplayn1,229,5,9,10,-)
+%Vl(pplayn1,229,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2,249,5,10,10,-)
+%Vl(pmoon2,249,6,10,10,-)
 %xd(N)
-%Vl(pplayn12,234,5,9,10,-)
+%Vl(pplayn12,234,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1,257,5,10,10,-)
+%Vl(pmoon1,257,6,10,10,-)
 %xd(N)
-%Vl(pplayn11,242,5,9,10,-)
+%Vl(pplayn11,242,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(mode1,292,25,12,11,-)
+%Vl(mode1,292,27,12,11,-)
 %?mm<%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)>
-%Vl(mode2,274,25,12,11,-)
+%Vl(mode2,274,27,12,11,-)
 %?mm<|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>|%?ps<%?pa<%xd(Sb)|%xd(Sa)>|>>
 # the cover, square, in its window behind glass (the firmware draws the
 # glass over it, cover_glass()), a lit lip outside its foot and right side;
@@ -82,29 +83,38 @@
 %Vl(title,176,0,128,36,2)
 # the small rating line: five small lamps, lenses in bezels, a frame of the
 # picture each by the rating and the signal colour, each a label of the same
-# picture at its place in the line's viewport; right to left the line at
+# picture at its place in the line's viewport; a half star's lamp lit, now
+# and then flickering, lit, dim or out by %rl; right to left the line at
 # the column's end, filling from the right
-%xl(ld0,Small Lamp.bmp,0,0,5)
-%xl(ld1,Small Lamp.bmp,10,0,5)
-%xl(ld2,Small Lamp.bmp,21,0,5)
-%xl(ld3,Small Lamp.bmp,31,0,5)
-%xl(ld4,Small Lamp.bmp,42,0,5)
+%xl(ld0,Small Lamp.bmp,0,0,9)
+%xl(ld1,Small Lamp.bmp,10,0,9)
+%xl(ld2,Small Lamp.bmp,21,0,9)
+%xl(ld3,Small Lamp.bmp,31,0,9)
+%xl(ld4,Small Lamp.bmp,42,0,9)
 %Vl(s100,176,69,128,18,2)%Vf(EFEFEF)
 %nw(1)
 %Vl(s100,176,90,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s100,176,105,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s100,176,127,128,14,4)%Vf(9C9A9C)
+%Vl(s100n,176,127,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s100p,176,127,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s100p,272,127,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s101,176,59,128,18,2)%Vf(EFEFEF)
 %nw(1)
 %Vl(s101,176,80,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s101,176,95,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s101,176,117,128,14,4)%Vf(9C9A9C)
+%Vl(s101n,176,117,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s101p,176,117,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s101p,272,117,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s101,176,136,128,14,4)%Vf(9C9A9C)
 %fB
 %Vl(s110,176,59,128,18,2)%Vf(EFEFEF)
@@ -113,24 +123,32 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s110,176,95,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s110,176,117,128,14,4)%Vf(9C9A9C)
+%Vl(s110n,176,117,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s110p,176,117,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s110p,272,117,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s110l,174,138,54,12,-)
-%?if(%rr, >, 1)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 3)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 7)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 9)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 2)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 4)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 8)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 10)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s110q,250,138,54,12,-)
-%?if(%rr, >, 9)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 7)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 3)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 1)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 10)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 8)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 4)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 2)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s111,176,50,128,18,2)%Vf(EFEFEF)
 %nw(1)
 %Vl(s111,176,71,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s111,176,86,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s111,176,108,128,14,4)%Vf(9C9A9C)
+%Vl(s111n,176,108,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s111p,176,108,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s111p,272,108,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s111l,174,129,54,12,-)
-%?if(%rr, >, 1)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 3)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 7)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 9)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 2)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 4)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 8)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 10)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s111q,250,129,54,12,-)
-%?if(%rr, >, 9)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 7)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 3)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 1)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 10)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 8)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 4)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 2)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s111,176,146,128,14,4)%Vf(9C9A9C)
 %fB
 %Vl(e1,176,59,128,18,2)%Vf(EFEFEF)
@@ -168,8 +186,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s200,176,114,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s200,176,136,128,14,4)%Vf(9C9A9C)
+%Vl(s200n,176,136,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s200p,176,136,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s200p,272,136,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s201,176,50,128,36,2)%Vf(EFEFEF)
 %nw(1)
 %nw(2)
@@ -177,8 +199,12 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s201,176,104,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s201,176,126,128,14,4)%Vf(9C9A9C)
+%Vl(s201n,176,126,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s201p,176,126,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s201p,272,126,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s201,176,145,128,14,4)%Vf(9C9A9C)
 %fB
 %Vl(s210,176,50,128,36,2)%Vf(EFEFEF)
@@ -188,12 +214,16 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s210,176,104,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s210,176,126,128,14,4)%Vf(9C9A9C)
+%Vl(s210n,176,126,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s210p,176,126,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s210p,272,126,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s210l,174,147,54,12,-)
-%?if(%rr, >, 1)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 3)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 7)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 9)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 2)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 4)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 8)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 10)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s210q,250,147,54,12,-)
-%?if(%rr, >, 9)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 7)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 3)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 1)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 10)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 8)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 4)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 2)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s211,176,41,128,36,2)%Vf(EFEFEF)
 %nw(1)
 %nw(2)
@@ -201,12 +231,16 @@
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s211,176,95,128,15,3)%Vf(9C9A9C)
 %s%al%?id<%id|%Sx(Unknown Album)>
-%Vl(s211,176,117,128,14,4)%Vf(9C9A9C)
+%Vl(s211n,176,117,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
+%Vl(s211p,176,117,90,14,4)%Vf(9C9A9C)
+%al%pp %Sx(of) %pe
+%Vl(s211p,272,117,32,14,4)%Vf(EF6929)
+%ar%?kp<%kp|>
 %Vl(s211l,174,138,54,12,-)
-%?if(%rr, >, 1)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 3)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 7)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 9)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 2)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 4)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 8)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 10)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s211q,250,138,54,12,-)
-%?if(%rr, >, 9)<%xd(ld0,%St(dieter colour),1)|%xd(ld0,1)>%?if(%rr, >, 7)<%xd(ld1,%St(dieter colour),1)|%xd(ld1,1)>%?if(%rr, >, 5)<%xd(ld2,%St(dieter colour),1)|%xd(ld2,1)>%?if(%rr, >, 3)<%xd(ld3,%St(dieter colour),1)|%xd(ld3,1)>%?if(%rr, >, 1)<%xd(ld4,%St(dieter colour),1)|%xd(ld4,1)>
+%?if(%rr, >, 10)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 8)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 4)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 2)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s211,176,155,128,14,4)%Vf(9C9A9C)
 %fB
 %Vl(e2,176,50,128,36,2)%Vf(EFEFEF)
@@ -290,26 +324,45 @@
 # the volume: a knob turned to it in the cover's place (%nK, the firmware's),
 # the window the song's progress as ever (the knob shows the volume); under
 # the window, in the times' place, the word and the level beside it, at the
-# line's start
+# line's start; at a limit under the most a lock at its end (%nL), after it
 %Vl(volume,16,215,288,14,4)%Vf(EFEFEF)
 %al%nv(2)
+%xl(lk,Volume Lock.bmp,0,0)
+%Vl(volume,295,217,9,10,-)
+%nL(-,lk)
 %Vl(knob,16,33,144,144,-)%Vf(EFEFEF)
 %nK
 # rating: five push keys, each in its hole, its lamp lit in the signal colour
-# for the stars set; the wheel sets them
+# for the stars set, a half star's flickering now and then (%rl); the wheel
+# sets them
 %xl(yk0,Rating Key.bmp,0,0,5)
 %xl(yk1,Rating Key.bmp,40,0,5)
 %xl(yk2,Rating Key.bmp,80,0,5)
 %xl(yk3,Rating Key.bmp,120,0,5)
 %xl(yk4,Rating Key.bmp,160,0,5)
+%xl(hk0,Half Key.bmp,11,11,9)
+%xl(hk1,Half Key.bmp,51,11,9)
+%xl(hk2,Half Key.bmp,91,11,9)
+%xl(hk3,Half Key.bmp,131,11,9)
+%xl(hk4,Half Key.bmp,171,11,9)
 %Vl(rating,62,191,196,36,-)
-%?Sr<%?if(%rr, >, 9)<%xd(yk0,%St(dieter colour),1)|%xd(yk0,1)>%?if(%rr, >, 7)<%xd(yk1,%St(dieter colour),1)|%xd(yk1,1)>%?if(%rr, >, 5)<%xd(yk2,%St(dieter colour),1)|%xd(yk2,1)>%?if(%rr, >, 3)<%xd(yk3,%St(dieter colour),1)|%xd(yk3,1)>%?if(%rr, >, 1)<%xd(yk4,%St(dieter colour),1)|%xd(yk4,1)>|%?if(%rr, >, 1)<%xd(yk0,%St(dieter colour),1)|%xd(yk0,1)>%?if(%rr, >, 3)<%xd(yk1,%St(dieter colour),1)|%xd(yk1,1)>%?if(%rr, >, 5)<%xd(yk2,%St(dieter colour),1)|%xd(yk2,1)>%?if(%rr, >, 7)<%xd(yk3,%St(dieter colour),1)|%xd(yk3,1)>%?if(%rr, >, 9)<%xd(yk4,%St(dieter colour),1)|%xd(yk4,1)>>
+%?Sr<%?if(%rr, >, 10)<%xd(yk0,%St(dieter colour),1)|%?if(%rr, >, 9)<%xd(yk0,1)%?rl<%xd(hk0,%St(dieter colour),1)|%xd(hk0,%St(dieter colour),5)|%xd(hk0,1)>|%xd(yk0,1)>>%?if(%rr, >, 8)<%xd(yk1,%St(dieter colour),1)|%?if(%rr, >, 7)<%xd(yk1,1)%?rl<%xd(hk1,%St(dieter colour),1)|%xd(hk1,%St(dieter colour),5)|%xd(hk1,1)>|%xd(yk1,1)>>%?if(%rr, >, 6)<%xd(yk2,%St(dieter colour),1)|%?if(%rr, >, 5)<%xd(yk2,1)%?rl<%xd(hk2,%St(dieter colour),1)|%xd(hk2,%St(dieter colour),5)|%xd(hk2,1)>|%xd(yk2,1)>>%?if(%rr, >, 4)<%xd(yk3,%St(dieter colour),1)|%?if(%rr, >, 3)<%xd(yk3,1)%?rl<%xd(hk3,%St(dieter colour),1)|%xd(hk3,%St(dieter colour),5)|%xd(hk3,1)>|%xd(yk3,1)>>%?if(%rr, >, 2)<%xd(yk4,%St(dieter colour),1)|%?if(%rr, >, 1)<%xd(yk4,1)%?rl<%xd(hk4,%St(dieter colour),1)|%xd(hk4,%St(dieter colour),5)|%xd(hk4,1)>|%xd(yk4,1)>>|%?if(%rr, >, 2)<%xd(yk0,%St(dieter colour),1)|%?if(%rr, >, 1)<%xd(yk0,1)%?rl<%xd(hk0,%St(dieter colour),1)|%xd(hk0,%St(dieter colour),5)|%xd(hk0,1)>|%xd(yk0,1)>>%?if(%rr, >, 4)<%xd(yk1,%St(dieter colour),1)|%?if(%rr, >, 3)<%xd(yk1,1)%?rl<%xd(hk1,%St(dieter colour),1)|%xd(hk1,%St(dieter colour),5)|%xd(hk1,1)>|%xd(yk1,1)>>%?if(%rr, >, 6)<%xd(yk2,%St(dieter colour),1)|%?if(%rr, >, 5)<%xd(yk2,1)%?rl<%xd(hk2,%St(dieter colour),1)|%xd(hk2,%St(dieter colour),5)|%xd(hk2,1)>|%xd(yk2,1)>>%?if(%rr, >, 8)<%xd(yk3,%St(dieter colour),1)|%?if(%rr, >, 7)<%xd(yk3,1)%?rl<%xd(hk3,%St(dieter colour),1)|%xd(hk3,%St(dieter colour),5)|%xd(hk3,1)>|%xd(yk3,1)>>%?if(%rr, >, 10)<%xd(yk4,%St(dieter colour),1)|%?if(%rr, >, 9)<%xd(yk4,1)%?rl<%xd(hk4,%St(dieter colour),1)|%xd(hk4,%St(dieter colour),5)|%xd(hk4,1)>|%xd(yk4,1)>>>
 # the large cover, and the grille in its place
-%Vl(bigart,60,30,200,200,-)
+%Vl(bigart,60,31,200,200,-)
 %Cl(0,0,200,200,c,c)
 %Cd
 %Vl(bignote,88,57,145,145,-)
 %xd(O)
-# the lyrics over the window; and the speeds: the WPS code draws into these
-%Vl(lyrics,16,33,288,149,6)%Vf(EFEFEF)
-%Vl(speed,0,184,320,44,4)%Vf(9C9A9C)
+# the lyrics over the window
+%Vl(lyrics,16,35,288,147,6)%Vf(EFEFEF)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: a knob in the cover's place turned to the value the wheel has it
+# at, a dot at Normal past its ticks, and a tortoise for slower and a hare for
+# faster at its scale's ends (%kK, the firmware's, as %nK), the window the
+# song's progress as ever; under it, in the times' place, the value (%kv)
+%xl(slower,Pitch Slower.bmp,15,118)
+%xl(faster,Pitch Faster.bmp,116,117)
+%Vl(speed,16,33,144,144,-)%Vf(EFEFEF)
+%kK(slower,faster)
+%Vl(speed,16,215,288,14,4)%Vf(EFEFEF)
+%al%kv

@@ -60,6 +60,12 @@
    lcd_update_rect() swaps the bytes on the way out */
 #define LCD_PIXELFORMAT RGB565
 
+#ifndef BOOTLOADER
+/* Night Shift, Display's and Night Mode's: the pixels warmed on their way to
+   the display (lcd_set_tint()) */
+#define HAVE_LCD_TINT
+#endif
+
 /* Define this if the LCD can shut down */
 #define HAVE_LCD_SHUTDOWN
 
@@ -177,6 +183,12 @@
 #if defined(HAVE_RECORDING)
 #define CURRENT_RECORD     35  /* FIXME: this needs adjusting */
 #endif
+/* The most the iPod draws from its battery, lit, playing at 80 MHz with the
+   hard disk seeking: the disk about 350, as the Video's drives of the same
+   Toshiba family (the photo's own sheets not found), the rest about 130 from
+   CURRENT_NORMAL's 69, the light and 80 MHz. The level shown on battery
+   falls no faster than this would take a percent (powermgmt.c). */
+#define CURRENT_MAX_DRAW  500
 
 /* Define Apple remote tuner */
 #define CONFIG_TUNER IPOD_REMOTE_TUNER
@@ -250,11 +262,12 @@
 #define HAVE_HARDWARE_CLICK
 
 #ifndef BOOTLOADER
-/* Two thread slots more than the 17: those in use reach 16 in normal use,
-   17 once an iAP accessory was used and 18 with a voice file as well; a
-   thread that can't be made costs MP3 playback, Cover Flow or USB's
+/* Four thread slots more than the 17: those in use reach 17 in normal use,
+   the serial iAP thread made at boot among them, 18 once a car or dock over
+   USB was used (its iAP worker, usbstack/usb_iap.c) and 19 with a voice file
+   as well; a thread that can't be made costs MP3 playback, Cover Flow or USB's
    write-behind */
-#define TARGET_EXTRA_THREADS 2
+#define TARGET_EXTRA_THREADS 4
 #endif
 
 #define BOOTFILE_EXT "ipod"
@@ -275,6 +288,11 @@
 #define IPOD_ACCESSORY_PROTOCOL
 #define HAVE_IAP_MULTIPORT
 #define HAVE_SERIAL
+#if !defined(SIMULATOR) && !defined(BOOTLOADER)
+/* The dock's accessory detect, read through the PCF's I2C, is polled from
+   the iAP thread to end a session when the accessory goes (iap-core.c) */
+#define HAVE_IAP_ACCESSORY_POLL
+#endif
 
 /* DMA is used only for reading on PP502x because although reads are ~8x faster
  * writes appear to be ~25% slower.

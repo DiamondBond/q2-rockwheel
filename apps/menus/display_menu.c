@@ -47,6 +47,9 @@
 #include "statusbar.h" /* statusbar_vals enum*/
 #include "rbunicode.h"
 #include "night_mode.h"
+#include "option_select.h"
+#include "settings_list.h"
+#include "transition.h"
 #include "string-extra.h"
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
 #include "skin_engine/cover_palette.h"
@@ -241,6 +244,7 @@ MENUITEM_SETTING_SHARED(angled_cover_item, &global_settings.angled_cover,
                         angled_cover_callback);
 #endif
 MENUITEM_SETTING(np_rating_item, &global_settings.np_rating, NULL);
+MENUITEM_SETTING(half_stars_item, &global_settings.half_stars, NULL);
 MENUITEM_SETTING(np_format_item, &global_settings.np_format, NULL);
 /* the level under Now Playing's volume bar, "Volume: 62%" */
 MENUITEM_SETTING(volume_number_item, &global_settings.volume_number, NULL);
@@ -389,7 +393,7 @@ MAKE_MENU(appearance_menu, ID2P(LANG_APPEARANCE), NULL, Icon_NOICON,
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
           &cover_colours_item, &status_icons_item, &angled_cover_item,
 #endif
-          &np_rating_item, &np_format_item, &volume_number_item,
+          &np_rating_item, &half_stars_item, &np_format_item, &volume_number_item,
           );
 
 /* after the screen of a value of the mode */
@@ -403,17 +407,82 @@ static int night_value_callback(int action, const struct menu_item_ex *this_item
     return action;
 }
 
+#if CONFIG_RTC
+/* Night Hours' rows, shown only while it's Automatic */
 static int night_time_callback(int action, const struct menu_item_ex *this_item,
                                struct gui_synclist *this_list)
 {
     (void)this_item;
     (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM
+        && night_mode_choice() != NIGHT_CHOICE_AUTOMATIC)
+        return ACTION_EXIT_MENUITEM;
     if (action == ACTION_EXIT_MENUITEM)
         night_schedule_changed(global_settings.night_schedule);
     return action;
 }
+#endif
 
-MENUITEM_SETTING(night_mode_item, &global_settings.night_mode, NULL);
+static const char *night_choice_name(int choice)
+{
+    switch (choice)
+    {
+        case NIGHT_CHOICE_ON:
+            return str(LANG_ON);
+        case NIGHT_CHOICE_AUTOMATIC:
+            return str(LANG_NIGHT_AUTOMATIC);
+        default:
+            return str(LANG_OFF);
+    }
+}
+
+/* Night Mode's first row: its values, Off, On and Automatic, in a list with
+   Automatic's hint under it (option_select.c, by night_choice). Chosen with
+   Select; Menu leaves it as it was */
+static int night_choice_open(void)
+{
+    static const unsigned char *names[] = {
+        ID2P(LANG_OFF), ID2P(LANG_ON),
+#if CONFIG_RTC
+        ID2P(LANG_NIGHT_AUTOMATIC),
+#endif
+    };
+    static const struct choice_setting values = {
+        .option_callback = NULL, .count = ARRAYLEN(names), .cfg_vals = NULL,
+        .desc = names,
+    };
+    static const struct settings_list list = {
+        .flags = F_CHOICE_SETTING | F_T_INT, .setting = &night_choice,
+        .lang_id = LANG_NIGHT_MODE, .default_val = { .int_ = NIGHT_CHOICE_OFF },
+        .cfg_name = NULL, .choice_setting = &values,
+    };
+    night_choice = night_mode_choice();
+    transition_begin(TRANSITION_FORWARD);
+    if (option_screen(&list, NULL, false, ID2P(LANG_NIGHT_MODE)))
+        return 0; /* USB, whose screen has come and gone */
+    transition_begin(TRANSITION_BACK);
+    night_mode_choose(night_choice);
+    return 0;
+}
+
+/* its row, here and in Settings */
+static char *night_row_name(int selected_item, void *data,
+                            char *buffer, size_t buffer_len)
+{
+    (void)selected_item; (void)data;
+    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_NIGHT_MODE),
+             night_choice_name(night_mode_choice()));
+    return buffer;
+}
+
+/* its hint, the hours while it's Automatic: menu.c */
+MENUITEM_FUNCTION_DYNTEXT(night_mode_row, 0, night_choice_open,
+                          night_row_name, NULL, NULL, NULL, Icon_NOICON);
+#if CONFIG_RTC
+MENUITEM_GROUP(night_group_hours, ID2P(LANG_NIGHT_HOURS));
+MENUITEM_SETTING(night_start_item, &global_settings.night_start, night_time_callback);
+MENUITEM_SETTING(night_end_item, &global_settings.night_end, night_time_callback);
+#endif
 MENUITEM_GROUP(night_group_actions, ID2P(LANG_NIGHT_WHEN_ON));
 MENUITEM_SETTING(night_dark_item, &global_settings.night_dark, NULL);
 MENUITEM_SETTING(night_silent_item, &global_settings.night_silent, NULL);
@@ -422,25 +491,31 @@ MENUITEM_SETTING(night_dim_item, &global_settings.night_dim, NULL);
 MENUITEM_SETTING(night_brightness_item, &global_settings.night_brightness,
                  night_value_callback);
 #endif
+#ifdef HAVE_LCD_TINT
+MENUITEM_SETTING(night_night_shift_item, &global_settings.night_night_shift, NULL);
+#endif
 MENUITEM_SETTING(night_limit_item, &global_settings.night_limit, NULL);
 MENUITEM_SETTING(night_volume_item, &global_settings.night_volume, night_value_callback);
-MENUITEM_GROUP(night_group_schedule, ID2P(LANG_NIGHT_SCHEDULE));
-MENUITEM_SETTING(night_schedule_item, &global_settings.night_schedule, NULL);
-MENUITEM_SETTING(night_start_item, &global_settings.night_start, night_time_callback);
-MENUITEM_SETTING(night_end_item, &global_settings.night_end, night_time_callback);
 
 MAKE_MENU(night_menu, ID2P(LANG_NIGHT_MODE), NULL, Icon_NOICON,
-          &night_mode_item,
+          &night_mode_row,
+#if CONFIG_RTC
+          &night_group_hours,
+          &night_start_item, &night_end_item,
+#endif
           &night_group_actions,
-          &night_dark_item, &night_silent_item,
+          &night_dark_item,
+#ifdef HAVE_LCD_TINT
+          &night_night_shift_item,
+#endif
+          &night_silent_item,
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
           &night_dim_item, &night_brightness_item,
 #endif
-          &night_limit_item, &night_volume_item,
-          &night_group_schedule,
-          &night_schedule_item, &night_start_item, &night_end_item);
+          &night_limit_item, &night_volume_item);
 
-/* its row in Settings, which says whether it's on, as the EQ's says its preset */
+/* its row in Settings, which says Off, On or Automatic, as the EQ's says its
+   preset */
 static int night_menu_open(void)
 {
     /* Menu held goes on to the main menu, past the menu this one was opened
@@ -449,15 +524,6 @@ static int night_menu_open(void)
     if (ret == GO_TO_ROOT)
         menu_request_root();
     return ret == GO_TO_PREVIOUS_MUSIC ? ret : 0;
-}
-
-static char *night_row_name(int selected_item, void *data,
-                            char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_NIGHT_MODE),
-             str(global_settings.night_mode ? LANG_ON : LANG_OFF));
-    return buffer;
 }
 
 MENUITEM_FUNCTION_DYNTEXT(night_row, MENU_FUNC_CHECK_RETVAL, night_menu_open,

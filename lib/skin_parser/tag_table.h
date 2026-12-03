@@ -42,6 +42,7 @@ extern "C"
 #define SKIN_REFRESH_STATUSBAR       (1u<<(SKIN_REFRESH_SHIFT+5))  /* refresh statusbar */
 #define SKIN_RTC_REFRESH             (1u<<(SKIN_REFRESH_SHIFT+6))  /* refresh rtc, convert at parse time */
 #define SKIN_REFRESH_VOLUME          (1u<<(SKIN_REFRESH_SHIFT+7))  /* line shows the volume, drawn alone as it changes */
+#define SKIN_REFRESH_LAMP            (1u<<(SKIN_REFRESH_SHIFT+8))  /* line shows a half rating's lamp, drawn alone as it flickers */
 #define SKIN_REFRESH_ALL             (0xffffu<<SKIN_REFRESH_SHIFT)   /* to refresh all line types */
 
 /* to refresh only those lines that change over time */
@@ -111,6 +112,7 @@ enum skin_token_type {
     SKIN_TOKEN_DISK_TOTAL,
     SKIN_TOKEN_DISK_RING,
     SKIN_TOKEN_VOLUME_KNOB,
+    SKIN_TOKEN_VOLUME_LOCK,
     SKIN_TOKEN_ROUND_CORNERS,
     SKIN_TOKEN_MENU_SETTINGS_SELECTED,
     SKIN_TOKEN_IMAGE_ABOUT_BACKDROP,
@@ -122,6 +124,12 @@ enum skin_token_type {
     SKIN_TOKEN_TRACK_DATE,
     SKIN_TOKEN_TRACK_TIME_LEFT,
     SKIN_TOKEN_TRACK_SPEED,
+    SKIN_TOKEN_TRACK_PITCH,
+    /* the speed view's: Pitch's or a podcast's or an audiobook's speed, as
+       the wheel has it there; its bar and its knob */
+    SKIN_TOKEN_SPEED_VIEW_VALUE,
+    SKIN_TOKEN_SPEED_VIEW_BAR,
+    SKIN_TOKEN_SPEED_VIEW_KNOB,
     SKIN_TOKEN_CHAPTER_NAME,
     SKIN_TOKEN_CHAPTER_NUMBER,
     SKIN_TOKEN_CHAPTER_COUNT,
@@ -171,6 +179,7 @@ enum skin_token_type {
     /* Database */
     SKIN_TOKEN_DATABASE_PLAYCOUNT,
     SKIN_TOKEN_DATABASE_RATING,
+    SKIN_TOKEN_DATABASE_RATING_LAMP,
     SKIN_TOKEN_DATABASE_AUTOSCORE,
 
     /* File */
@@ -343,6 +352,7 @@ enum skin_token_type {
     SKIN_TOKEN_HAVE_RDS,
     SKIN_TOKEN_RDS_NAME,
     SKIN_TOKEN_RDS_TEXT,
+    SKIN_TOKEN_TUNER_VIEW, /* the radio screen's view: 1 the dial, 2 RDS */
 
     /* Skin variables */
     SKIN_TOKEN_VAR_SET,

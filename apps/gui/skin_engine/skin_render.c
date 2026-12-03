@@ -266,6 +266,7 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
         case SKIN_TOKEN_PLAYLIST_PROGRESSBAR:
         case SKIN_TOKEN_TUNER_RSSI_BAR:
         case SKIN_TOKEN_LIST_SCROLLBAR:
+        case SKIN_TOKEN_SPEED_VIEW_BAR:
         {
             struct progressbar *bar = (struct progressbar*)SKINOFFSETTOPTR(skin_buffer, token->value.data);
             if (do_refresh)
@@ -286,6 +287,14 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
         case SKIN_TOKEN_VOLUME_KNOB:
             if (do_refresh)
                 draw_volume_knob(gwps);
+            break;
+        case SKIN_TOKEN_SPEED_VIEW_KNOB:
+            if (do_refresh)
+                draw_speed_view_knob(gwps, SKINOFFSETTOPTR(skin_buffer, token->value.data));
+            break;
+        case SKIN_TOKEN_VOLUME_LOCK:
+            if (do_refresh)
+                draw_volume_lock(gwps, SKINOFFSETTOPTR(skin_buffer, token->value.data));
             break;
         case SKIN_TOKEN_ROUND_CORNERS:
         {
@@ -985,6 +994,15 @@ static bool lines_refresh(struct skin_element *line, unsigned flag)
 /* what an update of the volume alone drew, on the screen */
 static struct { int x0, y0, x1, y1; } volume_area;
 
+/* whether the last render drew only what it was asked to, as the volume or
+   the lamp, not all of it (as for a cover's new colours) */
+static bool rendered_part;
+
+bool skin_render_was_part(void)
+{
+    return rendered_part;
+}
+
 bool skin_render_volume_area(int *x, int *y, int *width, int *height)
 {
     if (volume_area.x1 <= volume_area.x0 || volume_area.y1 <= volume_area.y0)
@@ -1031,13 +1049,20 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
     /* the menus' pane as the skin has it, if the caution was drawn there */
     cover_caution_before(gwps, refresh_mode);
 
-    /* the volume alone: only the viewports that show it, the rest as it is
-       (not if the colours above had all of it drawn again) */
+    /* the volume alone, or a half star's flickering lamp alone
+       (skin_update_lamp()): only the viewports that show it, the rest as it
+       is (not if the colours above had all of it drawn again) */
     const bool volume_only = refresh_mode == SKIN_REFRESH_VOLUME;
-    /* Now Playing's lyrics or speeds viewport cleared, as by any full update */
+    const unsigned part = volume_only || refresh_mode == SKIN_REFRESH_LAMP
+                          ? refresh_mode : 0;
+    rendered_part = part != 0;
+    /* Now Playing's lyrics viewport cleared, as by any full update */
     const bool now_playing = get_current_activity() == ACTIVITY_WPS
                              && data == skin_get_gwps(WPS, SCREEN_MAIN)->data;
     bool view_cleared = false;
+#if CONFIG_TUNER
+    const bool radio = in_radio_screen() && skin_data_is(data, FM_SCREEN);
+#endif
 
     /* Framebuffer is likely dirty */
     if ((refresh_mode&SKIN_REFRESH_ALL) == SKIN_REFRESH_ALL)
@@ -1070,11 +1095,10 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
         /* SETUP */
         skin_viewport = SKINOFFSETTOPTR(skin_buffer, viewport->data);
         if (!skin_viewport) continue;
-        if (volume_only
+        if (part
             && ((skin_viewport->hidden_flags & (VP_NEVER_VISIBLE|VP_DRAW_HIDDEN))
                 || !viewport->children_count
-                || !lines_refresh(get_child(viewport->children, 0),
-                                  SKIN_REFRESH_VOLUME)))
+                || !lines_refresh(get_child(viewport->children, 0), part)))
         {
             /* as after any viewport: the default one's 0 isn't the next's */
             refresh_mode = old_refresh_mode;
@@ -1118,8 +1142,7 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
             if (now_playing && skin_viewport->label != VP_DEFAULT_LABEL)
             {
                 const char *vplabel = SKINOFFSETTOPTR(skin_buffer, skin_viewport->label);
-                if (vplabel && (!strcmp(vplabel, "lyrics")
-                                || !strcmp(vplabel, "speed")))
+                if (vplabel && !strcmp(vplabel, "lyrics"))
                     view_cleared = true;
             }
         }
@@ -1127,6 +1150,17 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
         if (viewport->children_count)
             skin_render_viewport(get_child(viewport->children, 0), gwps,
                                  skin_viewport, vp_refresh_mode);
+#if CONFIG_TUNER
+        /* the radio's frequency and dial, and its pane beside the main menu,
+           which a skin can't draw, as their viewports are cleared */
+        if ((vp_refresh_mode & SKIN_REFRESH_ALL) == SKIN_REFRESH_ALL
+            && skin_viewport->label != VP_DEFAULT_LABEL)
+        {
+            const char *vplabel = SKINOFFSETTOPTR(skin_buffer, skin_viewport->label);
+            if (vplabel)
+                radio_skin_draw(gwps, skin_viewport, vplabel, radio);
+        }
+#endif
         if (volume_only)
         {
             const struct viewport *vp = &skin_viewport->vp;
@@ -1174,7 +1208,7 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
     /* why a song has no cover, over its note, in this frame */
     cover_caution_render(gwps);
 
-    /* the WPS draws them: the skin can't wrap text or lay out a row */
+    /* the WPS draws them: the skin can't wrap text */
     if (view_cleared)
         wps_view_redraw();
 }

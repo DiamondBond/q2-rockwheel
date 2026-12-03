@@ -517,6 +517,10 @@ static void init(void)
     eq_phones_boot();
     settings_apply(true);
     init_battery_tables();
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    /* the level shown at the last power-off, the tables loaded */
+    battery_level_restore(crash_log_boot_thread() != NULL);
+#endif
 #ifdef HAVE_DIRCACHE
     init_dircache(true);
     init_dircache(false);
@@ -818,6 +822,10 @@ static void init(void)
     CHART(">init_battery_tables");
     init_battery_tables();
     CHART("<init_battery_tables");
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    /* the level shown at the last power-off, the tables loaded */
+    battery_level_restore(crash_log_boot_thread() != NULL);
+#endif
 #ifdef HAVE_DIRCACHE
     CHART(">init_dircache(true)");
     rc = init_dircache(true);

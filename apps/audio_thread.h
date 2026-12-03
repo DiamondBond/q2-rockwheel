@@ -97,6 +97,7 @@ void playback_init(void);
 unsigned int playback_status(void);
 
 void audio_playback_handler(struct queue_event *ev);
+void audio_stopped_event(const struct queue_event *ev);
 #ifdef AUDIO_HAVE_RECORDING
 void audio_recording_handler(struct queue_event *ev);
 #endif

@@ -6,10 +6,11 @@
 #
 # Needs a C compiler and FreeType (on macOS: brew install freetype) to build
 # Rockbox's tools/convttf, and fontTools (pip install fonttools; PYTHON names
-# a python3 with it) for the font of Quick Scroll. The fonts are anti-aliased
-# and named after their line height, like the fonts they replace. Run
-# make_script_fonts.sh after it, which gives all but the 12, 29 and 53 px ones
-# the other alphabets, and font_coverage.py to see what each file has.
+# a python3 with it) for Classic's digits and the font of Quick Scroll. The
+# fonts are anti-aliased and named after their line height, like the fonts
+# they replace. Run make_script_fonts.sh after it, which gives all but the 12,
+# 29 and 53 px ones and the radio's the other alphabets, and font_coverage.py
+# to see what each file has.
 set -e
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,21 +31,34 @@ cc -std=c99 -O2 "$root/tools/convttf.c" $ft -lm -o "$build/convttf"
 
 mkdir -p "$out"
 
+# Classic's digits all as wide, as on a stock iPod, so that numbered lists
+# line up and times don't jitter: Inter's tabular figures, which its feature
+# tnum gives (tabular_digits.py), each where Inter draws it in their common
+# width (-w). Its own digits are proportional: made as wide as the widest of
+# them (-W), each centred in that cell by its image, the narrower ones had
+# more room around them than the rest, and 13928 read as "139 28".
+tabular="$build/tabular"
+mkdir -p "$tabular"
+for file in Inter-Bold.ttf Inter-SemiBold.ttf Inter-Medium.ttf; do
+    "${PYTHON:-python3}" "$here/tabular_digits.py" "$ttf/$file" "$tabular/$file"
+done
+
 # font <name> <ttf> <pixel size> [<more convttf options>]
 # Latin with its extensions, Greek, Cyrillic, punctuation and symbols up to
 # U+266F, which takes in the stars of Finder's rating playlists and notes;
-# digits all as wide, as on a stock iPod (Inter's are proportional), so
-# that numbered lists line up and times don't jitter. The letters spaced as
+# the digits as wide as the TTF of $src makes them (-w). The letters spaced as
 # Inter spaces them (-A): as wide as their images only, as before 1.3, those
 # with straight sides touched, the i and P of iPod run into one. The stars
 # then as far left as the letters' first ink (fit_stars.py).
 font() {
     name=$1 file=$2 size=$3
     shift 3
-    "$build/convttf" -s 32 -l 9839 ${digits--W} -A -p "$size" "$@" \
-        -o "$out/$name" "$ttf/$file" > /dev/null
+    "$build/convttf" -s 32 -l 9839 -w -A -p "$size" "$@" \
+        -o "$out/$name" "$src/$file" > /dev/null
     "${PYTHON:-python3}" "$here/fit_stars.py" "$out/$name"
 }
+
+src=$tabular
 
 # menus and titles: 5 more pixels of line height, 2 of them above the text
 # so that it sits in the middle of the selection bar
@@ -61,14 +75,14 @@ font 12-Inter-SemiBold.fnt Inter-SemiBold.ttf 11    # iClassic bitrate
 # Neo's and Modern's, by the em of their mockups: -X 72 makes -p the em in
 # pixels (convttf's own 60 makes it 5/6 of -p, as above).
 # Named after the line height convttf gives them, as the rest.
-# Their digits are Inter's own, each as wide as it is (-w): all as wide, a 1
+# Their digits are Inter's own, each as wide as it is: all as wide, a 1
 # stood apart in its cell and 13188 read as "1 31 88". Times and counts are
 # set from a side, so they stay in place; a file Classic names too is above.
 # The small ones a third of a pixel apart more on average (-k 0.33): each
 # letter its advance unhinted plus that, rounded. The hinted one, in whole
 # pixels, takes Inter's small side bearings away in places at 11-13 px,
 # where letters then touch.
-digits=-w
+src=$ttf
 small="-k 0.33"
 # The rows' digits only spaced so (-K 0.33), their letters as they are. Hinted,
 # a 1, a 2 and a 5 had no blank column on their right, which most other digits
@@ -79,17 +93,22 @@ font 17-Inter-Medium-13.fnt Inter-Medium.ttf  13 -X 72 $small  # hints, Neo's te
 font 15-Inter-Medium.fnt   Inter-Medium.ttf   12 -X 72 $small  # second lines, values
 font 15-Inter-SemiBold.fnt Inter-SemiBold.ttf 12 -X 72 $small  # Neo name
 font 14-Inter-Medium.fnt   Inter-Medium.ttf   11 -X 72 $small  # small text
-unset digits small
+unset small
 
 # Quick Scroll's letter over a list (apps/gui/bitmap/list.c), 52 px with
 # capitals 32 px tall: Inter Bold cut to what it shows first, the capitals of
 # Latin, Greek and Cyrillic, the digits of years and "#", as convttf would make
-# every glyph of the range in that size. The firmware keeps it whole in memory.
-"${PYTHON:-python3}" -m fontTools.subset "$ttf/Inter-Bold.ttf" \
-    --unicodes=20,23,30-39,41-5A,DE,391-3A1,3A3-3A9,402,404,406-40B,40E-42F,490 \
+# every glyph of the range in that size; and the point, for the radio's
+# frequency beside Classic's main menu. The firmware keeps it whole in memory.
+# Its digits are the tabular ones, a year's evenly spaced.
+"${PYTHON:-python3}" -m fontTools.subset "$tabular/Inter-Bold.ttf" \
+    --unicodes=20,23,2E,30-39,41-5A,DE,391-3A1,3A3-3A9,402,404,406-40B,40E-42F,490 \
     --layout-features='' --output-file="$build/Letters.ttf"
-"$build/convttf" -s 32 -l 1168 -W -A -p 52 -o "$out/53-Inter-Letters.fnt" \
+"$build/convttf" -s 32 -l 1168 -w -A -p 52 -o "$out/53-Inter-Letters.fnt" \
     "$build/Letters.ttf" > /dev/null
+
+# the radio's frequency
+"$here/make_radio_fonts.sh" "$ttf"
 
 ls -l "$out"
 

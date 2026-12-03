@@ -34,6 +34,9 @@
 #include "button.h"
 #include "night_mode.h"
 #include "action.h"
+#if CONFIG_TUNER
+#include "radio.h"
+#endif
 #include "kernel.h"
 #include "core_alloc.h"
 
@@ -46,6 +49,7 @@
 #include "viewport.h"
 #endif
 #include "transition.h"
+#include "brightness_strip.h"
 #include "wps.h"
 #include "plugin.h"
 
@@ -1245,6 +1249,133 @@ static bool sim_splash_poll(void)
 }
 #endif
 
+/* a screen whose wheel is the volume's, as Volume Limit's
+   (action_volume_screen()) */
+static bool volume_screen = false;
+
+void action_volume_screen(bool on)
+{
+    volume_screen = on;
+}
+
+/* A remote's volume buttons set the volume on any screen whose map has no
+   use for them: Now Playing's, the radio's and the quick screen's have. Two
+   of the hundred steps a press or a repeat, as in Now Playing. On a lit
+   screen whose wheel is the volume's, its own, as ACTION_SETTINGS_INC and
+   _DEC */
+static inline void remote_volume(action_cur_t *cur)
+{
+#if defined(BUTTON_RC_VOL_UP) && defined(BUTTON_RC_VOL_DOWN)
+    const int button = cur->button & ~BUTTON_REPEAT;
+    if (cur->action != ACTION_UNKNOWN
+        || (button != BUTTON_RC_VOL_UP && button != BUTTON_RC_VOL_DOWN))
+        return;
+    /* the screen's while it's lit: dark, as a remote is used without
+       looking, the volume, as elsewhere (a limit heard then would close as
+       the screen is dark, the press lost) */
+    if (volume_screen && is_backlight_on(false))
+    {
+        const bool repeat = cur->button & BUTTON_REPEAT;
+        cur->action = button == BUTTON_RC_VOL_UP
+            ? (repeat ? ACTION_SETTINGS_INCREPEAT : ACTION_SETTINGS_INC)
+            : (repeat ? ACTION_SETTINGS_DECREPEAT : ACTION_SETTINGS_DEC);
+        return;
+    }
+    adjust_volume(button == BUTTON_RC_VOL_UP ? 2 : -2);
+    cur->action = ACTION_NONE;
+#else
+    (void)cur;
+#endif
+}
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+/* Whether the core's map of a context, or one it goes on to, has a press of
+   this for an action (not for ACTION_NONE, which says it does nothing
+   there), whatever the button before. Not a plugin's map, which may give
+   another list on each call (pluginlib's): that is asked once a press, by
+   action_code_lookup() */
+static bool press_taken(int context, int button)
+{
+    context &= ~ALLOW_SOFTLOCK;
+    /* a chain goes through a few contexts at most */
+    for (int depth = 0; depth < 8 && context != (int)CONTEXT_STOPSEARCHING
+                        && !(context & CONTEXT_PLUGIN); depth++)
+    {
+        const struct button_mapping *items = get_context_mapping(context);
+        if (!items)
+            return false;
+        int i = 0;
+        for (; items[i].button_code != BUTTON_NONE; i++)
+        {
+            if (items[i].button_code == button)
+                return items[i].action_code != ACTION_NONE;
+        }
+        context = items[i].action_code == ACTION_NONE ? CONTEXT_STD
+                                                      : items[i].action_code;
+    }
+    return false;
+}
+
+static bool is_action(int action)
+{
+    return action != ACTION_UNKNOWN && action != ACTION_NONE;
+}
+
+/* Select and Menu pressed together, with Settings > Brightness Shortcut on:
+   the brightness strip, as the press of the second, once it was looked up
+   as ever. Not in a game, whose buttons are all its own, nor where the
+   screen takes the two together (pluginlib's plugins quit with them), nor
+   where Select's press or Menu's acts at once, as the keyboard's, a
+   yes/no's and the clock's: the first would have acted before the second
+   came. Its press's own lookup tells, the button before; the core's maps,
+   read at each chord, tell for both. Nor as a list that loads asks whether
+   to stop (the screen isn't there yet), nor while a slide is to come, nor on
+   the Brightness slider itself. Elsewhere Select and Menu act as they are
+   let go, and the press of either alone goes on as ever, at once */
+static bool brightness_chord(const action_last_t *last, const action_cur_t *cur)
+{
+    if (cur->button != (BUTTON_SELECT | BUTTON_MENU)
+        || !global_settings.brightness_shortcut || is_action(cur->action)
+        || asking_abort || transition_active() || plugin_is_game()
+        || brightness_slider_shows())
+        return false;
+    if ((last->button == BUTTON_SELECT || last->button == BUTTON_MENU)
+        && is_action(last->action))
+        return false;
+    return !press_taken(cur->context, BUTTON_SELECT)
+        && !press_taken(cur->context, BUTTON_MENU);
+}
+
+/* a brightness changed on the strip, which a remote's volume press closed:
+   the screen drawn again at the next call, for a number it shows */
+static bool strip_redraw_owed;
+
+/* The strip, from the chord (held, its buttons) or Now Playing's menu;
+   gone, every button up: as if none had been pressed, or a remote's volume
+   press that closed it taken as it came */
+static int brightness_strip(action_last_t *last, action_cur_t *cur, int held)
+{
+    const int old = global_settings.brightness;
+    int pass;
+    const int ret = brightness_strip_run(held, &pass);
+    last->action = ACTION_NONE;
+    last->button = BUTTON_NONE | BUTTON_REL;
+    last->context = cur->context;
+    last->wait_for_release = false;
+    last->repeated = false;
+    last->tick = current_tick;
+    if (pass == BUTTON_NONE)
+        return no_click(ret);
+    strip_redraw_owed = global_settings.brightness != old;
+    cur->button = pass;
+    action_code_lookup(last, cur);
+    remote_volume(cur);
+    return update_action_last(last, cur);
+}
+#endif
+
+
+
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
     send_event(GUI_EVENT_ACTIONUPDATE, NULL);
@@ -1264,14 +1395,33 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     wake_screen_context(cur->context);
 #ifdef HAVE_WHEEL_ACCELERATION
     /* the wheel's steps half as far where they're the volume's, a step of its
-       hundred each; elsewhere as ever, in the screens opened from Now Playing
-       too, as each takes its actions */
-    button_wheel_fine((cur->context & ~ALLOW_SOFTLOCK) == CONTEXT_WPS
-                      && wps_wheel_is_volume() && !plugin_is_running());
+       hundred each: Now Playing's, the radio's on the station's text, and a
+       screen that asks for them with action_volume_screen(), as Volume
+       Limit's; elsewhere as ever, in the screens opened from Now Playing too,
+       as each takes its actions */
+    const int fine_context = cur->context & ~ALLOW_SOFTLOCK;
+    button_wheel_fine(((fine_context == CONTEXT_WPS && wps_wheel_is_volume())
+#if CONFIG_TUNER
+                       || (fine_context == CONTEXT_FM
+                           && radio_get_view() == RADIO_VIEW_RDS)
+#endif
+                       || volume_screen) && !plugin_is_running());
 #endif
 
     if (dark_return_due(cur->context))
         return no_click(ACTION_TREE_WPS);
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    if (strip_redraw_owed)
+    {
+        strip_redraw_owed = false;
+        return no_click(ACTION_REDRAW);
+    }
+    /* Now Playing's menu's Brightness, as Now Playing shows again */
+    if (!asking_abort && !transition_active()
+        && brightness_strip_due((cur->context & ~ALLOW_SOFTLOCK) == CONTEXT_WPS))
+        return brightness_strip(last, cur, 0);
+#endif
 
     /*if button = none/special; returns immediately*/
     if (action_poll_button(last, cur))
@@ -1292,6 +1442,13 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     action_code_lookup(last, cur);
 
     do_softlock(last, cur);
+
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+    if (brightness_chord(last, cur))
+        return brightness_strip(last, cur, cur->button);
+#endif
+
+    remote_volume(cur);
 
     return update_action_last(last, cur);
 }
@@ -1554,7 +1711,9 @@ int get_action_statuscode(int *button)
         *button = action_last.button;
     }
 
-    if (has_flag(action_last.button, BUTTON_REMOTE))
+    /* any of the remote's buttons: on the iPod BUTTON_REMOTE is a mask of
+       several, which has_flag() would need all of */
+    if (action_last.button & BUTTON_REMOTE)
     {
         ret |= ACTION_REMOTE;
     }

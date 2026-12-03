@@ -18,6 +18,9 @@
 #ifndef _TRANSITION_H_
 #define _TRANSITION_H_
 
+#include "config.h"
+#include "lcd.h"
+
 /* The slide between two screens, as on a stock iPod: the new one comes in
    from the right going into a menu, and from the left going back.
    transition_begin() keeps what the screen shows and holds the display while
@@ -43,6 +46,11 @@ void transition_drop(void);
 /* the next screen comes later than most, as Now Playing after a song is
    chosen: the slide waits for it this long from now */
 void transition_wait(long ticks);
+/* Between slides, one of their two screens' memory lent, of LCD_WIDTH *
+   LCD_HEIGHT pixels: the rows under the brightness strip kept there while
+   it shows (brightness_strip.c). NULL while a slide is begun or running.
+   The borrower gives it back before anything can begin one */
+fb_data *transition_spare(void);
 #else
 static inline void transition_begin(enum transition_dir dir) { (void)dir; }
 static inline void transition_run(void) {}
@@ -51,6 +59,7 @@ static inline bool transition_active(void) { return false; }
 static inline void transition_cancel(void) {}
 static inline void transition_drop(void) {}
 static inline void transition_wait(long ticks) { (void)ticks; }
+static inline fb_data *transition_spare(void) { return NULL; }
 #endif
 
 #endif /* _TRANSITION_H_ */

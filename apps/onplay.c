@@ -43,6 +43,7 @@
 #include "talk.h"
 #include "onplay.h"
 #include "transition.h"
+#include "brightness_strip.h"
 #include "root_menu.h"
 #include "filetypes.h"
 #include "fileop.h"
@@ -71,6 +72,7 @@
 #include "pathfuncs.h"
 #include "shortcuts.h"
 #include "misc.h"
+#include "wps.h"
 #ifdef HAVE_DISK_STORAGE
 #include "storage.h"
 #endif
@@ -217,10 +219,12 @@ static void op_playlist_insert_selected(int position, bool queue)
     else if ((selected_file.attr & FILE_ATTR_MASK) == FILE_ATTR_M3U)
     {
 #ifdef HAVE_TAGCACHE
-        /* a smart one as its screen has it */
+        /* a smart one as its screen has it; its songs as Playlists has them */
         lp_sync(selected_file.path);
-#endif
+        lp_insert_playlist(selected_file.path, position, queue, true);
+#else
         playlist_insert_playlist(NULL, selected_file.path, position, queue);
+#endif
     }
     else if (selected_file.attr & ATTR_DIRECTORY)
     {
@@ -1386,13 +1390,15 @@ static int go_to_playing_callback(int action, const struct menu_item_ex *this_it
     return action;
 }
 /* none for an episode or a book's part: Artists lists music, and its author
-   is no row there */
+   is no row there; nor for a compilation's song while Music has
+   Compilations, whose artist Artists leaves out */
 static int go_to_artist_callback(int action, const struct menu_item_ex *this_item,
                                  struct gui_synclist *this_list)
 {
     const struct mp3entry *id3 = audio_current_track();
     if (action == ACTION_REQUEST_MENUITEM && id3
-        && tagcache_track_kind(id3->tagcache_idx - 1) != 0)
+        && (tagcache_track_kind(id3->tagcache_idx - 1) != 0
+            || tagtree_song_in_compilations(id3->tagcache_idx - 1)))
         return ACTION_EXIT_MENUITEM;
     return go_to_playing_callback(action, this_item, this_list);
 }
@@ -1466,7 +1472,8 @@ MENUITEM_FUNCTION(song_go_to_album_item, MENU_FUNC_CHECK_RETVAL,
                   Icon_NOICON);
 /* a song of the library, of Music's lists or of Search and the playlists,
    which list those alone; Go to Artist on an album too, and no Go to Album in
-   its own list (tagtree_row_goes_to()) */
+   its own list (tagtree_row_goes_to()); no Go to Artist for a compilation's
+   song or album while Music has Compilations */
 static int song_go_to_callback(int action, const struct menu_item_ex *this_item,
                                struct gui_synclist *this_list)
 {
@@ -1482,7 +1489,9 @@ static int song_go_to_callback(int action, const struct menu_item_ex *this_item,
             return selected_file.path
                    && (selected_file.attr & FILE_ATTR_MASK) == FILE_ATTR_AUDIO
                    && tagtree_ready() && tagcache_is_usable()
-                   && (album || tagcache_path_kind(selected_file.path) == 0) ?
+                   && (album || (tagcache_path_kind(selected_file.path) == 0
+                                 && !tagtree_path_in_compilations(
+                                        selected_file.path))) ?
                    action : ACTION_EXIT_MENUITEM;
         default:
             return ACTION_EXIT_MENUITEM;
@@ -1605,7 +1614,7 @@ static char *volume_limit_item_name(int selected_item, void *data,
     (void)selected_item; (void)data;
     char value[16];
     snprintf(buffer, buffer_len, "%s\t%s", str(LANG_VOLUME_LIMIT),
-             format_volume_step(value, sizeof(value), global_settings.volume_limit));
+             format_volume_limit(value, sizeof(value)));
     return buffer;
 }
 
@@ -1689,23 +1698,24 @@ MENUITEM_FUNCTION_DYNTEXT(wps_cover_colours_item, MENU_EXITAFTERTHISMENU,
 #endif
 
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
+/* back to Now Playing, the brightness strip over it at its foot, as Select
+   and Menu together open it there */
 static int wps_set_brightness(void)
 {
-    do_setting_from_menu(&brightness_item, NULL);
-    return 0;
+    brightness_strip_ask();
+    return GO_TO_WPS;
 }
 
 static char *brightness_item_name(int selected_item, void *data,
                                   char *buffer, size_t buffer_len)
 {
     (void)selected_item; (void)data;
-    snprintf(buffer, buffer_len, "%s\t%d", str(LANG_BRIGHTNESS),
-             global_settings.brightness);
+    snprintf(buffer, buffer_len, "%s\t%d%%", str(LANG_BRIGHTNESS),
+             brightness_percent(global_settings.brightness));
     return buffer;
 }
 
-MENUITEM_FUNCTION_DYNTEXT(wps_brightness_item,
-                          MENU_EXITAFTERTHISMENU|MENU_FUNC_OPENS_SCREEN,
+MENUITEM_FUNCTION_DYNTEXT(wps_brightness_item, MENU_FUNC_CHECK_RETVAL,
                           wps_set_brightness, brightness_item_name,
                           NULL, NULL, NULL, Icon_NOICON);
 #endif
@@ -1718,6 +1728,41 @@ MENUITEM_FUNCTION_DYNTEXT(wps_repeat_item, MENU_EXITAFTERTHISMENU, cycle_repeat,
 MENUITEM_FUNCTION_DYNTEXT(wps_sound_check_item, MENU_EXITAFTERTHISMENU,
                           cycle_sound_check, sound_check_item_name,
                           NULL, NULL, NULL, Icon_NOICON);
+
+#ifdef HAVE_PITCHCONTROL
+/* Pitch, of music: back to Now Playing, its view of it open there (wps.c),
+   as Brightness opens its strip */
+static int wps_open_pitch(void)
+{
+    wps_pitch_view_ask();
+    return GO_TO_WPS;
+}
+
+static char *pitch_item_name(int selected_item, void *data,
+                             char *buffer, size_t buffer_len)
+{
+    (void)selected_item; (void)data;
+    char value[8];
+    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_MUSIC_PITCH),
+             music_pitch_name(music_pitch_percent(), value, sizeof(value)));
+    return buffer;
+}
+
+/* while music plays, in a skin with a place for the view: a podcast's or an
+   audiobook's speed is the track's view Select goes to */
+static int pitch_item_callback(int action, const struct menu_item_ex *this_item,
+                               struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && !wps_pitch_view_available())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+
+MENUITEM_FUNCTION_DYNTEXT(wps_pitch_item, MENU_FUNC_CHECK_RETVAL,
+                          wps_open_pitch, pitch_item_name,
+                          NULL, NULL, pitch_item_callback, Icon_NOICON);
+#endif
 
 MENUITEM_GROUP(wps_group_playback, ID2P(LANG_PLAYBACK));
 MENUITEM_GROUP(wps_group_settings, ID2P(LANG_SETTINGS));
@@ -1780,6 +1825,12 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
            &wps_group_settings,
            /* the two that change with the headphones first */
            &wps_volume_limit_item, &ipod_eq_menu, &wps_sound_check_item,
+#ifdef HAVE_PITCHCONTROL
+           /* music's, not one of the rows Settings > Now Playing Menu shows
+              or not */
+           &wps_pitch_item,
+#endif
+           /* then the screen's own */
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
            &wps_brightness_item,
 #endif
@@ -1906,8 +1957,8 @@ bool onplay_is_wps_menu(const struct menu_item_ex *menu)
     return menu == &wps_onplay_menu;
 }
 
-/* none of its rows on: held Select does nothing there, rather than open an
-   empty menu */
+/* none of its rows shown: held Select does nothing there, rather than open
+   an empty menu */
 bool onplay_wps_menu_empty(void)
 {
     /* Rockbox's configurable items, set in config.cfg, after them: the
@@ -1924,6 +1975,11 @@ bool onplay_wps_menu_empty(void)
     /* Chapters has no setting: there with a track that has them */
     if (chapters_count(audio_current_track()))
         return false;
+#ifdef HAVE_PITCHCONTROL
+    /* nor Pitch: there while music plays */
+    if (wps_pitch_view_available())
+        return false;
+#endif
     for (unsigned i = 0; i < ARRAYLEN(wps_rows); i++)
     {
         if (wps_row(wps_rows[i].item))

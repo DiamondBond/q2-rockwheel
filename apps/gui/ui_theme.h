@@ -93,6 +93,12 @@ enum { UI_THEME_CLASSIC, UI_THEME_MODERN, UI_THEME_NEO, UI_THEME_DIETER, UI_THEM
 #else
 #define UI_CLASSIC_STATUS_ROWS   24
 #endif
+/* the hairline over and under a group's or a section's bar on the status
+   line's ground (list_group_ground()), by look: lighter than the status
+   line's own, which read too dark between rows, and over the bar too, whose
+   light top didn't part it from a white row (the owner, 2026-11-29) */
+#define UI_CLASSIC_BAR_LINE      LCD_RGBPACK(180, 188, 196)
+#define UI_CLASSIC_BAR_LINE_DARK LCD_RGBPACK(64, 68, 74)
 
 enum ui_colour {
     UI_COLOUR_TEXT,
@@ -168,7 +174,8 @@ enum ui_metric {
     UI_METRIC_SPLASH_PAD_Y,
     /* Now Playing's status line with its hairline, in rows from the top:
        under Cover Colours' Fill a shade of the cover's colour in a theme
-       with a tone */
+       with a tone; and the top of a %Cr cover's room, which stays under it
+       (skin_display.c cover_area()) */
     UI_METRIC_STATUS_ROWS,
     /* Cover Flow's tracks: their album's name and artist on the panel's own
        ground with a hairline under them, not in the selected row's colours,
@@ -219,9 +226,10 @@ enum ui_metric {
     UI_METRIC_ROW_RIGHT_GAP,
     UI_METRIC_SCROLLBAR_CAPSULE, /* 0 the theme's scrollbar, else a capsule's width in the gutter */
     /* a group's name: 0 small and low in its row; 1 on a bar, as a row's
-       name is; 2 a band as high as the row with a hairline over and under
-       it, the name in the group's font in its middle; 3 no bar, the name
-       in the group's font and the theme's accent, low in its row */
+       name is, of the status line's ground (8a, list_group_ground()) in the
+       list's text colour; 2 a band as high as the row with a hairline over
+       and under it, the name in the group's font in its middle; 3 no bar,
+       the name in the group's font and the theme's accent, low in its row */
     UI_METRIC_GROUP_BAR,
     UI_METRIC_LEAD_COLUMN,    /* the least width of the column of numbers before names, 0 for none */
     UI_METRIC_SUBLINE_INK,    /* a second line starts where its name's ink does, not its cell */
@@ -288,8 +296,8 @@ enum ui_metric {
     /* the covers of Now Playing and of the main menu's pane behind glass in
        their windows (cover_glass(), dieter_glyphs.h's tables) */
     UI_METRIC_COVER_GLASS,
-    /* the selected row's name in UI_COLOUR_SIGNAL on its band, its
-       subline and values in their own tones */
+    /* the selected row's name, and a setting's value beside it, in
+       UI_COLOUR_SIGNAL on its band; its subline in its own tone */
     UI_METRIC_SELECTION_SIGNAL,
     /* Settings' rows each two lines tall, the list's one height, as an
        album's: the name over the whole width, a value under it in the
@@ -420,7 +428,9 @@ int ui_theme_cover_colours(int mode);
    (the disk's ring, a bar's fill; UI_COLOUR_NOTE_TOP) and the look's
    UI_COLOUR_ACCENT (Now Playing's artist) are names for the tone's colours
    of them, else as given. A skin's text that is to stay grey has a grey of
-   its own (the clock: make_neo_theme.py's CLOCK) */
+   its own (the clock: make_neo_theme.py's CLOCK). Classic's blue is in
+   Classic's colour, and Dieter's orange, its signal colour as the skins
+   have it, in the one set (Pitch's mark, %kp) */
 unsigned ui_theme_skin_text(unsigned colour);
 /* A surface's colour (a ground, a fill, a hairline) as it is now: in the
    tone of a theme that has one, else as given */
@@ -468,11 +478,11 @@ unsigned ui_theme_accent_swatch(int colour, int quarter);
    its skins that take it (%xA, Now Playing's bar and the status line's play
    glyph) are drawn in it, by ui_theme_accent() */
 bool ui_theme_accent_shown(void);
-/* A setting's value in Settings' lists (menu_value_colour()): in Classic
-   in the colour of its selection, the darker end on the light ground and
-   the lighter on the dark one (#2969D6 and #5A9AEF in Classic's blue, as
-   Multicolor has in Settings); in another theme a value's grey,
-   UI_COLOUR_VALUE */
+/* A setting's value beside its name (menu_value_colour()), in the theme's
+   colour: in Classic that of its selection, the darker end on the light
+   ground and the lighter on the dark one (#2969D6 and #5A9AEF in Classic's
+   blue, as Multicolor has in Settings); Dieter's signal colour; in Modern
+   and Neo UI_COLOUR_ACCENT, Modern's pink and the tint of Neo's tone */
 unsigned ui_theme_settings_value(void);
 /* Dieter's signal colour, the setting's value as it is now in the look of
    Dark Theme now: what UI_COLOUR_SIGNAL is */
@@ -516,5 +526,8 @@ void ui_theme_to_settings(bool dark);
 /* whether the skins and the list's font the settings name are the theme's,
    of either look */
 bool ui_theme_in_settings(void);
+/* whether the status line is the theme's own: the status skin and the
+   backdrop of one of its looks, not one picked in the file browser */
+bool ui_theme_status_own(void);
 
 #endif /* _UI_THEME_H_ */

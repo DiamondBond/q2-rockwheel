@@ -59,6 +59,12 @@
 #define LCD_DEPTH  16   /* 65536 colours */
 #define LCD_PIXELFORMAT RGB565 /* rgb565 */
 
+#ifndef BOOTLOADER
+/* Night Shift, Display's and Night Mode's: the pixels warmed on their way to
+   the display (lcd_set_tint()) */
+#define HAVE_LCD_TINT
+#endif
+
 /* LCD stays visible without backlight - simulator hint */
 #define HAVE_TRANSFLECTIVE_LCD
 
@@ -185,6 +191,12 @@
 #if defined(HAVE_RECORDING)
 #define CURRENT_RECORD     35  /* FIXME: this needs adjusting */
 #endif
+/* The most the iPod draws from its battery, lit, playing at 80 MHz with the
+   hard disk seeking: the disk 350 (Toshiba's sheets of the 5G's drives, 1.1
+   to 1.15 W at 3.3 V), the rest about 90 (the dark idle's 22 mA and 80 MHz's
+   10, measured; playback and the light). The level shown on battery falls no
+   faster than this would take a percent (powermgmt.c). */
+#define CURRENT_MAX_DRAW  450
 
 /* Define Apple remote tuner */
 #define CONFIG_TUNER IPOD_REMOTE_TUNER
@@ -255,11 +267,12 @@
 #define HAVE_HARDWARE_CLICK
 
 #ifndef BOOTLOADER
-/* Two thread slots more than the 17: those in use reach 16 in normal use,
-   17 once an iAP accessory was used and 18 with a voice file as well; a
-   thread that can't be made costs MP3 playback, Cover Flow or USB's
+/* Four thread slots more than the 17: those in use reach 17 in normal use,
+   the serial iAP thread made at boot among them, 18 once a car or dock over
+   USB was used (its iAP worker, usbstack/usb_iap.c) and 19 with a voice file
+   as well; a thread that can't be made costs MP3 playback, Cover Flow or USB's
    write-behind */
-#define TARGET_EXTRA_THREADS 2
+#define TARGET_EXTRA_THREADS 4
 #endif
 
 /* define this if the device has larger sectors when accessed via USB */
@@ -282,6 +295,11 @@
 
 #define IPOD_ACCESSORY_PROTOCOL
 #define HAVE_SERIAL
+#if !defined(SIMULATOR) && !defined(BOOTLOADER)
+/* The dock's accessory detect, read through the PCF's I2C, is polled from
+   the iAP thread to end a session when the accessory goes (iap-core.c) */
+#define HAVE_IAP_ACCESSORY_POLL
+#endif
 
 /* DMA is used only for reading on PP502x because although reads are ~8x faster
  * writes appear to be ~25% slower.

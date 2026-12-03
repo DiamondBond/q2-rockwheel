@@ -25,6 +25,7 @@
 #include "itunesdb.h"
 #include "synced_covers.h"
 #include "file_write.h"
+#include "health_log.h"
 
 #ifdef ITUNESDB_HAVE_ART
 
@@ -327,20 +328,73 @@ bool synced_covers_set_aside(void)
         if (dir_exists(ASIDE_DIR))
             return false;
     }
-    return rename(COVERS_DIR, ASIDE_DIR) == 0;
+    if (rename(COVERS_DIR, ASIDE_DIR) != 0)
+        return false;
+    /* An empty Artwork folder in its place, for the computer to write the
+       covers into: Finder makes one, but iTunes for Windows may write none
+       where there's no folder. Empty, it's the computer's that has nothing
+       yet to every reader, which goes by ArtworkDB in it (the import,
+       synced_covers_present()) or by the folder set aside, and the put back
+       removes it. One not made changes nothing else. */
+    if (mkdir(COVERS_DIR) != 0)
+        health_note("rebuild covers: the empty Artwork folder not made");
+    /* and the songs whose covers the syncs after it don't write yet are
+       waited for, not decoded here (itunesdb_song_waiting()) */
+    itunesdb_covers_wait_begin();
+    return true;
+}
+
+/* What a Mac leaves in a folder it was shown, "._" files and .DS_Store, in
+   the empty Artwork folder the set-aside made: removed by name, so that
+   the folder can go; anything else in it is the computer's new artwork,
+   and stays. As many as ASIDE_FILES. */
+static void covers_dir_tidy(void)
+{
+    for (int i = 0; i < ASIDE_FILES; i++)
+    {
+        char path[sizeof(COVERS_DIR) + 40];
+        path[0] = '\0';
+        DIR *dir = opendir(COVERS_DIR);
+        if (!dir)
+            return;
+        struct dirent *entry;
+        while ((entry = readdir(dir)))
+        {
+            struct dirinfo info = dir_get_info(dir, entry);
+            const size_t len = strlen(entry->d_name);
+            if (!(info.attribute & ATTR_DIRECTORY) && len < 40
+                && (!strncmp(entry->d_name, "._", 2)
+                    || !strcmp(entry->d_name, ".DS_Store")))
+            {
+                memcpy(path, COVERS_DIR "/", sizeof(COVERS_DIR));
+                memcpy(path + sizeof(COVERS_DIR), entry->d_name, len + 1);
+                break;
+            }
+        }
+        closedir(dir);
+        if (!path[0] || remove(path) != 0)
+            break;
+    }
 }
 
 bool synced_covers_put_back(void)
 {
     if (!file_exists(ASIDE_DB))
         return false;
-    /* a folder the computer made with nothing in it yet; one with files is
-       the new artwork, and stays */
+    /* a folder the computer made with nothing in it yet, or the empty one
+       the set-aside made, maybe with a Mac's leavings; one with files is the
+       new artwork, and stays */
+    if (dir_exists(COVERS_DIR))
+        covers_dir_tidy();
     if (dir_exists(COVERS_DIR) && rmdir(COVERS_DIR) != 0)
         return false;
     /* cut before the import: the next boot makes the covers' index */
     itunesdb_art_due();
-    return rename(ASIDE_DIR, COVERS_DIR) == 0;
+    if (rename(ASIDE_DIR, COVERS_DIR) != 0)
+        return false;
+    /* nothing waits for a sync now */
+    itunesdb_covers_wait_end();
+    return true;
 }
 #endif /* HAVE_SYNCED_MENU_COVERS */
 

@@ -55,11 +55,41 @@ bool skin_photos_panel_put(const fb_data *pixels, int width, int height);
    draw itself (Quick Scroll's key, line.c): NULL if the skin has none such.
    Its data moves with the skin's memory: take it again each time it is drawn */
 const struct bitmap *skin_image(const char *label);
+#if LCD_DEPTH >= 16
+/* The status bar skin's backdrop, the lists', as loaded: the status line's
+   rows at its top; NULL for none */
+const fb_data *skin_status_backdrop(void);
+#endif
+/* The volume as Now Playing's volume bar has it, 0 to 1000 */
+int skin_volume_share(void);
+/* Now Playing's volume bar (%pv) drawn as its skin has it from x, y of the
+   screen, width wide, its first rows rows, filled fill columns: its fill
+   picture, then its track, its own picture or Now Playing's backdrop where
+   the bar stands. Of another width than its picture, the picture's ends at
+   its ends: narrower, each half of it is that end of the picture; wider, the
+   picture's middle column fills the room between. False, nothing drawn, if
+   Now Playing has no bar (Dieter's volume is a knob): the brightness strip
+   and slider (brightness_strip.c), Volume Limit's screen (volume_limit.c) */
+bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill);
+/* the rows of that bar, its picture's height; 0 for none */
+int skin_volume_bar_rows(int width);
+/* where that bar stands in Now Playing, its width and its rows: false for
+   none */
+bool skin_volume_bar_place(int *x, int *y, int *width, int *rows);
+/* the colour of its fill, a theme's tone's where it takes one: false for
+   none */
+bool skin_volume_bar_colour(unsigned *colour);
+/* A picture of Now Playing's by its label, as its speakers ("v", "V"), and
+   where it stands on the screen there: NULL if it has none. Its data moves
+   with the skin's memory: take it again each time it is drawn */
+const struct bitmap *skin_volume_image(const char *label, int *x, int *y);
 
 /* Do a update_type update of the skinned screen */
 void skin_update(enum skinnable_screens skin, enum screen_type screen,
                  unsigned int update_type);
 void skin_update_volume(enum skinnable_screens skin, enum screen_type screen);
+/* Dieter's half lamp at a step of its flicker (rating_lamp.h): it alone */
+void skin_update_lamp(enum skinnable_screens skin, enum screen_type screen);
 /* the volume changed: its bar drawn, now or at its frame's time */
 void skin_volume_changed(enum skinnable_screens skin, enum screen_type screen);
 void skin_mark_dirty(enum screen_type screen);
@@ -118,6 +148,9 @@ struct gui_wps *skin_get_gwps(enum skinnable_screens skin, enum screen_type scre
 /* Whether a skin file was loaded for the screen - false when it has none, or
  * only a built-in default */
 bool skin_has_file(enum skinnable_screens skin, enum screen_type screen);
+/* whether it is that skin's, of a screen; without loading it */
+struct wps_data;
+bool skin_data_is(const struct wps_data *data, enum skinnable_screens skin);
 /* The area a skin sets aside for the screen's own list, %Vi(-,...), or NULL
  * if it has none */
 struct viewport *skin_get_info_vp(enum skinnable_screens skin,

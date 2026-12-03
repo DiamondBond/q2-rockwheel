@@ -21,7 +21,7 @@
 # beside the main menu, its pane by the row selected: Settings or Extras, the
 # iPod and its disk; Photos, their collage; the rest, the song's cover, or
 # the note in the backdrop and under it the library's count or the track
-%?LW<|%?LS<%Vd(about)%Vd(name)|%Vd(about)%Vd(name)|%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%?C<%Vd(a)|%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>>>
+%?LW<|%?LS<%Vd(about)%Vd(name)|%Vd(about)%Vd(name)|%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(radiopane)|%?C<%Vd(a)|%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>>>
 # the cover fills the pane, as on the Video: Finder's 176 px, its middle 110
 # columns. It is drawn from 33 columns before the pane, which are the menu's,
 # drawn after it
@@ -105,6 +105,15 @@
 %xd(h)
 # nothing playing: the library under the note, as on a stock iPod; a track
 # without a cover: its title, artist and album, as on the Video
+# Radio selected (with the Radio Remote attached): the frequency, "MHz", the station
+# and its text, over the pane without the note; the firmware draws them into radiopane
+# (apps/radio/radio_skin.c), each line in the middle of its viewport's box, in its font
+# and colour
+%Vl(radiopane,110,16,110,160,-)
+%Vl(panefreq,113,52,104,20,1)%Vf(ebeced)
+%Vl(paneunit,113,74,104,16,2)%Vf(ebeced)
+%Vl(panestation,113,112,104,16,3)%Vf(ebeced)
+%Vl(panetext,113,133,104,16,2)%Vf(ebeced)
 %Vl(stopped,113,112,104,20,1)%Vf(ebeced)
 %ac%ns
 %Vl(normal,113,112,104,20,1)%Vf(ebeced)

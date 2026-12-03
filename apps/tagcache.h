@@ -216,6 +216,11 @@ void tagcache_search_finish(struct tagcache_search *tcs);
    waits for the holds (tagcache_prepare_shutdown()). */
 bool tagcache_hold(void);
 void tagcache_release(void);
+/* A search or a hold would wait now, a commit reading or writing the
+   database: for a thread that must answer at once, as an accessory's
+   requests over USB are, to answer that it is busy instead. Nothing is
+   waited for; a commit may still begin right after. */
+bool tagcache_search_would_wait(void);
 long tagcache_get_numeric(const struct tagcache_search *tcs, int tag);
 /* for a file of iTunesDB's whose own tags are empty */
 bool tagcache_fill_text(struct mp3entry *id3, const char *filename);
@@ -290,6 +295,16 @@ bool tagcache_update_runtime(int (*update)(const char *filename,
                                            struct tagcache_runtime *rt,
                                            void *data),
                              void *data);
+/* Reading only, as tagcache_update_runtime() whose update() returns 0:
+   seen() with the path hash (itunesdb_path_hash()) and runtime values of
+   every entry, in the order of the hashes, from the table of names in
+   memory, no path read or hashed. False, nothing seen, unless the database
+   and all its paths are in memory and no two names have a hash: the caller
+   then makes the pass above. */
+bool tagcache_runtime_by_hash(void (*seen)(uint64_t hash,
+                                           const struct tagcache_runtime *rt,
+                                           void *data),
+                              void *data);
 /* As a commit for what's made from the database: for a pass above that was
    cut short before it could say what it had changed */
 void tagcache_raise_commitid(void);
@@ -452,6 +467,10 @@ bool tagcache_entry_deleted(int idx_id);
    the database in memory. */
 long tagcache_track_rating(const struct mp3entry *id3);
 long tagcache_track_playcount(const struct mp3entry *id3);
+/* the tags of an entry in memory, as tagcache_sort_key() gives a number
+   or a sorted string's place (TAGCACHE_IS_NUMERIC(), TAGCACHE_IS_SORTED()):
+   NULL where it would give them otherwise */
+const int32_t *tagcache_sort_keys(int idx_id);
 long tagcache_sort_key(int idx_id, int tag);
 /* The letter Quick Scroll shows for a name of a tag, by its place in the
    tag's file as tagcache_sort_key() has it, from what the commit sorted it
@@ -508,6 +527,28 @@ void tagcache_screensync_enable(bool state);
 bool tagcache_is_in_ram(void);
 bool tagcache_ram_pending(void);
 void tagcache_ram_load_now(void);
+/* For a copy of something made of the database, as the car's table
+   (firmware/usbstack/iap2/library.c), to be known as made of the database
+   as it is now. 64-bit FNV-1a sums, from memory and the dircache alone, no
+   disk read (the simulator, without a dircache, reads its host's folders):
+   - tagcache_table_identity(): the library check's identity of the database
+     (its commit id, entries, data size, the size and FAT time of its files
+     but the statistics', Finder's Sort fields and iTunesDB) and of each
+     entry in memory: deleted, its kind, whether its path is there. False,
+     with doubt, when the database isn't wholly in memory with its paths,
+     is being changed or has a commit put off, or the dircache isn't ready
+     whole;
+   - tagcache_folder_sum(): the folder top's path, then its entries in the
+     order a readdir() gives them, each that take() sums (not SKIP) by its
+     depth, name and directory bit and a file by its size and FAT time,
+     going into the folders it says ENTER; added to sum. False, with doubt,
+     for a folder not cached whole, or the cache changing under the walk. A
+     top that isn't there is summed as an empty one. */
+enum { TAGCACHE_SUM_SKIP, TAGCACHE_SUM_TAKE, TAGCACHE_SUM_ENTER };
+bool tagcache_table_identity(uint64_t *sum, const char **doubt);
+bool tagcache_folder_sum(uint64_t *sum, const char *top,
+                         int (*take)(const char *name, bool folder, int depth),
+                         const char **doubt);
 #ifdef HAVE_DIRCACHE
 bool tagcache_fill_tags(struct mp3entry *id3, const char *filename);
 int tagcache_get_rating(const char *filename);

@@ -81,15 +81,21 @@ void root_menu(void) NORETURN_ATTR;
 bool now_playing_available(void);
 /* the boot screen to save at the power-off, before the status is saved */
 void root_menu_power_off(void);
+/* The boot is over and no step of Updating Library runs: an accessory may
+   have the saved playlist loaded (iap-core.c) */
+bool root_menu_playlist_ready(void);
 #ifdef HAVE_TAGCACHE
-/* the boot logo and the import's progress, while there is an import */
-void show_library_update(void);
+/* the boot logo and the import's progress, while there is an import: true
+   if a screen showed or the library changed, for the screen under it to be
+   drawn again */
+bool show_library_update(void);
 /* the bytes of text's first line in width, in the UI's font: up to a space,
    or the characters that fit in a line with none */
 int text_line_bytes(const unsigned char *text, int width);
 /* The menu language just chosen: the library sorted for its alphabets at
    once, if they come first otherwise; true if it was */
 bool library_language_changed(void);
+void library_language_stop_music(void);
 /* After USB, once the screen it came in has closed: from within a plugin's,
    it took the plugins' buffer from under the plugin itself */
 void library_update_after_usb(void);
@@ -97,6 +103,10 @@ void library_update_after_usb(void);
    Updating Library would be (free_space.h): USB or a switch off, come
    meanwhile, answered after it; true if USB was */
 bool library_free_recount(void);
+/* After it, if it didn't answer USB: the library's check, and its Updating
+   Library if it finds a change; else About's count of the disk's use, which
+   that screen would have made. As show_library_update()'s */
+bool library_check_after_usb(void);
 /* on that screen, for a plugin working at the end of it: total is 0 when it
    only says that it still works */
 void library_update_progress(int done, int total);
@@ -107,6 +117,15 @@ void library_update_covers_count(int done, int total, bool songs);
 /* USB or power off, come meanwhile: answered once Updating Library is over */
 void library_update_hold(long event);
 void library_update_songs_progress(int done, int total);
+/* Work of the library's done at once, out of Updating Library, music maybe
+   playing, on its screen, the bar by the work's progress(): as the car's
+   table is made when iPhone Mode is chosen and its copy can't stand for it
+   (firmware/usbstack/iap2/library.c). Nothing else of the update runs, and
+   no event is read meanwhile. On the UI thread; the screen under it is the
+   caller's to draw again, whole. Each is counted: a menu doesn't slide back
+   off that screen to its list (menu.c), which comes up whole. */
+void library_work_shown(void (*work)(void (*progress)(int done, int total)));
+unsigned int library_work_screens(void);
 #endif
 struct menu_table {
     char *string;

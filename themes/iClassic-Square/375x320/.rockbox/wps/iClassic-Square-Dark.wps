@@ -25,7 +25,7 @@
 # the details' viewports by the track and the settings, and the modes; the
 # rating view leaves the small stars out, the speed view a book's speed:
 # neither moves as it is set
-%?if(%mw, <, 3)<%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)|%?rr<%Vd(s01)|%Vd(s11)>|%Vd(s01)>|%?St(now playing rating)<%Vd(s10)|%?rr<%Vd(s00)|%Vd(s10)>|%Vd(s00)>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>|%?mw<||%?C<|%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)|%?rr<%Vd(s01)|%Vd(s11)>|%Vd(s01)>|%?St(now playing rating)<%Vd(s10)|%?rr<%Vd(s00)|%Vd(s10)>|%Vd(s00)>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>>||%?kk<%?St(now playing format)<%Vd(s01)|%Vd(s00)>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>|%?kk<|%Vd(e)|%?St(now playing format)<%Vd(b01)|%Vd(b00)>>>>
+%?if(%mw, <, 3)<%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%?rr<%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>|%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>>|%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>>|%?St(now playing rating)<%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%?rr<%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>|%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>>|%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>|%?mw<||%?C<|%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%?rr<%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>|%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>>|%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>>|%?St(now playing rating)<%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%?rr<%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>|%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>>|%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>>||%?kk<%?St(now playing format)<%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>|%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>|%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)%Vd(s11n)|%?rr<%Vd(s01)%Vd(s01n)|%Vd(s11)%Vd(s11n)>|%Vd(s01)%Vd(s01n)>|%?St(now playing rating)<%Vd(s10)%Vd(s10n)|%?rr<%Vd(s00)%Vd(s00n)|%Vd(s10)%Vd(s10n)>|%Vd(s00)%Vd(s00n)>>|%Vd(e)|%?St(now playing format)<%Vd(b01)|%Vd(b00)>>>>
 %?if(%mw, <, 3)<%Vd(mode1)%Vd(mode2)|%?mw<||%?C<|%Vd(mode1)%Vd(mode2)>||%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)>>
 # end: made by themes/tools/make_classic_np.py
 # display modes, cycled with the centre button:
@@ -53,38 +53,26 @@
 %?nN<%?St(battery percentage)<%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(nightnum1i)|%Vd(nightnum1)>|%?if(%bl, <, 20)<%Vd(nightnum2i)|%?if(%bl, <, 100)<%Vd(nightnum2)|%Vd(nightnum)>>>|%Vd(night)>|>
 %Vl(numbat,260,4,32,12,2)%Vf(F2F2F6)
 %aR%?bl<|%bl%%>
+%xl(h,Status Hold.bmp,0,1)
 %xl(P,Status Playing.bmp,0,0,4)
 # the play glyph and the bar take Classic's colour, if it has one other than its blue
 %xA(P)
 # with Battery Percentage the play glyph's ink ends 6 px before the level's first digit's
 # (half-covered columns), in every layout: a viewport for 100 %, 20-99 (2), 10-19 (2i), 2-9 and 0
-# (1), and 1 % (1i), a 1's ink starting a pixel further into its cell; the lock and
-# the moon with it
+# (1), and 1 % (1i), a 1's ink starting a pixel further into its cell; the moon with it.
+# Hold's lock in the play glyph's place, as in the lists
 %Vl(pnum,244,5,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 %Vl(pnum2,250,5,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 %Vl(pnum2i,251,5,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 %Vl(pnum1,257,5,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 %Vl(pnum1i,258,5,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 %Vl(nonumbat,276,5,16,13,-)
-%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>
-%xl(h,Status Hold.bmp,0,1)
-%Vl(pnum,188,5,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum2,194,5,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum2i,195,5,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum1,201,5,13,13,-)
-%?mh<%xd(h)|>
-%Vl(pnum1i,202,5,13,13,-)
-%?mh<%xd(h)|>
-%Vl(nonumbat,220,5,13,13,-)
-%?mh<%xd(h)|>
+%?mh<%xd(h)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 # Night Mode on: the moon, just left of the play glyph beside the battery
 %xl(N,Status Night.bmp,0,0)
 %Vl(night,254,4,16,16,-)
@@ -121,16 +109,24 @@
 %t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s00,200,148,155,18,7)%Vf(8E9094)
 %t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
-%Vl(s00,200,166,155,18,7)%Vf(8E9094)
+%Vl(s00n,200,166,155,18,7)%Vf(8E9094)
 %s%al%pp %Sx(of) %pe
+%Vl(s00p,200,166,112,18,7)%Vf(8E9094)
+%s%al%pp %Sx(of) %pe
+%Vl(s00p,318,166,37,18,7)%Vf(5A9AEF)
+%ar%?kp<%kp|>
 %Vl(s01,200,98,155,21,1)%Vf(F2F2F6)
 %t(8)%s%al%?it<%it|%fn>;%t(16)%al%?it<%it|%fn>
 %Vl(s01,200,120,155,18,3)%Vf(B4B6BA)
 %t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s01,200,138,155,18,7)%Vf(8E9094)
 %t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
-%Vl(s01,200,156,155,18,7)%Vf(8E9094)
+%Vl(s01n,200,156,155,18,7)%Vf(8E9094)
 %s%al%pp %Sx(of) %pe
+%Vl(s01p,200,156,112,18,7)%Vf(8E9094)
+%s%al%pp %Sx(of) %pe
+%Vl(s01p,318,156,37,18,7)%Vf(5A9AEF)
+%ar%?kp<%kp|>
 %Vl(s01,200,174,155,18,4)
 %fB
 %Vl(s10,200,99,155,21,1)%Vf(F2F2F6)
@@ -141,8 +137,12 @@
 %t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
 %Vl(s10,200,159,155,13,-)
 %?Sr<%?rr<%xd(qa)|%xd(qb)|%xd(qc)|%xd(qd)|%xd(qe)|%xd(qf)|%xd(qg)|%xd(qh)|%xd(qi)|%xd(qj)|%xd(qk)>|%?rr<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)|%xd(Rf)|%xd(Rg)|%xd(Rh)|%xd(Ri)|%xd(Rj)|%xd(Rk)>>
-%Vl(s10,200,175,155,18,7)%Vf(8E9094)
+%Vl(s10n,200,175,155,18,7)%Vf(8E9094)
 %s%al%pp %Sx(of) %pe
+%Vl(s10p,200,175,112,18,7)%Vf(8E9094)
+%s%al%pp %Sx(of) %pe
+%Vl(s10p,318,175,37,18,7)%Vf(5A9AEF)
+%ar%?kp<%kp|>
 %Vl(s11,200,89,155,21,1)%Vf(F2F2F6)
 %t(8)%s%al%?it<%it|%fn>;%t(16)%al%?it<%it|%fn>
 %Vl(s11,200,111,155,18,3)%Vf(B4B6BA)
@@ -151,8 +151,12 @@
 %t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
 %Vl(s11,200,149,155,13,-)
 %?Sr<%?rr<%xd(qa)|%xd(qb)|%xd(qc)|%xd(qd)|%xd(qe)|%xd(qf)|%xd(qg)|%xd(qh)|%xd(qi)|%xd(qj)|%xd(qk)>|%?rr<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)|%xd(Rf)|%xd(Rg)|%xd(Rh)|%xd(Ri)|%xd(Rj)|%xd(Rk)>>
-%Vl(s11,200,165,155,18,7)%Vf(8E9094)
+%Vl(s11n,200,165,155,18,7)%Vf(8E9094)
 %s%al%pp %Sx(of) %pe
+%Vl(s11p,200,165,112,18,7)%Vf(8E9094)
+%s%al%pp %Sx(of) %pe
+%Vl(s11p,318,165,37,18,7)%Vf(5A9AEF)
+%ar%?kp<%kp|>
 %Vl(s11,200,183,155,18,4)
 %fB
 %Vl(e,200,99,155,21,1)%Vf(F2F2F6)
@@ -227,8 +231,10 @@
 %Vl(volume,51,259,273,23,-)
 %pv(7,0,259,23,PB.bmp)
 %xl(V,Volume Right.bmp,0,0)
+%xl(lk,Volume Lock.bmp,0,0)
+# the right speaker, or at a volume limit under the most a lock in its place
 %Vl(volume,328,256,21,21,-)
-%xd(V)
+%nL(V,lk)
 %xl(v,Volume Left.bmp,0,0)
 %Vl(volume,34,257,13,19,-)
 %xd(v)
@@ -254,14 +260,37 @@
 %xd(Za)
 %Vl(hints,326,278,26,13,-)
 %xd(Zb)
-# rating: whole stars in place of the progress bar, the wheel sets them;
-# right to left (%Sr) their mirror, make_rtl_stars.py's, set from the right
+# rating: whole stars in place of the progress bar (%rr: none, then by
+# halves), and a half star's box over the star after them where the rating
+# has a half (make_assets.py's HALF_BOX, 27 further in as the stars are, a
+# star each 26 px); the wheel sets them; right to left (%Sr) their mirror,
+# make_rtl_stars.py's, set from the right
 %xl(T,Stars.bmp,0,0,6)
 %xC(T)
 %xl(t,Stars RTL.bmp,0,0,6)
 %xC(t)
+%xl(hsl0,Half Star.bmp,69,3)
+%xC(hsl0)
+%xl(hsr0,Half Star RTL.bmp,180,3)
+%xC(hsr0)
+%xl(hsl1,Half Star.bmp,95,3)
+%xC(hsl1)
+%xl(hsr1,Half Star RTL.bmp,154,3)
+%xC(hsr1)
+%xl(hsl2,Half Star.bmp,121,3)
+%xC(hsl2)
+%xl(hsr2,Half Star RTL.bmp,128,3)
+%xC(hsr2)
+%xl(hsl3,Half Star.bmp,147,3)
+%xC(hsl3)
+%xl(hsr3,Half Star RTL.bmp,102,3)
+%xC(hsr3)
+%xl(hsl4,Half Star.bmp,173,3)
+%xC(hsl4)
+%xl(hsr4,Half Star RTL.bmp,76,3)
+%xC(hsr4)
 %Vl(rating,58,259,259,24,-)
-%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tb)|%xd(tc)|%xd(tc)|%xd(td)|%xd(td)|%xd(te)|%xd(te)|%xd(tf)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tb)|%xd(Tc)|%xd(Tc)|%xd(Td)|%xd(Td)|%xd(Te)|%xd(Te)|%xd(Tf)|%xd(Tf)>>
+%?Sr<%?rr<%xd(ta)|%xd(ta)%xd(hsr0)|%xd(tb)|%xd(tb)%xd(hsr1)|%xd(tc)|%xd(tc)%xd(hsr2)|%xd(td)|%xd(td)%xd(hsr3)|%xd(te)|%xd(te)%xd(hsr4)|%xd(tf)>|%?rr<%xd(Ta)|%xd(Ta)%xd(hsl0)|%xd(Tb)|%xd(Tb)%xd(hsl1)|%xd(Tc)|%xd(Tc)%xd(hsl2)|%xd(Td)|%xd(Td)%xd(hsl3)|%xd(Te)|%xd(Te)%xd(hsl4)|%xd(Tf)>>
 # album art view: a second, large album art; the small one above is
 # hidden with the rest of the "info" viewports, and the backdrop's cover and
 # bar by the mask round it
@@ -273,6 +302,19 @@
 %Cd%xd(F)
 # lyrics view: the WPS code draws the lyrics into this viewport
 %Vl(lyrics,20,29,335,260,5)%Vf(F2F2F6)
-# speed view, of a podcast or an audiobook: the WPS code draws "Speed" and the
-# row of speeds into this viewport, under the cover's reflection
-%Vl(speed,24,256,327,35,2)%Vf(8E9094)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the bar in its place (%kb), the value the wheel has it at; a
+# tortoise for slower in the left speaker's place and a hare for faster in the
+# right one's; under the bar a mark at Normal (its picture's y under the
+# bar's top) and the value (%kv) where the volume's level is
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,14)
+%Vl(speed,51,259,273,23,-)
+%kb(7,0,259,23,PB.bmp,mark,normal)
+%Vl(speed,30,260,17,12,-)
+%xd(slower)
+%Vl(speed,328,258,19,16,-)
+%xd(faster)
+%Vl(speed,58,278,259,13,2)%Vf(F2F2F6)
+%ac%kv

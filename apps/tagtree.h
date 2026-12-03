@@ -69,6 +69,11 @@ bool tagtree_go_to_track(const char *path, bool artist, int *dirlevel,
    tagtree_go_to_track() */
 bool tagtree_row_goes_to(bool album);
 int tagtree_row_song(void);
+/* A song of a compilation while Music has Compilations, whose artist Artists
+   leaves out: Go to Artist isn't offered for it, by its number in the
+   database or by its file. Not with Compilations off, which lists them */
+bool tagtree_song_in_compilations(int idx);
+bool tagtree_path_in_compilations(const char *path);
 bool tagtree_go_to_song(int idx, bool artist, int *dirlevel, int *selected_item);
 /* The file at next is a played episode that the music, going on from the
    episode at playing, passes over: both Finder's podcasts of one show, the
@@ -181,9 +186,11 @@ const char *tagtree_entry_lead(struct tree_context *c, int row, char *buf,
    album artist, as Albums has them with Artists in Albums, and with their
    covers, with Covers in Lists (list_covers.h) in any list of albums: the
    list made last has them. A row's second line written to buf, or NULL for a
-   row of one line, as All Songs; and its album by its number in the table
-   of years (album_years.h), whose cover it shows: -1 for the note, as
-   Unknown Album, -2 for a row without a cover, as All Songs */
+   row of one line, as All Songs' outside Classic; and its album by its
+   number in the table of years (album_years.h), whose cover it shows: -1 for
+   the note, as Unknown Album, -2 for a row without a cover, as a song in All
+   Songs, whose rows are of two lines in Classic (approved mockup 8i): a
+   song's second line its length */
 bool tagtree_rows_two_lines(struct tree_context *c);
 /* what the list says when it has no rows, "No Composers": a phrase, or NULL */
 const unsigned char *tagtree_empty_text(struct tree_context *c);
@@ -192,7 +199,9 @@ const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
                                   size_t size);
 /* "2011 · Juniper Coast": an album's year, if it's given one, and with artist
    its album artist, as the album's number has it, unless that's except, as
-   an artist's albums have it for theirs. NULL for neither */
+   an artist's albums have it for theirs; without except, "Various Artists"
+   for a name's compilations of several (album_years_compilation_shared()).
+   NULL for neither */
 const char *tagtree_album_subline(int no, int year, bool artist,
                                   const char *except, char *buf, size_t size);
 int tagtree_entry_album(struct tree_context *c, int row);
@@ -229,6 +238,16 @@ int tagtree_group_count(struct tree_context *c);
 int tagtree_group_at(struct tree_context *c, int group);
 const char *tagtree_group_name(struct tree_context *c, int group, char *buf,
                                size_t size);
+/* All Songs' albums by album, its bars as sections: their names pinned over
+   the list (list_pin_sections()). In two lines, a section's name is its album
+   alone, and its second line, its year, disc and songs, "2009 · 4 songs",
+   written to buf; NULL for a list of one line. The albums of its cover,
+   at most max: one, a year's singles' first ones for a collage, none for the
+   songs without an album; -1 for a list without its sections' covers */
+bool tagtree_sections(struct tree_context *c);
+const char *tagtree_group_subline(struct tree_context *c, int group, char *buf,
+                                  size_t size);
+int tagtree_group_albums(struct tree_context *c, int group, int *albums, int max);
 /* The list made last as an album's screen shows it, under a header with its
    cover, name, album artist, year and songs (album_header.c): the songs of
    one album, all of them, in the order of its discs and tracks, and music.
@@ -244,6 +263,9 @@ struct tagtree_album {
                                    a book's, whose header has its own */
     int32_t first;              /* its first song in the database */
     int32_t album, albumartist; /* their names' seeks, which are the album's */
+    int no;                     /* its number in the table of years
+                                   (album_years.h), whose cover and name it
+                                   has; -1 for a show's, a book's, or none */
 };
 bool tagtree_album(struct tree_context *c, struct tagtree_album *album);
 /* It is a show's, in Podcasts, its songs the show's episodes, the newest

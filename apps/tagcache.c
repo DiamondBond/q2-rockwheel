@@ -84,10 +84,14 @@
 #include "settings.h"
 #include "dir.h"
 #include "pathfuncs.h"
+#ifndef __PCTOOL__
+#include "disk_use.h"
+#endif
 #include "debug.h"
 #include "dircache.h"
 #include "errno.h"
 #include "sortkey.h"
+#include "radix_sort.h"
 #ifdef __PCTOOL__
 #define qsort_yielding qsort
 #endif
@@ -116,6 +120,11 @@
 #define USR_CANCEL (tc_stat.commit_delayed == true)
 #define qsort_yielding qsort /* the plugin's, rb->qsort */
 #endif /*!defined(PLUGIN)*/
+/* the library check's fingerprint, which has it skipped when nothing it
+   reads changed (fp_check_skip()) */
+#if defined(HAVE_TC_RAMCACHE) && !defined(__PCTOOL__) && !defined(PLUGIN)
+#define TAGCACHE_FINGERPRINT
+#endif
 #if defined(PLUGIN) || defined(__PCTOOL__)
 #define health_note(...) do { } while (0) /* the firmware's own log */
 #define health_fat_reads(reads, us) (*(reads) = *(us) = 0)
@@ -553,9 +562,9 @@ _Static_assert(TAG_COUNT_ALL <= 64, "a tag past the masks: make them wider");
 static inline bool restoring(void) { return false; }
 static inline bool restore_load(void) { return true; }
 static inline void restore_free(void) {}
-static inline void restore_apply(const char *path, struct temp_file_entry *e)
+static inline void restore_apply(uint64_t hash, struct temp_file_entry *e)
 {
-    (void)path; (void)e;
+    (void)hash; (void)e;
 }
 static inline void restore_numbers(struct master_header *mh) { (void)mh; }
 #endif
@@ -610,6 +619,15 @@ static int outside_known; /* the songs outside Finder's folder known, still ther
 static uint32_t outside_images; /* their folders' images, as a sum */
 static bool outside_images_valid;
 static void count_outside(void);
+#ifdef TAGCACHE_FINGERPRINT
+/* the check's songs outside Finder's folder kept, whose folder its walk
+   doesn't go through: the fingerprint, which sums that walk, can't stand
+   for them */
+static int outside_unwalked;
+static bool scan_walks_folder_of(const char *path);
+/* the check's look at the files of Finder's folder went through */
+static bool synced_pass_done;
+#endif
 /* The scan reads the tags of the songs outside Finder's folder it already
    has, which an older firmware added without their compilation marks: once,
    until a whole scan has (TAGCACHE_FILE_COMPILATIONS); and those it found
@@ -659,6 +677,177 @@ static void scan_write_failed(void)
         no_space = true;
     scan_failed = true;
 }
+
+/* Files and folders a pass over the disk went on without, for an error a
+   later pass could see through: a folder or a song not opened, a song's
+   read that failed, an entry not read, a gone file's entry not removed, a
+   file the dircache couldn't say is there. Counted from each library
+   check's start: its fingerprint isn't saved after one, and the next boot
+   or USB session checks again. A song read whole whose tags make no sense
+   isn't one (read_song_tags()). */
+static unsigned int check_failures;
+
+static void check_failed(void)
+{
+    check_failures++;
+}
+
+#if defined(TAGCACHE_FINGERPRINT) \
+    && ((CONFIG_PLATFORM & PLATFORM_NATIVE) || defined(SIMULATOR))
+/* the file layer tells a song's reads failed from its tags not making
+   sense (file_watch_reads()) */
+#define TAGCACHE_READ_WATCH
+#include "hang.h"
+/* Songs whose reads all succeeded, one cut short only by the file's end
+   aside, and whose tags still couldn't be made out: the same at the next
+   check, while the file is as it is. The fingerprint holds each by its
+   name, size and FAT time, and by a hash of its whole content made then,
+   which the decision to skip the check reads again (fp_unreadable_same()):
+   a good copy put in its place with the same name, size and time is seen.
+   As many as UNREADABLE_MAX, of UNREADABLE_BYTES_MAX in all, don't keep
+   the check from being skipped; more do, as one larger does, the full
+   check then reading only its head as it parses it. Noted, the first by
+   its path, for a user to find. Counted from each check's start, as
+   check_failures. */
+#define UNREADABLE_MAX 8
+/* The bytes of the songs remembered so, each and in all: the decision to
+   skip reads them again whole on the UI thread, at boot and after USB, the
+   menu waiting meanwhile. 16 MB is a few seconds from the iPod's drive,
+   well within the hang catcher's 20 s for a UI away from its buttons
+   (hang.h), which a sideloaded video or a damaged album-long FLAC could
+   otherwise pass. */
+#define UNREADABLE_BYTES_MAX (16 * 1024 * 1024)
+struct fp_unreadable
+{
+    uint64_t content;          /* content_hash() */
+    char path[MAX_PATH];
+};
+static unsigned int check_unreadable;  /* all met, remembered or not */
+static unsigned int unreadable_kept;   /* in unreadable[] */
+static off_t unreadable_bytes;         /* theirs */
+/* past the limits: one larger than all may be, or with the room in all
+   taken, which keep the save from being made, as a ninth does */
+static unsigned int unreadable_too_big, unreadable_over_total;
+static struct fp_unreadable unreadable[UNREADABLE_MAX];
+static char unreadable_first[MAX_PATH]; /* for the note */
+
+/* The reads of a song's content: the database thread's for the check, in
+   1 KB; the UI's for the decision to skip, in 8 KB, its read again then
+   fewer reads of the disk. Any size that is a multiple of 4 gives the same
+   sum (content_hash()). */
+#define CHECK_CONTENT_BUF 1024
+#define SKIP_CONTENT_BUF  8192
+static unsigned char check_content_buf[CHECK_CONTENT_BUF];
+
+/* A file's whole content from its start, a 64-bit FNV-1a sum of its 32-bit
+   words, then of its length: false if a read failed. Read in reads of size
+   bytes, a multiple of 4, each but the last whole, so the words are the
+   same whatever the size. On the UI thread (ui), each read tells the hang
+   catcher the UI goes on (hang_ui_alive()): the bytes are bounded
+   (UNREADABLE_BYTES_MAX), and the loop ends at the file's end or a
+   failed read. */
+static bool content_hash(int fd, uint64_t *hash, unsigned char *buf,
+                         size_t size, bool ui)
+{
+    uint64_t h = 0xcbf29ce484222325ull, len = 0;
+    if (lseek(fd, 0, SEEK_SET) != 0)
+        return false;
+    file_watch_reads(fd);
+    ssize_t n;
+    unsigned int chunks = 0;
+    while ((n = read(fd, buf, size)) > 0)
+    {
+        if (ui)
+            hang_ui_alive();
+        ssize_t i = 0;
+        for (; i + 4 <= n; i += 4)
+        {
+            uint32_t w;
+            memcpy(&w, buf + i, 4);
+            h = (h ^ w) * 0x100000001b3ull;
+        }
+        for (; i < n; i++)
+            h = (h ^ buf[i]) * 0x100000001b3ull;
+        len += n;
+        if (!(++chunks & 63))
+            yield();
+    }
+    const bool failed = n < 0 || file_watched_reads_failed();
+    file_watch_reads(-1);
+    *hash = (h ^ len) * 0x100000001b3ull;
+    return !failed;
+}
+
+/* A song's tags read through its own descriptor, its reads watched: false
+   for none, with a failure (check_failed()) where the file couldn't be
+   opened or a read of it failed, as a later check could get through; else
+   the song is unreadable as it is, its content summed then. */
+static bool read_song_tags(struct mp3entry *id3, const char *path, int afmt,
+                           int flags)
+{
+    const int fd = open(path, O_RDONLY);
+    if (fd < 0)
+    {
+        check_failed();
+        return false;
+    }
+    file_watch_reads(fd);
+    const bool got = get_metadata_afmt(id3, fd, path, afmt, flags);
+    bool failed = file_watched_reads_failed();
+    file_watch_reads(-1);
+    if (!got && !failed)
+    {
+        /* Summed only while there's room for it among those remembered:
+           past the limits the save is refused (check_incomplete()) and
+           nothing more is read for it, as the full check, which then runs
+           at every boot, parses only the song's head */
+        const off_t size = ffilesize(fd);
+        if (size < 0)
+        {
+            failed = true;
+            health_note("library check: an unreadable song's size not"
+                        " read: %s", path);
+        }
+        else if (unreadable_kept >= UNREADABLE_MAX)
+            ;   /* a ninth: counted below, which refuses the save */
+        else if (size > UNREADABLE_BYTES_MAX)
+        {
+            if (!unreadable_too_big++)
+                health_note("library check: an unreadable song too big to"
+                            " remember, %ld bytes: %s", (long)size, path);
+        }
+        else if (unreadable_bytes + size > UNREADABLE_BYTES_MAX)
+        {
+            if (!unreadable_over_total++)
+                health_note("library check: unreadable songs over %d MB in"
+                            " all, with %ld bytes more: %s",
+                            UNREADABLE_BYTES_MAX >> 20, (long)size, path);
+        }
+        else
+        {
+            uint64_t content = 0;
+            failed = !content_hash(fd, &content, check_content_buf,
+                                   CHECK_CONTENT_BUF, false);
+            if (!failed)
+            {
+                struct fp_unreadable *u = &unreadable[unreadable_kept++];
+                u->content = content;
+                memset(u->path, 0, sizeof(u->path));
+                strmemccpy(u->path, path, sizeof(u->path));
+                unreadable_bytes += size;
+            }
+        }
+        if (!failed && !check_unreadable++)
+            strmemccpy(unreadable_first, path, sizeof(unreadable_first));
+    }
+    close(fd);
+    if (got)
+        return true;
+    if (failed)
+        check_failed();
+    return false;
+}
+#endif
 
 static void scan_put(const void *data, size_t len)
 {
@@ -1229,6 +1418,59 @@ static int cmp_path_name(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
+/* The tables sorted by their keys' bytes (radix_sort.h), a few passes over
+   them whether the keys are hashes or numbers below the count: by hash, by
+   entry, and by the place each had, kept in its mtime meanwhile, which puts
+   a table back as it was for qsort() when two keys are equal, as for a path
+   twice in a damaged database: qsort()'s order of the two is what the
+   lookups find. As qsort_yielding(), the other threads let run. */
+static void names_sort_yield(void)
+{
+    do_timed_yield();
+}
+#define KEY_NAME_HASH(e) ((e).hash)
+#define KEY_NAME_IDX(e) ((uint64_t)(uint32_t)(e).idx_id)
+#define KEY_NAME_PLACE(e) ((uint64_t)(e).mtime)
+RADIX_SORT(sort_names_hash, struct path_name, KEY_NAME_HASH, names_sort_yield)
+RADIX_SORT(sort_names_idx, struct path_name, KEY_NAME_IDX, names_sort_yield)
+RADIX_SORT(sort_names_place, struct path_name, KEY_NAME_PLACE, names_sort_yield)
+
+
+/* where the hash is among count names, or -1 */
+static long find_hash(const struct path_name *names, long count, uint64_t hash)
+{
+    long lo = 0, hi = count - 1;
+    while (lo <= hi)
+    {
+        long mid = (lo + hi) / 2;
+        if (names[mid].hash == hash)
+            return mid;
+        else if (names[mid].hash < hash)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
+    }
+    return -1;
+}
+
+/* the entry of the file of this path hash, or -1 */
+static long find_path_hash(int handle, long count, uint64_t hash,
+                           uint32_t *mtime)
+{
+    if (handle <= 0)
+        return -1;
+    struct path_name *names = core_get_data_pinned(handle);
+    long found = -1;
+    const long at = find_hash(names, count, hash);
+    if (at >= 0)
+    {
+        found = names[at].idx_id;
+        if (mtime)
+            *mtime = names[at].mtime;
+    }
+    core_put_data_pinned(names);
+    return found;
+}
 
 /* the entry of the file at path, or -1 */
 static long find_path_name(int handle, long count, const char *path,
@@ -1236,26 +1478,7 @@ static long find_path_name(int handle, long count, const char *path,
 {
     if (handle <= 0)
         return -1;
-    uint64_t hash = itunesdb_path_hash(path);
-    struct path_name *names = core_get_data_pinned(handle);
-    long found = -1, lo = 0, hi = count - 1;
-    while (lo <= hi)
-    {
-        long mid = (lo + hi) / 2;
-        if (names[mid].hash == hash)
-        {
-            found = names[mid].idx_id;
-            if (mtime)
-                *mtime = names[mid].mtime;
-            break;
-        }
-        else if (names[mid].hash < hash)
-            lo = mid + 1;
-        else
-            hi = mid - 1;
-    }
-    core_put_data_pinned(names);
-    return found;
+    return find_path_hash(handle, count, itunesdb_path_hash(path), mtime);
 }
 
 /* the changes to places, plays and marks since boot */
@@ -1736,8 +1959,9 @@ static uint8_t *ram_kinds_byte(long idx_id)
 
 #if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
 /* find the ramcache entry corresponding to the file indicated by
- * filename and dc (it's corresponding dircache id). */
-static long find_entry_ram(const char *filename)
+ * filename and dc (it's corresponding dircache id); hash, its path's
+ * (itunesdb_path_hash()) if the caller has it, else NULL */
+static long find_entry_ram_hash(const char *filename, const uint64_t *hash)
 {
     static long last_pos = 0;
     struct dircache_fileref dcfref;
@@ -1750,8 +1974,9 @@ static long find_entry_ram(const char *filename)
 #ifndef __PCTOOL__
     if (ram_names_handle > 0)
     {
-        long idx_id = find_path_name(ram_names_handle, ram_names_count,
-                                     filename, NULL);
+        long idx_id = find_path_hash(ram_names_handle, ram_names_count,
+                                     hash ? *hash : itunesdb_path_hash(filename),
+                                     NULL);
         if (idx_id >= 0 && idx_id < current_tcmh.tch.entry_count
             && !(tcramcache.hdr->indices[idx_id].flag & FLAG_DELETED))
             return idx_id;
@@ -1796,6 +2021,11 @@ static long find_entry_ram(const char *filename)
     }
 
     return -1;
+}
+
+static long find_entry_ram(const char *filename)
+{
+    return find_entry_ram_hash(filename, NULL);
 }
 #endif /* defined (HAVE_TC_RAMCACHE) && defined (HAVE_DIRCACHE) */
 
@@ -3889,15 +4119,29 @@ static int cmp_path_idx(const void *a, const void *b)
 /* The times of the entries into their names, from the master file read in
    order through buf: the scan read the entry of each file it knew to tell
    whether the file had changed, 0.2 ms each when the database wasn't in
-   memory. False unless every name got its time. */
+   memory. False unless every name got its time. *order: the names'
+   order after, for the sort by hash, which puts them back in it if two
+   hashes are equal: NAMES_PLACED as the file had them, their places in
+   their mtimes, NAMES_BY_ENTRY by entry, none twice, else NAMES_SORTED. */
+enum { NAMES_PLACED, NAMES_BY_ENTRY, NAMES_SORTED };
 static bool load_build_times(struct path_name *names, long count, char *buf,
-                             size_t size)
+                             size_t size, int *order)
 {
     struct master_header mh;
+    for (long i = 0; i < count; i++)
+        names[i].mtime = i;
+    *order = NAMES_PLACED;
     int fd = open_master_fd(&mh, false);
     if (fd < 0)
         return false;
-    qsort_yielding(names, count, sizeof(*names), cmp_path_idx);
+    sort_names_idx(names, count);
+    *order = NAMES_BY_ENTRY;
+    if (!sort_names_idx_distinct(names, count))
+    {
+        sort_names_place(names, count);
+        qsort_yielding(names, count, sizeof(*names), cmp_path_idx);
+        *order = NAMES_SORTED;
+    }
     struct index_entry *e = (struct index_entry *)buf;
     long per = size / sizeof(struct index_entry), k = 0;
     bool ok = true;
@@ -3991,10 +4235,27 @@ static void load_build_names(int fd, long entry_count)
         core_free(handle);
         return;
     }
+    int order;
     build_names_timed = load_build_times(names, count, buf,
                                          CHUNK + TAG_MAXLEN
-                                         + sizeof(struct tagfile_entry));
-    qsort_yielding(names, count, sizeof(*names), cmp_path_name);
+                                         + sizeof(struct tagfile_entry),
+                                         &order);
+    /* in linear time but for a path twice, whose names go back in the
+       order they had, for qsort() */
+    if (order == NAMES_SORTED)
+        qsort_yielding(names, count, sizeof(*names), cmp_path_name);
+    else
+    {
+        sort_names_hash(names, count);
+        if (!sort_names_hash_distinct(names, count))
+        {
+            if (order == NAMES_PLACED)
+                sort_names_place(names, count);
+            else
+                sort_names_idx(names, count);
+            qsort_yielding(names, count, sizeof(*names), cmp_path_name);
+        }
+    }
     core_unpin(handle);
     core_shrink(handle, names, count * sizeof(struct path_name));
     build_names_handle = handle;
@@ -4014,9 +4275,10 @@ static void free_build_names(void)
     build_masterfd = -1;
 }
 
-/* the index of the database's entry for the file at path, or -1, and its
-   time when *timed */
-static long find_known_file(const char *path, uint32_t *mtime, bool *timed)
+/* the index of the database's entry for the file at path, whose hash is
+   this, or -1, and its time when *timed */
+static long find_known_file(const char *path, uint64_t hash, uint32_t *mtime,
+                            bool *timed)
 {
     *timed = false;
     if (build_names_in_ram)
@@ -4024,7 +4286,7 @@ static long find_known_file(const char *path, uint32_t *mtime, bool *timed)
     if (build_names_handle <= 0)
         return filenametag_fd >= 0 ? find_entry_disk(path, false) : -1;
     *timed = build_names_timed;
-    return find_path_name(build_names_handle, build_names_count, path, mtime);
+    return find_path_hash(build_names_handle, build_names_count, hash, mtime);
 }
 #endif /* !__PCTOOL__ */
 
@@ -4312,11 +4574,10 @@ static void restore_free(void)
 
 /* Finder songs' counts and ratings too: the import after sets them, from what
    Finder hasn't had of them */
-static void restore_apply(const char *path, struct temp_file_entry *entry)
+static void restore_apply(uint64_t hash, struct temp_file_entry *entry)
 {
     if (restore_handle <= 0)
         return;
-    const uint64_t hash = itunesdb_path_hash(path);
     struct restore_entry *table = core_get_data_pinned(restore_handle);
     struct restore_entry old;
     long lo = 0, hi = restore_count - 1, found = -1;
@@ -4523,7 +4784,7 @@ static bool entry_string(const struct index_entry *idx, int tag, char *buf,
    the entry's, in memory or on the disk. id3 is the scan's room for them. A
    string that can't be read differs: the song is added again with them, its
    statistics kept (carry_numbers()). */
-static bool NO_INLINE retag_differs(int idx_id, int masterfd, const char *path,
+static bool NO_INLINE retag_differs(int idx_id, int masterfd, uint64_t hash,
                                     struct mp3entry *id3)
 {
     /* a string as long as there are, with its file's padding */
@@ -4532,7 +4793,7 @@ static bool NO_INLINE retag_differs(int idx_id, int masterfd, const char *path,
     struct tagcache_runtime rt;
     long date, added;
     if (!get_index(masterfd, idx_id, &idx, true)
-        || !itunesdb_get_metadata(path, id3, &rt, &date, &added))
+        || !itunesdb_get_metadata(hash, id3, &rt, &date, &added))
         return false;
     const bool has_artist = id3->artist && id3->artist[0];
     const char *albumartist = id3->albumartist;
@@ -4785,10 +5046,9 @@ static void scan_guard_boot(void)
 
 /* Before a file's tags are read in the scan: false if the file is left out;
    else its reading marked until scan_guard_end() */
-static bool scan_guard_begin(const char *path, int afmt, off_t size,
+static bool scan_guard_begin(uint64_t hash, int afmt, off_t size,
                              unsigned long mtime)
 {
-    const uint64_t hash = itunesdb_path_hash(path);
     struct scan_mark m = {
         .magic = SCAN_MARK_MAGIC,
         .file = { { hash, hash >> 32 }, size, mtime },
@@ -4848,7 +5108,7 @@ static void compilation_read(int idx_id, const char *path, int afmt,
             count_outside();
         import_done++;
     }
-    if (!scan_guard_begin(path, afmt, size, mtime))
+    if (!scan_guard_begin(itunesdb_path_hash(path), afmt, size, mtime))
         return;
     const bool got = get_metadata_afmt(id3, -1, path, afmt,
                                        METADATA_EXCLUDE_ID3_PATH);
@@ -4918,9 +5178,14 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     if (import_phase == TAGCACHE_IMPORT_SCANNING)
         import_done++;
 
+#ifndef __PCTOOL__
+    /* by which each table below finds it */
+    const uint64_t hash = itunesdb_path_hash(path);
+#endif
+
     /* Check if the file is already cached. */
 #if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
-    idx_id = find_entry_ram(path);
+    idx_id = find_entry_ram_hash(path, &hash);
 #endif
 
     /* Be sure the entry doesn't exist. */
@@ -4928,7 +5193,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     bool timed = false;
 #ifndef __PCTOOL__
     if (idx_id < 0)
-        idx_id = find_known_file(path, &known_mtime, &timed);
+        idx_id = find_known_file(path, hash, &known_mtime, &timed);
     int masterfd = build_masterfd;
 #else
     if (filenametag_fd >= 0 && idx_id < 0)
@@ -4955,6 +5220,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
             {
                 logf("failed to retrieve index entry");
                 DB_LOG("error", "failed to retrieve index entry");
+                check_failed();
                 return ;
             }
             known_mtime = idx.tag_seek[tag_mtime];
@@ -4967,8 +5233,8 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
             /* but to its tags in iTunesDB, as another program than Finder
                makes, which a stock iPod shows: added again with them if
                the database's differ */
-            if (!itunesdb_has_record(path)
-                || !retag_differs(idx_id, masterfd, path, &id3))
+            if (!itunesdb_has_record(hash)
+                || !retag_differs(idx_id, masterfd, hash, &id3))
 #endif
             {
 #ifndef __PCTOOL__
@@ -4993,6 +5259,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
         {
             logf("failed to retrieve index entry");
             DB_LOG("error", "failed to retrieve index entry");
+            check_failed();
             return ;
         }
 #else
@@ -5033,13 +5300,19 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
 #ifndef __PCTOOL__
     /* what iTunesDB says of a file Finder added, as a stock iPod has it */
     struct tagcache_runtime itdb_rt = { 0 };
-    ret = itunesdb_get_metadata(path, &id3, &itdb_rt, &date, &added);
+    ret = itunesdb_get_metadata(hash, &id3, &itdb_rt, &date, &added);
     finder = ret;
     if (!ret)
     {
-        if (!scan_guard_begin(path, afmt, size, mtime))
+        if (!scan_guard_begin(hash, afmt, size, mtime))
             return;
+#ifdef TAGCACHE_READ_WATCH
+        ret = read_song_tags(&id3, path, afmt, metadata_flags);
+#else
         ret = get_metadata_afmt(&id3, -1, path, afmt, metadata_flags);
+        if (!ret)
+            check_failed(); /* none can tell what failed */
+#endif
         scan_guard_end();
     }
 #else
@@ -5090,9 +5363,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
     entry.tag_offset[tag_rating] = itdb_rt.rating;
     if (itdb_rt.playcount || itdb_rt.rating)
         entry.flag |= FLAG_DIRTYNUM;
-#endif
-    restore_apply(path, &entry);
-#ifndef __PCTOOL__
+    restore_apply(hash, &entry);
     /* never the record's counts for a song the database has: its own, with
        the plays and the rating the computer hasn't had yet. Only if it's the
        same song: by iTunesDB's dbid for a Finder song the last sync had
@@ -5100,7 +5371,7 @@ static void NO_INLINE add_tagcache(char *path, unsigned long mtime,
        rule for the same path); another song there starts as new */
     if (idx_id >= 0)
     {
-        const int same = itunesdb_synced_path(path) ? itunesdb_same_song(path)
+        const int same = itunesdb_synced_path(path) ? itunesdb_same_song(hash)
                                                     : -1;
         if (same > 0
             || (same < 0 && known_numbers.tag_seek[tag_length]
@@ -8462,6 +8733,21 @@ long tagcache_track_playcount(const struct mp3entry *id3)
            ? n.playcount : id3->playcount;
 }
 
+/* An entry's tags in memory, each what tagcache_sort_key() gives for a
+   number or a string of a sorted file, for a comparison of many of them:
+   NULL where it would give them otherwise, as for an entry deleted, or
+   without the database in memory */
+const int32_t *tagcache_sort_keys(int idx_id)
+{
+#ifdef HAVE_TC_RAMCACHE
+    if (tc_stat.ramcache && idx_id >= 0 && idx_id < current_tcmh.tch.entry_count
+        && !(tcramcache.hdr->indices[idx_id].flag & FLAG_DELETED))
+        return tcramcache.hdr->indices[idx_id].tag_seek;
+#endif
+    (void)idx_id;
+    return NULL;
+}
+
 /* What an entry sorts by for a tag, from the database in memory: a number's
    value, or for a string of a sorted file its place there, which goes as the
    alphabet. 0 without the memory; -1 for a string of an entry deleted since,
@@ -8915,6 +9201,67 @@ bool tagcache_update_runtime(int (*update)(const char *filename,
     update_master_header();
 #endif
     return !failed;
+}
+
+bool tagcache_runtime_by_hash(void (*seen)(uint64_t hash,
+                                           const struct tagcache_runtime *rt,
+                                           void *data),
+                              void *data)
+{
+#ifdef HAVE_TC_RAMCACHE
+    /* every entry's path in memory, as tagcache_update_runtime() reads
+       them, and the names whole and of the database as it is */
+    if (!ram_paths_all() || ram_names_handle <= 0)
+        return false;
+    /* and the files that pass opens, which fail it as they would there */
+    struct tagcache_search tcs;
+    if (!tagcache_search(&tcs, tag_filename))
+        return false;
+    struct master_header myhdr;
+    const int masterfd = open_master_fd(&myhdr, true);
+    if (masterfd < 0)
+    {
+        tagcache_search_finish(&tcs);
+        return false;
+    }
+    const struct path_name *names = core_get_data_pinned(ram_names_handle);
+    bool distinct = true;
+    for (long k = 1; k < ram_names_count && distinct; k++)
+        distinct = names[k].hash != names[k - 1].hash;
+    for (long k = 0; distinct && k < ram_names_count; k++)
+    {
+        const long i = names[k].idx_id;
+        if (import_phase == TAGCACHE_IMPORT_COUNTS)
+        {
+            import_done = k;
+            import_total = ram_names_count;
+        }
+        /* as get_index() takes it from memory */
+        if (i < 0 || i >= myhdr.tch.entry_count
+            || i >= current_tcmh.tch.entry_count
+            || (tcramcache.hdr->indices[i].flag & FLAG_DELETED))
+            continue;
+        const struct index_entry *idx = &tcramcache.hdr->indices[i];
+        const struct tagcache_runtime rt = {
+            idx->tag_seek[tag_playcount], idx->tag_seek[tag_rating],
+            idx->tag_seek[tag_lastplayed], idx->tag_seek[tag_playtime],
+            idx->tag_seek[tag_commitid], idx->tag_seek[tag_lastelapsed],
+            idx->tag_seek[tag_lastoffset], idx->tag_seek[tag_dateadded],
+            idx->tag_seek[tag_date], idx->tag_seek[tag_year]
+        };
+        seen(names[k].hash, &rt, data);
+        if ((k & 255) == 0)
+            do_timed_yield();
+    }
+    core_put_data_pinned((void *)names);
+    close(masterfd);
+    tagcache_search_finish(&tcs);
+    return distinct;
+#else
+    (void)seen;
+    (void)data;
+    return false;
+#endif
 }
 
 void tagcache_raise_commitid(void)
@@ -10166,6 +10513,9 @@ bool tagcache_delete_track(int idx_id, char *path, size_t size)
          /* nor the track playing, by its path too */
          && !((audio_status() & AUDIO_STATUS_PLAY) && id3
               && itunesdb_path_hash(id3->path) == itunesdb_path_hash(path));
+    /* its size, for About's count of the audio (disk_use.c) */
+    if (ok)
+        disk_use_removing(path);
     /* removed now or gone already; a remove() that failed after its
        directory entry went has it gone too */
     ok = ok && (file_gone(path)
@@ -10173,6 +10523,7 @@ bool tagcache_delete_track(int idx_id, char *path, size_t size)
                     && (remove(path) == 0 || file_gone(path))));
     if (ok)
     {
+        disk_use_removed();
         /* and the Mac's "._" file beside it, as a playlist's Delete takes
            it: nothing lists it */
         const char *base = strrchr(path, '/');
@@ -10222,27 +10573,42 @@ static struct dircache_hint check_hint;
    deleted there by hand, or by a program that leaves iTunesDB as it was: it
    stayed listed and didn't play. Looked for in the dircache alone, which no
    disk is read for, and removed only when the cache knows its folder whole
-   and says so for sure. 0 kept, 2 removed. */
+   and says so for sure. One whose reference, as the walk of Finder's folder
+   gave it (synced_walk()), names its path as a search would find it is
+   there, with nothing looked for. 0 kept, 2 removed. */
 static int check_synced_file(long idx_id, const char *path)
 {
 #ifdef HAVE_DIRCACHE
     struct index_entry *idx = &tcramcache.hdr->indices[idx_id];
+    if (dircache_fileref_names(&tcrc_dcfrefs[idx_id], path))
+    {
+        idx->flag |= FLAG_DIRCACHE;
+        return 0;
+    }
     const int rc = dircache_search_next(DCS_CACHED_PATH | DCS_UPDATE_FILEREF,
                                         &tcrc_dcfrefs[idx_id], path,
                                         &check_hint);
     if (rc > 0)
         idx->flag |= FLAG_DIRCACHE;
     /* 0: a folder of the path not in the cache whole, or not there at all,
-       which the cache alone can't tell */
-    if (rc >= 0 || errno != ENOENT || !path_volume_mounted(path))
+       which the cache alone can't tell, as the fingerprint's walk can't */
+    if (rc >= 0)
         return 0;
+    if (errno != ENOENT || !path_volume_mounted(path))
+    {
+        check_failed();
+        return 0;
+    }
 #else
     /* the simulator's, from the host at once */
     if (file_exists(path))
         return 0;
 #endif
     if (!remove_gone(idx_id))
+    {
+        check_failed();
         return 0;
+    }
     lp_gone_note(path);
     return 2;
 }
@@ -10265,7 +10631,12 @@ static int check_file_ref(long idx_id, const char *path, bool auto_update)
     /* one of macOS's, or of iPod_Control's other folders, from a scan before
        they were passed over */
     if (auto_update && (hidden_path(path) || ipod_control_private(path)))
-        return remove_gone(idx_id) ? 2 : 1;
+    {
+        if (remove_gone(idx_id))
+            return 2;
+        check_failed();
+        return 1;
+    }
 #ifdef HAVE_DIRCACHE
     struct index_entry *idx = &tcramcache.hdr->indices[idx_id];
     unsigned int searchflag;
@@ -10291,9 +10662,13 @@ static int check_file_ref(long idx_id, const char *path, bool auto_update)
         idx->flag |= FLAG_DIRCACHE;
     /* 0: not in cache but okay. A file that isn't there fails with ENOENT
        in errno: compared with the result itself, none was ever removed */
-    if (rc_cache >= 0 || !auto_update || errno != ENOENT
-        || !path_volume_mounted(path))
+    if (rc_cache >= 0 || !auto_update)
         return 1;
+    if (errno != ENOENT || !path_volume_mounted(path))
+    {
+        check_failed();
+        return 1;
+    }
 #else
     if (file_exists(path))
         return 1;
@@ -10301,7 +10676,10 @@ static int check_file_ref(long idx_id, const char *path, bool auto_update)
     logf("Entry no longer valid.");
     logf("-> %s", path);
     if (!remove_gone(idx_id))
+    {
+        check_failed();
         return 1;
+    }
 #if !defined(__PCTOOL__) && !defined(PLUGIN)
     /* out of the playlists made on the iPod too, at Updating Library */
     lp_gone_note(path);
@@ -10347,6 +10725,10 @@ static void ram_check_file_refs(char *buf, size_t bufsz, bool auto_update,
         int res = check_file_ref(i, buf, auto_update);
         *outside += res > 0;
         *deleted += res == 2;
+#ifdef TAGCACHE_FINGERPRINT
+        if (res == 1 && scan_outside && !scan_walks_folder_of(buf))
+            outside_unwalked++;
+#endif
     }
     core_put_data_pinned((void *)base);
 }
@@ -10441,6 +10823,10 @@ static bool check_deleted_file_refs(bool auto_update)
         res = check_file_ref(tfe.idx_id, buf, auto_update);
         outside += res > 0;
         deleted += res == 2;
+#ifdef TAGCACHE_FINGERPRINT
+        if (res == 1 && scan_outside && !scan_walks_folder_of(buf))
+            outside_unwalked++;
+#endif
     }
 
 wend_finished:
@@ -10489,6 +10875,78 @@ wend_finished:
 }
 
 #if !defined(__PCTOOL__) && !defined(PLUGIN)
+#if defined(HAVE_DIRCACHE) && defined(HAVE_TC_RAMCACHE)
+/* Finder's files given to their entries by one walk of its folder in the
+   dircache, before each entry is looked at (check_synced_file()): 22,835
+   songs each looked for by its path took 2.55 s on the iPod, a search going
+   over its folder's entries for each. A file whose path hashes as an entry's
+   path (itunesdb_path_hash()) has its reference put in the entry, if it's
+   one the check looks at; the look takes it as found only if the reference
+   names the entry's path as a search would, and looks for any other as
+   before. With the paths in memory and their table whole, as for the look
+   itself, else none is given. */
+static void synced_walk(void)
+{
+    if (!ram_paths_all() || ram_names_handle <= 0 || ram_names_overflow
+        || tcramcache.handle <= 0 || !tc_stat.ramcache)
+        return;
+    /* on the first volume, by its name, as the entries' paths have it */
+#ifdef HAVE_MULTIVOLUME
+    char top[VOL_MAX_LEN + sizeof(ITUNESDB_MUSIC_DIR) + 1];
+    strcpy(top + make_volume_root(0, top), ITUNESDB_MUSIC_DIR);
+#else
+    const char *top = ITUNESDB_MUSIC_DIR;
+#endif
+    struct dircache_walk walk;
+    if (dircache_walk_start(&walk, top) <= 0)
+        return;
+
+    tcrc_buffer_lock();
+    const char *base = core_get_data_pinned(ram_paths_handle);
+    const uint32_t *offsets = (const uint32_t *)base;
+    const char *pool = (const char *)(offsets + ram_paths_count);
+    const struct path_name *names = core_get_data_pinned(ram_names_handle);
+    const long count = MIN(current_tcmh.tch.entry_count, ram_paths_count);
+    char dirname[MAX_PATH], name[MAX_PATH], dirpath[MAX_PATH];
+    int dir = 0;
+    uint64_t dir_hash = 0;
+    /* to the walk's end, a change of the cache, or the walk's own bound,
+       which lists that go round meet: the songs not given a file are looked
+       for one by one after it, as before */
+    for (long n = 0; ; n++)
+    {
+        if (!(n & 63) && check_event_queue())
+            break;
+        do_timed_yield();
+        struct dircache_fileref ref;
+        if (dircache_walk_next(&walk, dirname, name, sizeof(name), &ref) <= 0)
+            break;
+        if (walk.dir.idx != dir)
+        {
+            dir = walk.dir.idx;
+            snprintf(dirpath, sizeof(dirpath), ITUNESDB_MUSIC_DIR "/%s",
+                     dirname);
+            dir_hash = itunesdb_path_hash_in(dirpath, "");
+        }
+        const long at = find_hash(names, ram_names_count,
+                                  itunesdb_path_hash_name(dir_hash, name));
+        if (at < 0)
+            continue;
+        /* as ram_check_file_refs() and check_file_ref() pick them */
+        const long i = names[at].idx_id;
+        if (i < 0 || i >= count || !offsets[i]
+            || (tcramcache.hdr->indices[i].flag & FLAG_DELETED)
+            || (i < ram_kinds_count && (ram_kinds()[i] & RAM_KIND_OUTSIDE))
+            || !itunesdb_synced_path(pool + offsets[i] - 1))
+            continue;
+        tcrc_dcfrefs[i] = ref;
+    }
+    core_put_data_pinned((void *)names);
+    core_put_data_pinned((void *)base);
+    tcrc_buffer_unlock();
+}
+#endif
+
 /* Updating Library's look for the files of Finder's folder, which iTunesDB
    lists whether they're there or not (check_synced_file()). Only with no
    import due: an import, after a sync, gives a song Finder moved the numbers
@@ -10520,7 +10978,15 @@ static void check_synced_files(void)
     const bool skips = check_skips_synced, outside = scan_outside;
     check_skips_synced = scan_outside = false;
     check_synced_only = true;
-    check_deleted_file_refs(true);
+#if defined(HAVE_DIRCACHE) && defined(HAVE_TC_RAMCACHE)
+    synced_walk();
+#endif
+    const bool looked = check_deleted_file_refs(true);
+#ifdef TAGCACHE_FINGERPRINT
+    synced_pass_done = looked;
+#else
+    (void)looked;
+#endif
     check_synced_only = false;
     check_skips_synced = skips;
     scan_outside = outside;
@@ -10680,28 +11146,41 @@ static bool finder_dir(const char *path)
     return !strcasecmp(path, "/iPod_Control");
 }
 
-/* the check of the songs outside it passes over it */
-static bool outside_skips(const char *path)
+/* Whether the scan goes into the folder at path, by where it is (its name's
+   own filters are is_dotdir_name() and is_macos_name()): outside, as the
+   check of the songs outside Finder's folder does, passing over Finder's */
+static bool scan_enters(const char *path, bool outside)
 {
-    return scan_outside && finder_dir(path);
+    return !rockbox_dir(path) && !(outside && finder_dir(path))
+           && !ipod_control_private(path) && !windows_bin(path);
 }
 
 #ifndef __PCTOOL__
-/* An image of a folder outside Finder's, as a cover may be: in a sum of
-   their names, sizes and times, in any order, which tells that a cover was
-   saved again, added or taken away. Finder's photos aren't covers. */
-static void add_outside_image(const char *path, const struct dirinfo *info)
+/* An image of a folder outside Finder's, as a cover may be. Finder's photos
+   aren't covers. */
+static bool outside_image(const char *path)
 {
     const char *dot = strrchr(path, '.');
     if (!dot || (strcasecmp(dot, ".jpg") && strcasecmp(dot, ".jpeg")
                  && strcasecmp(dot, ".png") && strcasecmp(dot, ".bmp")))
+        return false;
+    const char *p = path;
+#ifdef HAVE_MULTIVOLUME
+    path_strip_volume(path, &p, false);
+#endif
+    return strncasecmp(p, "/Photos/", 8) != 0;
+}
+
+/* Such an image, in a sum of their names, sizes and times, in any order,
+   which tells that a cover was saved again, added or taken away */
+static void add_outside_image(const char *path, const struct dirinfo *info)
+{
+    if (!outside_image(path))
         return;
     const char *p = path;
 #ifdef HAVE_MULTIVOLUME
     path_strip_volume(path, &p, false);
 #endif
-    if (!strncasecmp(p, "/Photos/", 8))
-        return;
     uint32_t h = 2166136261u;
     for (const unsigned char *c = (const unsigned char *)p; *c; c++)
         h = (h ^ *c) * 16777619u;
@@ -10772,6 +11251,50 @@ static inline void walk_leave(struct walk_trail *t)
 {
     t->depth--;
 }
+
+#ifdef TAGCACHE_FINGERPRINT
+/* Whether the check's walk (check_dir() from the scan's roots, "/" being the
+   volumes' roots) reads the file at path: each folder on the way down one it
+   goes into, as deep as it goes, and the file's name one it reads */
+static bool scan_walks_folder_of(const char *path)
+{
+    const char *rest = path;
+#ifdef HAVE_MULTIVOLUME
+    const int volume = path_strip_volume(path, &rest, false);
+#if !defined(SIMULATOR)
+    /* on a volume the scan's roots have, as do_tagcache_build() makes
+       them of "/" */
+    extern bool ns_volume_is_visible(int volume); /*rb_namespace.c*/
+    if (volume < 0 || volume >= NUM_VOLUMES || !ns_volume_is_visible(volume))
+        return false;
+#else
+    (void)volume;
+#endif
+#endif
+    char prefix[MAX_PATH];
+    int level = 0;
+    for (const char *s = rest; *s == PATH_SEPCH; )
+    {
+        const char *name = s + 1;
+        const char *end = strchr(name, PATH_SEPCH);
+        const size_t len = end ? (size_t)(end - name) : strlen(name);
+        if (!len || (name[0] == '.' && (len == 1 || (len == 2 && name[1] == '.')))
+            || is_macos_name(name))
+            return false;
+        if (!end)
+            return true;
+        /* a folder, at level below the root: walk_enter()'s limit */
+        if (++level >= WALK_DEPTH_MAX || (size_t)(end - path) >= sizeof(prefix))
+            return false;
+        memcpy(prefix, path, end - path);
+        prefix[end - path] = '\0';
+        if (!scan_enters(prefix, true))
+            return false;
+        s = end;
+    }
+    return false;
+}
+#endif
 
 /* A sync's scan kept through a reset, as through USB: every so many new
    entries or seconds, its files on the disk with headers that count what
@@ -10861,6 +11384,7 @@ static bool check_dir(const char *dirname, int add_files)
     if (!dir)
     {
         logf("tagcache: opendir(%s) failed", dirname);
+        check_failed();
         return false;
     }
     if (scan_trail.depth == 0)
@@ -10907,8 +11431,7 @@ static bool check_dir(const char *dirname, int add_files)
                 add_search_root(curpath);
             else
 #endif /* SIMULATOR */
-            if (!rockbox_dir(curpath) && !outside_skips(curpath)
-                && !ipod_control_private(curpath) && !windows_bin(curpath)
+            if (scan_enters(curpath, scan_outside)
                 && walk_enter(&scan_trail, info.firstcluster))
             {
                 check_dir(curpath, add_files);
@@ -11425,7 +11948,16 @@ static void load_ramcache(void)
     if (loaded && ram_names_handle > 0 && !ram_names_overflow)
     {
         struct path_name *names = core_get_data_pinned(ram_names_handle);
-        qsort_yielding(names, ram_names_count, sizeof(*names), cmp_path_name);
+        /* their places, in the mtime they don't use */
+        for (long i = 0; i < ram_names_count; i++)
+            names[i].mtime = i;
+        sort_names_hash(names, ram_names_count);
+        if (!sort_names_hash_distinct(names, ram_names_count))
+        {
+            sort_names_place(names, ram_names_count);
+            qsort_yielding(names, ram_names_count, sizeof(*names),
+                           cmp_path_name);
+        }
         core_put_data_pinned(names);
     }
     else
@@ -11596,6 +12128,678 @@ static long temp_entries(void)
     return whole ? h.entry_count : 0;
 }
 
+#ifdef TAGCACHE_FINGERPRINT
+/* The library check's fingerprint. The check after a boot or USB
+   (Q_CHECK_OUTSIDE) is skipped when a fingerprint of exactly what it reads is
+   the one saved after the last check that went through, the database then as
+   the files were; any doubt has it run. Three FNV-1a sums, each in the order
+   its walk meets things, so a folder listed in another order costs a check:
+   - outside: the check's walk (check_dir()) from the scan's roots, going
+     into the folders it goes into (scan_enters(), not the names of "." and
+     ".." nor macOS's) and no deeper than it goes; each of them by its depth
+     and name, and each file it reads by its depth, name, size and FAT write
+     date and time: the songs (probe_file_format()), the images it sums as
+     covers (outside_image()), database.ignore and database.unignore; in
+     ignored folders too, whose images it sums.
+   - finder: all of Finder's folder (ITUNESDB_MUSIC_DIR), whose files
+     check_synced_files() looks for, by the same.
+   - identity: this firmware (its parsers, the scan's list of files left
+     out), the menu language's first alphabets (order_stale()), the
+     database's commit id, entries and data size, and the size and FAT
+     time of each of its files but those of the statistics and the dumps,
+     of Finder's Sort fields and of iTunesDB, whose records the scan compares
+     the songs outside Finder's folder with (retag_differs()).
+   Read from the dircache in memory alone, nothing allocated; the simulator,
+   which has none, reads its host's folders. The check runs if the scan's or
+   the database's folder was set by hand, the dircache isn't ready whole, a
+   folder isn't cached whole or the cache changes under the walk, a folder is
+   as deep as the check passes over, work is pending (a restore, a scan's file
+   or a commit waiting, no room, the database or all its paths not in memory,
+   an import due again), or none was saved. Saved, with the images' sum the
+   check found (outside_images), only by a check that went through
+   (fp_check_end()); kept in FP_FILE, read once at boot, with the unreadable
+   songs that check left out after it, each read again and summed at the
+   decision to skip (fp_unreadable_same()). */
+#define FP_FILE    ROCKBOX_DIR "/library_check.dat"
+#define FP_MAGIC   0x50465752 /* "RWFP" */
+#define FP_VERSION 2 /* 2: the unreadable songs */
+struct fp_record
+{
+    uint32_t magic;
+    uint32_t version;
+    uint64_t outside, finder, identity;
+    uint32_t images;   /* the images' sum the check found */
+    uint32_t files;    /* the files summed, for the log */
+    /* the unreadable songs listed after it in FP_FILE, and crc_32() of
+       that list */
+    uint32_t unreadable, unreadable_crc;
+    uint32_t crc;      /* crc_32() of the fields before it */
+};
+static struct fp_record fp_saved;
+static bool fp_saved_valid;
+/* the files' sums the check running began with, saved with the identity at
+   its end if it goes through */
+static struct fp_record fp_pending;
+static bool fp_pending_valid;
+
+enum { FP_OUTSIDE, FP_FINDER, FP_DATABASE, FP_ITUNES, FP_TAKE };
+
+struct fp_sum
+{
+    uint64_t h;
+    uint32_t files;
+    const char *doubt;  /* why it can't stand for the check, NULL if it can */
+    /* FP_TAKE's: what of each entry is summed (tagcache_folder_sum()) */
+    int (*take)(const char *name, bool folder, int depth);
+};
+
+struct fp_info
+{
+    unsigned int attr;
+    uint32_t size;
+    uint32_t time;     /* the FAT date over its time; the simulator's mtime */
+};
+
+static void fp_sum_init(struct fp_sum *s)
+{
+    s->h = 0xcbf29ce484222325ull;
+    s->files = 0;
+    s->doubt = NULL;
+    s->take = NULL;
+}
+
+static void fp_add(struct fp_sum *s, const void *data, size_t len)
+{
+    const unsigned char *p = data;
+    for (size_t i = 0; i < len; i++)
+        s->h = (s->h ^ p[i]) * 0x100000001b3ull;
+}
+
+static void fp_add_u32(struct fp_sum *s, uint32_t v)
+{
+    fp_add(s, &v, sizeof(v));
+}
+
+static void fp_add_name(struct fp_sum *s, const char *name)
+{
+    fp_add(s, name, strlen(name) + 1);
+}
+
+/* An entry the walk met: summed if the check reads it; true for a folder to
+   go into, as the check goes into it */
+static bool fp_entry(struct fp_sum *s, int mode, int depth, const char *path,
+                     const char *name, const struct fp_info *info)
+{
+    const bool folder = info->attr & ATTR_DIRECTORY;
+    int took = TAGCACHE_SUM_ENTER;
+    if (is_dotdir_name(name))
+        return false;
+    switch (mode)
+    {
+        case FP_OUTSIDE:
+            if (is_macos_name(name))
+                return false;
+            if (folder)
+            {
+                if (!scan_enters(path, true))
+                    return false;
+                /* where walk_enter() stops it, as a damaged FAT's loop
+                   meets that too */
+                if (depth + 1 >= WALK_DEPTH_MAX)
+                {
+                    s->doubt = "a folder deeper than the check goes";
+                    return false;
+                }
+                break;
+            }
+            if (probe_file_format(name) == AFMT_UNKNOWN && !outside_image(path)
+                && strcasecmp(name, "database.ignore")
+                && strcasecmp(name, "database.unignore"))
+                return false;
+            break;
+        case FP_FINDER:
+            break;
+        case FP_DATABASE:
+            /* its files, those of the statistics and the dumps aside, which
+               change without a commit; a scan's file waiting is work the
+               check does first */
+            if (folder)
+                return false;
+            if (!strcasecmp(name, TAGCACHE_FILE_TEMP))
+                s->doubt = "a scan's file waits for its commit";
+            if (!strcasecmp(name, "itunesdb_sort.dat"))
+                break;
+            if (strncasecmp(name, "database_", 9)
+                || !strcasecmp(name, TAGCACHE_FILE_MASTER)
+                || !strcasecmp(name, TAGCACHE_FILE_CHANGELOG)
+                || !strcasecmp(name, TAGCACHE_STATEFILE)
+#ifdef SIMULATOR
+                || !strcasecmp(name, SCAN_MARK_SIM_FILE)
+#endif
+                )
+                return false;
+            break;
+        case FP_ITUNES:
+            if (folder || strcasecmp(name, "iTunesDB"))
+                return false;
+            break;
+        case FP_TAKE:
+            took = s->take(name, folder, depth);
+            if (took == TAGCACHE_SUM_SKIP)
+                return false;
+            break;
+    }
+    fp_add_u32(s, depth);
+    fp_add_name(s, name);
+    fp_add_u32(s, folder);
+    if (!folder)
+    {
+        /* a folder's time isn't read, and changes as the Mac goes into it */
+        fp_add_u32(s, info->size);
+        fp_add_u32(s, info->time);
+        if (mode == FP_OUTSIDE || mode == FP_FINDER)
+            s->files++;
+    }
+    return folder && mode != FP_DATABASE && took == TAGCACHE_SUM_ENTER;
+}
+
+#ifndef HAVE_DIRCACHE
+/* the simulator's: its host's folders, as its scan reads them */
+static bool fp_walk_dir(struct fp_sum *s, int mode, char *path, size_t len,
+                        int depth)
+{
+    DIR *dir = opendir(len ? path : PATH_ROOTSTR);
+    if (!dir)
+    {
+        if (depth > 0)
+            s->doubt = "a folder not read";
+        return depth == 0;
+    }
+    struct dirent *entry;
+    while (!s->doubt && (entry = readdir(dir)) != NULL)
+    {
+        const struct dirinfo dinfo = dir_get_info(dir, entry);
+        const size_t nlen = strlen(entry->d_name);
+        if (len + 1 + nlen >= MAX_PATH)
+        {
+            s->doubt = "a path too long";
+            break;
+        }
+        path[len] = PATH_SEPCH;
+        memcpy(path + len + 1, entry->d_name, nlen + 1);
+        const struct fp_info info = {
+            dinfo.attribute, dinfo.size, (uint32_t)dinfo.mtime
+        };
+        if (fp_entry(s, mode, depth, path, entry->d_name, &info))
+            fp_walk_dir(s, mode, path, len + 1 + nlen, depth + 1);
+    }
+    closedir(dir);
+    return !s->doubt;
+}
+#endif
+
+/* The walk of the folder top and those in it the entries say to go into;
+   none there is summed as none. False for a doubt, which s says */
+static bool fp_walk(struct fp_sum *s, int mode, const char *top)
+{
+    char path[MAX_PATH];
+    size_t len = strlen(top);
+    if (len && top[len - 1] == PATH_SEPCH)
+        len--;
+    if (len >= sizeof(path))
+    {
+        s->doubt = "a path too long";
+        return false;
+    }
+    memcpy(path, top, len);
+    path[len] = '\0';
+    /* where each walk begins, as a folder at its start would be one deeper */
+    fp_add_u32(s, 0xffffffffu - mode);
+#ifdef HAVE_DIRCACHE
+    struct dircache_tree tree;
+    char name[MAX_PATH];
+    size_t lens[DIRCACHE_TREE_DEPTH];
+    int rc = dircache_tree_start(&tree, top);
+    if (rc <= 0)
+    {
+        if (rc < 0)
+            s->doubt = "a folder not cached whole";
+        return rc == 0;
+    }
+    lens[0] = len;
+    struct dircache_tree_info dinfo;
+    unsigned int n = 0;
+    while ((rc = dircache_tree_next(&tree, name, sizeof(name), &dinfo)) > 0)
+    {
+        const int depth = tree.depth;
+        const size_t dlen = lens[depth], nlen = strlen(name);
+        if (dlen + 1 + nlen >= sizeof(path))
+        {
+            s->doubt = "a path too long";
+            return false;
+        }
+        path[dlen] = PATH_SEPCH;
+        memcpy(path + dlen + 1, name, nlen + 1);
+        const struct fp_info info = { dinfo.attr, dinfo.size, dinfo.time };
+        if (fp_entry(s, mode, depth, path, name, &info))
+        {
+            if (dircache_tree_enter(&tree) < 0)
+            {
+                s->doubt = "a folder not cached whole";
+                return false;
+            }
+            lens[tree.depth] = dlen + 1 + nlen;
+        }
+        if (s->doubt)
+            return false;
+        if (!(++n & 255))
+            yield();
+    }
+    if (rc < 0)
+        s->doubt = "the dircache changed under the walk";
+    return rc == 0;
+#else
+    return fp_walk_dir(s, mode, path, len, 0);
+#endif
+}
+
+/* The walks of the files the check reads: the outside one from the scan's
+   roots as do_tagcache_build() makes them of "/", every volume shown */
+static bool fp_files(struct fp_sum *outside, struct fp_sum *finder)
+{
+#if defined(HAVE_MULTIVOLUME) && !defined(SIMULATOR)
+    extern bool ns_volume_is_visible(int volume); /*rb_namespace.c*/
+    char root[VOL_MAX_LEN + 1];
+    bool any = false;
+    for (int v = 0; v < NUM_VOLUMES && !outside->doubt; v++)
+    {
+        if (!ns_volume_is_visible(v))
+            continue;
+        make_volume_root(v, root);
+        any = true;
+        fp_walk(outside, FP_OUTSIDE, root);
+    }
+    if (!any)
+        fp_walk(outside, FP_OUTSIDE, PATH_ROOTSTR);
+    /* on the first volume, by its name, as the entries' paths have it */
+    char top[VOL_MAX_LEN + sizeof(ITUNESDB_MUSIC_DIR) + 1];
+    strcpy(top + make_volume_root(0, top), ITUNESDB_MUSIC_DIR);
+#else
+    fp_walk(outside, FP_OUTSIDE, PATH_ROOTSTR);
+    const char *top = ITUNESDB_MUSIC_DIR;
+#endif
+    if (!outside->doubt)
+        fp_walk(finder, FP_FINDER, top);
+    return !outside->doubt && !finder->doubt;
+}
+
+/* the database as it is, and what the check goes by besides the files */
+static bool fp_identity(struct fp_sum *s)
+{
+    fp_add_name(s, rbversion);
+    fp_add_u32(s, FP_VERSION);
+    fp_add_u32(s, language_first());
+    fp_add_u32(s, current_tcmh.commitid);
+    fp_add_u32(s, current_tcmh.tch.entry_count);
+    fp_add_u32(s, current_tcmh.tch.datasize);
+    fp_walk(s, FP_DATABASE, tc_stat.db_path);
+    if (!s->doubt)
+        fp_walk(s, FP_ITUNES, "/iPod_Control/iTunes");
+    return !s->doubt;
+}
+
+/* why the check can't be skipped, whatever the files: NULL if it can */
+static const char *fp_doubt(void)
+{
+    if (strcmp(global_settings.tagcache_scan_paths, PATH_ROOTSTR))
+        return "the scan's folders set by hand";
+    if (strcasecmp(tc_stat.db_path, ROCKBOX_DIR))
+        return "the database's folder set by hand";
+    if (restore_pending)
+        return "a restore of the statistics pending";
+    if (no_space || tc_stat.commit_delayed || commit_no_memory
+        || update_left_out)
+        return "a commit put off";
+    if (!tc_stat.ready || !tc_stat.ramcache || tagcache_ram_pending())
+        return "the database not in memory";
+    if (!ram_paths_all())
+        return "the songs' paths not all in memory";
+    if (itunesdb_pass_due())
+        return "Finder's import due again";
+#ifdef HAVE_DIRCACHE
+    struct dircache_info info;
+    dircache_get_info(&info);
+    if (info.status != DIRCACHE_READY)
+        return "the dircache not ready";
+    if (info.full_count)
+        return "files the dircache had no room for";
+#endif
+    return NULL;
+}
+
+/* a clock in microseconds, for the notes' times: their differences are
+   right across its wrap */
+static unsigned long fp_us(void)
+{
+#ifdef USEC_TIMER
+    return USEC_TIMER;
+#else
+    return (unsigned long)current_tick * (1000000 / HZ);
+#endif
+}
+
+static long fp_ms_since(unsigned long start)
+{
+    return (long)((fp_us() - start) / 1000);
+}
+
+/* The files' sums now, for the check about to run, kept for its save:
+   true, or false with a note of the doubt */
+static bool fp_files_now(const char *what, struct fp_record *now)
+{
+    const unsigned long start = fp_us();
+    struct fp_sum outside, finder;
+    fp_sum_init(&outside);
+    fp_sum_init(&finder);
+    const char *doubt = fp_doubt();
+    if (!doubt && !fp_files(&outside, &finder))
+        doubt = outside.doubt ? outside.doubt : finder.doubt;
+    const long ms = fp_ms_since(start);
+    fp_pending_valid = false;
+    if (doubt)
+    {
+        health_note("%s: no fingerprint (%s), %ld ms", what, doubt, ms);
+        return false;
+    }
+    memset(now, 0, sizeof(*now));
+    now->outside = outside.h;
+    now->finder = finder.h;
+    now->files = outside.files + finder.files;
+    fp_pending = *now;
+    fp_pending_valid = true;
+    return true;
+}
+
+#ifdef TAGCACHE_READ_WATCH
+static unsigned char skip_content_buf[SKIP_CONTENT_BUF]; /* the UI's */
+
+/* The unreadable songs the last check that went through listed, after its
+   record in FP_FILE: each read again whole and summed as then. NULL if
+   all are as they were, else why the check runs: one changed, one not read
+   again, or the list not whole. */
+static const char *fp_unreadable_same(void)
+{
+    const int fd = open(FP_FILE, O_RDONLY);
+    if (fd < 0)
+        return "the unreadable songs' list not read";
+    const char *why = NULL;
+    struct fp_record r;
+    /* the record loaded at boot, which the list goes with */
+    if (read(fd, &r, sizeof(r)) != sizeof(r) || r.crc != fp_saved.crc
+        || r.unreadable != fp_saved.unreadable
+        || r.unreadable_crc != fp_saved.unreadable_crc)
+        why = "the unreadable songs' list not read";
+    uint32_t crc = 0xffffffff;
+    for (uint32_t i = 0; !why && i < fp_saved.unreadable; i++)
+    {
+        static struct fp_unreadable u;
+        if (read(fd, &u, sizeof(u)) != sizeof(u))
+        {
+            why = "the unreadable songs' list not read";
+            break;
+        }
+        crc = crc_32(&u, sizeof(u), crc);
+        u.path[sizeof(u.path) - 1] = '\0';
+        const int song = open(u.path, O_RDONLY);
+        uint64_t content;
+        if (song < 0 || !content_hash(song, &content, skip_content_buf,
+                                      SKIP_CONTENT_BUF, true))
+            why = "an unreadable song not read again";
+        else if (content != u.content)
+            why = "an unreadable song's content";
+        if (song >= 0)
+            close(song);
+    }
+    if (!why && crc != fp_saved.unreadable_crc)
+        why = "the unreadable songs' list damaged";
+    close(fd);
+    return why;
+}
+#endif
+
+/* At tagcache_check_sync(), with the dircache built: true if nothing the
+   check reads changed since the last check that went through */
+static bool fp_check_skip(void)
+{
+    const unsigned long start = fp_us();
+    struct fp_record now;
+    if (!fp_files_now("library check", &now))
+        return false;
+    struct fp_sum identity;
+    fp_sum_init(&identity);
+    if (!fp_identity(&identity))
+    {
+        fp_pending_valid = false;
+        health_note("library check: no fingerprint (%s), %ld ms",
+                    identity.doubt, fp_ms_since(start));
+        return false;
+    }
+    const long ms = fp_ms_since(start);
+    if (!fp_saved_valid)
+    {
+        health_note("library check: no fingerprint (none saved), %lu files,"
+                    " %ld ms", (unsigned long)now.files, ms);
+        return false;
+    }
+    const bool outside = now.outside != fp_saved.outside;
+    const bool finder = now.finder != fp_saved.finder;
+    const bool database = identity.h != fp_saved.identity;
+    const char *song = NULL;
+#ifdef TAGCACHE_READ_WATCH
+    /* the unreadable songs' content too: a good copy with the same name,
+       size and time, as Finder keeps a file's time as it copies */
+    unsigned long read_again = 0;
+    if (!outside && !finder && !database && fp_saved.unreadable)
+    {
+        const unsigned long reading = fp_us();
+        song = fp_unreadable_same();
+        read_again = fp_ms_since(reading);
+    }
+#endif
+    if (!outside && !finder && !database && !song)
+    {
+        fp_pending_valid = false;
+#ifdef TAGCACHE_READ_WATCH
+        if (fp_saved.unreadable)
+            health_note("library check skipped: unchanged, %lu files, %ld ms;"
+                        " %lu unreadable songs read again in %lu ms",
+                        (unsigned long)now.files, ms,
+                        (unsigned long)fp_saved.unreadable, read_again);
+        else
+#endif
+        health_note("library check skipped: unchanged, %lu files, %ld ms",
+                    (unsigned long)now.files, ms);
+        return true;
+    }
+#ifdef TAGCACHE_READ_WATCH
+    if (song)
+    {
+        health_note("library check: changed (%s), %lu files, %ld ms;"
+                    " read again in %lu ms", song, (unsigned long)now.files,
+                    ms, read_again);
+        return false;
+    }
+#endif
+    health_note("library check: changed (%s%s%s%s%s), %lu files, %ld ms",
+                outside ? "songs outside Finder's folder" : "",
+                outside && (finder || database) ? ", " : "",
+                finder ? "Finder's folder" : "",
+                finder && database ? ", " : "",
+                database ? "the database" : "",
+                (unsigned long)now.files, ms);
+    return false;
+}
+
+static uint32_t fp_crc(const struct fp_record *r)
+{
+    return crc_32(r, offsetof(struct fp_record, crc), 0xffffffff);
+}
+
+/* at boot: the one saved, if it's whole and of this format */
+static void fp_load(void)
+{
+    struct fp_record r;
+    const int fd = open(FP_FILE, O_RDONLY);
+    if (fd < 0)
+        return;
+    const bool whole = read(fd, &r, sizeof(r)) == sizeof(r);
+    close(fd);
+    fp_saved_valid = whole && r.magic == FP_MAGIC && r.version == FP_VERSION
+                     && r.crc == fp_crc(&r);
+    if (fp_saved_valid)
+        fp_saved = r;
+}
+
+/* At the end of the check the files' sums were taken for: saved with the
+   database's identity now, if it went through with the database as the
+   files are (incomplete NULL); else a note why not. The one saved before
+   stays: it is of a database as its files were, which the identity tells
+   apart from any other. */
+static void fp_check_end(const char *incomplete)
+{
+    if (!fp_pending_valid)
+        return;
+    fp_pending_valid = false;
+    struct fp_record r = fp_pending;
+    struct fp_sum identity;
+    fp_sum_init(&identity);
+    if (!incomplete && !fp_identity(&identity))
+        incomplete = identity.doubt;
+    if (incomplete)
+    {
+        health_note("library check: fingerprint not saved (%s)", incomplete);
+        return;
+    }
+    r.magic = FP_MAGIC;
+    r.version = FP_VERSION;
+    r.identity = identity.h;
+    r.images = outside_images;
+    /* the unreadable songs after it, as many as check_incomplete() let by */
+    const void *list = NULL;
+    size_t list_size = 0;
+    r.unreadable = r.unreadable_crc = 0;
+#ifdef TAGCACHE_READ_WATCH
+    list = unreadable;
+    list_size = unreadable_kept * sizeof(unreadable[0]);
+    r.unreadable = unreadable_kept;
+    r.unreadable_crc = crc_32(unreadable, list_size, 0xffffffff);
+#endif
+    r.crc = fp_crc(&r);
+    const int fd = whole_file_open(FP_FILE);
+    if (fd < 0
+        || !whole_file_close(fd, FP_FILE,
+                             write(fd, &r, sizeof(r)) == sizeof(r)
+                             && (!list_size
+                                 || write(fd, list, list_size)
+                                    == (ssize_t)list_size)))
+    {
+        health_note("library check: fingerprint not written");
+        return;
+    }
+    fp_saved = r;
+    fp_saved_valid = true;
+    health_note("library check: fingerprint saved, %lu files",
+                (unsigned long)r.files);
+}
+
+/* why the database in memory can't be told by its identity now, as for the
+   car's table: NULL if it can */
+static const char *table_doubt(void)
+{
+    if (!tc_stat.ready || !tc_stat.ramcache || !tcramcache.hdr
+        || tagcache_ram_pending())
+        return "the database not in memory";
+    if (tc_stat.commit_step > 0 || import_phase != TAGCACHE_IMPORT_NONE)
+        return "the database being changed";
+    if (no_space || tc_stat.commit_delayed || commit_no_memory
+        || update_left_out)
+        return "a commit put off";
+    if (!ram_paths_all())
+        return "the songs' paths not all in memory";
+#ifdef HAVE_DIRCACHE
+    struct dircache_info info;
+    dircache_get_info(&info);
+    if (info.status != DIRCACHE_READY)
+        return "the dircache not ready";
+    if (info.full_count)
+        return "files the dircache had no room for";
+#endif
+    return NULL;
+}
+
+/* Each entry, a byte: deleted (the iPod's own Delete makes no commit), or
+   else its kind (ram_kinds_refresh() changes it without one) and whether
+   its path is in memory; a deleted one's are never read, and a load leaves
+   them out. The paths themselves are those of the database's files as they
+   were loaded (ram_path_add()), which the identity tells. Without a yield,
+   as a load after a commit would free what it reads: a few ms. */
+static void fp_entries(struct fp_sum *s)
+{
+    const long n = current_tcmh.tch.entry_count;
+    const uint32_t *offsets = core_get_data_pinned(ram_paths_handle);
+    unsigned char run[256];
+    size_t k = 0;
+    fp_add_u32(s, n);
+    for (long i = 0; i < n; i++)
+    {
+        const struct index_entry *idx = &tcramcache.hdr->indices[i];
+        run[k++] = (idx->flag & FLAG_DELETED)
+                   ? 0x01 : ram_kind(i) << 1 | (offsets[i] ? 0x10 : 0);
+        if (k == sizeof(run))
+        {
+            fp_add(s, run, k);
+            k = 0;
+        }
+    }
+    fp_add(s, run, k);
+    core_put_data_pinned((void *)offsets);
+}
+
+bool tagcache_table_identity(uint64_t *sum, const char **doubt)
+{
+    const char *why = table_doubt();
+    struct fp_sum s;
+    fp_sum_init(&s);
+    if (!why && !fp_identity(&s))
+        why = s.doubt;
+    /* again after the walk's yields, a commit's load maybe begun meanwhile;
+       then none until the pass is over. ram_paths_all() says the offsets
+       are there for every entry. */
+    if (!why)
+        why = table_doubt();
+    if (!why)
+        fp_entries(&s);
+    *sum = s.h;
+    *doubt = why;
+    return !why;
+}
+
+bool tagcache_folder_sum(uint64_t *sum, const char *top,
+                         int (*take)(const char *name, bool folder, int depth),
+                         const char **doubt)
+{
+    struct fp_sum s;
+    fp_sum_init(&s);
+    s.h = *sum;
+    s.take = take;
+    fp_add_name(&s, top);
+    fp_walk(&s, FP_TAKE, top);
+    *sum = s.h;
+    *doubt = s.doubt;
+    return !s.doubt;
+}
+#endif /* TAGCACHE_FINGERPRINT */
+
 /* the new files of a scan before, as of one whose commit found no buffer */
 static void commit_waiting(void)
 {
@@ -11660,6 +12864,122 @@ static bool update_and_reload(void)
        so does one without a database, its files dropped for want of memory */
     return scanned && !no_space && db_file_exists(TAGCACHE_FILE_MASTER);
 }
+
+#ifdef TAGCACHE_FINGERPRINT
+/* Why the check just done may not stand for the files as they are, NULL if
+   it can: it went through, nothing stopped it, and nothing is left for the
+   next one */
+static const char *check_incomplete(bool passes)
+{
+    if (!passes)
+        return "the database not in memory, or a pass failed";
+    if (check_event_queue())
+        return "stopped by USB or a switch off";
+    if (!outside_images_valid || scan_cut_short || scan_failed)
+        return "its walk cut short";
+    if (check_failures)
+        return "a file or folder failed";
+#ifdef TAGCACHE_READ_WATCH
+    if (unreadable_too_big)
+        return "an unreadable song too big to remember";
+    if (unreadable_over_total)
+        return "unreadable songs over the limit in all";
+    if (check_unreadable > UNREADABLE_MAX)
+        return "more unreadable songs than are remembered";
+#endif
+    if (walk_too_deep || walk_loops)
+        return "folders passed over";
+    if (!synced_pass_done)
+        return "Finder's folder not looked at";
+    if (outside_unwalked)
+        return "songs in folders the walk doesn't go through";
+    if (db_file_exists(TAGCACHE_FILE_TEMP) || tc_stat.commit_delayed
+        || commit_no_memory || update_left_out || no_space)
+        return "a commit put off";
+    if (restore_pending)
+        return "a restore of the statistics pending";
+    if (!tc_stat.ready || !tc_stat.ramcache || !ram_paths_all())
+        return "the database not in memory";
+    if (order_stale())
+        return "the order to sort again";
+    return NULL;
+}
+#endif
+
+/* The songs outside Finder's folder: those gone first, so that a file moved
+   or renamed has its counts and rating back when the scan adds it again,
+   then the new ones; and Finder's songs gone, iTunesDB as synced */
+static void check_outside(void)
+{
+    cpu_boost(true);
+    check_skips_synced = scan_outside = true;
+    outside_images = 0;
+    outside_images_valid = false;
+#ifdef TAGCACHE_FINGERPRINT
+    outside_unwalked = 0;
+    synced_pass_done = false;
+#endif
+    check_failures = 0;
+#ifdef TAGCACHE_READ_WATCH
+    check_unreadable = unreadable_kept = 0;
+    unreadable_too_big = unreadable_over_total = 0;
+    unreadable_bytes = 0;
+#endif
+    /* new files one waits with, from before: their entries are looked for
+       too, in memory */
+    commit_waiting();
+    /* and after a load USB stopped */
+    reload_after_commit();
+    bool passes = false;
+#ifdef HAVE_TC_RAMCACHE
+    /* not from the disk, for seconds, as without the memory */
+    if (tc_stat.ramcache)
+#endif
+    {
+        const bool refs = check_deleted_file_refs(true);
+        const bool updated = update_and_reload();
+        check_synced_files();
+        passes = refs && updated;
+    }
+    check_skips_synced = scan_outside = false;
+#ifdef TAGCACHE_READ_WATCH
+    if (check_unreadable)
+        health_note("library check: %u files unreadable, left out: %s",
+                    check_unreadable, unreadable_first);
+#endif
+#ifdef TAGCACHE_FINGERPRINT
+    fp_check_end(check_incomplete(passes));
+#else
+    (void)passes;
+#endif
+    cpu_boost(false);
+}
+
+#ifdef TAGCACHE_FINGERPRINT
+/* After an import that went through, on its screen: the check run on as
+   tagcache_check_sync() would run it, its phase set and its files summed
+   first; false where it wouldn't, or its fingerprint can't be saved, the
+   check then left to the next boot or USB */
+static bool fp_chain_due(void)
+{
+    if (check_event_queue() || itunesdb_changed() || restore_pending
+        || !global_settings.tagcache_ram || global_settings.tagcache_autoupdate
+        || (audio_status() & AUDIO_STATUS_PLAY))
+        return false;
+    import_done = import_total = 0;
+    outside_known = 0;
+    set_import_phase(TAGCACHE_IMPORT_CHECKING);
+#ifdef HAVE_DIRCACHE
+    dircache_wait();
+#endif
+    struct fp_record now;
+    if (!fp_files_now("library check after the import", &now))
+        return false;
+    health_note("library check after the import, %lu files",
+                (unsigned long)now.files);
+    return true;
+}
+#endif
 
 /* How many different values a tag has, as artists or albums */
 int tagcache_get_tag_count(int tag)
@@ -11766,6 +13086,12 @@ void tagcache_covers_changed(bool changed)
    then follows. Without a sync, the songs outside Finder's folder are looked
    for, as copied there by hand: FLAC, which Finder doesn't take. Called once
    the computer has let go of the disk. */
+/* Q_SYNCED or Q_CHECK_OUTSIDE posted by tagcache_check_sync() and not taken
+   yet: USB's wait for the disconnection drops it, and the phase it set
+   would stay, no check nor import of a sync running again until a reboot.
+   The fingerprint's walk before the post yields, so USB can come between. */
+static volatile bool check_owed;
+
 bool tagcache_check_sync(void)
 {
     if (!tc_stat.initialized || import_phase != TAGCACHE_IMPORT_NONE)
@@ -11775,6 +13101,7 @@ bool tagcache_check_sync(void)
         || (restore_pending && !(audio_status() & AUDIO_STATUS_PLAY)))
     {
         no_space = false;
+        check_owed = true;
         set_import_phase(TAGCACHE_IMPORT_READING);
         queue_post(&tagcache_queue, Q_SYNCED, 0);
         return true;
@@ -11793,9 +13120,23 @@ bool tagcache_check_sync(void)
            buffer and stop it. The songs come with the next connection. */
         || (audio_status() & AUDIO_STATUS_PLAY))
         return false;
+#ifdef TAGCACHE_FINGERPRINT
+    /* Nothing it reads changed since the last check that went through: none
+       runs, and no screen comes. Its images' sum is that check's, for the
+       covers made after it (itunesdb_covers_images_changed()); and what
+       follows a check, on Updating Library's screen should a cache of its
+       own be stale, follows as after one (show_library_update()) */
+    if (fp_check_skip())
+    {
+        outside_images = fp_saved.images;
+        outside_images_valid = true;
+        return true;
+    }
+#endif
     import_done = import_total = 0;
     outside_known = 0; /* until the pass over those gone says */
     no_space = false;
+    check_owed = true;
     set_import_phase(TAGCACHE_IMPORT_CHECKING);
     queue_post(&tagcache_queue, Q_CHECK_OUTSIDE, 0);
     return true;
@@ -12154,6 +13495,8 @@ static void tagcache_thread(void)
                               && !outside_noted);
         if (ev.id == Q_CHECK_OUTSIDE)
             usb_since_check = false;
+        if (ev.id == Q_SYNCED || ev.id == Q_CHECK_OUTSIDE)
+            check_owed = false;
         update_left_out = false;
 
         switch (ev.id)
@@ -12207,9 +13550,11 @@ static void tagcache_thread(void)
                 check_skips_synced = false;
                 import_done = import_total = 0;
                 set_import_phase(TAGCACHE_IMPORT_COUNTS);
+                bool imported = false;
                 /* the import is tried again on the next boot otherwise */
                 if (!db_file_exists(TAGCACHE_FILE_TEMP))
                 {
+                    imported = true;
                     itunesdb_import();
                     /* and those of Finder's songs iTunesDB still lists */
                     check_synced_files();
@@ -12237,6 +13582,15 @@ static void tagcache_thread(void)
                 itunesdb_make_slides(&import_done, &import_total,
                                      check_event_queue);
 #endif
+#ifdef TAGCACHE_FINGERPRINT
+                /* and the check of the songs outside Finder's folder, on
+                   this screen, as the next boot or USB would run it: its
+                   fingerprint saved, they find nothing changed */
+                if (imported && fp_chain_due())
+                    check_outside();
+#else
+                (void)imported;
+#endif
                 set_import_phase(TAGCACHE_IMPORT_NONE);
                 cpu_boost(false);
                 break ;
@@ -12248,31 +13602,8 @@ static void tagcache_thread(void)
                 break ;
 
             case Q_CHECK_OUTSIDE:
-                /* The songs outside Finder's folder: those gone first, so
-                   that a file moved or renamed has its counts and rating back
-                   when the scan adds it again, then the new ones */
-                cpu_boost(true);
-                check_skips_synced = scan_outside = true;
-                outside_images = 0;
-                outside_images_valid = false;
-                /* new files one waits with, from before: their entries are
-                   looked for too, in memory */
-                commit_waiting();
-                /* and after a load USB stopped */
-                reload_after_commit();
-#ifdef HAVE_TC_RAMCACHE
-                /* not from the disk, for seconds, as without the memory */
-                if (tc_stat.ramcache)
-#endif
-                {
-                    check_deleted_file_refs(true);
-                    update_and_reload();
-                    /* and those of Finder's songs, iTunesDB as synced */
-                    check_synced_files();
-                }
-                check_skips_synced = scan_outside = false;
+                check_outside();
                 set_import_phase(TAGCACHE_IMPORT_NONE);
-                cpu_boost(false);
                 break ;
 
 #ifdef TAGCACHE_SORT_FIELDS
@@ -12413,6 +13744,18 @@ static void tagcache_thread(void)
                     covers_pass();
                     if (itunesdb_changed())
                         library_update_after_usb();
+                }
+                /* and a check or an import of a sync, its post dropped too:
+                   its phase let go, and the check after USB, owed to the
+                   main menu should this session's own work have found the
+                   phase still set, runs it */
+                if (check_owed)
+                {
+                    check_owed = false;
+                    set_import_phase(TAGCACHE_IMPORT_NONE);
+                    library_update_after_usb();
+                    health_note("library check: its post dropped by USB,"
+                                " owed to the menu");
                 }
 #ifdef TAGCACHE_SORT_FIELDS
                 /* and the sort for the menu language, its post dropped too:
@@ -12598,6 +13941,10 @@ void tagcache_init(void)
         set_import_phase(TAGCACHE_IMPORT_PLAYLISTS);
     /* before the thread's first scan */
     scan_guard_boot();
+#ifdef TAGCACHE_FINGERPRINT
+    /* the library check's, read now, not as each check is decided */
+    fp_load();
+#endif
     mutex_init(&command_queue_mutex);
     queue_init(&tagcache_queue, true);
     create_thread(tagcache_thread, tagcache_stack,
@@ -12622,6 +13969,11 @@ void tagcache_reverse_scan(void)
     check_deleted_file_refs(true);
 }
 #endif
+
+bool tagcache_search_would_wait(void)
+{
+    return read_lock > 0 || tc_stat.commit_step > 0;
+}
 
 bool tagcache_is_initialized(void)
 {

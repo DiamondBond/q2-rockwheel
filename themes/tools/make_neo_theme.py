@@ -15,8 +15,9 @@
 # The places are the mockup's (work/mockups/ipod-neo.html, its panel) but
 # where the figures below say otherwise: the status line with a hairline
 # under it, its glyphs from the side margin leftwards 6 px apart on one foot
-# line; the lists under it; the main menu's pane right of a hairline on
-# column 159.
+# line; the lists right under it, the hairline on the row over their top, as
+# Classic's first row starts right under its status line (owner,
+# 2026-11-29); the main menu's pane right of a hairline on column 159.
 #
 # Each screen has its skins: the iPod Video's 320x240 in Neo/.rockbox, the
 # iPod photo's 220x176 in Neo/220x176/.rockbox, its own layout below (LAYOUTS)
@@ -32,6 +33,8 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import fnt_width  # noqa: E402
+from make_theme_glyphs import LARGE_STARS  # noqa: E402
+import radio_layout  # noqa: E402
 
 # the reflection's rows and its strength at the top, of 256: the firmware's
 # default %Cr in the light skin; on the dark paper a cover's dark foot was
@@ -63,6 +66,7 @@ COLOURS = {
 # grey (Tinted Background off), and is the cover's second text under Cover
 # Colours as DENSE is
 
+THEME = "neo"
 SIZES = {}
 for line in open(os.path.join(HERE, "neo_glyph_sizes.txt"), encoding="utf-8"):
     if not line.startswith("#"):
@@ -73,7 +77,7 @@ for line in open(os.path.join(HERE, "neo_glyph_sizes.txt"), encoding="utf-8"):
 VIDEO = dict(
     W=320, H=240,
     OUT=os.path.join(HERE, "..", "Neo", ".rockbox", "wps"),
-    STATUS=20,              # the status line's rows; the hairline is the next
+    STATUS=28,              # the status line's rows; the hairline is the next, over LIST_TOP
     MARGIN=14,              # the sides': the clock's start, the glyphs' end
     NP_MARGIN=14,           # Now Playing's
     # the status line's sides, and the list's width beside the pane (the
@@ -83,21 +87,21 @@ VIDEO = dict(
     # of 30, or six of the 35 a row of two lines has; apps/gui/ui_theme.c has
     # the rows' insets
     LIST_TOP=29, LIST_ROWS=210,
-    TEXT_Y=2,               # the status line's text, a cell of 15 (CELL)
+    TEXT_Y=6,               # the status line's text, a cell of 15 (CELL)
     CELL=15,
     PCT_GAP=3,              # Battery Percentage's level to the battery
-    FOOT=14,                # the row under the status glyphs' feet
+    FOOT=18,                # the row under the status glyphs' feet
     GAP=6,                  # between them
     CLOCK_W=64,             # the clock's viewport
     TITLE_X=84, TITLE_W=152,        # a list's title, in the middle
     NP_TITLE_X=100, NP_TITLE_W=120,  # Now Playing's
-    # Now Playing: the cover 18 rows under the hairline, its reflection of 22
+    # Now Playing: the cover 12 rows under the hairline, its reflection of 22
     # rows under it, so the rows left free over the cover and under the
     # reflection split about 3:1, as in Modern (owner, 2026-11-14); the bar's
     # box, as high as the knob, clear of the reflection, and the line of the
     # times under it, ending 12 rows over the screen's foot. The rating
     # view's stars stand where the bar is
-    COVER=136, COVER_Y=38, COL_GAP=14,
+    COVER=136, COVER_Y=40, COL_GAP=14,
     BAR_Y=202, TIMES_Y=214,
     REFLECTION=22,          # rows, as REFLECT_LIGHT and REFLECT_DARK have them
     REFLECTS=(REFLECT_LIGHT, REFLECT_DARK),
@@ -111,11 +115,10 @@ VIDEO = dict(
     FORMAT_GAP=5,           # over the format, or what is left of an episode or a book
     FORMAT_UNDER_STARS=3,   # over the format, under the stars
     # the modes: under the status line's right end, 4 rows under the hairline
-    MODES_Y=25,
+    MODES_Y=33,
     TIME_W=64, TIME_ROWS=14,        # the times under the bar, 14-Inter-Medium
-    BIG=200, BIG_X=60, BIG_Y=30,    # the album art view's cover
-    LYRICS_Y=28,
-    SPEED_H=44,             # the speed view's rows
+    BIG=200, BIG_X=60, BIG_Y=34,    # the album art view's cover, in the middle under the hairline
+    LYRICS_Y=36,
     VOLUME_BAR=None,        # neo_glyph_sizes.txt's
     SBS_FONTS=("15-Inter-Medium", "15-Inter-SemiBold"),
     WPS_FONTS=("18-Inter-SemiBold", "17-Inter-Medium-13", "14-Inter-Medium",
@@ -154,7 +157,6 @@ PHOTO = dict(
     TIME_W=61, TIME_ROWS=14,        # "-44:44:44", the widest time of 10 h or more
     BIG=140, BIG_X=40, BIG_Y=26,    # Finder's frame of the iPod photo, 140 px
     LYRICS_Y=22,
-    SPEED_H=40,
     VOLUME_BAR=160,
     # the main menu's pane: its first column, right of the hairline; the
     # cover fills its height, Finder's frame at the pane's size; Settings'
@@ -375,7 +377,7 @@ SBS = """\
 {images}
 %?LW<%VI(wide)%Vd(rulewide){wideline}|%VI(half)%Vd(rulehalf)%Vd(column){halfline}>
 # the pane by the row selected: Settings, Photos, or the music, which Extras has too
-%?LW<|%?LS<%Vd(surface)%Vd(ring)%Vd(about)|{music}|%Vd(surface)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|{music}>>
+%?LW<|%?LS<%Vd(surface)%Vd(ring)%Vd(about)|{music}|%Vd(surface)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(surface)%Vd(radiopane)|{music}>>
 # the cover fills the pane, nothing over it: Finder's 240 px frame, its middle 160
 %Cl(0,0,240,240,c,c)
 %Vl(a,120,0,200,240,-)
@@ -450,7 +452,7 @@ SBS_PHOTO = """\
 %?LW<%VI(wide)%Vd(rulewide){wideline}|%VI(half)%Vd(rulehalf)%Vd(column){halfline}>
 # the pane by the row selected: Settings, Photos, or the music, which Extras
 # has too
-%?LW<|%?LS<%Vd(surface)%Vd(ring)%Vd(about)|{music}|%Vd(surface)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|{music}>>
+%?LW<|%?LS<%Vd(surface)%Vd(ring)%Vd(about)|{music}|%Vd(surface)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(surface)%Vd(radiopane)|{music}>>
 # the music: the song's cover, or the note and under it the library's count
 # or the track. The cover fills the pane, nothing over it, as on the Video: Finder's
 # {cover} px, its middle {pane_w} columns. It is drawn from {cut} columns
@@ -536,7 +538,9 @@ WPS = """\
 # left; a book's author, chapter, place and speed. Skins place nothing by
 # what is shown, so each of these has its viewports, named by what it holds:
 # s<lines><stars><format>, e<lines>, b<lines><speed>. The rating view leaves
-# the small stars out, the speed view a book's speed: neither moves as it is set
+# the small stars out, the speed view a book's speed: neither moves as it is set.
+# A song's place has Pitch's mark beside it (s<lines><stars><format>p) or not
+# (s<lines><stars><format>n); its speed view is its Pitch's
 {block}
 # repeat and shuffle under the status line's right end, repeat at the margin
 %?mw<{show_modes}|{show_modes}|||{show_modes}|{show_modes}>
@@ -613,24 +617,29 @@ WPS = """\
 %Vl(hints,{under_x},{times_y},{under_w},{time_rows},4)%Vf(NEUTRAL)
 %ac-15 / +30
 # the volume in the bar's place, as the wheel turns, shorter between its marks,
-# whose ink is as far from it on either side
+# whose ink is as far from it on either side; at a limit under the most a lock
+# in the right one's place, where its ink starts (%nL)
 %xl(W,Volume Track.bmp,0,0)
 %xl(v,Volume Left.bmp,0,0)
 %xl(V,Volume Right.bmp,0,0)
+%xl(lk,Volume Lock.bmp,1,0)
 %Vl(volume,0,{bar_y},{w},{bar_h},-)
 %pv({volume_bar})
 %Vl(volume,{left_x},{marks_y},{left_w},{left_h},-)
 %xd(v)
 %Vl(volume,{right_x},{marks_y},{right_w},{right_h},-)
-%xd(V)
+%nL(V,lk)
 %Vl(volume,{margin},{times_y},{grid},{time_rows},4)%Vf(NEUTRAL)
 %ac%nv
-# rating: five large stars in the bar's place, the wheel sets them; right to
-# left their mirror, set from the right
+# rating: five large stars in the bar's place, by the whole stars (%rr:
+# none, then by halves), and a half star's picture over the star after them
+# where the rating has a half; the wheel sets them; right to left their
+# mirror, set from the right
 %xl(T,Stars.bmp,0,0,{stars_n})
 %xC(T)
 %xl(t,Stars RTL.bmp,0,0,{stars_n})
 %xC(t)
+{half_stars}
 %Vl(rating,{stars_x},{rating_y},{stars_w},{stars_h},-)
 {big_stars}
 # the large cover, and the note in its place
@@ -641,10 +650,25 @@ WPS = """\
 %xN(L)
 %Vl(bignote,{big_x},{big_y},{big},{big},-)%Vb(SELECTED)
 %xd(L)%nc
-# the lyrics, lines of the text font, over the bar; and the speeds: the WPS
-# code draws into these
+# the lyrics, lines of the text font, over the bar
 %Vl(lyrics,{margin},{lyrics_y},{grid},{lyrics_h},3)%Vf(PRIMARY)
-%Vl(speed,0,{speed_y},{w},{speed_h},4)%Vf(DENSE)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the value the wheel has it at (%kv) in the level's place, first,
+# as the bar's mark under it goes over that line's room; the bar in its place
+# (%kb), a mark under it at Normal (its picture's y under the bar's top); a
+# tortoise for slower and a hare for faster in the speakers' places, their ink
+# as far from the bar
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,{mark_y})
+%Vl(speed,{margin},{times_y},{grid},{time_rows},4)%Vf(NEUTRAL)
+%ac%kv
+%Vl(speed,{speed_bar_x},{bar_y},{speed_bar_w},{speed_bar_h},-)
+%kb({speed_bar},mark,normal)
+%Vl(speed,{slower_x},{slower_y},{slower_w},{slower_h},-)
+%xd(slower)
+%Vl(speed,{faster_x},{faster_y},{faster_w},{faster_h},-)
+%xd(faster)
 """
 
 
@@ -773,6 +797,16 @@ def detail_block(parts):
 # apps/gui/skin_engine/skin_display.c), two spaces apart: the one the cut
 # leaves and the speed's own. With no speed, the time left has the whole width.
 LEFT = "%nx%al%kl%ar%?ks< %ks|>"
+# A song's Pitch where it isn't Normal (%kp, "85%"), in the user's colour
+# (ACCENT) at the right end of its place's line, the place narrower then:
+# s<lines><stars><format>p, and s<lines><stars><format>n without it
+MARK = "%ar%?kp<%kp|>"
+MARK_GAP = 6
+
+
+def mark_width(font):
+    """the widest of Pitch's marks, 50% to 200%"""
+    return max(fnt_width.width(font, "%d%%" % p) for p in range(50, 201))
 
 
 NP_TITLE = "%s%ac%Sx(Now Playing)"
@@ -801,6 +835,45 @@ def np_status(prooms):
     return "\n".join(out), show
 
 
+def half_labels(direction):
+    """the labels of the half star's picture at each star's place, left to
+    right (l) or right to left (r)"""
+    return ["%%xd(hs%s%d)" % (direction, n) for n in range(5)]
+
+
+def half_star_images(stars, tinted):
+    """the half star's picture, loaded once, at each star's place in the
+    rating view's viewport, as it is and mirrored for right to left"""
+    step = LARGE_STARS[THEME][0]
+    w = SIZES["Half_Star"][0]
+    out = []
+    for n in range(5):
+        for direction, name, x in (("l", "Half Star", n * step),
+                                   ("r", "Half Star RTL", stars[0] - n * step - w)):
+            out.append("%%xl(hs%s%d,%s.bmp,%d,0)" % (direction, n, name, x))
+            if tinted:
+                out.append("%%xC(hs%s%d)" % (direction, n))
+    return "\n".join(out)
+
+
+def by_halves(whole, halves):
+    """%rr's eleven branches: the whole stars' frame, and with a half the
+    half's picture over the star after them"""
+    out = []
+    for n, frame in enumerate(whole):
+        out.append(frame)
+        if n < len(halves):
+            out.append(frame + halves[n])
+    return out
+
+
+def bmp_size(path):
+    """a BMP's width and height"""
+    with open(path, "rb") as f:
+        w, h = struct.unpack_from("<ii", f.read(26), 18)
+    return w, abs(h)
+
+
 def wps():
     vps, show, _ = status(W)
     pvps, pshow, prooms = status(W, "p", pct=True, font=5, font_name=WPS_FONTS[3])
@@ -824,6 +897,9 @@ def wps():
     # before its picture does, the right one's starts a column in (the export)
     volume_x = (W - volume_w) // 2
     left_x = volume_x - 6 - (left[0] - 1)
+    # the speed view's pictures, make_pitch_glyphs.py's: their sizes
+    slower, faster, mark = (bmp_size(os.path.join(OUT, "Neo", "Pitch %s.bmp" % n))
+                            for n in ("Slower", "Faster", "Normal"))
     right_x = volume_x + volume_w + 6 - 1
     r, r_rtl = frames("G", ratings[2]), frames("g", ratings[2])
     t, t_rtl = frames("T", stars[2]), frames("t", stars[2])
@@ -876,6 +952,15 @@ def wps():
             elif what == "stars":
                 block_vps += ["%%Vl(%s,%d,%d,%d,%d,-)" % (label, col - 1, y, col_w + 2, rows),
                               "%%?Sr<%%?rr<%s>|%%?rr<%s>>" % ("|".join(r_rtl), "|".join(r))]
+            elif what == "count" and label.startswith("s"):
+                font, colour, text = line[what]
+                mark_w = mark_width(WPS_FONTS[font - 2])
+                vp = "%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)"
+                block_vps += [vp % (label + "n", col, y, col_w, rows, font, colour), text,
+                              vp % (label + "p", col, y, col_w - mark_w - MARK_GAP, rows,
+                                    font, colour), text,
+                              vp % (label + "p", col + col_w - mark_w, y, mark_w, rows, font,
+                                    "ACCENT"), MARK]
             else:
                 font, colour, text = line[what]
                 block_vps += ["%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)" % (
@@ -885,7 +970,13 @@ def wps():
         """the block's viewports by the track and the settings, in a view"""
         def song(lines):
             def stars(format_on):
-                on, off = ("%%Vd(s%d%d%d)" % (lines, s, format_on) for s in (1, 0))
+                def shown(s):
+                    # Pitch's view hides its mark (%kp): the place whole there
+                    if view == "speed":
+                        return "%%Vd(s%d%d%d)%%Vd(s%d%d%dn)" % ((lines, s, format_on) * 2)
+                    return ("%%Vd(s%d%d%d)%%?kp<%%Vd(s%d%d%dp)|%%Vd(s%d%d%dn)>"
+                            % ((lines, s, format_on) * 3))
+                on, off = (shown(s) for s in (1, 0))
                 if view == "rating":
                     return off
                 # Rating: Always, Only Rated (%rr: none, then by half stars), Never
@@ -899,8 +990,8 @@ def wps():
 
         def by_title(kind):
             return "%%?nW(title)<%s|%s>" % (kind(2), kind(1))
-        # a song has no speed view
-        return "%%?kk<%s|%s|%s>" % ("" if view == "speed" else by_title(song),
+        # a song's speed view is its Pitch's
+        return "%%?kk<%s|%s|%s>" % (by_title(song),
                                      by_title(lambda n: "%%Vd(e%d)" % n), by_title(book))
     # one choice for the normal view and the scrubber (%mw: 1, 2), as a skin
     # keeps each written: the tree is in memory while the theme is
@@ -921,12 +1012,12 @@ def wps():
 
     # the firmware's ART_SPILL round the cover, on the screen
     spill_x, spill_y = max(NP_MARGIN - 12, 0), max(COVER_Y - 12, STATUS + 1)
-    # %rr: none, then by half stars; the rating view has whole stars
+    # %rr: none, then by half stars, in the line and the rating view
     text = fill(WPS, fonts=fonts(WPS_FONTS), images=images(True), vps=vps, margin=NP_MARGIN,
                 np_vps=np_vps, np_show=np_show,
                 text_y=TEXT_Y, w=W, cell=CELL, clock_w=CLOCK_W, np_title_x=NP_TITLE_X,
                 np_title_w=NP_TITLE_W, time_w=TIME_W, time_rows=TIME_ROWS, big=BIG,
-                big_x=BIG_X, big_y=BIG_Y, lyrics_y=LYRICS_Y, speed_h=SPEED_H,
+                big_x=BIG_X, big_y=BIG_Y, lyrics_y=LYRICS_Y,
                 status=STATUS, block=block, block_vps="\n".join(block_vps),
                 show_modes="%Vd(mode1)%Vd(mode2)", mode_vps=mode_vps,
                 reflection=REFLECTION,
@@ -939,21 +1030,87 @@ def wps():
                 bar="%d,0,%d,%d,Bar Fill.bmp,backdrop,K" % (NP_MARGIN, bar_w, bar_h),
                 volume_bar="%d,0,%d,%d,Volume Fill.bmp,backdrop,W" % (
                     volume_x, volume_w, bar_h),
-                # the speeds' rows from the bar, but on the screen: a skin
-                # with a viewport past its foot doesn't load at all
-                lyrics_h=BAR_Y - 5 - LYRICS_Y, speed_y=min(BAR_Y - 3, H - SPEED_H),
+                lyrics_h=BAR_Y - 5 - LYRICS_Y,
+                mark_y=bar_h + 1, speed_bar_h=bar_h + 1 + mark[1], volume_x=volume_x,
+                volume_w=volume_w,
+                # the bar's viewport wider at the left by the mark's half, which
+                # a podcast's Normal, its first speed, has at the bar's start
+                speed_bar="%d,0,%d,%d,Volume Fill.bmp,backdrop,W" % (
+                    (mark[0] + 1) // 2, volume_w, bar_h),
+                speed_bar_x=volume_x - (mark[0] + 1) // 2,
+                speed_bar_w=volume_w + (mark[0] + 1) // 2,
+                slower_x=volume_x - 6 - (slower[0] - 1), slower_w=slower[0],
+                slower_h=slower[1], slower_y=BAR_Y + 1 + 10 - slower[1],
+                faster_x=volume_x + volume_w + 6, faster_w=faster[0],
+                faster_h=faster[1], faster_y=BAR_Y + 1 + 10 - faster[1],
                 bar_y=BAR_Y, bar_h=bar_h, times_y=TIMES_Y, times_right=W - NP_MARGIN - TIME_W,
                 under_x=NP_MARGIN + TIME_W + 4, under_w=grid - 2 * (TIME_W + 4),
                 marks_y=BAR_Y + 1, left_x=left_x, left_w=left[0], left_h=left[1],
                 right_x=right_x, right_w=right[0], right_h=right[1],
                 stars_n=stars[2], stars_x=(W - stars[0]) // 2, stars_w=stars[0],
                 stars_h=stars[1], rating_y=BAR_Y - 1,
+                half_stars=half_star_images(stars, True),
                 big_stars="%%?Sr<%s|%s>" % tuple(
-                    "%%?rr<%s>" % "|".join([f[0]] + [f[(i + 1) // 2] for i in range(1, 11)])
-                    for f in (t_rtl, t)),
+                    "%%?rr<%s>" % "|".join(by_halves(f, h))
+                    for f, h in ((t_rtl, half_labels("r")), (t, half_labels("l")))),
                 large_x=(BIG - large[0]) // 2, large_y=(BIG - large[1]) // 2)
     return text.replace("%?nN<{show}", show)
 
+
+# The radio, as the stock iPod 5G drew it with the Radio Remote, in Neo's
+# look: Now Playing's status line titled Radio, the radio's sign while it
+# plays and pause in standby; under it the cards of make_radio_art.py's
+# Radio.bmp, its backdrop, which has the line's ground and hairline in the
+# colours of the default tone, and what radio_layout.py places over them
+FMS = """\
+# Neo: the radio. Made by themes/tools/make_neo_theme.py, its cards by
+# make_radio_art.py and their contents' places by radio_layout.py
+%wd
+%X(Radio.bmp)
+{fonts}
+{radio_fonts}
+{images}
+# the status line's clock and title: with Battery Percentage where the glyphs
+# leave room
+{np_show}
+{show}
+{radio_show}
+{np_vps}
+{vps}
+{radio_vps}
+"""
+RADIO_TITLE = "%s%ac%Sx(Radio)"
+
+
+def fms(dark):
+    global NP_TITLE
+    vps, show, _ = status(W)
+    pvps, pshow, prooms = status(W, "p", pct=True, font=5, font_name=WPS_FONTS[3])
+    saved, NP_TITLE = NP_TITLE, RADIO_TITLE
+    np_vps, np_show = np_status(prooms)
+    NP_TITLE = saved
+    vps = vps + "\n" + pvps
+    show = battery_line(pshow, show)
+    screen = "video" if W == 320 else "photo"
+    radio_fonts, radio_show, radio_vps = radio_layout.themed_radio(
+        "Neo", screen, dark, radio_layout.card_top("Neo", screen), 2 + len(WPS_FONTS))
+    return radio_layout.play_glyph_radio(fill(
+        FMS, fonts=fonts(WPS_FONTS), radio_fonts=radio_fonts, images=images(False),
+        np_show=np_show, show=show, radio_show=radio_show, np_vps=np_vps, vps=vps,
+        radio_vps=radio_vps))
+
+
+
+def radio_pane():
+    """the main menu's pane on the Radio row, in Neo's fonts and colours"""
+    if W == 320:
+        fonts, vps = radio_layout.themed_pane("video", 160, 160,
+                                              (4, "53-Inter-Letters.fnt,160"), 3, 3, 2,
+                                              "PRIMARY", "DENSE", "SURFACE")
+    else:
+        fonts, vps = radio_layout.themed_pane("photo", 110, 110, 1, 2, 3, 2,
+                                              "PRIMARY", "DENSE", "SURFACE")
+    return "\n".join(t for t in (fonts, vps) if t) + "\n"
 
 def main():
     for layout in LAYOUTS:
@@ -961,7 +1118,8 @@ def main():
         os.makedirs(OUT, exist_ok=True)
         for (name, colours), reflect in zip(COLOURS.items(), REFLECTS):
             colours = dict(colours, REFLECT=reflect)
-            for ext, text in (("sbs", sbs()), ("wps", wps())):
+            for ext, text in (("sbs", radio_layout.play_glyph_radio(sbs()) + radio_pane()), ("wps", wps()),
+                              ("fms", fms(name.endswith("-Dark")))):
                 for role, value in colours.items():
                     text = text.replace("(%s)" % role, "(%s)" % value)
                 with open(os.path.join(OUT, "%s.%s" % (name, ext)), "w",

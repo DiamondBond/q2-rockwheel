@@ -26,6 +26,7 @@
 #include "backlight.h"
 #include "lcd.h"
 #include "misc.h"
+#include "playback.h"
 #include "splash.h"
 #include "status.h"
 #include "lang.h"
@@ -77,6 +78,8 @@ static void theme_apply(void)
     }
     /* whatever the screen shows is drawn anew when it's done */
     splash(0, ID2P(LANG_THEME_APPLYING));
+    /* skins that need more memory than they had: the audio buffer gives way,
+       and the track starts again where it was, playing or paused */
     cover_palette_theme_changed();
     theme_set_names(global_settings.dark_theme);
     screens[SCREEN_MAIN].set_foreground(global_settings.fg_color);
@@ -130,7 +133,10 @@ static void night_settings_on(void)
     {
         s->night_changed |= NIGHT_CHANGED_LIMIT;
         s->night_old_limit = s->volume_limit;
+        s->night_old_limit_step = s->volume_limit_step;
         s->night_old_volume = global_status.volume;
+        /* the step kept is no longer its volume, if this one is lower: the
+           limit is at the night's step meanwhile (volume_limit_step()) */
         s->volume_limit = MIN(s->volume_limit, s->night_volume);
     }
 }
@@ -158,12 +164,68 @@ static void night_settings_off(bool by_schedule)
     {
         const int limit = s->volume_limit;
         s->volume_limit = s->night_old_limit;
+        s->volume_limit_step = s->night_old_limit_step;
         if (global_status.volume == limit && s->night_old_volume > limit
             && !(by_schedule && (audio_status() & AUDIO_STATUS_PLAY)))
             global_status.volume = MIN(s->night_old_volume, s->volume_limit);
     }
     s->night_changed = 0;
 }
+
+#ifdef HAVE_LCD_TINT
+/* Night Shift's green and blue, /256, from 10 to 100 %, red as it is. The
+   percent runs evenly in mired from 6500 K at 0 % to 2500 K at 100 %: a
+   blackbody's colour there (CIE 1964 10-degree observer, sRGB, gamma 2.2)
+   over 6500 K's. A blackbody's values looked red rather than orange on the
+   iPod Video's panel, so each is set again by the rule chosen there by eye
+   at about 3000 K: green to the power 0.73, blue to 1.07, of its share. One
+   table for both iPods */
+static const unsigned char night_shift_gains[NIGHT_SHIFT_MAX / NIGHT_SHIFT_STEP][2] =
+{
+    { 247, 227 }, /*  10 %, 5600 K */
+    { 239, 201 }, /*  20 %, 4900 K */
+    { 231, 178 }, /*  30 %, 4400 K */
+    { 224, 157 }, /*  40 %, 4000 K */
+    { 217, 138 }, /*  50 %, 3600 K */
+    { 210, 121 }, /*  60 %, 3300 K */
+    { 203, 106 }, /*  70 %, 3100 K */
+    { 197,  92 }, /*  80 %, 2900 K */
+    { 191,  80 }, /*  90 %, 2700 K */
+    { 185,  68 }, /* 100 %, 2500 K */
+};
+
+/* The screen at this strength in percent, at once if now: the framebuffer's
+   picture sent again, as the display took the last one at the old tint.
+   Otherwise from the next update on, which goes out whole (lcd_set_tint()) */
+static void night_shift_set(int percent, bool now)
+{
+    const unsigned int old = lcd_tint;
+    const int step = percent / NIGHT_SHIFT_STEP;
+    if (step > 0 && step <= (int)ARRAYLEN(night_shift_gains))
+        lcd_set_tint(night_shift_gains[step - 1][0], night_shift_gains[step - 1][1]);
+    else
+        lcd_set_tint(256, 256);
+    if (now && lcd_tint != old)
+        lcd_update();
+}
+
+/* The strength in effect: Night Mode's own while the mode is on and it isn't
+   Off, Settings > Display's otherwise */
+static int night_shift_in_effect(int night_percent, int display_percent)
+{
+    return global_settings.night_mode && night_percent != NIGHT_SHIFT_OFF
+           ? night_percent : display_percent;
+}
+
+/* as the settings say */
+static void night_shift_apply(bool now)
+{
+    night_shift_set(night_shift_in_effect(global_settings.night_night_shift,
+                                          global_settings.night_shift), now);
+}
+#else
+#define night_shift_apply(now) do { } while (0)
+#endif
 
 /* Whether the theme on the screen is the dark one, while a change of it the
    schedule made waits for a screen it can change on (theme_can_change_here):
@@ -194,6 +256,9 @@ static void night_apply_settings(bool old_dark, int old_volume, bool theme_now)
         else if (theme_shown_dark < 0)
             theme_shown_dark = old_dark;
     }
+    /* everywhere, a plugin's screen too, from its next update on; at once
+       where the theme would change */
+    night_shift_apply(theme_now);
     settings_save();
 }
 
@@ -263,6 +328,8 @@ void night_mode_boot(void)
        ui_theme_switch(): an album's cover was read at the old one's size */
     album_header_forget_cover();
     theme_set_names(s->dark_theme);
+    /* drawn whole after this, at boot or with the settings */
+    night_shift_apply(false);
     settings_loaded = true;
 }
 
@@ -350,13 +417,12 @@ void dark_theme_changed(bool dark)
 }
 
 /* Another theme, or skins that aren't the table's: other fonts, skins and
-   sizes of covers, so the music stops, and stays stopped; Now Playing takes
-   it up where it was, as after any stop */
+   sizes of covers, their memory taken with the music stopped, which then
+   goes on from where it was, playing or paused */
 void ui_theme_switch(void)
 {
     splash(0, ID2P(LANG_THEME_APPLYING));
-    if (audio_status() & AUDIO_STATUS_PLAY)
-        audio_stop();
+    audio_reload_begin();
     cover_palette_theme_changed();
     /* the old theme's go before the new one's come, for their places */
     list_unload_fonts();
@@ -370,6 +436,7 @@ void ui_theme_switch(void)
     settings_apply_skins();
     lyrics_forget();
     theme_changed = true;
+    audio_reload_end();
 }
 
 void ui_theme_changed(int theme)
@@ -458,6 +525,28 @@ void night_brightness_changed(int value)
 #endif
 }
 
+#ifdef HAVE_LCD_TINT
+/* Display's, from its list, as the cursor passes each value: seen at once
+   and put back by Menu, except while Night Mode's own strength is in effect,
+   which the screen keeps rather than flash */
+void night_shift_changed(int value)
+{
+    if (settings_loaded)
+        night_shift_set(night_shift_in_effect(global_settings.night_night_shift,
+                                              value), true);
+}
+
+/* Night Mode's, from its list as well: seen at once while the mode is on,
+   Off as Display's strength; while it's off, the screen stays as it is, as
+   with Dim Screen. Tried out with the mode off, it would flash on and off */
+void night_night_shift_changed(int value)
+{
+    if (settings_loaded)
+        night_shift_set(night_shift_in_effect(value, global_settings.night_shift),
+                        true);
+}
+#endif
+
 /* Turned on, or its times changed, it goes by the time it is now */
 void night_schedule_changed(bool on)
 {
@@ -474,6 +563,58 @@ void night_schedule_changed(bool on)
 #else
     (void)on;
 #endif
+}
+
+int night_choice;
+
+const char *night_choice_hint(int choice)
+{
+    return choice == NIGHT_CHOICE_AUTOMATIC ? str(LANG_HINT_NIGHT_AUTOMATIC) : NULL;
+}
+
+#if CONFIG_RTC
+const char *night_hours_hint(void)
+{
+    static char hint[192];
+    char start[16], end[16];
+    if (!global_settings.night_schedule)
+        return NULL;
+    night_time_format(start, sizeof(start), global_settings.night_start, NULL);
+    night_time_format(end, sizeof(end), global_settings.night_end, NULL);
+    snprintf(hint, sizeof(hint), str(LANG_HINT_NIGHT_HOURS), start, end);
+    return hint;
+}
+#endif
+
+int night_mode_choice(void)
+{
+#if CONFIG_RTC
+    if (global_settings.night_schedule)
+        return NIGHT_CHOICE_AUTOMATIC;
+#endif
+    return global_settings.night_mode ? NIGHT_CHOICE_ON : NIGHT_CHOICE_OFF;
+}
+
+/* Automatic goes by the time it is now. On and Off stop the schedule, which
+   would otherwise turn the mode the other way at its next hour */
+void night_mode_choose(int choice)
+{
+    if (choice == night_mode_choice())
+        return;
+#if CONFIG_RTC
+    global_settings.night_schedule = choice == NIGHT_CHOICE_AUTOMATIC;
+    if (global_settings.night_schedule)
+    {
+        night_schedule_changed(true);
+        settings_save();
+        return;
+    }
+#endif
+    const bool on = choice == NIGHT_CHOICE_ON;
+    if (on != global_settings.night_mode)
+        night_set(on, false, true);
+    else
+        settings_save();
 }
 
 const char *night_time_format(char *buffer, size_t buffer_size, int value,

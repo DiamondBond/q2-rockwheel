@@ -192,6 +192,11 @@ static const struct tag_info legal_tags[] =
     /* the volume as a knob turned to it in the middle of its viewport,
        drawn by the theme's code (Dieter's, dieter_glyphs.h) */
     TAG(SKIN_TOKEN_VOLUME_KNOB,           "nK", "", SKIN_REFRESH_DYNAMIC|SKIN_REFRESH_VOLUME),
+    /* %nL(speaker,lock): in its viewport the picture of the first label, the
+       right speaker, or with the volume at a limit under the most the second's,
+       a lock, as a stock iPod has it; the viewport cleared first, so that a
+       picture with alpha isn't laid on itself at each step. "-" for no speaker */
+    TAG(SKIN_TOKEN_VOLUME_LOCK,           "nL", "sS", SKIN_REFRESH_DYNAMIC|SKIN_REFRESH_VOLUME),
     /* its viewport's corners rounded as the theme rounds a cover of that
        place, in the screen's ground: a tile where a cover is missing */
     TAG(SKIN_TOKEN_ROUND_CORNERS,         "nc", "", SKIN_REFRESH_STATIC),
@@ -210,6 +215,18 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_TRACK_DATE,            "kd", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_TRACK_TIME_LEFT,       "kl", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_TRACK_SPEED,           "ks", "", SKIN_REFRESH_DYNAMIC),
+    /* music's Pitch where it isn't Normal, "85%", for a song; nothing in its
+       own view, which shows it */
+    TAG(SKIN_TOKEN_TRACK_PITCH,           "kp", "", SKIN_REFRESH_DYNAMIC),
+    /* Now Playing's speed view, drawn as the volume's: the value the wheel
+       has it at, "Normal", "85%" or "1.5×"; a bar of it, Normal's place
+       marked by the image of its option "mark" under it, its rows outside
+       the bar's cleared to the backdrop before it is drawn; Dieter's knob
+       turned to it, a dot at Normal (the firmware's, as %nK), and the two
+       images labelled, slower and faster, at its scale's ends */
+    TAG(SKIN_TOKEN_SPEED_VIEW_VALUE,      "kv", "", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_SPEED_VIEW_BAR,        "kb", BAR_PARAMS, SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_SPEED_VIEW_KNOB,       "kK", "SS", SKIN_REFRESH_DYNAMIC),
     /* the chapter's name, "Chapter 2" and how many there are: texts; drawn
        again with the progress bar */
     TAG(SKIN_TOKEN_CHAPTER_NAME,          "kc", "", SKIN_REFRESH_PLAYER_PROGRESS),
@@ -240,6 +257,9 @@ static const struct tag_info legal_tags[] =
 
     TAG(SKIN_TOKEN_DATABASE_PLAYCOUNT,    "rp", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_DATABASE_RATING,       "rr", "", SKIN_REFRESH_DYNAMIC),
+    /* %rl: a half rating's lamp as it flickers, 1 lit, 2 dim, 3 out
+       (rating_lamp.h) */
+    TAG(SKIN_TOKEN_DATABASE_RATING_LAMP,  "rl", "", SKIN_REFRESH_DYNAMIC|SKIN_REFRESH_LAMP),
     TAG(SKIN_TOKEN_DATABASE_AUTOSCORE,    "ra", "", SKIN_REFRESH_DYNAMIC),
 
     TAG(SKIN_TOKEN_REPLAYGAIN,            "rg", "", SKIN_REFRESH_STATIC),
@@ -262,6 +282,7 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_HAVE_RDS,              "tx", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_RDS_NAME,              "ty", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_RDS_TEXT,              "tz", "", SKIN_REFRESH_DYNAMIC),
+    TAG(SKIN_TOKEN_TUNER_VIEW,            "tv", "", SKIN_REFRESH_DYNAMIC),
 
     TAG(SKIN_TOKEN_SUBLINE_SCROLL,        "s", "", SKIN_REFRESH_SCROLL),
     TAG(SKIN_TOKEN_SUBLINE_TIMEOUT,       "t"  , "D|d", 0),

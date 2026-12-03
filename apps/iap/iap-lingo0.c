@@ -21,6 +21,7 @@
 #include "kernel.h"
 #include "system.h"
 #include "tuner.h"
+#include "acclog.h"
 #if CONFIG_TUNER
 #include "ipod_remote_tuner.h"
 #endif
@@ -128,6 +129,13 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
             iap_interface_state_change(IST_STANDARD);
             iap_reset_device(&device);
 
+            /* Legacy Identify has no authentication at all, so grant
+             * access, or CHECKAUTH blocks every lingo command that
+             * needs it.
+             */
+            device.auth.state = AUST_AUTH;
+            acclog_note("Identify: lingo 0x%02x", lingo);
+
             switch (lingo) {
                 case 0x04:
                 {
@@ -144,6 +152,7 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
                     /* FM transmitter sends this: */
                     /* FF 55 06 00 01 05 00 02 01 F1 (mode switch) */
                     sleep(HZ/3);
+                    iap_answer_usb();
                     /* RF Transmitter: Begin transmission */
                     IAP_TX_INIT(0x05, 0x02);
 
@@ -432,9 +441,10 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
             CHECKLEN(3);
 
             /* Supported lingos and versions are read from the lingo_versions
-             * array
+             * array. It only covers lingoes 0-31, and LINGO_SUPPORTED()
+             * masks the index, so check the range first.
              */
-            if (LINGO_SUPPORTED(lingo)) {
+            if ((lingo < 32) && LINGO_SUPPORTED(lingo)) {
                 IAP_TX_INIT(0x00, 0x10);
                 IAP_TX_PUT(lingo);
                 IAP_TX_PUT(LINGO_MAJOR(lingo));
@@ -472,13 +482,14 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
          */
         case 0x13:
         {
-            uint32_t lingoes = get_u32(&buf[2]);
-            uint32_t options = get_u32(&buf[6]);
-            uint32_t deviceid = get_u32(&buf[0x0A]);
+            uint32_t lingoes, options, deviceid;
             bool seen_unsupported = false;
             unsigned char i;
 
             CHECKLEN(14);
+            lingoes = get_u32(&buf[2]);
+            options = get_u32(&buf[6]);
+            deviceid = get_u32(&buf[0x0A]);
 
             /* Issuing this command exits any extended interface states */
             iap_interface_state_change(IST_STANDARD);
@@ -538,7 +549,7 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
 
             /* Loop through the lingoes advertised by the device.
              * If it tries to use a lingo we do not support, return
-             * a Command Failed ACK.
+             * a Command Failed ACK, as the iPod Classic firmware does.
              */
             for(i=0; i<32; i++) {
                 if (lingoes & BIT_N(i)) {
@@ -565,6 +576,11 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
                 seen_unsupported = true;
 
             device.lingoes = 0;
+            acclog_note("IdentifyDeviceLingoes: lingoes 0x%08lx, options"
+                        " 0x%08lx, device ID 0x%08lx%s",
+                        (unsigned long)lingoes, (unsigned long)options,
+                        (unsigned long)deviceid,
+                        seen_unsupported ? ": refused" : "");
             if (seen_unsupported) {
                 cmd_ack(cmd, IAP_ACK_CMD_FAILED);
                 break;
@@ -586,6 +602,11 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
             if (deviceid && (options & 0x03) && !DEVICE_AUTH_RUNNING) {
                 device.auth.state = AUST_INIT;
             } else {
+                /* No authentication requested: grant access now, or
+                 * CHECKAUTH rejects every lingo command that needs it
+                 * and the accessory retries forever.
+                 */
+                device.auth.state = AUST_AUTH;
                 device.accinfo = ACCST_INIT;
             }
 
@@ -820,6 +841,7 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
 
             iap_send_tx();
             device.auth.state = AUST_AUTH;
+            acclog_note("authenticated");
 #if CONFIG_TUNER
             if (radio_present == 1)
             {
@@ -1074,7 +1096,14 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
 
                 iap_send_tx();
             } else {
-                cmd_ack(cmd, IAP_ACK_BAD_PARAM);
+                /* Report setting 0 for the classes we do not implement.
+                 * Accessories may query a preference before setting it,
+                 * and some disconnect when the query is rejected.
+                 */
+                IAP_TX_PUT(buf[2]);
+                IAP_TX_PUT(0x00);
+
+                iap_send_tx();
             }
 
             break;
@@ -1123,9 +1152,55 @@ void iap_handlepkt_mode0(const unsigned int len, const unsigned char *buf)
                     cmd_ok(cmd);
                 }
             } else {
-                cmd_ack(cmd, IAP_ACK_BAD_PARAM);
+                /* Accept the classes we do not implement, such as video
+                 * out, as Apple's firmware does. Accessories that get
+                 * Bad Parameter here disconnect and retry in a loop.
+                 */
+                cmd_ok(cmd);
             }
 
+            break;
+        }
+
+        /* GetiPodOptionsForLingo (0x4B)
+         *
+         * Request the features the iPod supports for a lingo
+         *
+         * Packet format (offset in buf[]: Description)
+         * 0x00: Lingo ID: General Lingo, always 0x00
+         * 0x01: Command, always 0x4B
+         * 0x02: Lingo ID to report the options of
+         *
+         * Returns:
+         * RetiPodOptionsForLingo
+         *
+         * Packet format (offset in data[]: Description)
+         * 0x00: Lingo ID: General Lingo, always 0x00
+         * 0x01: Command, always 0x4C
+         * 0x02: Lingo ID
+         * 0x03-0x0A: Option bits, MSB first
+         *
+         * Returns on failure:
+         * IAP_ACK_BAD_PARAM for a lingo the iPod doesn't support
+         */
+        case 0x4B:
+        {
+            CHECKLEN(3);
+
+            if (buf[2] >= 32 || !LINGO_SUPPORTED(buf[2]))
+            {
+                cmd_ack(cmd, IAP_ACK_BAD_PARAM);
+                break;
+            }
+
+            /* None of the optional features of any lingo are
+             * implemented */
+            IAP_TX_INIT(0x00, 0x4C);
+            IAP_TX_PUT(buf[2]);
+            IAP_TX_PUT_U32(0x00);
+            IAP_TX_PUT_U32(0x00);
+
+            iap_send_tx();
             break;
         }
 

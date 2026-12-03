@@ -397,7 +397,7 @@ MENUITEM_SETTING(music_menu_grouping, &global_settings.artists_by_album_artist, 
 MAKE_MENU(music_menu_items, ID2P(LANG_MUSIC_MENU), NULL, Icon_NOICON,
           &music_menu_0, &music_menu_1, &music_menu_2, &music_menu_3,
           &music_menu_4, &music_menu_compilations, &music_menu_5,
-          &music_menu_recent, &music_menu_6, &music_menu_7, &music_menu_8,
+          &music_menu_6, &music_menu_7, &music_menu_recent, &music_menu_8,
           &music_menu_9, &music_menu_grouping, &music_menu_reset_item);
 
 /* Main Menu: what the main menu has, as on a stock iPod: Music, each of its
@@ -1224,6 +1224,9 @@ int language_screen(void)
         set_file(path, (char *)global_settings.lang_file);
         talk_init();
         viewportmanager_theme_changed(THEME_LANGUAGE);
+#ifdef HAVE_TAGCACHE
+        library_language_stop_music();
+#endif
         settings_apply_skins();
 #ifdef HAVE_TAGCACHE
         /* the library in its alphabets' order at once, Updating Library

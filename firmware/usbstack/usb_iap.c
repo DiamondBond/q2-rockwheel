@@ -17,6 +17,7 @@
  * KIND, either express or implied.
  *
  ****************************************************************************/
+#include "acclog.h"
 #include "audio.h"
 #include "panic.h"
 #include "pcm_mixer.h"
@@ -37,6 +38,7 @@
 #include "usb_class_driver.h"
 #include "usb_hid_def.h"
 #include "usb_iap.h"
+#include "usb_iap2.h"
 
 struct usb_class_driver_ep_allocation usb_iap_ep_allocs[2] = {
     /* uac input */
@@ -233,7 +235,7 @@ static const uint8_t ipod_hid_report_hs[] = {
 
     OUTPUT_REPORT(0x0D, 0x05),
     OUTPUT_REPORT(0x0E, 0x09),
-    OUTPUT_REPORT(0x1F, 0x0D),
+    OUTPUT_REPORT(0x0F, 0x0D),
     OUTPUT_REPORT(0x10, 0x11),
     OUTPUT_REPORT(0x11, 0x19),
     OUTPUT_REPORT(0x12, 0x31),
@@ -282,7 +284,6 @@ static struct {
 static struct mutex    iap_ctx_mutex;
 static struct Platform platform;
 static struct timeout  tick_tmo;
-static bool            iap_ctx_mutex_initialized = false;
 
 struct IAPContext* _iap_acquire_ctx(bool lock) {
     static struct IAPContext ctx;
@@ -296,21 +297,297 @@ void _iap_release_ctx() {
     mutex_unlock(&iap_ctx_mutex);
 }
 
+/* the session is live: from init_connection() to disconnect(), on the USB
+ * thread; the playback threads' notifications look at it */
 bool iap_initialized;
 
-/* those notifications need pollling */
-static enum charge_state_type last_charge_state;
-static uint8_t                last_battery_level;
-static int8_t                 last_minute;
-static int8_t                 last_hold_switch_state;
+/* ---- the worker ------------------------------------------------------
+ *
+ * libiap runs on a thread of its own, not on the USB thread: an
+ * accessory's request may read the disk (a playlist, a file's tags) or wait
+ * for the database, and meanwhile the USB thread goes on answering the
+ * host's control requests and bus resets. The USB thread only copies each
+ * HID report into a ring and sets flags; the worker, woken, takes them in
+ * order under the context's lock. The thread is made at the first
+ * SET_CONFIG(2), never for a computer, and stays.
+ *
+ * A session is counted by session_gen, odd while it is open: the USB thread
+ * counts it on at init_connection() and at disconnect(), and the worker
+ * closes the one it had and opens the new one as it sees the count change.
+ * Each report carries the session it came in, so none goes to another. */
 
-enum Notify {
-    Notify_Tick,
+#define WORKER_STACK_SIZE (DEFAULT_STACK_SIZE * 8)
+static long               worker_stack[WORKER_STACK_SIZE / sizeof(long)];
+static const char         worker_name[] = "iap usb";
+static unsigned int       worker_id;
+static struct event_queue worker_queue;
+static volatile bool      worker_woken; /* a wake posted, not yet taken */
+
+static volatile unsigned int session_gen;    /* by the USB thread */
+static unsigned int          worker_gen;     /* the worker's open session, 0 for none */
+static volatile unsigned int identified_gen; /* the session whose accessory identified */
+static bool                  session_highspeed;
+static bool                  ctx_ok; /* libiap's context made for the open session */
+
+/* The HID reports as they came: a length of two bytes, the session's low
+ * byte, the report. Written by the USB thread and read by the worker, each
+ * step of either done without a yield, as the scheduler switches threads
+ * only at one. */
+#define RX_RING_SIZE 2048 /* a power of two */
+static uint8_t         rx_ring[RX_RING_SIZE];
+static volatile size_t rx_head;
+static volatile size_t rx_tail;
+static uint8_t         rx_report[256]; /* usb_core.c's control data, at most */
+static volatile unsigned int rx_dropped; /* reports the full ring had no room for */
+
+static volatile bool sent_pending; /* the HID report sent */
+static volatile bool tick_pending; /* the 100 ms tick came */
+
+/* the music paused by a session's end: resumed if the accessory's next
+ * session of the same connection comes, as after a bus reset at engine
+ * start (usb_iap_init() forgets it at a new connection) */
+static bool paused_by_detach;
+
+void iap_worker_wake(void) {
+    if(!worker_woken) {
+        worker_woken = true;
+        queue_post(&worker_queue, 0, 0);
+    }
+}
+
+/* a tick for the worker now, as the 100 ms one: iAP2's timed answers */
+void iap_worker_tick(void) {
+    tick_pending = true;
+    iap_worker_wake();
+}
+
+void iap_worker_identified(void) {
+    identified_gen = worker_gen;
+}
+
+unsigned int iap_worker_session(void) {
+    return worker_gen;
+}
+
+bool iap_session_live(unsigned int gen) {
+    return iap_initialized && gen != 0 && gen == session_gen;
+}
+
+/* the music due to resume as an accessory's session begins: at the
+ * connection's first, or after a bus reset's end of a session paused it, as
+ * iap_platform_tick() has it for iAP1; told once */
+bool iap_worker_autoplay_due(void) {
+    const bool first       = !platform.autoplay_done;
+    platform.autoplay_done = true;
+    return iap_worker_take_detach_pause() || first;
+}
+
+bool iap_worker_take_detach_pause(void) {
+    const bool was   = paused_by_detach;
+    paused_by_detach = false;
+    return was;
+}
+
+enum iap_usb_state iap_usb_state(void) {
+    if(!iap_initialized) {
+        return IAP_USB_NONE;
+    }
+    return identified_gen == session_gen ? IAP_USB_IDENTIFIED : IAP_USB_CONFIGURED;
+}
+
+static bool rx_push(const uint8_t* data, size_t len) {
+    if(len > sizeof(rx_report) || RX_RING_SIZE - (rx_head - rx_tail) < len + 3) {
+        return false;
+    }
+    size_t h                          = rx_head;
+    rx_ring[h++ & (RX_RING_SIZE - 1)] = len & 0xff;
+    rx_ring[h++ & (RX_RING_SIZE - 1)] = len >> 8;
+    rx_ring[h++ & (RX_RING_SIZE - 1)] = (uint8_t)session_gen;
+    for(size_t i = 0; i < len; i++) {
+        rx_ring[h++ & (RX_RING_SIZE - 1)] = data[i];
+    }
+    rx_head = h;
+    return true;
+}
+
+/* the oldest report into rx_report: its length, and its session's byte */
+static size_t rx_pop(uint8_t* gen) {
+    size_t       t   = rx_tail;
+    const size_t len = rx_ring[t & (RX_RING_SIZE - 1)] | rx_ring[(t + 1) & (RX_RING_SIZE - 1)] << 8;
+    *gen             = rx_ring[(t + 2) & (RX_RING_SIZE - 1)];
+    t += 3;
+    for(size_t i = 0; i < len; i++) {
+        rx_report[i] = rx_ring[t++ & (RX_RING_SIZE - 1)];
+    }
+    rx_tail = t;
+    return len;
+}
+
+static void worker_open(unsigned int gen) {
+    struct IAPContext* ctx = _iap_acquire_ctx(true);
+    iap_arena_reset();
+    const struct IAPOpts opts = {
+        .usb_highspeed         = session_highspeed,
+        .ignore_hid_report_id  = iap_true,
+        .artwork_single_report = iap_false,
+#ifdef IAP_TRACE
+        .enable_packet_dump    = iap_true,
+#else
+        .enable_packet_dump    = iap_false,
+#endif
+    };
+    ctx_ok = iap_init_ctx(ctx, opts, &platform);
+    iap_platform_session_open(&platform);
+    _iap_release_ctx();
+    worker_gen = gen;
+    iap_debug_reset_timestamp();
+    if(!ctx_ok) {
+        acclog_note("iap usb: no memory for the session");
+    }
+    /* iAP2's too, with Car's iPhone Mode: it takes over at the car's probe */
+    usb_iap2_connect();
+}
+
+static void worker_close(void) {
+    usb_iap2_disconnect();
+    struct IAPContext* ctx = _iap_acquire_ctx(true);
+    if(ctx_ok) {
+        check_act(iap_deinit_ctx(ctx), );
+    }
+    ctx_ok = false;
+    _iap_release_ctx();
+    /* without the lock: what it puts back may reorder the playlist */
+    iap_platform_session_close(&platform);
+    worker_gen = 0;
+}
+
+/* one call into libiap under the lock, and the work it left after it */
+enum worker_call {
+    CALL_REPORT,
+    CALL_SENT,
+    CALL_TICK,
+    CALL_NONE,
 };
+
+static void worker_call(enum worker_call call, size_t len) {
+    struct IAPContext* ctx = _iap_acquire_ctx(true);
+    switch(call) {
+    case CALL_REPORT:
+        if(!iap_feed_hid_report(ctx, rx_report, len)) {
+            ERROR("iap_feed_hid_report failed len=%u", (unsigned)len);
+            acclog_note("iap usb: a report of %u bytes not taken", (unsigned)len);
+            iap_trace_hex("iap RX-FAIL", rx_report, len);
+        }
+        break;
+    case CALL_SENT:
+        check_act(iap_notify_send_complete(ctx), );
+        break;
+    case CALL_TICK:
+        iap_platform_tick(ctx);
+        break;
+    case CALL_NONE:
+        break;
+    }
+    iap_platform_after_event(ctx);
+    _iap_release_ctx();
+    iap_platform_run_job();
+}
+
+static void worker_step(void) {
+    const unsigned int gen = session_gen;
+    if(worker_gen != 0 && worker_gen != gen) {
+        worker_close();
+    }
+    if(worker_gen == 0 && (gen & 1)) {
+        worker_open(gen);
+    }
+    if(worker_gen == 0 || !ctx_ok) {
+        rx_tail = rx_head; /* no session to take them */
+        return;
+    }
+    if(rx_dropped != 0) {
+        acclog_note("iap usb: %u reports dropped, the worker behind", rx_dropped);
+        rx_dropped = 0;
+    }
+
+    /* iAP2's, once the car's probe is answered, outside libiap's lock and
+     * never into libiap (usb_iap2.h) */
+    if(sent_pending) {
+        sent_pending = false;
+        if(!usb_iap2_sent()) {
+            worker_call(CALL_SENT, 0);
+        }
+    }
+    while(rx_tail != rx_head) {
+        uint8_t      report_gen;
+        const size_t len = rx_pop(&report_gen);
+        if(report_gen == (uint8_t)worker_gen && !usb_iap2_report(rx_report, len)) {
+            worker_call(CALL_REPORT, len);
+        }
+        if(session_gen != worker_gen) {
+            /* the session ended while that was answered */
+            iap_worker_wake();
+            return;
+        }
+        if(sent_pending) {
+            sent_pending = false;
+            if(!usb_iap2_sent()) {
+                worker_call(CALL_SENT, 0);
+            }
+        }
+    }
+    if(tick_pending) {
+        tick_pending = false;
+        if(!usb_iap2_tick()) {
+            worker_call(CALL_TICK, 0);
+        }
+    } else if(usb_iap2_engaged()) {
+        /* libiap quiet */
+    } else {
+        worker_call(CALL_NONE, 0); /* the UI thread's resume, perhaps */
+    }
+}
+
+static void NORETURN_ATTR iap_worker(void) {
+    struct queue_event ev;
+    while(1) {
+        queue_wait(&worker_queue, &ev);
+        if(ev.id == SYS_USB_CONNECTED) {
+            /* A computer takes the disk, the iAP session already closed, as
+             * another configuration was chosen first: told only between the
+             * worker's steps, so none of its writes, the playlist's control
+             * file's, goes on under the handover, and none is made until the
+             * disk is back. The wakes meanwhile are of no session.
+             * The handover waits for this, with no time limit
+             * (usb_request_exclusive_storage()): a step waiting on the
+             * playlist's lock, held by a shown Resume Playback that is
+             * itself in the USB screen, holds the mount until unplugged. That
+             * needs Resume Playback pressed on the iPod while a car polls,
+             * then a computer within its load; a write under the handover
+             * would be worse. */
+            usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
+            usb_wait_for_disconnect(&worker_queue);
+        }
+        worker_woken = false;
+        worker_step();
+    }
+}
+
+static bool worker_start(void) {
+    if(worker_id != 0) {
+        return true;
+    }
+    mutex_init(&iap_ctx_mutex);
+    /* one of the threads a computer's connection waits for (iap_worker()) */
+    queue_init(&worker_queue, true);
+    worker_id = create_thread(iap_worker, worker_stack, sizeof(worker_stack), 0, worker_name IF_PRIO(, PRIORITY_SYSTEM) IF_COP(, CPU));
+    return worker_id != 0;
+}
 
 static int tick_callback(struct timeout* tmo) {
     (void)tmo;
-    usb_signal_class_notify(USB_DRIVER_IAP, Notify_Tick);
+    tick_pending = true;
+    iap_worker_wake();
     return HZ / 10;
 }
 
@@ -368,33 +645,26 @@ static int usb_iap_get_config_descriptor(unsigned char* dest, int max_packet_siz
 }
 
 static int usb_iap_init_connection(void) {
-    stream.sample_rate     = 48000;
-    stream.alt             = 0;
-    last_charge_state      = -1;
-    last_minute            = -1;
-    last_hold_switch_state = -1;
-
-    iap_debug_reset_timestamp();
+    /* Car's USB Drive, as this connection began (usb_iap_answers()): a
+       host that chose this configuration is a car that plays iPods, which
+       is shown the plain drive at once (usb.c's RECONNECT_FALLBACK,
+       usb_fallback.h). Refused here, the driver is in
+       error for the moment until then: its interface's requests STALLed,
+       its endpoints never armed, no session, sink or artwork, so that the
+       car neither identifies the iPod nor gets its audio, and nothing of
+       the player is taken for a connection about to go. */
+    if(!usb_iap_answers())
+        return -1;
+    stream.sample_rate = 48000;
+    stream.alt         = 0;
 
     /* init audio sink */
     check_act(iap_audio_init(), return -1);
-
-    /* init libiap */
-    if(!iap_ctx_mutex_initialized) {
-        iap_ctx_mutex_initialized = true;
-        mutex_init(&iap_ctx_mutex);
+    if(!worker_start()) {
+        ERROR("no thread for iap");
+        iap_audio_deinit();
+        return -1;
     }
-
-    struct IAPContext* ctx = _iap_acquire_ctx(true);
-
-    const struct IAPOpts opts = {
-        .usb_highspeed         = usb_drv_port_speed(),
-        .ignore_hid_report_id  = iap_true,
-        .artwork_single_report = iap_false,
-        .enable_packet_dump    = iap_false,
-    };
-    check_act(iap_init_ctx(ctx, opts, &platform), goto cleanup_audio);
-    _iap_release_ctx();
 
     /* prepare artwork */
     struct dim dim   = {IAP_ARTWORK_WIDTH, IAP_ARTWORK_HEIGHT};
@@ -402,23 +672,23 @@ static int usb_iap_init_connection(void) {
     if(platform.aa_slot < 0) {
         ERROR("failed to claim albumart slot");
     }
-    platform.control_pending = false;
 
-    /* register timer */
-    timeout_register(&tick_tmo, tick_callback, HZ / 10, 0);
-
+    session_highspeed = usb_drv_port_speed();
+    sent_pending      = false;
+    tick_pending      = false;
+    session_gen += 1; /* odd: open */
     iap_initialized = true;
+    timeout_register(&tick_tmo, tick_callback, HZ / 10, 0);
+    iap_worker_wake();
+
+    iap_trace_logf("iap init iface=%d,%d,%d", ctrl.interface, stream.interface, hid.interface);
     LOG("initialized");
     return 0;
-
-cleanup_audio:
-    _iap_release_ctx();
-    iap_audio_deinit();
-    return -1;
 }
 
 static int usb_iap_set_interface(int intf, int alt) {
     LOG("set interface interface=%d alt=%d", intf, alt);
+    iap_trace_logf("iap set_if %d alt=%d", intf, alt);
     if(intf == ctrl.interface || intf == hid.interface)
         return alt == 0 ? 0 : -1;
     check_act(intf == stream.interface, return -1);
@@ -442,22 +712,31 @@ static int usb_iap_get_interface(int intf) {
     return stream.alt;
 }
 
+/* at every connection, as the USB stack starts: what lasts for one
+ * connection, not for one of its sessions, which a bus reset ends */
 static void usb_iap_init(void) {
-    LOG("init");
+    platform.autoplay_done = false;
+    paused_by_detach       = false;
 }
 
 static void usb_iap_disconnect(void) {
     iap_initialized = false;
+    session_gen += 1; /* even: closed */
+    timeout_cancel(&tick_tmo);
+    /* as an iPod taken off its dock */
+    const int st = audio_status();
+    if((st & AUDIO_STATUS_PLAY) && !(st & AUDIO_STATUS_PAUSE)) {
+        paused_by_detach = true;
+    }
     audio_pause();
     mixer_switch_sink(PCM_SINK_BUILTIN);
-    timeout_cancel(&tick_tmo);
     if(platform.aa_slot >= 0) {
         playback_release_aa_slot(platform.aa_slot);
+        platform.aa_slot = -1;
     }
-    struct IAPContext* ctx = _iap_acquire_ctx(true);
-    check_act(iap_deinit_ctx(ctx), );
-    _iap_release_ctx();
     check_act(iap_audio_deinit(), );
+    iap_worker_wake();
+    acclog_note("iap usb: disconnected");
     LOG("disconnected");
 }
 
@@ -465,13 +744,13 @@ static void usb_iap_transfer_complete(int ep, int dir, int status, int length) {
     (void)length;
 
     if((ep | dir) == HID_EP_IN) {
-        check_act(status == 0, return);
+        /* iAP2's link is told a failed report has gone too, to send on */
+        check_act(status == 0 || usb_iap2_engaged(), return);
 #if DEBUG_DUMP_TX
         LOG("ep=%d dir=%d state=%d length=%d", ep, dir, status, length);
 #endif
-        struct IAPContext* ctx = _iap_acquire_ctx(true);
-        check_act(iap_notify_send_complete(ctx), );
-        _iap_release_ctx();
+        sent_pending = true;
+        iap_worker_wake();
     }
 }
 
@@ -536,6 +815,8 @@ static bool control_request_if_class(struct usb_ctrlrequest* req, uint8_t* reqda
     if(recip_interface == hid.interface) {
         switch(req->bRequest) {
         case USB_HID_GET_REPORT:
+        case USB_HID_GET_IDLE:
+        case USB_HID_GET_PROTOCOL:
             respond_zero(req, reqdata, reqdata_size);
             return true;
         case USB_HID_SET_REPORT: {
@@ -543,26 +824,36 @@ static bool control_request_if_class(struct usb_ctrlrequest* req, uint8_t* reqda
             logf("==== acc: %u bytes ====", req->wLength);
             iap_platform_dump_hex(reqdata, req->wLength);
 #endif
-
-            struct IAPContext* ctx = _iap_acquire_ctx(true);
-            const bool         ret = iap_feed_hid_report(ctx, reqdata, req->wLength);
-            _iap_release_ctx();
-
-            check_act(ret, return false);
+            /* for the worker; ACKed at once, as protocol errors are
+             * answered over iAP */
+            if(!rx_push(reqdata, req->wLength)) {
+                ERROR("report dropped len=%u", req->wLength);
+                rx_dropped += 1;
+            }
+            iap_worker_wake();
             usb_core_control_response(USB_CONTROL_ACK, NULL, 0);
             return true;
         }
         case USB_HID_SET_IDLE:
+        case USB_HID_SET_PROTOCOL:
             usb_core_control_response(USB_CONTROL_ACK, NULL, 0);
             return true;
         }
+    } else if(recip_interface == ctrl.interface ||
+              recip_interface == stream.interface) {
+        if(req->bRequestType & USB_DIR_IN) {
+            respond_zero(req, reqdata, reqdata_size);
+        } else {
+            usb_core_control_response(USB_CONTROL_ACK, NULL, 0);
+        }
+        return true;
     }
     return false;
 }
 
 static bool control_request_if_endpoint(struct usb_ctrlrequest* req, uint8_t* reqdata, size_t reqdata_size) {
     LOG("ctrl to endpoint %x (stream=%x, hid=%x)", req->wIndex, AS_EP_IN, HID_EP_IN);
-    if(req->wIndex == AS_EP_IN) {
+    if((req->wIndex & 0x7f) == (AS_EP_IN & 0x7f)) {
         const uint8_t recip_entity     = req->wIndex >> 8;
         const uint8_t control_selector = req->wValue >> 8;
         (void)recip_entity;
@@ -621,45 +912,6 @@ static bool usb_iap_control_request(struct usb_ctrlrequest* req, uint8_t* reqdat
     return false;
 }
 
-static void usb_iap_notify_event(intptr_t data) {
-    switch(data) {
-    case Notify_Tick: {
-        struct IAPContext* ctx = _iap_acquire_ctx(true);
-        struct Platform*   plt = ctx->platform;
-        if(plt->control_pending) {
-            /* waiting for playback begins */
-            _iap_release_ctx();
-            return;
-        }
-
-        if(last_charge_state < 0 || last_charge_state != charge_state || last_battery_level != battery_level()) {
-            last_charge_state  = charge_state;
-            last_battery_level = battery_level();
-            iap_notify_power_state(ctx, _iap_convert_charge_status(last_charge_state), _iap_convert_battery_level(last_battery_level));
-        }
-
-        struct tm* tm = get_time();
-        if(last_minute == -1 || last_minute != tm->tm_min) {
-            last_minute = tm->tm_min;
-            struct IAPDateTime time;
-            _iap_convert_datetime(get_time(), &time);
-            iap_notify_time_setting(ctx, &time);
-        }
-
-#ifdef HAS_BUTTON_HOLD
-        int8_t hold = button_hold() ? 1 : 0;
-        if(hold != last_hold_switch_state) {
-            last_hold_switch_state = hold;
-            iap_notify_hold_switch_state(ctx, last_hold_switch_state);
-        }
-#endif
-
-        check_act(iap_periodic_tick(ctx), );
-        _iap_release_ctx();
-    } break;
-    }
-}
-
 struct usb_class_driver usb_cdrv_iap = {
     .needs_exclusive_storage = false,
     .needs_cpu_boost         = true,
@@ -676,5 +928,4 @@ struct usb_class_driver usb_cdrv_iap = {
     .control_request         = usb_iap_control_request,
     .set_interface           = usb_iap_set_interface,
     .get_interface           = usb_iap_get_interface,
-    .notify_event            = usb_iap_notify_event,
 };

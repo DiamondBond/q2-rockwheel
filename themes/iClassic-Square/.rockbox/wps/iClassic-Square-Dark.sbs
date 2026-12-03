@@ -23,9 +23,14 @@
 %T(172,90,136,60,&cancel)
 %Fl(2,14-Inter-SemiBold.fnt,512)
 %Fl(3,14-Inter-Bold.fnt,512)
+# the radio's pane: Quick Scroll's letters, all of them as it loads them (INITIAL_GLYPHS in
+# apps/gui/bitmap/list.c: it doesn't load one loaded already), and the hints' font; the
+# lists have both, so neither takes more memory
+%Fl(4,53-Inter-Letters.fnt,160)
+%Fl(5,18-Inter-SemiBold.fnt)
 #%Fl(4,12-Adobe-Helvetica-Bold.fnt,12)
 %?LW<%VI(wide)%?St(battery percentage)<%?nN<%Vd(ptitlewiden)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnightwide1i)|%Vd(pnightwide1)>|%?if(%bl, <, 20)<%Vd(pnightwide2i)|%?if(%bl, <, 100)<%Vd(pnightwide2)|%Vd(pnightwide)>>>|%Vd(ptitlewide)>%Vd(batwide)%Vd(ppctwide)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplaywide1i)|%Vd(pplaywide1)>|%?if(%bl, <, 20)<%Vd(pplaywide2i)|%?if(%bl, <, 100)<%Vd(pplaywide2)|%Vd(pplaywide)>>>|%?nN<%Vd(titlewiden)%Vd(nightwide)|%Vd(titlewide)>%Vd(batwide)%Vd(playwide)>|%VI(half)%?St(battery percentage)<%?nN<%Vd(ptn)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnight1i)|%Vd(pnight1)>|%?if(%bl, <, 20)<%Vd(pnight2i)|%?if(%bl, <, 100)<%Vd(pnight2)|%Vd(pnight)>>>|%Vd(pt)>%Vd(bat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)|%Vd(pplay1)>|%?if(%bl, <, 20)<%Vd(pplay2i)|%?if(%bl, <, 100)<%Vd(pplay2)|%Vd(pplay)>>>|%?nN<%Vd(tn)%Vd(night)|%Vd(t)>%Vd(bat)%Vd(play)>>
-%?LW<|%?LS<%Vd(about)%?if(%nl, >, 15)<%Vd(longname)|%Vd(name)>|%Vd(about)%?if(%nl, >, 15)<%Vd(longname)|%Vd(name)>|%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%?C<%Vd(a)|%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(radio)|%Vd(radio)>>>>
+%?LW<|%?LS<%Vd(about)%?if(%nl, >, 15)<%Vd(longname)|%Vd(name)>|%Vd(about)%?if(%nl, >, 15)<%Vd(longname)|%Vd(name)>|%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(radiopane)|%?C<%Vd(a)|%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(radio)|%Vd(radio)>>>>
 %Cl(0,0,240,240,c,c)
 %Vl(a,120,0,200,240,-)
 %Cd
@@ -161,8 +166,18 @@ s%al%?cs<||%?Rp<%Sx(Recording)>|%?tp<%Sx(FM Radio)>|%Sx(Playlist)>
 %t(6)%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>;%t(6)%s%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>;%t(6)%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>
 %Vl(normal,163,203,154,14,2)%Vf(ebeced)
 %t(12)%ac%?fn<%?id<%id|%Sx(Unknown Album)>|>;%t(6)%s%ac%?fn<%?id<%id|%Sx(Unknown Album)>|>
+# Radio selected (with the Radio Remote attached), as on a stock iPod: the frequency
+# large, "MHz", the station and its text, over the pane without the note; the firmware
+# draws them into radiopane (apps/radio/radio_skin.c), each line in the middle of its
+# viewport's box, in its font and colour
+%Vl(radiopane,160,24,160,216,-)
+%Vl(panefreq,160,64,160,53,4)%Vf(ebeced)
+%Vl(paneunit,160,120,160,18,5)%Vf(ebeced)
+%Vl(panestation,163,158,154,24,1)%Vf(ebeced)
+%Vl(panetext,163,187,154,14,2)%Vf(ebeced)
+# the radio playing, beside another row
 %Vl(radio,163,158,154,24,1)%Vf(ebeced)
-%ac%tf Mhz
+%ac%tf MHz
 %Vl(radio,163,187,154,14,2)%Vf(ebeced)
 %t(6)%s%ac%?Tn<%Tn|%?ty<%ty|%?tt<Tuned|tune>>>;%t(6)%ac%?Tn<%Tn|%?ty<%ty|%?tt<Tuned|tune>>>
 %Vl(radio,163,203,154,14,2)%Vf(ebeced)

@@ -31,6 +31,7 @@
 /* Needed to get at the audio buffer */
 #include "audio.h"
 #include "usb_storage.h"
+#include "usb_fallback.h"
 #if CONFIG_RTC
 #include "timefuncs.h"
 #endif
@@ -1158,6 +1159,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
         logf("ums: no lun %d", lun);
         cur_cmd.data_residue = letoh32(cbw->data_transfer_length);
         cur_cmd.tag = cbw->tag;
+        cur_cmd.cur_cmd = cbw->command_block[0];
         reject_command(cbw);
         return;
     }
@@ -1540,6 +1542,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                 tb.capacity_data_10->block_size[1] = (bsize & 0x00ff0000)>>16;
                 tb.capacity_data_10->block_size[2] = (bsize & 0x0000ff00)>>8;
                 tb.capacity_data_10->block_size[3] = (bsize & 0x000000ff);
+                usb_fallback_capacity(bsize);
 
                 send_command_result(tb.capacity_data_10,
                     MIN(sizeof(struct capacity_10), length));
@@ -1587,6 +1590,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                 tb.capacity_data_16->block_size[1] = (bsize & 0x00ff0000)>>16;
                 tb.capacity_data_16->block_size[2] = (bsize & 0x0000ff00)>>8;
                 tb.capacity_data_16->block_size[3] = (bsize & 0x000000ff);
+                usb_fallback_capacity(bsize);
 
                 uint16_t flags = htobe16((1<<12) | find_first_set_bit(block_size_mult));
                 memcpy(tb.capacity_data_16->flags, &flags, sizeof(flags));
@@ -1996,6 +2000,8 @@ static void receive_block_data(void *data,int size)
 
 static void send_csw(int status)
 {
+    /* the plain drive's commands, counted for the accessory log */
+    usb_fallback_scsi(cur_cmd.cur_cmd, status == UMS_STATUS_GOOD);
     csw_buffer->signature = htole32(CSW_SIGNATURE);
     csw_buffer->tag = cur_cmd.tag;
     csw_buffer->data_residue = htole32(cur_cmd.data_residue);
@@ -2065,6 +2071,22 @@ static const unsigned char *syscfg_entry(const unsigned char *cfg,
             return e + 4;
     }
     return NULL;
+}
+
+bool usb_storage_ipod_syscfg_text(const char *tag, char *text, size_t size)
+{
+    /* the tag's characters last to first, as the flash holds them */
+    const char backwards[4] = { tag[3], tag[2], tag[1], tag[0] };
+    const unsigned char *e = syscfg_entry(IPOD_SYSCFG, backwards);
+    size_t n = 0;
+    if(!e || size == 0)
+        return false;
+    while(n < 16 && n + 1 < size && e[n] > ' ' && e[n] < 0x7f) {
+        text[n] = e[n];
+        n++;
+    }
+    text[n] = '\0';
+    return n > 0;
 }
 
 #ifdef IPOD_COLOR
@@ -2330,7 +2352,14 @@ static int fill_ipod_vpd(int page)
     int pages = (ipod_xml_size + IPOD_XML_PAGE - 1) / IPOD_XML_PAGE;
     int n = 0;
 
-    if(page == 0x00 || page == 0xc0) {
+    /* USB Drive's plain drive (usb_fallback.h) describes no iPod: its list
+       of pages, which names itself alone */
+    if(usb_fallback_plain()) {
+        if(page != 0x00)
+            return -1;
+        p[4 + n++] = 0x00;
+    }
+    else if(page == 0x00 || page == 0xc0) {
         /* the pages there are: all of them, or those of the XML */
         if(page == 0x00) {
             p[4 + n++] = 0x00;
@@ -2373,11 +2402,20 @@ static void fill_inquiry(IF_MD_NONVOID(int lun))
     memset(tb.inquiry, 0, sizeof(struct inquiry_data));
     storage_get_info(lun,&info);
 #if defined(USB_IPOD_IDENTITY) && !defined(BOOTLOADER)
-    /* the names Apple's firmware gives, not the disk's */
     (void)info;
-    copy_padded(tb.inquiry->VendorId,"Apple",sizeof(tb.inquiry->VendorId));
-    copy_padded(tb.inquiry->ProductId,"iPod",sizeof(tb.inquiry->ProductId));
-    copy_padded(tb.inquiry->ProductRevisionLevel,ipod_revision,sizeof(tb.inquiry->ProductRevisionLevel));
+    if(usb_fallback_plain()) {
+        /* USB Drive's plain drive (usb_fallback.h): Rockbox's name and
+           RockWheel's, never Apple's */
+        copy_padded(tb.inquiry->VendorId,"Rockbox",sizeof(tb.inquiry->VendorId));
+        copy_padded(tb.inquiry->ProductId,"RockWheel Drive",sizeof(tb.inquiry->ProductId));
+        copy_padded(tb.inquiry->ProductRevisionLevel,"1.00",sizeof(tb.inquiry->ProductRevisionLevel));
+    }
+    else {
+        /* the names Apple's firmware gives, not the disk's */
+        copy_padded(tb.inquiry->VendorId,"Apple",sizeof(tb.inquiry->VendorId));
+        copy_padded(tb.inquiry->ProductId,"iPod",sizeof(tb.inquiry->ProductId));
+        copy_padded(tb.inquiry->ProductRevisionLevel,ipod_revision,sizeof(tb.inquiry->ProductRevisionLevel));
+    }
 #else
     copy_padded(tb.inquiry->VendorId,info.vendor,sizeof(tb.inquiry->VendorId));
     copy_padded(tb.inquiry->ProductId,info.product,sizeof(tb.inquiry->ProductId));

@@ -91,6 +91,7 @@
 #include "skin_engine/menu_cover.h"
 #include "night_mode.h"
 #include "scrobbler.h"
+#include "brightness_strip.h"
 
 #define UNUSED {.RESERVED=NULL}
 #define INT(a) {.int_ = a}
@@ -365,11 +366,7 @@ static const char graphic_numeric[] = "graphic,numeric";
 #define DEFAULT_THEME_ICLASSIC
 #define DEFAULT_WPSNAME  UI_CLASSIC_SKIN
 #define DEFAULT_SBSNAME  UI_CLASSIC_SKIN
-#ifdef UI_220X176
-#define DEFAULT_FMS_NAME "-" /* the built-in radio screen, as ui_theme.c has it */
-#else
 #define DEFAULT_FMS_NAME UI_CLASSIC_SKIN
-#endif
 #define DEFAULT_FONTNAME UI_CLASSIC_FONT
 #else
 #define DEFAULT_WPSNAME  "cabbiev2"
@@ -518,8 +515,8 @@ static const char graphic_numeric[] = "graphic,numeric";
 #ifdef SIMULATOR
 #define DEFAULT_BACKLIGHT_TIMEOUT 0
 #else
-/* the stock iPod's Backlight Timer, on battery and, with no row of its own,
-   on power too (backlight_timeout_plugged) */
+/* the stock iPod's Backlight Timer, on battery and on power too unless
+   Always On When Charging is on (backlight_timeout_plugged) */
 #define DEFAULT_BACKLIGHT_TIMEOUT 10
 #endif
 #endif /* HAVE_BACKLIGHT */
@@ -663,6 +660,45 @@ static const char* formatter_volume_step(char *buffer, size_t buffer_size,
     return format_volume_step(buffer, buffer_size, val);
 }
 
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+/* a brightness level as a percent (brightness_percent()), written as Volume
+   Limit's; config.cfg keeps the level */
+static const char* formatter_brightness(char *buffer, size_t buffer_size,
+                                        int val, const char *unit)
+{
+    (void)unit;
+    snprintf(buffer, buffer_size, "%d%%", brightness_percent(val));
+    return buffer;
+}
+
+static int32_t getlang_brightness(int value, int unit)
+{
+    (void)unit;
+    return TALK_ID(brightness_percent(value), UNIT_PERCENT);
+}
+#endif
+
+#ifdef HAVE_LCD_TINT
+/* Night Shift's strength: Off, or a percent written as Brightness's */
+static const char* formatter_night_shift(char *buffer, size_t buffer_size,
+                                         int val, const char *unit)
+{
+    (void)unit;
+    if (val == NIGHT_SHIFT_OFF)
+        return str(LANG_OFF);
+    snprintf(buffer, buffer_size, "%d%%", val);
+    return buffer;
+}
+
+static int32_t getlang_night_shift(int value, int unit)
+{
+    (void)unit;
+    if (value == NIGHT_SHIFT_OFF)
+        return LANG_OFF;
+    return TALK_ID(value, UNIT_PERCENT);
+}
+#endif
+
 #ifdef HAVE_BACKLIGHT
 /* The stock iPod's Backlight Timer: Off, a few seconds, and Always last. Only "off"
    is a word in the config, so that an "on" saved by Rockbox, which was always on,
@@ -680,6 +716,23 @@ static const char* formatter_backlight(char *buffer, size_t buffer_size,
         return str(LANG_ALWAYS);
     return buffer;
 }
+
+/* Backlight's row: on power too, unless Always On When Charging is on */
+static void backlight_timeout_changed(int value)
+{
+    backlight_set_timeout(value);
+#if CONFIG_CHARGING
+    settings_backlight_plugged(value,
+                               global_settings.backlight_always_on_charging);
+#endif
+}
+
+#if CONFIG_CHARGING
+static void backlight_always_on_charging_changed(bool on)
+{
+    settings_backlight_plugged(global_settings.backlight_timeout, on);
+}
+#endif
 
 static int32_t getlang_backlight(int value, int unit)
 {
@@ -1044,13 +1097,32 @@ static int32_t getlang_sound_check(int value, int unit)
 static void podcast_speed_changed(int value)
 {
     (void)value;
-    audio_speech_speed_changed(1);
+    audio_rate_changed(1);
 }
 
 static void audiobook_speed_changed(int value)
 {
     (void)value;
-    audio_speech_speed_changed(2);
+    audio_rate_changed(2);
+}
+
+static void music_pitch_changed(int value)
+{
+    (void)value;
+    audio_rate_changed(0);
+}
+
+/* "Normal", "85%" */
+static const char *formatter_music_pitch(char *buffer, size_t buffer_size,
+                                         int val, const char *unit)
+{
+    (void)unit;
+    return music_pitch_name(val, buffer, buffer_size);
+}
+
+static int32_t getlang_music_pitch(int value, int unit)
+{
+    return value == 100 ? LANG_AUDIOBOOK_NORMAL : TALK_ID(value, unit);
 }
 #endif
 
@@ -1241,11 +1313,11 @@ static void start_in_callback(int var)
         open_plugin_browse(ID2P(LANG_START_SCREEN));
 }
 
-/* The volume as the iPod's settings show it, by the share of the volume bar it fills
-   rather than in dB: Off at the top, then 95% down to 5% in steps of 5, each a whole
-   dB of the bar's curve on the codec's scale. The wheel's steps between these are
-   the curve's own (volume_of_step() in misc.c): a value off the curve made a step up
-   quieter. NIGHT_VOLUME_DEFAULT is the 60% one */
+/* The volume by the share of the volume bar it fills rather than in dB, Night Mode's
+   as Volume Limit's was before its steps of 1%: Off at the top, then 95% down to 5%
+   in steps of 5, each a whole dB of the bar's curve on the codec's scale. The bar's
+   own steps between these are the curve's (volume_of_step() in misc.c): a value off
+   the curve made a step up quieter. NIGHT_VOLUME_DEFAULT is the 60% one */
 #ifdef HAVE_WM8975
 /* the WM8975's scale of -74 to 0 dB (iPod Photo/Color), the curve as the target's
    fixed point has it */
@@ -1264,28 +1336,42 @@ const int volume_steps[VOLUME_STEPS] = {
 #define NIGHT_VOLUME_DEFAULT -13
 #endif
 
-/* volume limiter */
+/* Volume limiter: "volume limit: -8,73", its volume in dB and its step of the
+   volume bar (volume_limit_step), as several steps near the top share one dB.
+   A firmware before them reads the dB */
 static void volume_limit_load_from_cfg(void* var, char*value)
 {
-    /* one saved in dB of its own, or over the top, is the step nearest it */
-    *(int*)var = volume_step_nearest(atoi(value));
+    const int volume = atoi(value);
+    const char *comma = strchr(value, ',');
+    const int step = comma ? atoi(comma + 1) : 0;
+    if (step > 0 && step < VOLUME_LIMIT_NONE && volume_limit_volume(step) == volume)
+    {
+        *(int*)var = volume;
+        global_settings.volume_limit_step = step;
+        return;
+    }
+    /* a dB alone, as written before, of its own or over the top: the table's
+       step nearest it, whose percentage is the step then */
+    *(int*)var = volume_step_nearest(volume);
+    global_settings.volume_limit_step = VOLUME_LIMIT_NONE; /* none of its own */
+    global_settings.volume_limit_step = volume_limit_step();
 }
 static char* volume_limit_write_to_cfg(void* setting, char*buf, int buf_len)
 {
-    int current = *(int*)setting;
-    itoa_buf(buf, buf_len, current);
+    snprintf(buf, buf_len, "%d,%d", *(int*)setting, volume_limit_step());
     return buf;
 }
 static bool volume_limit_is_changed(void* setting, void* defaultval)
 {
+    (void)setting;
     (void)defaultval;
-    int current = *(int*)setting;
-    return (current != sound_max(SOUND_VOLUME));
+    return volume_limit_step() != VOLUME_LIMIT_NONE;
 }
 static void volume_limit_set_default(void* setting, void* defaultval)
 {
     (void)defaultval;
     *(int*)setting = sound_max(SOUND_VOLUME);
+    global_settings.volume_limit_step = VOLUME_LIMIT_NONE;
 }
 
 #if defined(HAVE_EROS_QN_CODEC)
@@ -1569,8 +1655,14 @@ const struct settings_list settings[] = {
                     backlight_timeout, LANG_BACKLIGHT,
                     DEFAULT_BACKLIGHT_TIMEOUT, "backlight timeout",
                     "off", UNIT_SEC, formatter_backlight,
-                    getlang_backlight, backlight_set_timeout,
+                    getlang_backlight, backlight_timeout_changed,
                     ARRAYLEN(backlight_timeouts), backlight_timeouts),
+#if CONFIG_CHARGING
+    OFFON_SETTING(0, backlight_always_on_charging,
+                  LANG_BACKLIGHT_ALWAYS_ON_CHARGING, false,
+                  "backlight always on when charging",
+                  backlight_always_on_charging_changed),
+#endif
     /* Stock by default, as Apple's firmware: with the screen dark a press
        acts at once and lights it. Wheel & Buttons ("any" in config.cfg, as
        before): the wheel and the buttons light it, a first press only that
@@ -1591,6 +1683,7 @@ const struct settings_list settings[] = {
                    ID2P(LANG_RETURN_WPS_NO), ID2P(LANG_RETURN_SCREEN_OFF),
                    ID2P(LANG_RETURN_10S), ID2P(LANG_RETURN_30S)),
 #if CONFIG_CHARGING
+    /* no row: settings_apply() sets it from the two above */
     TABLE_SETTING_LIST(F_TIME_SETTING,
                     backlight_timeout_plugged, LANG_BACKLIGHT_ON_WHEN_CHARGING,
                     DEFAULT_BACKLIGHT_TIMEOUT, "backlight timeout plugged",
@@ -1867,7 +1960,20 @@ const struct settings_list settings[] = {
     INT_SETTING(F_NO_WRAP, brightness, LANG_BRIGHTNESS,
                 DEFAULT_BRIGHTNESS_SETTING, "brightness",UNIT_INT,
                 MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING, 1,
-                NULL, NULL, backlight_set_brightness),
+                formatter_brightness, getlang_brightness,
+                backlight_set_brightness),
+    /* Select and Menu together: the brightness strip (brightness_strip.h) */
+    OFFON_SETTING(0, brightness_shortcut, LANG_BRIGHTNESS_SHORTCUT, false,
+                  "brightness shortcut", NULL),
+#endif
+#ifdef HAVE_LCD_TINT
+    /* Settings > Display's, all the time, from its list of Off and 10 to
+       100 %; Night Mode's own below is in effect over it while the mode is
+       on and it isn't Off. A value not in the list reads as Off */
+    TABLE_SETTING(F_BANFROMQS, night_shift, LANG_NIGHT_SHIFT, NIGHT_SHIFT_OFF,
+                  "night shift", "off", UNIT_PERCENT, formatter_night_shift,
+                  getlang_night_shift, night_shift_changed, 11,
+                  0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100),
 #endif
     OFFON_SETTING(0, dark_theme, LANG_DARK_THEME, false, "dark theme", dark_theme_changed),
     OFFON_SETTING(0, night_mode, LANG_NIGHT_MODE, false, "night mode", night_mode_changed),
@@ -1879,15 +1985,24 @@ const struct settings_list settings[] = {
     OFFON_SETTING(0, night_dim, LANG_NIGHT_DIM, true, "night dim", night_action_changed),
     INT_SETTING(F_NO_WRAP, night_brightness, LANG_BRIGHTNESS, 8, "night brightness", UNIT_INT,
                 MIN_BRIGHTNESS_SETTING, MAX_BRIGHTNESS_SETTING, 1,
-                NULL, NULL, night_brightness_changed),
+                formatter_brightness, getlang_brightness,
+                night_brightness_changed),
+#endif
+#ifdef HAVE_LCD_TINT
+    /* from its list in Night Mode's menu, the row that alone shows it */
+    TABLE_SETTING(F_BANFROMQS, night_night_shift, LANG_NIGHT_SHIFT, NIGHT_SHIFT_OFF,
+                  "night night shift", "off", UNIT_PERCENT, formatter_night_shift,
+                  getlang_night_shift, night_night_shift_changed, 11,
+                  0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100),
 #endif
     OFFON_SETTING(0, night_limit, LANG_NIGHT_LIMIT, true, "night limit", night_action_changed),
-    /* by the volume bar, as the limit is, without its Off */
+    /* by the volume bar's table of 5% (volume_steps), without its Off */
     TABLE_SETTING_LIST(F_NO_WRAP, night_volume, LANG_NIGHT_VOLUME, NIGHT_VOLUME_DEFAULT,
                        "night volume",
                        NULL, UNIT_INT, formatter_volume_step, NULL, NULL,
                        VOLUME_STEPS - 1, volume_steps + 1),
-    OFFON_SETTING(0, night_schedule, LANG_NIGHT_ON_SCHEDULE, false, "night schedule",
+    /* Automatic, as Night Mode's first row shows it (night_mode_choice()) */
+    OFFON_SETTING(F_BANFROMQS, night_schedule, LANG_NIGHT_MODE, false, "night schedule",
                   night_schedule_changed),
     INT_SETTING(0, night_start, LANG_NIGHT_STARTS, 22 * 60, "night start", UNIT_INT,
                 0, 24 * 60 - 5, 5, night_time_format, NULL, NULL),
@@ -1908,6 +2023,8 @@ const struct settings_list settings[] = {
                 -90, 6, 1, NULL, NULL, NULL),
     INT_SETTING(F_BANFROMQS, night_old_volume, LANG_NIGHT_MODE, 0, "night old volume", UNIT_DB,
                 -90, 6, 1, NULL, NULL, NULL),
+    INT_SETTING(F_BANFROMQS, night_old_limit_step, LANG_NIGHT_MODE, VOLUME_LIMIT_NONE,
+                "night old limit step", UNIT_INT, 1, VOLUME_LIMIT_NONE, 1, NULL, NULL, NULL),
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
     CHOICE_SETTING(0, cover_colours, LANG_COVER_COLOURS, 0, "cover colours",
                    "off,on,screen,fill", cover_palette_set_mode, 4, ID2P(LANG_OFF),
@@ -1926,19 +2043,24 @@ const struct settings_list settings[] = {
     CHOICE_SETTING(0, np_rating, LANG_NP_RATING, 1, "now playing rating",
                    "always,rated,never", NULL, 3, ID2P(LANG_ALWAYS),
                    ID2P(LANG_NP_RATING_RATED), ID2P(LANG_NEVER)),
+    /* the wheel in Now Playing's rating view: by half stars, or by whole
+       ones as on a stock iPod */
+    OFFON_SETTING(0, half_stars, LANG_HALF_STARS, false, "half stars", NULL),
     OFFON_SETTING(0, np_format, LANG_NP_FORMAT, false, "now playing format", NULL),
     /* and the level under the volume bar as the volume changes (%nv); off,
        the bar alone, as on a stock iPod */
     OFFON_SETTING(0, volume_number, LANG_VOLUME_NUMBER, false,
                   "now playing volume number", NULL),
-    /* backlight fading */
+    /* backlight fading: none on the Video, the light on and off at once as
+       on a stock iPod. No row; settings_apply() puts a config's value back
+       to 0 (reset_hidden_settings()) */
 #if defined(HAVE_BACKLIGHT_FADING_INT_SETTING)
     TABLE_SETTING_LIST(F_TIME_SETTING | F_ALLOW_ARBITRARY_VALS, backlight_fade_in,
-                  LANG_BACKLIGHT_FADE_IN, 300, "backlight fade in", "off",
+                  LANG_BACKLIGHT_FADE_IN, 0, "backlight fade in", "off",
                   UNIT_MS, formatter_time_unit_0_is_off, getlang_time_unit_0_is_off,
                   backlight_set_fade_in, 7, backlight_fade),
     TABLE_SETTING_LIST(F_TIME_SETTING | F_ALLOW_ARBITRARY_VALS, backlight_fade_out,
-                  LANG_BACKLIGHT_FADE_OUT, 2000, "backlight fade out", "off",
+                  LANG_BACKLIGHT_FADE_OUT, 0, "backlight fade out", "off",
                   UNIT_MS, formatter_time_unit_0_is_off,
                   getlang_time_unit_0_is_off,
                   backlight_set_fade_out, 10, backlight_fade),
@@ -2594,16 +2716,23 @@ const struct settings_list settings[] = {
                       ID2P(LANG_IN_SUBMENU)),
 
 #ifdef HAVE_BACKLIGHT
-    CHOICE_SETTING(0, backlight_on_button_hold,
-                   LANG_BACKLIGHT_ON_BUTTON_HOLD,
 #ifdef HAS_BUTTON_HOLD
-                   1,
+    /* Settings > Dark on Hold, under Display: Off ("normal"), as on a stock
+       iPod, the light goes by its timer under Hold too; On ("off"), Hold
+       puts it out at once. config.cfg's words are as before; the third,
+       "on" (lit all the time under Hold), is still read, and
+       settings_apply() makes it Off */
+    CHOICE_SETTING(0, backlight_on_button_hold, LANG_DARK_ON_HOLD, 0,
+                   "backlight on button hold", "normal,off,on",
+                   backlight_set_on_button_hold, 2,
+                   ID2P(LANG_OFF), ID2P(LANG_ON)),
 #else
-                   0,
-#endif
+    CHOICE_SETTING(0, backlight_on_button_hold,
+                   LANG_BACKLIGHT_ON_BUTTON_HOLD, 0,
                    "backlight on button hold", "normal,off,on",
                    backlight_set_on_button_hold, 3,
                    ID2P(LANG_NORMAL), ID2P(LANG_OFF), ID2P(LANG_ON)),
+#endif
 
 #ifdef HAVE_LCD_SLEEP_SETTING
     /* Keep Picture, 30 s by default: the panel still sleeps in the dark, but
@@ -3203,6 +3332,17 @@ const struct settings_list settings[] = {
                    ID2P(LANG_SPEED_075), ID2P(LANG_AUDIOBOOK_NORMAL),
                    ID2P(LANG_SPEED_125), ID2P(LANG_SPEED_150),
                    ID2P(LANG_SPEED_175), ID2P(LANG_SPEED_200)),
+    /* Settings > Playback > Pitch: music's speed and pitch together, in per
+       cent, chosen in its list with Select (or in Now Playing's view of it,
+       wps.c) and heard at once */
+    INT_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED, music_pitch,
+                LANG_MUSIC_PITCH, 100, "music pitch", UNIT_PERCENT,
+                MUSIC_PITCH_MIN, MUSIC_PITCH_MAX, 1, formatter_music_pitch,
+                getlang_music_pitch, music_pitch_changed),
+    /* Settings > Playback > Pitch in Now Playing: Pitch's view in Now
+       Playing's Select cycle, after the scrubber (wps.c) */
+    OFFON_SETTING(0, music_pitch_view, LANG_MUSIC_PITCH_VIEW, false,
+                  "pitch in now playing", NULL),
 #endif
    CUSTOM_SETTING(0, root_menu_customized,
                   LANG_ROCKBOX_TITLE, /* lang string here is never actually used */
@@ -3225,7 +3365,17 @@ const struct settings_list settings[] = {
                    "Powersave",
                    "Performance"),
 #endif
-#if !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
+#ifdef HAVE_USB_ASK
+    /* Settings > USB, under General: Sync, the default, as a stock iPod;
+       Charge Only; or Ask Every Time, charge-only until the question at a
+       computer's connection is answered (usb_screen.c). Its list has a hint
+       for each value (option_select.c); applied as a value is chosen */
+    CHOICE_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED,
+                   usb_mode, LANG_USB_ROW, USB_MODE_MASS_STORAGE, "usb mode",
+                   "mass storage,charge,ask", usb_set_mode, 3,
+                   ID2P(LANG_USB_SYNC), ID2P(LANG_USB_CHARGE_ONLY),
+                   ID2P(LANG_USB_ASK)),
+#elif !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
     CHOICE_SETTING(0,
                    usb_mode,
                    LANG_USB_MODE,
@@ -3313,6 +3463,27 @@ const struct settings_list settings[] = {
        are there when the uploader is first used */
     OFFON_SETTING(0, scrobbler, LANG_LASTFM, true, "last.fm",
                   scrobbler_setting),
+#endif
+#ifdef HAVE_CAR_SETTING
+    /* Settings > Car, the row after USB: Standard (iAP), iPhone Mode
+       (iAP 2) for cars that take only an iPhone, its memory taken when it
+       is chosen and given back when another value is, or as a car's
+       session that holds it ends, or USB Drive, the iPod a USB drive to a
+       car (usb_iap2.h). Applied only when a value is chosen, not as the
+       cursor passes over it: iPhone Mode takes memory and builds a
+       table. */
+    CHOICE_SETTING(F_TEMPVAR|F_CB_ON_SELECT_ONLY|F_CB_ONLY_IF_CHANGED,
+                   car_mode, LANG_CAR, CAR_MODE_IAP, "car",
+                   "iap,iap2,usb drive", car_mode_setting, CAR_MODES,
+                   ID2P(LANG_CAR_STANDARD), ID2P(LANG_CAR_IPHONE),
+                   ID2P(LANG_CAR_USB_DRIVE)),
+#endif
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    /* .resume.cfg's: the battery level shown at a power-off on battery, to
+       show again at the boot (powermgmt.c); -1 at every other save. Not in
+       system_status, which plugins see */
+    {F_RESUMESETTING|F_T_INT, &battery_level_kept, -1, INT(-1),
+     "battery shown", UNUSED},
 #endif
 };
 

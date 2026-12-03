@@ -46,7 +46,7 @@ static struct ReportSize input_report_size_table_hs[] = {
 static struct ReportSize output_report_size_table_hs[] = {
     {.id = 0x0D, .size = 0x05},
     {.id = 0x0E, .size = 0x09},
-    {.id = 0x1F, .size = 0x0D},
+    {.id = 0x0F, .size = 0x0D},
     {.id = 0x10, .size = 0x11},
     {.id = 0x11, .size = 0x19},
     {.id = 0x12, .size = 0x31},
@@ -132,10 +132,9 @@ static const struct ReportSize* find_optimal_report_size(struct IAPContext* ctx,
 
 IAPBool _iap_send_next_report(struct IAPContext* ctx) {
     if(ctx->send_buf_sending_cursor >= ctx->send_buf_sending_range_end) {
-        if(ctx->on_send_complete != NULL) {
-            IAPOnSendComplete cb  = ctx->on_send_complete;
-            ctx->on_send_complete = NULL;
-            check_ret(cb(ctx), iap_false);
+        if(ctx->deferred_recv_size > 0) {
+            /* a request held back while the last response went out */
+            check_ret(_iap_feed_deferred_packet(ctx), iap_false);
         } else if(ctx->active_events[0].callback != NULL) {
             struct IAPActiveEvent event = ctx->active_events[0];
             /* shift queue */
@@ -146,6 +145,10 @@ IAPBool _iap_send_next_report(struct IAPContext* ctx) {
             ctx->active_events[i].callback = NULL;
             /* process event */
             check_ret(event.callback(ctx, &event), iap_false);
+        } else if(ctx->on_send_complete != NULL) {
+            IAPOnSendComplete cb  = ctx->on_send_complete;
+            ctx->on_send_complete = NULL;
+            check_ret(cb(ctx), iap_false);
         } else if(ctx->flushing_notifications) {
             check_ret(_iap_flush_notification(ctx), iap_false);
         }
@@ -175,7 +178,8 @@ IAPBool _iap_send_next_report(struct IAPContext* ctx) {
     ctx->send_busy = iap_true;
 
     const size_t send_size = 1 + report_size->size;
-    check_ret(iap_platform_send_hid_report(ctx, report, send_size) == (int)send_size, iap_false);
+    /* a rejected report never completes, so do not leave send_busy set */
+    check_act(iap_platform_send_hid_report(ctx, report, send_size) == (int)send_size, ctx->send_busy = iap_false; return iap_false);
 
     return iap_true;
 }

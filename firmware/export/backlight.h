@@ -38,6 +38,22 @@ void backlight_off(void);
 /* a power-off refused (cancel_shutdown()): the light that SYS_POWEROFF
    locked, as it is until the power is cut, goes by its timeout again */
 void backlight_shutdown_cancelled(void);
+/* Held (true), the light's timeout isn't counted: it stays as lit as it is,
+   keys, Hold and the settings turning it on or off as ever. The boot holds
+   it from power-on, root_menu() letting go as the first screen shows; any
+   other hold is a true, then a false. As the last is let go, a light lit by
+   its timeout gets a whole one from then. UI thread only */
+void backlight_keep_on(bool keep);
+/* A screen over the holder's that waits on the computer or the user, as
+   USB's, the charging screen and Not Enough Space: the holds set aside while
+   it shows (true), its light going by the timeout, and back as it ends
+   (false). UI thread */
+void backlight_keep_on_aside(bool aside);
+/* Work under such a screen held as the screen below it is, as the library's
+   after a USB session: every aside lifted, the count of them returned, and
+   put back after it. UI thread */
+int backlight_keep_on_aside_lift(void);
+void backlight_keep_on_aside_put(int aside);
 void backlight_set_timeout(int value);
 
 #ifdef HAVE_BACKLIGHT

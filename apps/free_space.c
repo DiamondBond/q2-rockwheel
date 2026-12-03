@@ -22,7 +22,10 @@
    after a sync About said 119 GB free of a card that had 60. So the FAT
    itself is counted again after each USB session, and at the first boot of a
    firmware, as one before it may have left FSInfo off; the count found is
-   written to FSInfo (fat.c's fat_recount_free()). After USB it comes before
+   written to FSInfo (fat.c's fat_recount_free()). After a session only the
+   parts of the FAT the computer wrote are read again, and none if it wrote
+   none, once a count was made since the boot; the first after a boot reads
+   all of it (fat.c says when else). After USB it comes before
    the library's check, so that what goes by the free space has it right from
    then on: the room the import, Cover Flow's covers, the lists' covers and
    Songs' files are checked for, whose lack is the Not Enough Space screen;
@@ -121,9 +124,14 @@ static void note(const struct fat_recount *r)
     if (r->us)
         snprintf(took, sizeof(took), " in %lu ms, %lu ms of it reading",
                  r->us / 1000, r->read_us / 1000);
-    health_note("fat: free clusters counted again %s: %lu%s; the FAT's %lu"
-                " sectors in %lu reads%s", owed_for, r->found, off,
-                r->sectors, r->reads, took);
+    /* the parts that differed from the volume's count, which is a fault */
+    char differed[48] = "";
+    if (r->off)
+        snprintf(differed, sizeof(differed), "; the parts' count differed"
+                 " %lu times", r->off);
+    health_note("fat: free clusters counted again %s: %lu%s; %lu of the FAT's"
+                " %lu parts, %lu sectors in %lu reads%s%s", owed_for, r->found,
+                off, r->parts, r->of, r->sectors, r->reads, took, differed);
 }
 
 bool free_space_recount(bool (*go_on)(void))

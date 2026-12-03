@@ -12863,13 +12863,13 @@
 </phrase>
 <phrase>
   id: LANG_ABOUT_THEME
-  desc: the theme, in About
+  desc: deprecated
   user: core
   <source>
-    *: "Theme Based On"
+    *: ""
   </source>
   <dest>
-    *: "Tinme bazé so"
+    *: ""
   </dest>
   <voice>
     *: "Tinme bazé so"
@@ -12905,16 +12905,16 @@
 </phrase>
 <phrase>
   id: LANG_ABOUT_AVAILABLE
-  desc: how much of the disk is free, in About
+  desc: deprecated
   user: core
   <source>
-    *: "Available"
+    *: ""
   </source>
   <dest>
-    *: "Disponibe"
+    *: ""
   </dest>
   <voice>
-    *: "Disponibe"
+    *: ""
   </voice>
 </phrase>
 <phrase>

@@ -21,7 +21,11 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "acclog.h"
+#include "debug.h"
+#include "file.h"
 #include "logf.h"
+#include "rbpaths.h"
 #include "system.h"
 #include "tick.h"
 
@@ -87,3 +91,30 @@ unsigned long iap_debug_timestamp(void) {
 void iap_debug_reset_timestamp(void) {
     timestamp_epoch = current_tick;
 }
+
+#ifdef IAP_TRACE
+/* the detailed notes, into the accessory log with the packets: nothing is
+ * written to the disk while an accessory is in use */
+void iap_trace_logf(const char* fmt, ...) {
+    char    tmp[128];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(tmp, sizeof(tmp), fmt, ap);
+    va_end(ap);
+    acclog_note("%s", tmp);
+}
+
+void iap_trace_hex(const char* prefix, const void* data, size_t len) {
+    static const char hex[] = "0123456789ABCDEF";
+    char              line[96];
+    const uint8_t*    bytes = (const uint8_t*)data;
+    size_t            pos   = (size_t)snprintf(line, sizeof(line), "%s (%u):", prefix, (unsigned)len);
+    for(size_t i = 0; i < len && i < 16 && pos + 4 < sizeof(line); i++) {
+        line[pos++] = ' ';
+        line[pos++] = hex[bytes[i] >> 4];
+        line[pos++] = hex[bytes[i] & 0xF];
+    }
+    line[pos < sizeof(line) ? pos : sizeof(line) - 1] = '\0';
+    acclog_note("%s", line);
+}
+#endif /* IAP_TRACE */

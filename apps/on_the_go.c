@@ -74,8 +74,10 @@ bool playlist_file_append(const char *target, const char *path)
 
 /* A playlist's songs, from the plugin buffer's first half, read a block at a
    time, into its second, written a block at a time: a read and a write a song
-   took long on the iPod. Its notes left out, its paths from its own folder
-   made whole. */
+   took long on the iPod. Its notes and a Mac's "._" lines left out, its paths
+   made whole as Playlists takes them (lp_song_path(): a relative one from
+   its folder, else from the root if a song of the database is there);
+   without the database, from its folder. */
 bool playlist_file_append_playlist(const char *target, const char *playlist)
 {
     /* not into itself */
@@ -94,6 +96,10 @@ bool playlist_file_append_playlist(const char *target, const char *playlist)
     char *in = buf, *out = buf + half;
     size_t used = 0;
 
+#ifdef HAVE_TAGCACHE
+    char dir[MAX_PATH];
+    const bool m3u = lp_playlist_dir(playlist, dir, sizeof(dir));
+#endif
     int fd = open_utf8(playlist, O_RDONLY);
     if (fd < 0)
         return false;
@@ -104,10 +110,12 @@ bool playlist_file_append_playlist(const char *target, const char *playlist)
         return false;
     }
 
+#ifndef HAVE_TAGCACHE
     size_t dirlen = 0;
     const char *slash = strrchr(playlist, '/');
     if (slash)
         dirlen = slash + 1 - playlist;
+#endif
 
     bool ok = true;
     struct line_reader lines;
@@ -123,26 +131,31 @@ bool playlist_file_append_playlist(const char *target, const char *playlist)
         size_t len;
         while ((line = line_next(&lines, &len)))
         {
-            if (len && line[0] != '#')
+            if (!len || line[0] == '#' || playlist_line_appledouble(line))
+                continue;
+#ifdef HAVE_TAGCACHE
+            char resolved[MAX_PATH];
+            const char *song = lp_song_path(line, dir, m3u, resolved,
+                                            sizeof(resolved), NULL);
+            if (!song)
+                continue;
+            const size_t head = 0, song_len = strlen(song);
+#else
+            const char *song = line;
+            const size_t head = line[0] == '/' ? 0 : dirlen, song_len = len;
+#endif
+            if (head + song_len >= MAX_PATH)
+                continue;
+            if (used + head + song_len + 1 > half)
             {
-                const size_t whole = (line[0] == '/' ? 0 : dirlen) + len;
-                if (whole < MAX_PATH)
-                {
-                    if (used + whole + 1 > half)
-                    {
-                        ok = ok && write(otg, out, used) == (ssize_t)used;
-                        used = 0;
-                    }
-                    if (line[0] != '/')
-                    {
-                        memcpy(out + used, playlist, dirlen);
-                        used += dirlen;
-                    }
-                    memcpy(out + used, line, len);
-                    used += len;
-                    out[used++] = '\n';
-                }
+                ok = ok && write(otg, out, used) == (ssize_t)used;
+                used = 0;
             }
+            memcpy(out + used, playlist, head);
+            used += head;
+            memcpy(out + used, song, song_len);
+            used += song_len;
+            out[used++] = '\n';
         }
     }
     if (used)

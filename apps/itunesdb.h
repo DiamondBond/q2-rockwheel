@@ -49,6 +49,8 @@ void itunesdb_device_name_refresh(void);
 /* when Finder last wrote the database */
 struct tm;
 bool itunesdb_sync_date(struct tm *tm);
+/* Finder's folder of the music, and a path in it */
+#define ITUNESDB_MUSIC_DIR "/iPod_Control/Music"
 bool itunesdb_synced_path(const char *path);
 
 /* Brings the ratings and play counts in line with what
@@ -75,8 +77,9 @@ void itunesdb_write_playcounts(void);
    its own: written so again from the iPod's own changes to them */
 #define ITUNESDB_PLAYLIST_HEAD "#EXTM3U\n"
 #define ITUNESDB_PLAYLIST_MARK "# From the iPod's library, written again after each sync"
-/* and after them, the column it's sorted by on the Mac, as iTunesDB numbers
-   them, if not its own order */
+/* and after them, the column the Mac shows it by, as iTunesDB numbers them,
+   if not its own order: the songs stay in iTunesDB's order, the column
+   places those a live smart one gains on the iPod (lp_merge()) */
 #define ITUNESDB_PLAYLIST_SORT "# Sorted by "
 #define ITUNESDB_SORT_MANUAL   1
 #define ITUNESDB_SORT_TITLE    3
@@ -109,11 +112,22 @@ struct itunesdb_moved {
 };
 /* the path now of a song moved from the path of old_hash */
 bool itunesdb_moved_to(uint64_t old_hash, char *path, size_t size);
+/* The dbid and path hash of each song of the last sync, sorted by dbid,
+   after a head of the magic and their count: kept for the moved list, and
+   read by iAP2 for its keys (firmware/usbstack/iap2/library.c) */
+#define ITUNESDB_IDS_FILE  ROCKBOX_DIR "/itunesdb_ids.dat"
+#define ITUNESDB_IDS_MAGIC 0x49445331  /* "IDS1" */
+struct itunesdb_id_pair {   /* as the file has them */
+    uint64_t dbid;
+    uint64_t hash;          /* itunesdb_path_hash() of its path */
+};
 
 /* the hash that a database entry and an iTunesDB track are matched by */
 uint64_t itunesdb_path_hash(const char *path);
 /* and of name in the folder dir, as of "<dir>/<name>", without making it */
 uint64_t itunesdb_path_hash_in(const char *dir, const char *name);
+/* the same from itunesdb_path_hash_in(dir, ""), for each name of a folder */
+uint64_t itunesdb_path_hash_name(uint64_t dir_hash, const char *name);
 
 /* What iTunesDB says a track does differently, as the stock firmware
    plays it */
@@ -160,23 +174,24 @@ bool itunesdb_playlists_due(void);
 void itunesdb_import_playlists(volatile int *done, volatile int *total);
 
 /* What iTunesDB says of a file Finder added since the last import, or of one
-   whose tags changed there (itunesdb_has_record()), as its tags would, its
-   play count and rating, and its dates of release and when it was added, as
-   tag_date and tag_dateadded have them: false when it doesn't know the file.
+   whose tags changed there (itunesdb_has_record()), by its path's hash
+   (itunesdb_path_hash()), as its tags would, its play count and rating, and
+   its dates of release and when it was added, as tag_date and tag_dateadded
+   have them: false when it doesn't know the file.
    Kept from itunesdb_import_tracks() until itunesdb_forget_metadata(), for
    the scan. */
 struct mp3entry;
 struct tagcache_runtime;
-bool itunesdb_get_metadata(const char *path, struct mp3entry *id3,
+bool itunesdb_get_metadata(uint64_t hash, struct mp3entry *id3,
                            struct tagcache_runtime *rt, long *date,
                            long *added);
 void itunesdb_forget_metadata(void);
-/* There is a record of the file at path: of a track new to the last
+/* There is a record of the file of this path hash: of a track new to the last
    import, or whose tags in iTunesDB changed since or aren't known as the
    database has them. A file the database has, the same on the disk, the scan
    compares with it, and adds again with the record's tags if they differ,
    its counts and rating the entry's, not the record's. */
-bool itunesdb_has_record(const char *path);
+bool itunesdb_has_record(uint64_t hash);
 /* The Finder song at path, which the database had, added again from its
    file's tags as the file changed, and iTunesDB has no record of it: its
    tags then compared with iTunesDB's at a later import */
@@ -185,12 +200,12 @@ void itunesdb_tags_forget(const char *path);
    of the songs it added again, which a name of another case would take, and
    the tracks the last import's digests tell changed are compared again */
 void itunesdb_tags_hold(void);
-/* Whether the Finder song at path is the one the last sync had there, by
-   iTunesDB's dbid: 1 the same, 0 another, the last sync's having gone or
-   moved, -1 not known, as for a path new to this sync or without the last
-   sync's ids.
+/* Whether the Finder song of this path hash is the one the last sync had
+   there, by iTunesDB's dbid: 1 the same, 0 another, the last sync's having
+   gone or moved, -1 not known, as for a path new to this sync or without the
+   last sync's ids.
    Kept from itunesdb_import_tracks() until itunesdb_forget_metadata(). */
-int itunesdb_same_song(const char *path);
+int itunesdb_same_song(uint64_t hash);
 
 /* the flags of the file at path, or with this itunesdb_path_hash() */
 unsigned itunesdb_track_flags(const char *path);
@@ -311,7 +326,9 @@ enum itunesdb_cover_reason {
    shows it */
 #define ITUNESDB_LARGE_SIDE LCD_HEIGHT
 
-/* the cover Finder made for the file at path */
+/* the cover Finder made for the file at path: none, as if Finder had made
+   none, for a song of an album whose frames were all noise (cover_noise.h),
+   until Finder writes them again */
 bool itunesdb_find_art(const char *path, struct itunesdb_art *art);
 
 /* Finder's larger frame of that cover, if it wrote one (a format the iPod's
@@ -348,6 +365,10 @@ bool itunesdb_large_art_ready(void);
 bool itunesdb_art_orphaned(void);
 int itunesdb_load_large_art(const struct itunesdb_large_art *art,
                             void *pixels);
+/* rows y to y + rows - 1 of it, upright, its width a row: a band of it at a
+   time, for a car's cover; the bytes, or -1 */
+int itunesdb_load_large_art_rows(const struct itunesdb_large_art *art,
+                                 int y, int rows, void *pixels);
 
 /* The covers of songs Finder made none for, made on Updating Library in
    Finder's forms: the 200 px frame, its slide and the 240 px picture of each
@@ -367,7 +388,9 @@ uint64_t itunesdb_album_key(const char *album, const char *artist,
    art->reason set for a picture that isn't shown. */
 bool itunesdb_find_track_art(const struct mp3entry *id3, const char *path,
                              struct itunesdb_art *art);
-/* an album's of ours, by what itunesdb_album_key() takes */
+/* an album's of ours, by what itunesdb_album_key() takes; or, for a song of
+   Finder's at path whose album's frames were noise, the one made of the
+   song's own picture */
 bool itunesdb_find_album_art(const char *album, const char *artist,
                              const char *path, struct itunesdb_art *art);
 /* not made yet for the database as it is now */
@@ -388,6 +411,21 @@ bool itunesdb_covers_begin(int albums, int songs, bool images_changed);
    none made of its own picture, and its record of one made before is kept
    as it is (song_keep()) */
 bool itunesdb_covers_aside(void);
+/* After it, until a sync after which none waits, the songs of Finder's whose
+   iTunesDB links an image ArtworkDB hasn't wait for the sync that writes it:
+   song_waiting() of one, in a making, says to make none of its own picture
+   but one the computer's covers have (the inbox, below), and to keep its
+   record (song_keep()). A sync that brings none of those that waited, once
+   ArtworkDB has had images, ends the wait, and they're made here then.
+   covers_waiting() is how many wait: 0 with none, while the artwork is set
+   aside, and before an import listed them (Rebuild's own lists them, while
+   it's set aside). wait_begin() as the artwork is set aside; wait_end() to
+   make them here at the next Updating Library, or as the old artwork is put
+   back. */
+bool itunesdb_song_waiting(uint64_t path);
+int itunesdb_covers_waiting(void);
+void itunesdb_covers_wait_begin(void);
+void itunesdb_covers_wait_end(void);
 /* none to be made for this database, as without the room for it */
 void itunesdb_covers_skip(void);
 int itunesdb_cover_known(uint64_t key, uint32_t stamp);
@@ -413,7 +451,7 @@ struct itunesdb_song_cover {
    computer's covers (below) and not decoded */
 int itunesdb_song_known(uint64_t path, uint32_t mtime, uint32_t source);
 /* the song's record kept as it is, whatever song_known() said of it, for a
-   song not made now (itunesdb_covers_aside()) */
+   song not made now (itunesdb_covers_aside(), itunesdb_song_waiting()) */
 void itunesdb_song_keep(uint64_t path);
 /* 1 its picture is one made already, and the song has it now; 0 it is to be
    decoded; -1 a decode of it was cut short twice, by a crash or a hang, and
@@ -534,6 +572,11 @@ int itunesdb_finder_large_put(const struct itunesdb_finder_song *song,
    only when the frame isn't the one read last. */
 int itunesdb_load_art(const struct itunesdb_art *art, struct bitmap *bm,
                       int max_size);
+/* rows y to y + rows - 1 of the frame as it is, its width a row, the frame
+   kept in the covers' own room for the next rows: a band at a time, for a
+   car's cover; the bytes, or -1 */
+int itunesdb_load_art_rows(const struct itunesdb_art *art, int y, int rows,
+                           void *pixels);
 
 /* the same from a cover already in memory, such as one in the buffer */
 int itunesdb_scale_art(const struct bitmap *src, struct bitmap *bm, int max_size);
@@ -562,8 +605,15 @@ void itunesdb_slides_done(void);
 
 /* true when an import left slides to make, or the index of covers is of
    an older version, whose import at boot will, or the slides' colours aren't
-   known yet */
+   known yet, or the slides made before haven't been checked for noise yet
+   (cover_noise.h) */
 bool itunesdb_slides_todo(void);
+
+/* The slides the making made again as they were noise, as their numbers
+   (struct itunesdb_art's slide), one uint32_t each: the lists' covers of
+   those albums are made again from them, not kept (list_covers.c), and
+   the file removed once they are. */
+#define ITUNESDB_REMADE_FILE ROCKBOX_DIR "/covers_remade.dat"
 
 /* makes them, and notes the colour of each, counting done of total, until
    stop() says to stop: the next call goes on from there. On the tagcache

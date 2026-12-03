@@ -26,8 +26,9 @@
 /* The covers the computer puts on the iPod at a sync, made again by it: the
    iPod's description lists the format the main menu's cover is read from,
    and the artwork is set aside, so that the next sync writes every cover
-   anew, with that frame too. Nothing is kept of this but what is on the
-   disk. */
+   anew, with that frame too; songs whose covers that sync leaves out wait
+   for the next one (itunesdb_covers_waiting()). Nothing is kept of this but
+   what is on the disk. */
 
 /* The iPod Video and the iPod photo, whose main menus have the pane. */
 #if defined(ITUNESDB_HAVE_ART) && (defined(IPOD_VIDEO) || defined(IPOD_COLOR))

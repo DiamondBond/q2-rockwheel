@@ -29,6 +29,7 @@
 #include "pathfuncs.h"
 #include "action.h"
 #include "audio.h"
+#include "playback.h"
 #include "lang.h"
 #include "list.h"
 #include "menu.h"
@@ -66,7 +67,7 @@
    again as it scrolled past one, and looked up each title as it showed,
    yielding to the music each time: they scrolled by fits and starts. */
 
-#define LP_DIR     ROCKBOX_DIR "/playlist_index"
+#define LP_DIR     LP_INDEX_DIR
 /* A playlist made on the iPod plays from a copy of it, as Rockbox keeps a
    playing playlist by the places of its lines in its file: one changed as it
    played would have lost its place, at the next boot too. Two, taken in
@@ -77,8 +78,9 @@
 #define LP_PLAYING_FROM LP_DIR "/playing.txt"
 #define LP_MAGIC   0x504c4958   /* "PLIX" */
 /* 4: with what its header shows; 5: a compilation one album in its collage,
-   and its header not made marked so. An older one is made again */
-#define LP_VERSION 5
+   and its header not made marked so; 6: relative lines from the root too,
+   a Mac's "._" lines not counted. An older one is made again */
+#define LP_VERSION 6
 
 struct lp_head {
     uint32_t magic, version;
@@ -108,6 +110,8 @@ struct lp_head {
 /* headers left not made, as lookups couldn't tell: a pass that made one so
    leaves LP_COVERS_TODO for the next */
 static unsigned headers_unknown;
+/* What the last whole pass of Updating Library saw (below, struct lp_mark) */
+#define LP_MARK      LP_DIR "/catalog.dat"
 
 /* Playlists' rows with their covers (Playlist Covers), kept as an index's
    head is written (below, "Playlists' rows") */
@@ -186,15 +190,41 @@ bool lp_same_file(const char *a, const char *b)
     return itunesdb_path_hash(a) == itunesdb_path_hash(b);
 }
 
-/* A line of a playlist as its song's path. The import's are whole already;
-   one put in Playlists by hand may have them relative to its folder, as
-   Windows writes them, or as a Mac has the iPod mounted, under
-   /Volumes/<its name>; an .m3u's are in the codepage of the settings. NULL if
-   it can't be one. */
-static const char *song_path(const char *line, const char *dir, bool m3u,
-                             char *buf, size_t size)
+/* a relative line's path from the root, neither a separator nor a drive
+   first: into buf, an .m3u's decoded there first; NULL for none */
+static const char *root_path(const char *line, bool m3u, char *buf,
+                             size_t size)
+{
+    if (m3u)
+    {
+        *iso_decode_ex((const unsigned char *)line, (unsigned char *)buf,
+                       -1, strlen(line), size - 1) = '\0';
+        line = buf;
+    }
+    const char *after_drive;
+    if (line[0] == '/' || line[0] == '\\'
+        || path_strip_drive(line, &after_drive, false) >= 0)
+        return NULL;
+    /* in place too: resolving takes a copy of the line first */
+    return playlist_resolve_path(buf, size, line, "") < 0 ? NULL : buf;
+}
+
+/* A line of a playlist as its song's path, and that song's entry in the
+   database in *idx, -1 for none (idx NULL: a whole path isn't looked up).
+   The import's are whole already; one put in Playlists by hand may have
+   them relative to its folder, as Windows writes them, or to the iPod's
+   root, as other tools do: a relative line that is no song of the database
+   from the folder is the root's path if it's one from there. Or under
+   /Volumes/<its name>, as a Mac has the iPod mounted; an .m3u's are in the
+   codepage of the settings. A line of a Mac's "._" file is passed over
+   before this (playlist_line_appledouble()). NULL if it can't be one. On
+   the UI's thread, and the database's for the smart playlists after an
+   import (run_rules()): either stack has room for the root's MAX_PATH */
+const char *lp_song_path(const char *line, const char *dir, bool m3u,
+                         char *buf, size_t size, long *idx)
 {
     /* into buf, which resolving takes a copy of first */
+    const char *raw = line;
     if (m3u)
     {
         *iso_decode_ex((const unsigned char *)line, (unsigned char *)buf,
@@ -203,22 +233,40 @@ static const char *song_path(const char *line, const char *dir, bool m3u,
     }
     if (line[0] == '/' && strncasecmp(line, "/Volumes/", 9)
         && !strchr(line, '\\') && !strstr(line, "/."))
+    {
+        if (idx)
+            *idx = tagcache_find_entry(line);
         return line;
-    if (playlist_resolve_path(buf, size, line, dir) < 0)
-        return NULL;
-    if (!strncasecmp(buf, "/Volumes/", 9))
+    }
+    const char *song = playlist_resolve_path(buf, size, line, dir) < 0
+                       ? NULL : buf;
+    if (song && !strncasecmp(buf, "/Volumes/", 9))
     {
         const char *rest = strchr(buf + 9, '/');
-        if (!rest)
-            return NULL;
-        memmove(buf, rest, strlen(rest) + 1);
+        if (rest)
+            memmove(buf, rest, strlen(rest) + 1);
+        else
+            song = NULL;
     }
-    return buf;
+    long entry = song ? tagcache_find_entry(song) : -1;
+    char root[MAX_PATH];
+    if (entry < 0 && root_path(raw, m3u, root, sizeof(root)))
+    {
+        const long at_root = tagcache_find_entry(root);
+        if (at_root >= 0 && strlen(root) < size)
+        {
+            entry = at_root;
+            song = strcpy(buf, root);
+        }
+    }
+    if (idx)
+        *idx = entry;
+    return song;
 }
 
 /* a playlist's folder, which its relative lines are of, and whether it's an
    .m3u, in the codepage */
-static bool playlist_dir(const char *file, char *dir, size_t size)
+bool lp_playlist_dir(const char *file, char *dir, size_t size)
 {
     strmemccpy(dir, file, size);
     char *name = strrchr(dir, '/');
@@ -529,6 +577,10 @@ void lp_index_forget(const char *file)
     index_path(itunesdb_path_hash(file), path, sizeof(path));
     remove(path);
     rows_forget(file);
+    /* and the mark, which a file written again at its size and time, as
+       the import's of the same songs in another order, would leave the
+       same: the next pass isn't skipped, and makes its index */
+    remove(LP_MARK);
 }
 
 /* Songs added at the end of a playlist made on the iPod, from old_size on:
@@ -590,7 +642,7 @@ void lp_index_appended(const char *file, long old_size)
         if (!playing)
             return;
     }
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
     int fd = open(file, O_RDONLY);
     if (fd < 0 || lseek(fd, old_size, SEEK_SET) != old_size)
     {
@@ -621,12 +673,12 @@ void lp_index_appended(const char *file, long old_size)
         size_t len;
         while ((line = line_next(&lines, &len)))
         {
-            if (len && line[0] != '#')
+            if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 char resolved[MAX_PATH];
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
-                const long idx = song ? tagcache_find_entry(song) : -1;
+                long idx;
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), &idx);
                 if (ifd >= 0)
                 {
                     if (idx >= 0)
@@ -708,8 +760,8 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
     if (!database_in_ram() || size < MAX_PATH * 2)
         return -1;
     char dir[MAX_PATH];
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
-    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
+    const int fd = open_utf8(file, O_RDONLY);
     if (fd < 0)
         return -1;
     max = MIN(max, LP_MAX);
@@ -735,8 +787,9 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
                     state->sort = strtoul(line + sort_len, NULL, 10);
             }
             /* the lines of songs, as the playlist counts them: those after
-               max not counted, which stay in the file as they are */
-            else if (len)
+               max not counted, which stay in the file as they are; none of a
+               Mac's "._" file, as a comment */
+            else if (len && !playlist_line_appledouble(line))
             {
                 if (count >= max)
                 {
@@ -744,9 +797,8 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
                     break;
                 }
                 char resolved[MAX_PATH];
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
-                const long idx = song ? tagcache_find_entry(song) : -1;
+                long idx;
+                lp_song_path(line, dir, m3u, resolved, sizeof(resolved), &idx);
                 if (idx >= 0)
                 {
                     songs[count].idx = idx;
@@ -768,9 +820,12 @@ int lp_index_build(const char *file, struct lp_song *songs, int max,
     return count;
 }
 
-/* What each column is sorted by, as on the Mac: a column's tag, then those
-   that order songs alike in it. The strings by their places in the
-   database's files, which go as the alphabet. */
+/* What each column orders songs by, as on the Mac: a column's tag, then
+   those that order songs alike in it. The strings by their places in the
+   database's files, which go as the alphabet. Only for the songs a live
+   smart playlist gains (lp_merge()): a playlist is shown in iTunesDB's
+   order, which Finder writes in the column's order, as the Mac's own
+   collation has it, where these keys may part from it. */
 #define END 0xff
 /* an album's artist after its title, as two of one title are each a whole */
 static const unsigned char by_artist[] = {
@@ -789,55 +844,96 @@ static const unsigned char by_composer[] = {
     tag_tracknumber, END };
 static const unsigned char *sort_tags;
 
-static int cmp_song(const void *a, const void *b)
+/* a song's key for a tag, from its entry's tags in memory, px, as
+   tagcache_sort_key() gives it */
+static inline long song_key(const int32_t *px, uint32_t idx, int tag)
 {
-    const struct lp_song *x = a, *y = b;
-    for (const unsigned char *t = sort_tags; *t != END; t++)
-    {
-        const long kx = tagcache_sort_key(x->idx, *t);
-        const long ky = tagcache_sort_key(y->idx, *t);
-        if (kx != ky)
-            return kx < ky ? -1 : 1;
-    }
-    /* those alike as the file had them, any new after */
-    if (x->line != y->line)
-        return x->line < y->line ? -1 : 1;
-    return (x->idx > y->idx) - (x->idx < y->idx);
+    if (!px)
+        return tagcache_sort_key(idx, tag);
+    return TAGCACHE_IS_NUMERIC(tag) || TAGCACHE_IS_SORTED(tag) ? px[tag] : 0;
 }
 
-void lp_sort(struct lp_song *songs, int count, uint32_t sort)
+static const unsigned char *column_tags(uint32_t sort)
 {
     switch (sort)
     {
-        case ITUNESDB_SORT_ARTIST:   sort_tags = by_artist; break;
-        case ITUNESDB_SORT_ALBUM:    sort_tags = by_album; break;
-        case ITUNESDB_SORT_TITLE:    sort_tags = by_title; break;
-        case ITUNESDB_SORT_GENRE:    sort_tags = by_genre; break;
-        case ITUNESDB_SORT_COMPOSER: sort_tags = by_composer; break;
-        default:                     return; /* as the file has them */
+        case ITUNESDB_SORT_ARTIST:   return by_artist;
+        case ITUNESDB_SORT_ALBUM:    return by_album;
+        case ITUNESDB_SORT_TITLE:    return by_title;
+        case ITUNESDB_SORT_GENRE:    return by_genre;
+        case ITUNESDB_SORT_COMPOSER: return by_composer;
+        default:                     return NULL;
     }
-    qsort(songs, count, sizeof(*songs), cmp_song);
 }
 
-/* a line into the block written, the block first if it's full: a line is
-   never split between two writes */
+bool lp_column_orders(uint32_t sort)
+{
+    return column_tags(sort) != NULL;
+}
+
+/* two entries by sort_tags alone */
+static int cmp_keys(uint32_t x, uint32_t y)
+{
+    /* each one's entry looked up once, not at each tag */
+    const int32_t *px = tagcache_sort_keys(x);
+    const int32_t *py = tagcache_sort_keys(y);
+    for (const unsigned char *t = sort_tags; *t != END; t++)
+    {
+        const long kx = song_key(px, x, *t);
+        const long ky = song_key(py, y, *t);
+        if (kx != ky)
+            return kx < ky ? -1 : 1;
+    }
+    return 0;
+}
+
+/* the songs added, among themselves: those alike by their entries, the
+   same order each time */
+static int cmp_added(const void *a, const void *b)
+{
+    const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    const int c = cmp_keys(x, y);
+    return c ? c : (x > y) - (x < y);
+}
+
+void lp_merge(struct lp_song *songs, int kept, int count, uint32_t sort,
+              uint32_t *spare)
+{
+    const int added = count - kept;
+    sort_tags = column_tags(sort);
+    if (!sort_tags || added <= 0)
+        return;
+    for (int j = 0; j < added; j++)
+        spare[j] = songs[kept + j].idx;
+    qsort(spare, added, sizeof(*spare), cmp_added);
+    /* the kept ones moved up past room for the added, then merged down
+       from there: none is written over before it's read */
+    memmove(songs + added, songs, kept * sizeof(*songs));
+    const struct lp_song *next = songs + added, *end = songs + count;
+    struct lp_song *out = songs;
+    for (int j = 0; j < added; j++)
+    {
+        while (next < end && cmp_keys(next->idx, spare[j]) <= 0)
+            *out++ = *next++;
+        out->idx = spare[j];
+        out->line = LP_NO_LINE;
+        out++;
+    }
+    /* the kept ones after the last added are where they go already */
+}
+
+/* a line into the block written, which goes to the disk as it fills */
 static void out_line(struct fw *out, const char *line, size_t n)
 {
-    if (out->used + n + 1 > out->size)
-        fw_flush(out);
-    if (n + 1 > out->size)
-    {
-        out->ok = false;
-        return;
-    }
-    memcpy(out->buf + out->used, line, n);
-    out->buf[out->used + n] = '\n';
-    out->used += n + 1;
+    fw_put(out, line, n);
+    fw_put(out, "\n", 1);
 }
 
 /* The songs of a file the database hasn't, as of a format it doesn't take,
-   after those written: kept as they were rather than lost. How many. A
-   file that can't be read whole fails the write: it would lose the rest. */
+   after those written: kept as they were rather than lost. Not its
+   comments, as its head is written anew, nor a Mac's "._" file's line,
+   which is none of its songs. How many. A file that can't be read whole
+   fails the write: it would lose the rest. */
 static uint32_t keep_unmatched(const char *file, struct fw *out)
 {
     const int fd = open_utf8(file, O_RDONLY);
@@ -880,6 +976,7 @@ static uint32_t keep_unmatched(const char *file, struct fw *out)
                 have--;
             line[have] = '\0';
             if (have && line[0] != '#' && !too_long
+                && !playlist_line_appledouble(line)
                 && tagcache_find_entry(line) < 0)
             {
                 out_line(out, line, have);
@@ -898,7 +995,7 @@ static uint32_t keep_unmatched(const char *file, struct fw *out)
 #define LP_UNWRITTEN (LP_NO_LINE - 1)
 
 bool lp_write_file(const char *file, struct lp_song *songs, int count,
-                   struct lp_state *state)
+                   struct lp_state *state, void *buf, size_t size)
 {
     /* the import's only: written with its mark, a playlist made on the iPod
        would be taken for one and removed at the next sync */
@@ -911,11 +1008,27 @@ bool lp_write_file(const char *file, struct lp_song *songs, int count,
     struct tagcache_search tcs;
     if (!tagcache_search(&tcs, tag_filename))
         return false;
-    char block[2048];
+    /* Whole blocks of 2 KB, the first with the head, each write starting
+       and ending at a sector's edge, as a write inside one costs the disk
+       several commands; word-aligned, for its DMA. The caller's block if it
+       holds more, else this one. */
+    uint32_t small[2048 / sizeof(uint32_t)];
+    char *block = (char *)small;
+    size_t block_size = sizeof(small);
+    if (buf)
+    {
+        char *b = (char *)ALIGN_UP((uintptr_t)buf, sizeof(uint32_t));
+        const size_t room = size > (size_t)(b - (char *)buf)
+                            ? size - (b - (char *)buf) : 0;
+        if (room >= 2 * sizeof(small))
+        {
+            block = b;
+            block_size = room - room % sizeof(small);
+        }
+    }
     struct fw out;
-    fw_open(&out, file, FW_KEEP, block, sizeof(block));
-    /* its head as the import writes it, which knows it as its own by that:
-       a write of its own */
+    fw_open(&out, file, FW_KEEP, block, block_size);
+    /* its head as the import writes it, which knows it as its own by that */
     char head[sizeof(ITUNESDB_PLAYLIST_HEAD ITUNESDB_PLAYLIST_MARK) + 32];
     int len = snprintf(head, sizeof(head), "%s%s\n", ITUNESDB_PLAYLIST_HEAD,
                        ITUNESDB_PLAYLIST_MARK);
@@ -923,7 +1036,6 @@ bool lp_write_file(const char *file, struct lp_song *songs, int count,
         len += snprintf(head + len, sizeof(head) - len,
                         ITUNESDB_PLAYLIST_SORT "%lu\n", (unsigned long)sort);
     fw_put(&out, head, len);
-    fw_flush(&out);
     uint32_t written = 0;
     for (int i = 0; out.ok && i < count; i++)
     {
@@ -987,7 +1099,9 @@ void lp_sync(const char *file)
     if (n < 0)
         return;
     splash(0, ID2P(LANG_WAIT));
-    if (lp_write_file(file, songs, n, &state))
+    /* through the buffer past the songs */
+    if (lp_write_file(file, songs, n, &state, songs + n,
+                      size - n * sizeof(*songs)))
         lp_index_write(file, songs, n, &state);
 }
 
@@ -1145,6 +1259,23 @@ static bool playing_straight_from(const char *file)
            && !is_copy(name) && lp_same_file(name, file);
 }
 
+/* Where a sync moved a song the database hasn't, from at, into moved, and
+   on, if a later one moved it again before this: true if one did. at may
+   be moved: its hash is taken before it's written over */
+static bool moved_on(const char *at, char *moved, size_t size)
+{
+    bool did = false;
+    for (int hop = 0; hop < 4 && itunesdb_moved_to(itunesdb_path_hash(at),
+                                                   moved, size); hop++)
+    {
+        did = true;
+        at = moved;
+        if (tagcache_find_entry(moved) >= 0)
+            break;
+    }
+    return did;
+}
+
 /* A playlist made on the iPod as the library is now: a song Finder wrote
    again under another path, as the last sync's dbids tell, at its new path;
    one whose file is gone, deleted from the computer or by a sync, out. Those
@@ -1154,8 +1285,8 @@ static bool playing_straight_from(const char *file)
 static bool clean_playlist(const char *file, char *buf, size_t size)
 {
     char dir[MAX_PATH];
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
-    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
+    const int fd = open_utf8(file, O_RDONLY);
     if (fd < 0 || size < 2 * MAX_PATH)
     {
         if (fd >= 0)
@@ -1188,26 +1319,31 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
             const char *text = line;
             char moved[MAX_PATH];
             bool drop = false, replace = false;
-            if (len && line[0] != '#')
+            if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 char resolved[MAX_PATH];
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
-                if (song && tagcache_find_entry(song) < 0)
+                long idx;
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), &idx);
+                if (song && idx < 0)
                 {
-                    /* where a sync moved it, and on, if a later one moved it
-                       again before this */
-                    const char *at = song;
-                    for (int hop = 0; hop < 4 && itunesdb_moved_to(
-                             itunesdb_path_hash(at), moved, sizeof(moved)); hop++)
+                    replace = moved_on(song, moved, sizeof(moved));
+                    drop = !replace && gone(song);
+                    /* a relative line from the root too, as lp_song_path()
+                       takes it there: its path made in moved. Not if the
+                       folder has the line's file, one the database hasn't:
+                       the line is that one, as lp_song_path() keeps it;
+                       looked for only where the root's would act, in the
+                       dircache on the iPod */
+                    if (!replace && !drop
+                        && root_path(line, m3u, moved, sizeof(moved)))
                     {
-                        replace = true;
-                        at = moved;
-                        if (tagcache_find_entry(moved) >= 0)
-                            break;
+                        drop = gone(moved);
+                        replace = !drop
+                                  && moved_on(moved, moved, sizeof(moved));
+                        if ((drop || replace) && file_exists(song))
+                            drop = replace = false;
                     }
-                    if (!replace && gone(song))
-                        drop = true;
                 }
             }
             if ((drop || replace) && !changed)
@@ -1257,17 +1393,18 @@ static bool clean_playlist(const char *file, char *buf, size_t size)
     return fw_close(&w, ok);
 }
 
-/* A playlist's index from its file, in the order it's shown by, and its file
-   in that order too if rewrite, else to be written yet */
+/* A playlist's index from its file, in the file's order: the import's in
+   iTunesDB's, a live smart one's as the iPod last placed its songs */
 static int index_make(const char *file, struct lp_song *songs, int max,
-                      char *buf, size_t size, bool rewrite)
+                      char *buf, size_t size)
 {
     struct lp_state state;
     int n = lp_index_build(file, songs, max, buf, size, &state);
     if (n < 0)
         return n;
-    /* one made on the iPod in its own order, whatever its head says, as it
-       was copied from one of the import's; without the songs gone */
+    /* one made on the iPod of no column, whatever its head says, as it was
+       copied from one of the import's: no letters, songs added at its end
+       (lp_index_appended()); without the songs gone */
     if (!itunesdb_own_playlist(file))
     {
         /* not under the music playing straight from it, which keeps its
@@ -1280,12 +1417,7 @@ static int index_make(const char *file, struct lp_song *songs, int max,
                 return n;
         }
         state.sort = ITUNESDB_SORT_MANUAL;
-        rewrite = false;
     }
-    lp_sort(songs, n, state.sort);
-    if (rewrite && !lp_in_file_order(songs, n, &state)
-        && !playing_from(file))
-        lp_write_file(file, songs, n, &state);
     lp_index_write(file, songs, n, &state);
     return n;
 }
@@ -2147,7 +2279,7 @@ static int index_folder(char *path, size_t len, int depth, bool mine)
             int n = lp_index_read(path, NULL, 0, &state);
             if (n < 0 || index_has_gone(path))
             {
-                index_make(path, all.songs, all.max, all.buf, all.size, true);
+                index_make(path, all.songs, all.max, all.buf, all.size);
                 n = lp_index_read(path, NULL, 0, &state);
             }
             else if (all.covers)
@@ -2171,11 +2303,11 @@ static int index_folder(char *path, size_t len, int depth, bool mine)
     return playlists;
 }
 
-/* What the last whole pass saw: the database, and the catalogue's folder by
-   its playlists' and folders' names, sizes and times, which its listing has,
-   none opened. The same at the next boot, nothing to look at: each playlist's
-   head and index were read again, two reads each. */
-#define LP_MARK      LP_DIR "/catalog.dat"
+/* What the last whole pass saw, in LP_MARK: the database, and the
+   catalogue's folder by its playlists' and folders' names, sizes and times,
+   which its listing has, none opened. The same at the next boot, nothing to
+   look at: each playlist's head and index were read again, two reads each.
+   An index forgotten removes it (lp_index_forget()). */
 #define LP_MARK_MAGIC 0x504c4943 /* "PLIC" */
 struct lp_mark {
     uint32_t magic, version;
@@ -2456,7 +2588,7 @@ void lp_index_all(bool (*go_on)(void))
         int n = lp_index_read(OTG_FILE, NULL, 0, &state);
         if (n < 0 || index_has_gone(OTG_FILE))
         {
-            index_make(OTG_FILE, all.songs, all.max, all.buf, all.size, false);
+            index_make(OTG_FILE, all.songs, all.max, all.buf, all.size);
             n = lp_index_read(OTG_FILE, NULL, 0, &state);
         }
         else if (covers)
@@ -2482,7 +2614,7 @@ void lp_index_all(bool (*go_on)(void))
         if (headers_unknown == unknown_before)
             remove(LP_COVERS_TODO);
         remove_gone();
-        /* as the pass left it, files it wrote again in their order too */
+        /* as the pass left it, files it wrote again too */
         mark_now(&now, path);
         whole_file_write(LP_MARK, &now, sizeof(now));
         pass_write();
@@ -2561,11 +2693,10 @@ static bool lp_load(void)
     int n = lp_index_read(lp.file, lp.songs, max, &lp.state);
     if (n < 0)
     {
-        /* none yet, as after Rockbox's own update of the database: made now,
-           its file written as it plays */
+        /* none yet, as after Rockbox's own update of the database: made now */
         splash(0, ID2P(LANG_WAIT));
         lp.waited = true;
-        n = index_make(lp.file, lp.songs, max, lp.pool, pool_size, false);
+        n = index_make(lp.file, lp.songs, max, lp.pool, pool_size);
         if (n < 0)
             return false;
         n = lp_index_read(lp.file, lp.songs, max, &lp.state);
@@ -2635,6 +2766,63 @@ static bool lp_load(void)
     return true;
 }
 
+int lp_insert_playlist(const char *file, int position, bool queue,
+                       bool progress)
+{
+    if (!database_in_ram())
+        return playlist_insert_playlist(NULL, file, position, queue);
+    char dir[MAX_PATH];
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
+    const int fd = open_utf8(file, O_RDONLY);
+    if (fd < 0)
+        return -1;
+    int result = -1;
+    struct playlist_insert_context context;
+    cpu_boost(true);
+    if (playlist_insert_context_create(NULL, &context, position, queue,
+                                       progress) >= 0)
+    {
+        /* on the stack: the plugin buffer holds the list of the playlist
+           screen under the menu (lp_load()) */
+        char block[2 * MAX_PATH];
+        struct line_reader lines;
+        line_reader_init(&lines, fd, block, sizeof(block));
+        result = 0;
+        while (result == 0 && line_read(&lines))
+        {
+            if (lines.failed)
+            {
+                result = -1;
+                break;
+            }
+            char *line;
+            size_t len;
+            while ((line = line_next(&lines, &len)))
+            {
+                /* the lines of songs, as lp_index_build() counts them */
+                if (!len || line[0] == '#' || playlist_line_appledouble(line))
+                    continue;
+                char resolved[MAX_PATH];
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), NULL);
+                if (song && playlist_insert_context_add(&context, song) < 0)
+                {
+                    result = -1;
+                    break;
+                }
+            }
+            /* a press stops it, as Rockbox's own insert, on the UI's thread */
+            if (progress && action_userabort(TIMEOUT_NOBLOCK))
+                break;
+            yield();
+        }
+    }
+    playlist_insert_context_release(&context);
+    cpu_boost(false);
+    close(fd);
+    return result;
+}
+
 /* The copy of a playlist made on the iPod to play from: each line of a song
    as its path, whole, in the file's order, those not in the database too, so
    that the songs' lines in the index are theirs in the copy. Through the
@@ -2652,8 +2840,8 @@ static const char *make_copy(const char *file)
     char *in = lp.pool + lp.pool_used;
     char *out = in + in_size;
     const size_t out_size = room - in_size;
-    const bool m3u = playlist_dir(file, dir, sizeof(dir));
-    const int fd = m3u ? open(file, O_RDONLY) : open_utf8(file, O_RDONLY);
+    const bool m3u = lp_playlist_dir(file, dir, sizeof(dir));
+    const int fd = open_utf8(file, O_RDONLY);
     if (fd < 0)
         return NULL;
     mkdir(LP_DIR);
@@ -2676,11 +2864,11 @@ static const char *make_copy(const char *file)
         while ((line = line_next(&lines, &len)))
         {
             /* the lines of songs, as lp_index_build() counts them */
-            if (len && line[0] != '#')
+            if (len && line[0] != '#' && !playlist_line_appledouble(line))
             {
                 char resolved[MAX_PATH];
-                const char *song = song_path(line, dir, m3u, resolved,
-                                             sizeof(resolved));
+                const char *song = lp_song_path(line, dir, m3u, resolved,
+                                                sizeof(resolved), NULL);
                 if (!song)
                     song = line;
                 const size_t slen = strlen(song);
@@ -2799,8 +2987,11 @@ static const char *lp_name(int row, void *data, char *buf, size_t size)
     return lp.pool + lp.names[song_of(row)];
 }
 
-/* Quick Scroll's letter of a song's row, in a playlist sorted by a column:
-   of the place of its name for the column's tag, as its songs go by them */
+/* Quick Scroll's letter of a song's row, in a playlist the Mac shows by a
+   column: of the place of its name for the column's tag. Its songs go in
+   iTunesDB's order, which Finder writes in the column's: in another
+   program's, a letter's songs may not be together, and a step by the
+   letters goes by its runs (list.c initial_step()). */
 static const char *lp_initial(int row, void *data, char *buf, size_t size)
 {
     (void)data;
@@ -2918,7 +3109,7 @@ static bool NO_INLINE lp_play(int song)
         /* the music from it plays on meanwhile: its file, open, is kept
            until it closes */
         splash(0, ID2P(LANG_WAIT));
-        if (!lp_write_file(lp.file, lp.songs, lp.total, &lp.state))
+        if (!lp_write_file(lp.file, lp.songs, lp.total, &lp.state, NULL, 0))
             return false;
         lp_index_write(lp.file, lp.songs, lp.total, &lp.state);
         if (lp.songs[song].line == LP_NO_LINE)
@@ -2933,6 +3124,7 @@ static bool NO_INLINE lp_play(int song)
     if (!name)
         return false;
     *name++ = '\0';
+    audio_stop_for_other_music();
     if (playlist_create(dir[0] ? dir : "/", name) < 0)
         return false;
     if (copy)
@@ -3026,14 +3218,22 @@ static void play_from_copy_instead(void)
     strmemccpy(path, copy, sizeof(path));
     char *name = strrchr(path, '/');
     *name++ = '\0';
+    /* the same play goes on: held, stopped as a reload stops it, while the
+       list is made, it ends neither there nor at the skip to its place */
+    audio_reload_begin();
     if (playlist_create(path, name) < 0)
+    {
+        audio_reload_end();
         return;
+    }
     note_copy_source(lp.file);
     if (global_settings.playlist_shuffle)
         start = playlist_shuffle(current_tick, start);
-    playlist_start(start, elapsed, offset);
     if (paused)
-        audio_pause();
+        playlist_start_paused(start, elapsed, offset);
+    else
+        playlist_start(start, elapsed, offset);
+    audio_reload_end(); /* its start taken instead */
 }
 
 /* A song out of a playlist made on the iPod, as its line goes from the file:
@@ -3049,7 +3249,7 @@ static bool lp_remove(int song)
         return false;
     const uint32_t line_no = lp.songs[song].line;
     char dir[MAX_PATH], out_path[MAX_PATH], song_file[MAX_PATH];
-    const bool m3u = playlist_dir(lp.file, dir, sizeof(dir));
+    const bool m3u = lp_playlist_dir(lp.file, dir, sizeof(dir));
     strmemccpy(out_path, lp.file, sizeof(out_path));
     bool convert = false;
     if (m3u)
@@ -3074,7 +3274,7 @@ static bool lp_remove(int song)
         return false;
     const size_t in_size = room / 2, out_size = room - in_size;
     char *in = lp.pool + lp.pool_used, *out = in + in_size;
-    const int fd = m3u ? open(lp.file, O_RDONLY) : open_utf8(lp.file, O_RDONLY);
+    const int fd = open_utf8(lp.file, O_RDONLY);
     if (fd < 0)
         return false;
     /* each write as the program's own, through out */
@@ -3095,7 +3295,8 @@ static bool lp_remove(int song)
         size_t len;
         while ((line = line_next(&lines, &len)))
         {
-            const bool is_song = len && line[0] != '#';
+            const bool is_song = len && line[0] != '#'
+                                 && !playlist_line_appledouble(line);
             const bool gone = is_song && songs_seen++ == line_no;
             if (!gone)
             {
@@ -3405,9 +3606,11 @@ int lp_view(const char *file, int *selection)
             redraw = true;
         if (lp.header && album_header_cover_came())
             redraw = true;
+        /* a remote's Play only plays and pauses, as tree.c has it */
+        const bool remote = get_action_statuscode(NULL) & ACTION_REMOTE;
         /* Play on a song plays it, as Select, as on a stock iPod; on the one
            playing from here it pauses and goes on, as in any list */
-        if (action == ACTION_LIST_PLAYPAUSE && lp.count > 0
+        if (action == ACTION_LIST_PLAYPAUSE && !remote && lp.count > 0
             && is_song_row(gui_synclist_get_sel_pos(&list))
             && !(playing_from(lp.file) && gui_synclist_song_playing()
                  == (long)lp.songs[song_of(gui_synclist_get_sel_pos(&list))].idx + 1))
@@ -3496,7 +3699,9 @@ int lp_view(const char *file, int *selection)
                 ret = PLAYLIST_VIEWER_CANCEL;
                 break;
             case ACTION_TREE_WPS:
-                if (audio_status())
+                /* Play with the music stopped, which the list leaves here: a
+                   remote's resumes it in Now Playing, as in any other list */
+                if (audio_status() || remote)
                     ret = PLAYLIST_VIEWER_OK;
                 break;
             case ACTION_TREE_STOP:

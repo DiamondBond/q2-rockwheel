@@ -438,6 +438,45 @@ static int parse_image_accent(struct skin_element *element,
     return 0;
 }
 
+/* %nL(speaker,lock): their pictures, loaded before it */
+static int parse_volume_lock(struct skin_element *element,
+                             struct wps_token *token,
+                             struct wps_data *wps_data)
+{
+    struct gui_img *speaker = NULL, *lock;
+    if (!isdefault(get_param(element, 0)))
+    {
+        speaker = skin_find_item(get_param_text(element, 0), SKIN_FIND_IMAGE, wps_data);
+        if (!speaker)
+            return WPS_ERROR_INVALID_PARAM;
+    }
+    lock = skin_find_item(get_param_text(element, 1), SKIN_FIND_IMAGE, wps_data);
+    struct volume_lock *vl = skin_buffer_alloc(sizeof(*vl));
+    if (!lock || !vl)
+        return WPS_ERROR_INVALID_PARAM;
+    vl->speaker = PTRTOSKINOFFSET(skin_buffer, speaker);
+    vl->lock = PTRTOSKINOFFSET(skin_buffer, lock);
+    token->value.data = PTRTOSKINOFFSET(skin_buffer, vl);
+    return 0;
+}
+
+static int parse_speed_knob(struct skin_element *element,
+                            struct wps_token *token,
+                            struct wps_data *wps_data)
+{
+    struct gui_img *slower = skin_find_item(get_param_text(element, 0),
+                                            SKIN_FIND_IMAGE, wps_data);
+    struct gui_img *faster = skin_find_item(get_param_text(element, 1),
+                                            SKIN_FIND_IMAGE, wps_data);
+    struct speed_knob *sk = skin_buffer_alloc(sizeof(*sk));
+    if (!slower || !faster || !sk)
+        return WPS_ERROR_INVALID_PARAM;
+    sk->slower = PTRTOSKINOFFSET(skin_buffer, slower);
+    sk->faster = PTRTOSKINOFFSET(skin_buffer, faster);
+    token->value.data = PTRTOSKINOFFSET(skin_buffer, sk);
+    return 0;
+}
+
 static int parse_image_load(struct skin_element *element,
                             struct wps_token *token,
                             struct wps_data *wps_data)
@@ -485,6 +524,7 @@ static int parse_image_load(struct skin_element *element,
     img->y = y;
     img->num_subimages = subimages;
     img->display = -1;
+    img->drawn = -1;
     img->using_preloaded_icons = false;
     img->buflib_handle = -1;
     img->is_9_segment = false;
@@ -1060,8 +1100,11 @@ static int parse_progressbar_tag(struct skin_element* element,
     char *touchregion_label = NULL;
 #endif
 
+    /* a bare %kb is a bar too, a default one, as %pb's: its token has no
+       text form to fall back on */
     if (element->params_count == 0 &&
-        element->tag->type != SKIN_TOKEN_PROGRESSBAR)
+        element->tag->type != SKIN_TOKEN_PROGRESSBAR &&
+        element->tag->type != SKIN_TOKEN_SPEED_VIEW_BAR)
         return 0; /* nothing to do */
     pb = skin_buffer_alloc(sizeof(*pb));
 
@@ -1082,6 +1125,7 @@ static int parse_progressbar_tag(struct skin_element* element,
     pb->slider_centre = false;
     pb->fill_under = false;
     pb->backdrop = PTRTOSKINOFFSET(skin_buffer, NULL);
+    pb->mark = PTRTOSKINOFFSET(skin_buffer, NULL);
     pb->setting = NULL;
     pb->invert_fill_direction = false;
     pb->horizontal = true;
@@ -1166,7 +1210,7 @@ static int parse_progressbar_tag(struct skin_element* element,
     {
         eINVERT = 0, eNOFILL, eNOBORDER, eNOBAR, eSLIDER, eIMAGE,
         eBACKDROP, eVERTICAL, eHORIZONTAL, eNOTOUCH, eSETTING, eSETTING_OFFSET,
-        eHOLD, eSLIDERCENTRE, eINSET, eTIMES, eFILLUNDER, e_PB_TAG_COUNT
+        eHOLD, eSLIDERCENTRE, eINSET, eTIMES, eFILLUNDER, eMARK, e_PB_TAG_COUNT
     };
 
     static const char *pb_options[e_PB_TAG_COUNT + 1] = {[eINVERT] = "invert",
@@ -1177,7 +1221,7 @@ static int parse_progressbar_tag(struct skin_element* element,
                  [eSETTING_OFFSET] = "soffset", [eHOLD] = "hold",
                  [eSLIDERCENTRE] = "slidercentre", [eINSET] = "inset",
                  [eTIMES] = "times", [eFILLUNDER] = "fillunder",
-                 [e_PB_TAG_COUNT] = NULL};
+                 [eMARK] = "mark", [e_PB_TAG_COUNT] = NULL};
     int pb_op;
 
     while (curr_param < element->params_count)
@@ -1278,6 +1322,19 @@ static int parse_progressbar_tag(struct skin_element* element,
             else /* option needs the next param */
                 return -1;
         }
+        else if (pb_op == eMARK)
+        {
+            if (curr_param+1 < element->params_count)
+            {
+                curr_param++;
+                param++;
+                text = SKINOFFSETTOPTR(skin_buffer, param->data.text);
+                pb->mark = PTRTOSKINOFFSET(skin_buffer,
+                        skin_find_item(text, SKIN_FIND_IMAGE, wps_data));
+            }
+            else /* option needs the next param */
+                return -1;
+        }
         else if (pb_op == eBACKDROP)
         {
             if (curr_param+1 < element->params_count)
@@ -1368,6 +1425,7 @@ static int parse_progressbar_tag(struct skin_element* element,
             img->y = 0;
             img->num_subimages = 1;
             img->display = -1;
+            img->drawn = -1;
             img->using_preloaded_icons = false;
             img->buflib_handle = -1;
             img->loaded = false;
@@ -2221,6 +2279,7 @@ static void skin_data_reset(struct wps_data *wps_data)
 #endif
 
     wps_data->peak_meter_enabled = false;
+    wps_data->rating_lamp = false;
     wps_data->wps_sb_tag = false;
     wps_data->show_sb_on_wps = false;
     wps_data->wps_loaded = false;
@@ -2642,6 +2701,9 @@ static int skin_element_callback(struct skin_element* element, void* data)
                 case SKIN_TOKEN_ALIGN_LANGDIRECTION:
                     follow_lang_direction = 2;
                     break;
+                case SKIN_TOKEN_DATABASE_RATING_LAMP:
+                    wps_data->rating_lamp = true;
+                    break;
                 case SKIN_TOKEN_LOGICAL_IF:
                     function = parse_logical_if;
                     break;
@@ -2662,6 +2724,7 @@ static int skin_element_callback(struct skin_element* element, void* data)
                 case SKIN_TOKEN_PEAKMETER_RIGHT:
                 case SKIN_TOKEN_PLAYLIST_PERCENT:
                 case SKIN_TOKEN_LIST_NEEDS_SCROLLBAR:
+                case SKIN_TOKEN_SPEED_VIEW_BAR:
 #ifdef HAVE_RADIO_RSSI
                 case SKIN_TOKEN_TUNER_RSSI:
 #endif
@@ -2770,6 +2833,12 @@ static int skin_element_callback(struct skin_element* element, void* data)
                     break;
                 case SKIN_TOKEN_IMAGE_ACCENT:
                     function = parse_image_accent;
+                    break;
+                case SKIN_TOKEN_VOLUME_LOCK:
+                    function = parse_volume_lock;
+                    break;
+                case SKIN_TOKEN_SPEED_VIEW_KNOB:
+                    function = parse_speed_knob;
                     break;
                 case SKIN_TOKEN_IMAGE_PRELOAD:
                 case SKIN_TOKEN_IMAGE_DISPLAY:

@@ -17,33 +17,42 @@
  * KIND, either express or implied.
  *
  ****************************************************************************/
-#include "core_alloc.h"
 #include "pcm-internal.h"
+#include "pcm.h"
+#include "pcm_mixer.h"
 #include "pcm_sampr.h"
 #include "pcm_sink.h"
 #include "system.h"
 #include "usb_drv.h"
 
 #include "../usb_iap.h"
+#include "usb_iap2.h"
+#include "audio.h"
 #include "buffer.h"
 #include "libiap/iap.h"
 #include "macros.h"
 #include "platform.h"
 
-static const unsigned long samprs[] = {
+static unsigned long samprs[] = {
     SAMPR_48,
     SAMPR_44,
     SAMPR_32,
 };
 
 struct StagingBuffer {
-    struct IAPAllocResult buf;
-    uint16_t              cursor;
+    uint8_t* ptr;
+    uint16_t cursor;
 };
-static struct StagingBuffer staging_buffers[USB_BATCH_SLOTS + 1]; /* +1 for silent buffer */
+static struct StagingBuffer staging_buffers[USB_BATCH_SLOTS];
 static int                  staging_buffer_index;
+/* sent while there is nothing to play or the rate is changing (buffer.c) */
+static const uint8_t*       silent_packet;
 
-#define zero_buffer (staging_buffers[USB_BATCH_SLOTS])
+/* Audio packets served from SDRAM were lost on the isochronous endpoint far
+ * more often under codec and disk load, the controller fetching each one by
+ * DMA only as the host asks for it; from IRAM almost none are. The silent
+ * packet, rarely sent, stays in SDRAM. */
+static uint8_t staging_iram[USB_BATCH_SLOTS][AS_PACKET_SIZE] IBSS_ATTR __attribute__((aligned(32)));
 
 static const uint8_t* pulled_buf;
 static size_t         pulled_buf_size;
@@ -63,11 +72,77 @@ static void sink_set_freq(uint16_t freq) {
 
     track_attrs_sent = true;
 
+    if(freq >= iap_pcm_sink.caps.num_samprs) {
+        freq = 0;
+    }
     set_freq = freq;
+    cur_freq = freq;
+    /* the rate an iAP2 car is told (DA01), and the car then sets */
+    usb_iap2_sink_rate(samprs[freq]);
 
     struct IAPContext* ctx = _iap_acquire_ctx(true);
     check_act(iap_select_sampr(ctx, samprs[freq]), );
     _iap_release_ctx();
+}
+
+/* The rates the accessory takes, from its list (iap_platform_on_acc_samprs_received()).
+ * A second list, after the accessory identified again, may come with this
+ * sink already playing: then the rate played is kept, at its index in the
+ * new list, and announced again, as the packets are sized by the index;
+ * left at the old index, they were sized for another rate, set back to the
+ * list's first. A rate the new list lacks gives way to the built-in sink
+ * until the caller switches back, so that the mixer takes one of the new
+ * list (after PodBox df287ce13f A-2.7). */
+void iap_audio_configure_samprs(uint8_t sampr_mask) {
+    unsigned long list[ARRAYLEN(samprs)];
+    size_t        count = 0;
+    if(sampr_mask & IAP_SAMPR_BIT_48) {
+        list[count++] = SAMPR_48;
+    }
+    if(sampr_mask & IAP_SAMPR_BIT_44) {
+        list[count++] = SAMPR_44;
+    }
+    if(sampr_mask & IAP_SAMPR_BIT_32) {
+        list[count++] = SAMPR_32;
+    }
+    if(count == 0) {
+        list[0] = SAMPR_48;
+        list[1] = SAMPR_44;
+        list[2] = SAMPR_32;
+        count   = 3;
+    }
+
+    const bool   in_use = pcm_current_sink() == PCM_SINK_IAP;
+    const size_t playing = iap_pcm_sink.configured_freq;
+    int          keep    = -1; /* the rate played, at its index in list */
+    if(in_use && playing < iap_pcm_sink.caps.num_samprs) {
+        for(size_t i = 0; i < count; i += 1) {
+            if(list[i] == samprs[playing]) {
+                keep = i;
+            }
+        }
+    }
+    if(in_use && keep < 0) {
+        mixer_switch_sink(PCM_SINK_BUILTIN);
+    }
+
+    /* the packets are sized from these in the USB interrupt */
+    const int oldlevel = disable_irq_save();
+    memcpy(samprs, list, count * sizeof(list[0]));
+    iap_pcm_sink.caps.num_samprs   = count;
+    iap_pcm_sink.caps.default_freq = 0;
+    set_freq                       = keep >= 0 ? keep : 0;
+    cur_freq                       = set_freq;
+    if(keep >= 0) {
+        iap_pcm_sink.pending_freq    = keep;
+        iap_pcm_sink.configured_freq = keep;
+    }
+    restore_irq(oldlevel);
+
+    track_attrs_sent = false;
+    if(keep >= 0) {
+        sink_set_freq(keep); /* told to the accessory again */
+    }
 }
 
 static size_t calc_packet_size(uint8_t cur_sampr, uint8_t packet_count) {
@@ -81,10 +156,11 @@ static size_t calc_packet_size(uint8_t cur_sampr, uint8_t packet_count) {
      *   44100 * 4 / 1000 = 176.4
      *   => (9 * 176 + 180) + (...
      */
-    if(cur_sampr == 0) {
+    const unsigned long rate = cur_sampr < iap_pcm_sink.caps.num_samprs ? samprs[cur_sampr] : SAMPR_48;
+    if(rate == SAMPR_48) {
         /*48k*/
         return 192;
-    } else if(cur_sampr == 2) {
+    } else if(rate == SAMPR_32) {
         /*32k*/
         return 128;
     } else {
@@ -102,7 +178,7 @@ static void batch_get_more(const void** ptr, size_t* len) {
 
 start:
     if(exhausted || cur_freq != set_freq) {
-        *ptr = zero_buffer.buf.ptr;
+        *ptr = silent_packet;
         *len = packet_size;
         packet_count = (packet_count + 1) % 10;
         return;
@@ -125,7 +201,7 @@ start:
     /* fill this single packet */
     struct StagingBuffer* stage = &staging_buffers[staging_buffer_index];
     const size_t          copy  = MIN(packet_size - stage->cursor, pulled_buf_size - pulled_buf_cursor);
-    memcpy(stage->buf.ptr + stage->cursor, pulled_buf + pulled_buf_cursor, copy);
+    memcpy(stage->ptr + stage->cursor, pulled_buf + pulled_buf_cursor, copy);
     pulled_buf_cursor += copy;
     stage->cursor += copy;
 #define AUDIO_STAT 0
@@ -134,7 +210,7 @@ start:
     static int sample;
 #endif
     if(stage->cursor == packet_size) {
-        *ptr                 = stage->buf.ptr;
+        *ptr                 = stage->ptr;
         *len                 = stage->cursor;
         stage->cursor        = 0;
         staging_buffer_index = (staging_buffer_index + 1) % USB_BATCH_SLOTS;
@@ -207,13 +283,12 @@ struct pcm_sink iap_pcm_sink = {
 bool iap_audio_init(void) {
     check_act(usb_drv_batch_init(AS_EP_IN, batch_get_more) == 0, return false);
 
-    for(size_t i = 0; i < ARRAYLEN(staging_buffers); i += 1) {
-        check_act(iap_alloc_usb_send_buffer(AS_PACKET_SIZE, &staging_buffers[i].buf), goto error);
+    for(size_t i = 0; i < USB_BATCH_SLOTS; i += 1) {
+        staging_buffers[i].ptr    = staging_iram[i];
         staging_buffers[i].cursor = 0;
     }
     staging_buffer_index = 0;
-
-    memset(zero_buffer.buf.ptr, 0, AS_PACKET_SIZE);
+    silent_packet        = iap_silent_packet();
 
     set_freq         = -1;
     cur_freq         = -2; /* something <0 && !=set_freq */
@@ -223,23 +298,10 @@ bool iap_audio_init(void) {
     packet_count     = 0;
 
     return true;
-
-error:
-    for(size_t i = 0; i < ARRAYLEN(staging_buffers); i += 1) {
-        if(staging_buffers[i].buf.ptr != NULL) {
-            core_free(staging_buffers[i].buf.handle);
-            staging_buffers[i].buf.ptr = NULL;
-        }
-    }
-    return false;
 }
 
 bool iap_audio_deinit(void) {
     check_act(usb_drv_batch_deinit() == 0, );
-    for(size_t i = 0; i < ARRAYLEN(staging_buffers); i += 1) {
-        core_free(staging_buffers[i].buf.handle);
-        staging_buffers[i].buf.ptr = NULL;
-    }
     return true;
 }
 
@@ -259,12 +321,12 @@ bool iap_audio_disable(void) {
 
 bool iap_audio_set_sampr(uint32_t sampr) {
     uint16_t freq = 0;
-    for(; freq < ARRAYLEN(samprs); freq += 1) {
+    for(; freq < iap_pcm_sink.caps.num_samprs; freq += 1) {
         if(samprs[freq] == sampr) {
             break;
         }
     }
-    check_act(freq < ARRAYLEN(samprs), return false);
+    check_act(freq < iap_pcm_sink.caps.num_samprs, return false);
 
     if(set_freq >= 0 && freq != set_freq) {
         /* Accessories should only set the frequency we requested via

@@ -11,9 +11,9 @@
 %xl(N,Night.bmp,0,0)
 # beside the pane the bar is as wide as the menu: the clock and the glyphs,
 # no title; the pane has the screen's whole height
-%?LW<%VI(wide)%Vd(bar)%Vd(rule)%?St(battery percentage)<%?nN<%?Lf(ptitle1)<%Vd(clock)%Vd(ptitle1)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>|%?Lf(ptitle0)<%Vd(clock)%Vd(ptitle0)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>>%Vd(pbat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)%?nN<%Vd(pmoon1i)>|%Vd(pplay1)%?nN<%Vd(pmoon1)>>|%?if(%bl, <, 20)<%Vd(pplay2i)%?nN<%Vd(pmoon2i)>|%?if(%bl, <, 100)<%Vd(pplay2)%?nN<%Vd(pmoon2)>|%Vd(pplay)%?nN<%Vd(pmoon)>>>>|%?Lf(title)<%Vd(clock)%Vd(title)|%?nN<%Vd(longm)|%?mh<%Vd(longp)|%?mp<%Vd(long)|%Vd(longp)|%Vd(longp)|%Vd(longp)|%Vd(longp)>>>>%Vd(bat)%Vd(play)%?nN<%Vd(moon)>>|%VI(half)%Vd(barh)%Vd(ruleh)%?St(battery percentage)<%Vd(pbath)%Vd(pclockh)%Vd(ppcth)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1ih)%?nN<%Vd(pmoon1ih)>|%Vd(pplay1h)%?nN<%Vd(pmoon1h)>>|%?if(%bl, <, 20)<%Vd(pplay2ih)%?nN<%Vd(pmoon2ih)>|%?if(%bl, <, 100)<%Vd(pplay2h)%?nN<%Vd(pmoon2h)>|%Vd(pplayh)%?nN<%Vd(pmoonh)>>>>|%Vd(clock)%Vd(bath)%Vd(playh)%?nN<%Vd(moonh)>>>
+%?LW<%VI(wide)%Vd(bar)%Vd(rule)%?St(battery percentage)<%?nN<%?Lf(ptitle1)<%Vd(clock)%Vd(ptitle1)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>|%?Lf(ptitle0)<%Vd(clock)%Vd(ptitle0)|%?nN<%Vd(plongm)|%?mh<%Vd(plongp)|%?mp<%Vd(plong)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)|%Vd(plongp)>>>>>%Vd(pbat)%Vd(ppct)%?if(%bl, <, 10)<%Vd(pplay1)%?nN<%Vd(pmoon1)>|%?if(%bl, <, 100)<%Vd(pplay2)%?nN<%Vd(pmoon2)>|%Vd(pplay)%?nN<%Vd(pmoon)>>>|%?Lf(title)<%Vd(clock)%Vd(title)|%?nN<%Vd(longm)|%?mh<%Vd(longp)|%?mp<%Vd(long)|%Vd(longp)|%Vd(longp)|%Vd(longp)|%Vd(longp)>>>>%Vd(bat)%Vd(play)%?nN<%Vd(moon)>>|%VI(half)%Vd(barh)%Vd(ruleh)%?St(battery percentage)<%Vd(pbath)%Vd(pclockh)%Vd(ppcth)%?if(%bl, <, 10)<%Vd(pplay1h)%?nN<%Vd(pmoon1h)>|%?if(%bl, <, 100)<%Vd(pplay2h)%?nN<%Vd(pmoon2h)>|%Vd(pplayh)%?nN<%Vd(pmoonh)>>>|%Vd(clock)%Vd(bath)%Vd(playh)%?nN<%Vd(moonh)>>>
 # the pane by the row selected: Settings, Photos, or the music, which Extras has too
-%?LW<|%?LS<%Vd(pane)%Vd(ring)%Vd(about)|%?C<%Vd(a)|%Vd(pane)%Vd(note)%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>|%Vd(pane)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%?C<%Vd(a)|%Vd(pane)%Vd(note)%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>>>
+%?LW<|%?LS<%Vd(pane)%Vd(ring)%Vd(about)|%?C<%Vd(a)|%Vd(pane)%Vd(note)%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>|%Vd(pane)%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(pane)%Vd(radiopane)|%?C<%Vd(a)|%Vd(pane)%Vd(note)%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>>>
 # the cover fills the pane, nothing over it: Finder's 240 px frame, its middle
 # 160 columns. It is drawn from 40 columns before the pane, which are the
 # menu's and its bar's, drawn after it
@@ -26,93 +26,77 @@
 %Vi(half,0,30,160,210,1)%Vf(000000)%Vb(FFFFFF)
 # the status bar across every screen: its ground, the hairline under it, the
 # clock, the title in the middle, the glyphs
-%Vl(bar,0,0,320,23,-)%Vb(F7F7F7)
-%Vl(rule,0,23,320,1,-)%Vb(E6E7EF)
-%Vl(barh,0,0,160,23,-)%Vb(F7F7F7)
-%Vl(ruleh,0,23,160,1,-)%Vb(E6E7EF)
-%Vl(clock,12,5,56,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(bar,0,0,320,29,-)%Vb(F7F7F7)
+%Vl(rule,0,29,320,1,-)%Vb(E6E7EF)
+%Vl(barh,0,0,160,29,-)%Vb(F7F7F7)
+%Vl(ruleh,0,29,160,1,-)%Vb(E6E7EF)
+%Vl(clock,8,8,56,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%?cf<%cH:%cM|%cl:%cM>
 # the name given in Finder in the main menu; a menu's title, which takes
 # the clock's place too if it is wider (long_title())
-%Vl(title,72,5,168,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(title,72,8,168,14,2)%Vf(000000)%Vb(F7F7F7)
 %ac%?if(%Li, =, 33)<%nn|%Lt>
-%Vl(longm,12,5,229,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(longm,8,8,237,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(longp,12,5,245,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(longp,8,8,253,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(long,12,5,266,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(long,8,8,274,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(plongm,12,5,202,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(plongm,8,8,209,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(plongp,12,5,218,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(plongp,8,8,225,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(plong,12,5,231,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(plong,8,8,239,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%nx%Lt
-%Vl(ptitle0,82,5,148,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(ptitle0,79,8,154,14,2)%Vf(000000)%Vb(F7F7F7)
 %ac%?if(%Li, =, 33)<%nn|%Lt>
-%Vl(ptitle1,98,5,116,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(ptitle1,95,8,122,14,2)%Vf(000000)%Vb(F7F7F7)
 %ac%?if(%Li, =, 33)<%nn|%Lt>
-%Vl(bat,284,7,24,10,-)%Vb(F7F7F7)
+%Vl(bat,288,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(play,263,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(moon,247,7,10,10,-)%Vb(F7F7F7)
+%Vl(play,267,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(moon,251,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pbat,284,7,24,10,-)%Vb(F7F7F7)
+%Vl(pbat,288,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(ppct,249,5,32,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(ppct,253,8,32,14,2)%Vf(000000)%Vb(F7F7F7)
 %aR%?bl<|%bl%%>
-%Vl(pplay,236,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon,220,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay,239,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon,223,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2,242,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2,226,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay2,246,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon2,230,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2i,243,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2i,227,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay1,253,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon1,237,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay1,249,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1,233,7,10,10,-)%Vb(F7F7F7)
-%xd(N)
-%Vl(pplay1i,250,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1i,234,7,10,10,-)%Vb(F7F7F7)
-%xd(N)
-%Vl(bath,128,7,24,10,-)%Vb(F7F7F7)
+%Vl(bath,128,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(playh,107,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(moonh,91,7,10,10,-)%Vb(F7F7F7)
+%Vl(playh,107,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(moonh,91,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pbath,128,7,24,10,-)%Vb(F7F7F7)
+%Vl(pbath,128,10,24,10,-)%Vb(F7F7F7)
 %?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(ppcth,93,5,32,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(ppcth,93,8,32,14,2)%Vf(000000)%Vb(F7F7F7)
 %aR%?bl<|%bl%%>
-%Vl(pclockh,12,5,31,14,2)%Vf(000000)%Vb(F7F7F7)
+%Vl(pclockh,8,8,31,14,2)%Vf(000000)%Vb(F7F7F7)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(pplayh,80,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoonh,64,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplayh,79,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoonh,63,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2h,86,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2h,70,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay2h,86,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon2h,70,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
-%Vl(pplay2ih,87,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon2ih,71,7,10,10,-)%Vb(F7F7F7)
-%xd(N)
-%Vl(pplay1h,93,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1h,77,7,10,10,-)%Vb(F7F7F7)
-%xd(N)
-%Vl(pplay1ih,94,7,10,10,-)%Vb(F7F7F7)
-%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
-%Vl(pmoon1ih,78,7,10,10,-)%Vb(F7F7F7)
+%Vl(pplay1h,93,10,10,10,-)%Vb(F7F7F7)
+%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
+%Vl(pmoon1h,77,10,10,10,-)%Vb(F7F7F7)
 %xd(N)
 # the pane without a cover: a surface, and on it by the row; a hairline at
 # its left (below, after the collage, which would clear it)
@@ -148,3 +132,12 @@
 %ac%ns
 %Vl(normal,168,158,144,17,5)%Vf(000000)%Vb(EFF3F7)
 %s%ac%?it<%it|%?fn<%fn|>>
+%Fl(6,53-Inter-Letters.fnt,160)
+# Radio selected (with the Radio Remote attached): the frequency, "MHz", the
+# station and its text over the pane, which the firmware draws into radiopane
+# (apps/radio/radio_skin.c), each line in the middle of its viewport's box
+%Vl(radiopane,162,30,158,210,-)%Vb(EFF3F7)
+%Vl(panefreq,162,62,158,53,6)%Vf(000000)
+%Vl(paneunit,162,117,158,18,3)%Vf(525152)
+%Vl(panestation,162,152,158,17,5)%Vf(000000)
+%Vl(panetext,162,172,158,15,4)%Vf(525152)

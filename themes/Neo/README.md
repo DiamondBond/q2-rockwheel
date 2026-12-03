@@ -15,10 +15,10 @@ Neo is calm and airy:
 - Flat surfaces, no gradients, and a lot of space. Fine type: Inter SemiBold
   and Medium at 11 to 15 px. Warm near-black text.
 - It is never plain. One colour, chosen under Colour, carries the theme: the
-  selected row, the chevrons and the scrollbar, the marks before names, the
-  speaker of the song playing, Now Playing's artist and progress bar, and the
-  disk's ring. With Tinted Background off, the default, the surfaces are
-  neutral: a white ground with light grey panes, bands and fields, and grey
+  selected row, the chevrons and the scrollbar, settings' values, the marks
+  before names, the speaker of the song playing, Now Playing's artist and
+  progress bar, and the disk's ring. With Tinted Background off, the default,
+  the surfaces are neutral: a white ground with light grey panes, bands and fields, and grey
   small text. With it on, the surfaces take a pale tint of the colour, and
   small text and section names a deeper one.
 - Rows 30 px high in Inter SemiBold, 35 px for a row of two lines. The
@@ -27,13 +27,13 @@ Neo is calm and airy:
   name stands on a band as high as a row. On and Off are words at the row's
   end, as in Classic. The scrollbar is a slim capsule, and a message stands
   on a dark rounded plaque.
-- A status line 20 px high, on the screen's own ground, with a hairline under
-  it: the clock at the left, the screen's title in the middle, and at the
-  right, from the edge inwards, the battery, a moon while Night Mode is on,
-  and play or pause (a padlock while Hold is on). A title too wide for the
-  middle takes the clock's place too, and ends in an ellipsis if it is wider
-  still. Beside the main menu's pane the line holds only the clock and the
-  glyphs.
+- A status line 28 px high, on the screen's own ground, with a hairline under
+  it, a list's first row right under that: the clock at the left, the
+  screen's title in the middle, and at the right, from the edge inwards, the
+  battery, a moon while Night Mode is on, and play or pause (a padlock while
+  Hold is on). A title too wide for the middle takes the clock's place too,
+  and ends in an ellipsis if it is wider still. Beside the main menu's pane
+  the line holds only the clock and the glyphs.
 - The main menu's list sits beside a pane that starts after a hairline on
   column 159. The pane is filled by the cover of the song playing, or, with
   nothing playing, of the song it would resume. Without a cover it shows a
@@ -208,7 +208,11 @@ The export's format:
   `Ratings Ground` or `Stars Ground`. The small stars' outline is drawn in a
   grey (`UNSET` in `LOOKS`) by which the firmware knows it and draws it in
   the colour. The script stops if any other pixel of those pictures comes to
-  that grey on the screen.
+  that grey on the screen. The export's `Stars` are whole; the script draws a
+  half star too, the next star's left half and its right half faint over the
+  unset one, as Modern's, and writes that star's box alone as
+  `Half Star.bmp`, which the skin draws over the whole stars where the
+  rating has a half (`with_halves()`, `split_halves()`).
 
 Some glyphs are drawn by code instead: Playlists' marks and the smart
 playlists' gear (`catalogue_marks()` and `smart_gear()`), and the bars'
@@ -381,7 +385,7 @@ font role does. The main values:
   `UI_METRIC_SPLASH_RADIUS` 9 with `UI_METRIC_SPLASH_PAD_X` and
   `UI_METRIC_SPLASH_PAD_Y`, the message's plaque in `UI_COLOUR_SPLASH_FILL`
   and `UI_COLOUR_SPLASH_TEXT`
-  (`apps/gui/splash.c`); `UI_METRIC_STATUS_ROWS` 21, Now Playing's status
+  (`apps/gui/splash.c`); `UI_METRIC_STATUS_ROWS` 29, Now Playing's status
   line and its hairline, `STATUS` in the script plus one, which Cover Colours'
   Fill shades; `UI_METRIC_PANE_LEFT` 160, the pane's first column;
   `UI_METRIC_COVER_RADIUS` 0, square covers in Now Playing; the

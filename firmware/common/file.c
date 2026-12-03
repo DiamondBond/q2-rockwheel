@@ -99,6 +99,22 @@ void file_get_counters(struct file_counters *c)
     c->slots = MAX_OPEN_FILES;
 }
 
+/* file_watch_reads(): a read of it that failed, which readwrite() reports
+   as < 0 even after some bytes; one that met the end returns fewer */
+static int watched_fildes = -1;
+static bool watched_failed;
+
+void file_watch_reads(int fildes)
+{
+    watched_fildes = fildes;
+    watched_failed = false;
+}
+
+bool file_watched_reads_failed(void)
+{
+    return watched_failed;
+}
+
 /* find a free file descriptor */
 static int alloc_filestr(struct filestr_desc **filep)
 {
@@ -1019,6 +1035,8 @@ ssize_t rbfs_read(int fildes, void *buf, size_t nbyte)
     {
         if ((unsigned int)fildes < MAX_OPEN_FILES && errno == EBADF)
             counters.bad_reads++;
+        if (fildes == watched_fildes)
+            watched_failed = true;
         FILE_ERROR_RETURN(ERRNO, -1);
     }
 
@@ -1037,6 +1055,8 @@ ssize_t rbfs_read(int fildes, void *buf, size_t nbyte)
         FILE_ERROR(ERRNO, rc * 10 - 3);
 
 file_error:
+    if (rc < 0 && fildes == watched_fildes)
+        watched_failed = true;
     RELEASE_FILESTR(READER, file);
     return rc;
 }

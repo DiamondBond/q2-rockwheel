@@ -485,20 +485,12 @@ static int backdrop_colour_count;
 static bool buffers_refused;
 static int buffers_mode = -1; /* the setting they were asked for in */
 
-/* The audio buffer gives way to them, which starts a playing track again where it was,
-   but leaves a paused one stopped */
+/* The audio buffer gives way to them, which starts the track again where it was,
+   playing or paused */
 static void allocate_buffers(void)
 {
     if (buffers || buffers_refused)
         return;
-    const bool paused = audio_status() & AUDIO_STATUS_PAUSE;
-    unsigned long elapsed = 0, offset = 0;
-    if (paused)
-    {
-        const struct mp3entry *id3 = audio_current_track();
-        elapsed = id3->elapsed;
-        offset = id3->offset;
-    }
     const int handle = core_alloc_ex(sizeof(*buffers), &buflib_ops_locked);
     if (handle > 0)
     {
@@ -507,11 +499,6 @@ static void allocate_buffers(void)
     }
     else
         buffers_refused = true;
-    if (paused && !(audio_status() & AUDIO_STATUS_PLAY))
-    {
-        audio_play(elapsed, offset);
-        audio_pause();
-    }
 }
 
 static void tint_header_line(const fb_data *src, fb_data *dst, int count);

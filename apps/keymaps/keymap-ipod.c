@@ -194,19 +194,31 @@ const struct button_mapping button_context_recscreen[]  = {
 
 /** FM Radio Screen **/
  #if CONFIG_TUNER
+ /* As a stock iPod's radio: Select switches the dial and the station's text
+    as it's let go, and held marks a favourite once; ⏮/⏭ go to the next
+    favourite as they're let go, and held search; Play is standby, held the
+    radio off; Menu leaves it playing. What a held button sends on after its
+    action, and its release, do nothing. */
  static const struct button_mapping button_context_radio[]  = {
-     { ACTION_FM_MENU,           BUTTON_SELECT | BUTTON_REPEAT,   BUTTON_NONE },
+     { ACTION_FM_MENU,           BUTTON_SELECT | BUTTON_REPEAT,   BUTTON_SELECT },
+     { ACTION_NONE,              BUTTON_SELECT | BUTTON_REPEAT,   BUTTON_NONE },
+     { ACTION_FM_MODE,           BUTTON_SELECT | BUTTON_REL,      BUTTON_SELECT },
+     { ACTION_NONE,              BUTTON_SELECT | BUTTON_REL,      BUTTON_NONE },
+     { ACTION_NONE,              BUTTON_SELECT,                   BUTTON_NONE },
      { ACTION_FM_STOP,           BUTTON_PLAY | BUTTON_REPEAT,     BUTTON_PLAY },
-     { ACTION_FM_MODE,           BUTTON_SELECT,                   BUTTON_NONE },
      { ACTION_FM_EXIT,           BUTTON_MENU | BUTTON_REL,        BUTTON_MENU },
      { ACTION_FM_PLAY,           BUTTON_PLAY | BUTTON_REL,        BUTTON_PLAY },
      { ACTION_SETTINGS_INC,      BUTTON_SCROLL_FWD,               BUTTON_NONE },
      { ACTION_SETTINGS_INCREPEAT,BUTTON_SCROLL_FWD|BUTTON_REPEAT, BUTTON_NONE },
      { ACTION_SETTINGS_DEC,      BUTTON_SCROLL_BACK,              BUTTON_NONE },
      { ACTION_SETTINGS_DECREPEAT,BUTTON_SCROLL_BACK|BUTTON_REPEAT,BUTTON_NONE },
-     { ACTION_STD_NEXT,          BUTTON_RIGHT,                    BUTTON_NONE },
+     { ACTION_STD_NEXT,          BUTTON_RIGHT|BUTTON_REL,         BUTTON_RIGHT },
+     { ACTION_NONE,              BUTTON_RIGHT|BUTTON_REL,         BUTTON_NONE },
+     { ACTION_NONE,              BUTTON_RIGHT,                    BUTTON_NONE },
      { ACTION_STD_NEXTREPEAT,    BUTTON_RIGHT|BUTTON_REPEAT,      BUTTON_NONE },
-     { ACTION_STD_PREV,          BUTTON_LEFT,                     BUTTON_NONE },
+     { ACTION_STD_PREV,          BUTTON_LEFT|BUTTON_REL,          BUTTON_LEFT },
+     { ACTION_NONE,              BUTTON_LEFT|BUTTON_REL,          BUTTON_NONE },
+     { ACTION_NONE,              BUTTON_LEFT,                     BUTTON_NONE },
      { ACTION_STD_PREVREPEAT,    BUTTON_LEFT|BUTTON_REPEAT,       BUTTON_NONE },
      LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_SETTINGS)
  }; /* button_context_radio */
@@ -303,16 +315,29 @@ static const struct button_mapping button_context_usb_hid_mode_mouse[] = {
  *    Remote control mappings
  *****************************************************************************/
 
+/* A remote's playback buttons control the music from any list, on release,
+   as the iPod's own do (button_context_standard), but for Play, which only
+   plays and pauses, the radio too while it is on, and never starts a row
+   (tree.c); a held one does nothing there: its seek is Now Playing's. Its
+   volume buttons set the volume on any screen (action.c). Up, Down and
+   Select, of a remote that has them, move and choose. */
 static const struct button_mapping remote_button_context_standard[]  = {
     { ACTION_STD_PREV,          BUTTON_RC_UP,                 BUTTON_NONE },
     { ACTION_STD_PREVREPEAT,    BUTTON_RC_UP|BUTTON_REPEAT,   BUTTON_NONE },
     { ACTION_STD_NEXT,          BUTTON_RC_DOWN,                  BUTTON_NONE },
     { ACTION_STD_NEXTREPEAT,    BUTTON_RC_DOWN|BUTTON_REPEAT,    BUTTON_NONE },
+    { ACTION_STD_OK,            BUTTON_RC_SELECT|BUTTON_REL,     BUTTON_RC_SELECT },
 
-    { ACTION_STD_PREV,      BUTTON_RC_LEFT,     BUTTON_NONE },
-    { ACTION_STD_NEXT,      BUTTON_RC_RIGHT,    BUTTON_NONE },
+    { ACTION_NONE,           BUTTON_RC_LEFT,                  BUTTON_NONE },
+    { ACTION_NONE,           BUTTON_RC_LEFT|BUTTON_REPEAT,    BUTTON_NONE },
+    { ACTION_LIST_SKIPPREV,  BUTTON_RC_LEFT|BUTTON_REL,       BUTTON_RC_LEFT },
+    { ACTION_NONE,           BUTTON_RC_RIGHT,                 BUTTON_NONE },
+    { ACTION_NONE,           BUTTON_RC_RIGHT|BUTTON_REPEAT,   BUTTON_NONE },
+    { ACTION_LIST_SKIPNEXT,  BUTTON_RC_RIGHT|BUTTON_REL,      BUTTON_RC_RIGHT },
     { ACTION_STD_CANCEL,    BUTTON_RC_STOP,     BUTTON_NONE },
-    { ACTION_STD_OK,        BUTTON_RC_PLAY,     BUTTON_NONE },
+    { ACTION_NONE,           BUTTON_RC_PLAY,                  BUTTON_NONE },
+    { ACTION_NONE,           BUTTON_RC_PLAY|BUTTON_REPEAT,    BUTTON_NONE },
+    { ACTION_LIST_PLAYPAUSE, BUTTON_RC_PLAY|BUTTON_REL,       BUTTON_RC_PLAY },
 
     { ACTION_STD_MENU,          BUTTON_RC_MENU|BUTTON_REL,             BUTTON_RC_MENU },
     /* held, as the iPod's Menu: the main menu, and not Rockbox's quick screen */
@@ -347,8 +372,10 @@ static const struct button_mapping remote_button_context_wps[]  = {
 }; /* remote_button_context_wps */
 
 static const struct button_mapping remote_button_context_tree[]  = {
-    { ACTION_TREE_WPS,          BUTTON_RC_PLAY|BUTTON_REL,    BUTTON_RC_PLAY },
+    { ACTION_LIST_PLAYPAUSE,    BUTTON_RC_PLAY|BUTTON_REL,    BUTTON_RC_PLAY },
     { ACTION_TREE_STOP,         BUTTON_RC_PLAY|BUTTON_REPEAT, BUTTON_RC_PLAY },
+    /* still held: not on to the standard context's */
+    { ACTION_NONE,              BUTTON_RC_PLAY|BUTTON_REPEAT, BUTTON_NONE },
     { ACTION_TREE_HOTKEY,       BUTTON_RC_SELECT|BUTTON_PLAY,   BUTTON_NONE },
 
     LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_STD)
@@ -380,6 +407,11 @@ static const struct button_mapping remote_button_context_quickscreen[]  = {
      { ACTION_FM_EXIT,           BUTTON_RC_MENU | BUTTON_REL,        BUTTON_RC_MENU },
 
      { ACTION_FM_PLAY,           BUTTON_RC_PLAY | BUTTON_REL,        BUTTON_RC_PLAY },
+     /* the volume, as on the iPod's own radio screen's wheel */
+     { ACTION_SETTINGS_INC,      BUTTON_RC_VOL_UP,                   BUTTON_NONE },
+     { ACTION_SETTINGS_INCREPEAT,BUTTON_RC_VOL_UP|BUTTON_REPEAT,     BUTTON_NONE },
+     { ACTION_SETTINGS_DEC,      BUTTON_RC_VOL_DOWN,                 BUTTON_NONE },
+     { ACTION_SETTINGS_DECREPEAT,BUTTON_RC_VOL_DOWN|BUTTON_REPEAT,   BUTTON_NONE },
      { ACTION_SETTINGS_INC,      BUTTON_RC_UP,               BUTTON_NONE },
      { ACTION_SETTINGS_INCREPEAT,BUTTON_RC_UP|BUTTON_REPEAT, BUTTON_NONE },
      { ACTION_SETTINGS_DEC,      BUTTON_RC_DOWN,              BUTTON_NONE },
@@ -396,7 +428,9 @@ static const struct button_mapping remote_button_context_quickscreen[]  = {
 
 static const struct button_mapping remote_button_context_yesno[]  = {
     { ACTION_YESNO_ACCEPT,          BUTTON_RC_SELECT,                  BUTTON_NONE },
-    { ACTION_STD_CANCEL,          BUTTON_RC_PLAY,                  BUTTON_NONE },
+    /* on release, as Play acts in the lists */
+    { ACTION_NONE,                BUTTON_RC_PLAY,                  BUTTON_NONE },
+    { ACTION_STD_CANCEL,          BUTTON_RC_PLAY|BUTTON_REL,       BUTTON_RC_PLAY },
     LAST_ITEM_IN_LIST__NEXTLIST(CONTEXT_STD)
 }; /* button_context_yesno */
 

@@ -31,12 +31,16 @@
 import math
 import os
 import struct
+import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))
 FONTS = os.path.join(ROOT, "themes", "fonts", ".rockbox", "fonts")
 THEME = os.path.join(ROOT, "themes", "Dieter")
 HEADER = os.path.join(ROOT, "apps", "gui", "dieter_glyphs.h")
+sys.path.insert(0, HERE)
+import radio_layout  # noqa: E402
+import pitch_glyphs  # noqa: E402
 
 # --- colours -------------------------------------------------------------------
 # By look. The flat roles are RGB565's colours, as the firmware's table has
@@ -46,7 +50,7 @@ HEADER = os.path.join(ROOT, "apps", "gui", "dieter_glyphs.h")
 # times, the chevron, major ticks and the needle while paused; QUIET minor
 # ticks; RULE hairlines; BAND the selected row. The ground is lit from the
 # top (G_TOP to G_FOOT), the status line a strip (STRIP) with a hairline
-# (HAIR) and a lit lip (LIP) under it; the pane is a recess (P_TOP to P_FOOT)
+# (HAIR) and, on the iPod photo, a lit lip (LIP) under it; the pane is a recess (P_TOP to P_FOOT)
 # with its left wall's shadow (P_SHADE); the grille's punched holes have a
 # dark near wall (HOLE_DEEP) and a lit far rim (HOLE_RIM); the scale lies in
 # a window (W_IN, its top wall W_SHADE, its lit lip W_RIM) with ticks
@@ -345,23 +349,27 @@ class Font:
         return rows[0], rows[-1]
 
     def text_top(self, y0, height):
-        """the cell's top for its capitals in the middle of the rows"""
+        """the cell's top for its capitals in the middle of the rows; half a
+        row over it where they can't be in it exactly, whatever the rows"""
         ct, cb = self.cap()
-        return int(round(y0 + height / 2 - (ct + cb + 1) / 2))
+        return int(math.ceil(y0 + height / 2 - (ct + cb + 1) / 2 - 0.5))
 
 
 # --- the screens' layouts --------------------------------------------------------------
 # The Video's, the mockups' grid: one margin of 16 px; the status line's
 # clock and glyphs at the lists' text inset (SM = UI_METRIC_TEXT_INSET in
 # apps/gui/ui_theme.c), so that the clock starts where the menu's text does;
-# the status line's 20 rows, its hairline and lip under them, the lists
-# from 24, rows of 27 and of 36 with covers of 32, so that 8 or 6 fill them
-# (the owner's rule: equal rows, a whole number of them); the main menu's
-# pane from column 160; Now Playing's cover of 144 at (16, 28), its details
-# from 176, the scale's window across the margin under it, the times under
-# the window.
+# the status line's 23 rows and its hairline under them, the lists from 24
+# right under the hairline, as Classic's first row starts right under its
+# status line (owner, 2026-11-29); no lip under the hairline, which with the
+# selected row's lit top row read as a gap over the list (owner,
+# 2026-11-30), rows of 27 and of 36 with covers of 32, so
+# that 8 or 6 fill them (the owner's rule: equal rows, a whole number of
+# them); the main menu's pane from column 160; Now Playing's cover of 144 at
+# (16, 33), its details from 176, the scale's window across the margin under
+# it, the times under the window.
 VIDEO = dict(
-    NAME="video", W=320, H=240, OUT=THEME, M=16, SM=4, STATUS=20, TOP=24, ROW=27,
+    NAME="video", W=320, H=240, OUT=THEME, M=16, SM=4, STATUS=23, LIP=0, TOP=24, ROW=27,
     PANE=160, BATT=(20, 10), GAP=6, PCT_GAP=3, PLAY_H=9,
     # the clock's width, the title's place and width; Now Playing's title's
     CLOCK=(64, 84, 152), NP_TITLE=(100, 120),
@@ -378,7 +386,7 @@ VIDEO = dict(
     F_LYRICS="17-Inter-Medium-13",
     ARTIST_GAP=3, PLACE_GAP=7, RATING_GAP=7, FORMAT_GAP=5,
     # the big cover in the middle of the rows under the status line
-    MODES_Y=25, BIG=200, BIG_X=60, BIG_Y=30, LYRICS_Y=33, SPEED_H=44, TITLE_LINES=2,
+    MODES_Y=27, BIG=200, BIG_X=60, BIG_Y=31, LYRICS_Y=35, TITLE_LINES=2,
     # the list marks the firmware draws (dieter_glyphs.h)
     RING_R=3.25, CHEV=(5, 9), ROW_COVER=36, HEADER_COVER=52,
     TW_R=14, USB_R=30, USB_W=4,
@@ -394,7 +402,7 @@ VIDEO = dict(
 # from the right, the scale's window and the times as wide.
 PHOTO = dict(
     NAME="photo", W=220, H=176, OUT=os.path.join(THEME, "220x176"), M=14, SM=4, STATUS=16,
-    TOP=16, ROW=20, PANE=110, BATT=(17, 8), GAP=5, PCT_GAP=2, PLAY_H=8,
+    LIP=1, TOP=16, ROW=20, PANE=110, BATT=(17, 8), GAP=5, PCT_GAP=2, PLAY_H=8,
     # the clock short of the title's viewport: right to left its text ends
     # at its viewport's end, which the title's drew over
     CLOCK=(42, 58, 104), NP_TITLE=(62, 96),
@@ -412,7 +420,7 @@ PHOTO = dict(
     F_LYRICS="14-Inter-Medium",
     ARTIST_GAP=2, PLACE_GAP=3, RATING_GAP=2, FORMAT_GAP=2,
     # the title on one line, scrolling, as the column is narrow
-    MODES_Y=20, BIG=140, BIG_X=40, BIG_Y=26, LYRICS_Y=22, SPEED_H=40, TITLE_LINES=1,
+    MODES_Y=20, BIG=140, BIG_X=40, BIG_Y=26, LYRICS_Y=22, TITLE_LINES=1,
     RING_R=3.0, CHEV=(4, 7), ROW_COVER=32, HEADER_COVER=38,
     TW_R=13, USB_R=22, USB_W=3,
 )
@@ -457,7 +465,8 @@ def grille_ink(r, pitch, hr):
 
 
 def backdrop(p, wide):
-    """the lit ground, the status line's strip with its hairline and lip;
+    """the lit ground, the status line's strip with its hairline and lip (the
+    iPod photo's; L["LIP"]);
     and but where a screen takes the whole width, the main menu's pane,
     from the screen's top: a skin's text over a picture has the backdrop
     for its ground, so the pane's floor, under its texts, is the backdrop's"""
@@ -466,7 +475,8 @@ def backdrop(p, wide):
     cv.vgrad(0, 0, W, L["H"], p["G_TOP"], p["G_FOOT"])
     cv.rect(0, 0, X, L["STATUS"], p["STRIP"])
     cv.rect(0, L["STATUS"], X, L["STATUS"] + 1, p["HAIR"])
-    cv.rect(0, L["STATUS"] + 1, X, L["STATUS"] + 2, p["LIP"])
+    if L["LIP"]:
+        cv.rect(0, L["STATUS"] + 1, X, L["STATUS"] + 2, p["LIP"])
     if not wide:
         pn = pane(p)
         for y in range(L["H"]):
@@ -909,7 +919,42 @@ def knob_geometry():
     t0, t1 = r + 5 * s, r + 12 * s
     return dict(R=r, TICK_IN=t0, TICK_OUT=t1, TICK_MINOR=t0 + (t1 - t0) * 0.6,
                 TICK_W=1.2, TICK_W_MINOR=1.0, POINT_IN=0.30 * r, POINT_OUT=0.86 * r,
-                POINT_W=max(1.6, r * 0.12))
+                POINT_W=max(1.6, r * 0.12),
+                # the speed view's dot at Normal, past the ticks' ends (%kK)
+                NORMAL_AT=t1 + 4 * s, NORMAL_W=3.4 * s)
+
+
+# the speed view's tortoise and hare (pitch_glyphs.py's) at the knob's scale's
+# ends: their heights, as the lock's, and their middles' distance from the
+# knob's middle past the ticks' ends
+PITCH_HEIGHTS = (9, 10)
+
+
+def pitch_picture(p, shape, height):
+    """a tortoise or a hare in the ink"""
+    w, h, rows = pitch_glyphs.render(shape, height)
+    cv = Canvas(w, h)
+    for y in range(h):
+        for x in range(w):
+            cv.put(x, y, p["INK"], rows[y][x] / 255)
+    return cv
+
+
+def pitch_places():
+    """the tortoise's and the hare's top left in the knob's viewport, the
+    cover's place: their middles on the scale's ends' lines, 135 and 45
+    degrees, 16 px (on the photo 14) past the ticks, clear of the dot a
+    podcast's Normal, its first speed, has past the tortoise's end"""
+    kg = knob_geometry()
+    c = L["COVER"] / 2
+    d = (kg["TICK_OUT"] + (16 if L is VIDEO else 14)) / math.sqrt(2)
+    out = []
+    for shape, height, sign in ((pitch_glyphs.TORTOISE, PITCH_HEIGHTS[0], -1),
+                                (pitch_glyphs.HARE, PITCH_HEIGHTS[1], 1)):
+        (uw, uh), _ = shape
+        w = max(1, round(uw * height / uh))
+        out.append((int(round(c + sign * d - w / 2)), int(round(c + d - height / 2))))
+    return out
 
 
 # Settings' On/Off: a small round push key in its hole, its lamp in its face
@@ -978,8 +1023,9 @@ def small_lamps(p):
     key's lamp, over the ground: frames of the dark one, a smoked lens with a
     speck, then lit in each signal colour, the disc with its glow and bright
     core (the rating keys' way: a skin's pictures blend over the backdrop,
-    so one can't be drawn over another). Their middles half the side from
-    the picture's top and left"""
+    so one can't be drawn over another), then dim in each, for a half
+    star's flicker (with_dim()). Their middles half the side from the
+    picture's top and left"""
     r, bez = L["SMALL_R"], L["SMALL_BEZ"]
     size = small_lamp_size()
     c = size / 2
@@ -1003,6 +1049,7 @@ def small_lamps(p):
                          -(((x - c + r * 0.25) / r) ** 2 + ((y - c + r * 0.3) / r) ** 2) / 0.25)),
                      ss=4)
         frames.append(cv)
+    frames = with_dim(frames)
     strip = Canvas(size, size * len(frames))
     for f, cv in enumerate(frames):
         for yy in range(size):
@@ -1013,6 +1060,67 @@ def small_lamps(p):
 
 def small_lamp_size():
     return int(math.ceil(2 * (L["SMALL_R"] + 2.2))) + 2
+
+
+# a half star's lamp, a loose contact (the owner's pick, 2026-11-29): lit,
+# now and then out and flickering, with a dim frame where its filament lags
+# at each change (the firmware's rating_lamp.c steps it, %rl). Dim: this much
+# of the way from the dark lamp to the lit one
+DIM_LAMP = 0.40
+
+
+def dimmed(dark, lit):
+    """the lamp half glowing: the dark picture and the lit one mixed,
+    colours by their coverage"""
+    cv = Canvas(dark.w, dark.h)
+    for yy in range(dark.h):
+        for xx in range(dark.w):
+            ad, al = dark.a[yy][xx], lit.a[yy][xx]
+            if ad == al and dark.px[yy][xx] == lit.px[yy][xx]:
+                cv.a[yy][xx], cv.px[yy][xx] = ad, list(dark.px[yy][xx])
+                continue
+            a = ad + DIM_LAMP * (al - ad)
+            cv.a[yy][xx] = a
+            if a > 0:
+                cv.px[yy][xx] = [(dark.px[yy][xx][i] * ad * (1 - DIM_LAMP)
+                                  + lit.px[yy][xx][i] * al * DIM_LAMP) / a for i in range(3)]
+    return cv
+
+
+def with_dim(frames):
+    """the frames, the dark one first and then the lit ones in each signal
+    colour, with a dim one in each colour after those"""
+    return frames + [dimmed(frames[0], lit) for lit in frames[1:]]
+
+
+def key_lamp_box(half):
+    """in a rating key's picture, the box of its lamp and the lamp's glow,
+    where a lit or dim key differs from the dark one: x, y, width, height"""
+    reach = L["LAMP_R"] + 2.2 + 1
+    x0, x1 = int(math.floor(half - reach)), int(math.ceil(half + reach))
+    return x0, x0, x1 - x0, x1 - x0
+
+
+def half_key(keys, half):
+    """a half star's key: the lamp's box alone, drawn over the dark key, dark,
+    lit in each signal colour, then dim in each (with_dim()), so that the
+    keys' picture keeps its five frames (the owner's ask, 2026-11-29). Each
+    frame is checked: nothing out of the box differs from the dark key"""
+    frames = with_dim(keys)
+    bx, by, bw, bh = key_lamp_box(half)
+    dark = frames[0]
+    for cv in frames:
+        for yy in range(cv.h):
+            for xx in range(cv.w):
+                if not (bx <= xx < bx + bw and by <= yy < by + bh):
+                    assert (cv.px[yy][xx] == dark.px[yy][xx]
+                            and cv.a[yy][xx] == dark.a[yy][xx]), (xx, yy)
+    strip = Canvas(bw, bh * len(frames))
+    for f, cv in enumerate(frames):
+        for yy in range(bh):
+            strip.px[f * bh + yy] = [list(c) for c in cv.px[by + yy][bx:bx + bw]]
+            strip.a[f * bh + yy] = list(cv.a[by + yy][bx:bx + bw])
+    return strip
 
 
 def hole_alpha(cv, cx, cy, r, dark):
@@ -1419,7 +1527,8 @@ def header():
             out.append("#define DIETER_%s_W %d" % (up, cv.w))
             out.append("#define DIETER_%s_H %d" % (up, cv.h))
             out.append(c_table("dieter_%s_alpha" % name, alpha_table(cv)))
-        out.append("/* Now Playing's volume knob (%nK, skin_display.c): its body's masks, the")
+        out.append("/* Now Playing's volume knob (%nK, skin_display.c), and the speed view's")
+        out.append("   (%kK) with a dot at Normal: its body's masks, the")
         out.append("   disc, then by look (light, dark) its dark and its light, in a box of")
         out.append("   DIETER_KNOB_SIDE, its middle on the box's middle; its parts' radii and")
         out.append("   widths in sixteenths of a pixel; the body's colour by look, so many")
@@ -1431,7 +1540,7 @@ def header():
             if not dark:
                 out.append("#define DIETER_KNOB_SIDE %d" % (2 * khalf))
                 for key in ("R", "TICK_IN", "TICK_OUT", "TICK_MINOR", "TICK_W", "TICK_W_MINOR",
-                            "POINT_IN", "POINT_OUT", "POINT_W"):
+                            "POINT_IN", "POINT_OUT", "POINT_W", "NORMAL_AT", "NORMAL_W"):
                     out.append("#define DIETER_KNOB_%s %d" % (key, int(round(kg[key] * 16))))
                 out.append("#define DIETER_KNOB_BODY_DARK %d" % KNOB_LOOKS[True]["body"])
                 out.append("#define DIETER_KNOB_POINTER_DARK %d" % KNOB_LOOKS[True]["pointer"])
@@ -1490,6 +1599,46 @@ def header():
     out.append("#endif /* _DIETER_GLYPHS_H_ */")
     with open(HEADER, "w", encoding="utf-8") as f:
         f.write("\n".join(out) + "\n")
+
+
+# The radio, as the stock iPod 5G drew it with the Radio Remote, in Dieter's
+# look: Now Playing's status line titled Radio, the radio's sign while it
+# plays and pause in standby; under it the cards of make_radio_art.py's
+# Radio.bmp, its backdrop (Wide.bmp with them), and what radio_layout.py
+# places over them
+FMS = """\
+# Dieter: the radio. Made by themes/tools/make_dieter_theme.py, its cards by
+# make_radio_art.py and their contents' places by radio_layout.py
+%wd
+%X(Radio.bmp)
+{fonts}
+{radio_fonts}
+{images}
+{status_show}
+{radio_show}
+# the status line on the backdrop's strip: the clock, the title, the glyphs
+{np_vps}
+{vps}
+{radio_vps}
+"""
+
+
+def fms(dark):
+    W = L["W"]
+    out, branches, rooms, text_y, cell = status(W)
+    show = "%%Vd(bat)%%?nN<%s|%s>" % ("".join(branches[1]), "".join(branches[0]))
+    pout, pbranches, prooms, _, _ = status(W, pct=True, level=(L["F_STAT"], 5))
+    pshow = "%%Vd(bat)%%?nN<%s|%s>" % ("".join(pbranches[1]), "".join(pbranches[0]))
+    np_vps, np_show = np_status(prooms, text_y, cell, "%s%ac%Sx(Radio)")
+    status_show = battery_line(np_show + pshow, "%Vd(npclock)%Vd(nptitle)" + show)
+    wfonts = [L["F_TITLE"], L["F_NPSUB"], L["F_SMALL"], L["F_STAT"]]
+    screen = "video" if L is VIDEO else "photo"
+    radio_fonts, radio_show, radio_vps = radio_layout.themed_radio(
+        "Dieter", screen, dark, radio_layout.card_top("Dieter", screen), 2 + len(wfonts))
+    return radio_layout.play_glyph_radio(fill(
+        FMS, fonts=fonts(wfonts), radio_fonts=radio_fonts, images=images(False),
+        status_show=status_show, radio_show=radio_show, np_vps="\n".join(np_vps),
+        vps="\n".join(out + pout), radio_vps=radio_vps))
 
 
 # --- the skins ------------------------------------------------------------------------------
@@ -1690,14 +1839,14 @@ SBS = """\
 {images}
 %?LW<%VI(wide){wide}|%VI(half){half}>
 # the pane by the row selected: Settings' disk, Photos' collage, or the music
-%?LW<|%?LS<%Vd(floor)%Vd(ring)%Vd(about)|{music}|%Vd(floor)%?nP<%Vd(collage)%Vd(photocount)|%Vd(grille)%Vd(photocaption)>|{music}>>
+%?LW<|%?LS<%Vd(floor)%Vd(ring)%Vd(about)|{music}|%Vd(floor)%?nP<%Vd(collage)%Vd(photocount)|%Vd(grille)%Vd(photocaption)>|%Vd(floor)%Vd(radiopane)|{music}>>
 # the cover fills the pane, Finder's {cover_size} px frame, its middle {pane_w}
 # columns
 %Cl(0,0,{cover_size},{cover_size},c,c)
 %Vl(a,{cover_x},0,{cover_w},{h},-)
 %Cd
 %Vl(a,{cover_x},0,{cut},{h},-)
-# the lists: under the status line, its hairline and its lip; beside the
+# the lists: under the status line{lists_under}; beside the
 # pane as wide as the list is to the pane's wall. The ground is the
 # backdrop's (Dieter.bmp), lit from the top
 %Vi(wide,0,{top},{w},{rows},1)%Vf(INK)%Vb(GROUND)
@@ -1828,6 +1977,7 @@ def sbs():
                 wide=wide, half=half, music=music,
                 cover_size=cover_size, cover_x=X - cut, cover_w=W - (X - cut), cut=cut,
                 h=H, w=W, pane=X, pane_w=pane_w, top=L["TOP"], rows=H - L["TOP"],
+                lists_under=", its hairline and its lip" if L["LIP"] else " and its hairline",
                 margin=L["SM"], text_y=text_y, cell=cell, clock_w=clock_w, clock=CLOCK,
                 title_x=title_x, title_w=title_w, long_vps=long_vps,
                 wide_vps="\n".join(wide_out), half_vps="\n".join(half_out),
@@ -1857,13 +2007,14 @@ WPS = """\
 {images}
 # the views, cycled with the centre button:
 # normal | scrubber | album art | lyrics | rating | speed
-%?mw<%?mv(2.0)<{volume}|{bar}%Vd(times)>|{scrub}%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics){bar}|%Vd(rating)|%Vd(speed)>
+%?mw<%?mv(2.0)<{volume}|{bar}%Vd(times)>|{scrub}%?kk<%Vd(under)|%Vd(hints)|%Vd(hints)>|%?C<%Vd(bigart)|%Vd(bignote)>|%Vd(lyrics){bar}|%Vd(rating)|{speed}>
 # The track's details beside the cover, one block in the middle of its
 # height, as Neo's (make_neo_theme.py): s<lines><rating><format>, e<lines>,
-# b<lines><speed>
+# b<lines><speed>; a song's place with Pitch's mark or without it,
+# s<lines><rating><format>p or n; a song's speed view is its Pitch's
 {block}
 %?mw<{show_modes}|{show_modes}|||{show_modes}|{show_modes}>
-%?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|%?C<%Vd(art)|%Vd(noart)>>
+%?mw<%?mv(2.0)<%Vd(knob)|%?C<%Vd(art)|%Vd(noart)>>|%?C<%Vd(art)|%Vd(noart)>|||%?C<%Vd(art)|%Vd(noart)>|>
 {status_show}
 # the status line on the backdrop's strip: the clock, the title, the glyphs;
 # with Battery Percentage the level left of the battery, the glyphs left of
@@ -1891,7 +2042,8 @@ WPS = """\
 %Vl(title,{col},0,{col_w},{title_h},2)
 # the small rating line: five small lamps, lenses in bezels, a frame of the
 # picture each by the rating and the signal colour, each a label of the same
-# picture at its place in the line's viewport; right to left the line at
+# picture at its place in the line's viewport; a half star's lamp lit, now
+# and then flickering, lit, dim or out by %rl; right to left the line at
 # the column's end, filling from the right
 {lamp_images}
 {block_vps}
@@ -1917,13 +2069,17 @@ WPS = """\
 # the volume: a knob turned to it in the cover's place (%nK, the firmware's),
 # the window the song's progress as ever (the knob shows the volume); under
 # the window, in the times' place, the word and the level beside it, at the
-# line's start
+# line's start; at a limit under the most a lock at its end (%nL), after it
 %Vl(volume,{margin},{times_y},{grid},{time_rows},4)%Vf(INK)
 %al%nv(2)
+%xl(lk,Volume Lock.bmp,0,0)
+%Vl(volume,{lock_x},{lock_y},{lock_w},{lock_h},-)
+%nL(-,lk)
 %Vl(knob,{margin},{cover_y},{cover},{cover},-)%Vf(INK)
 %nK
 # rating: five push keys, each in its hole, its lamp lit in the signal colour
-# for the stars set; the wheel sets them
+# for the stars set, a half star's flickering now and then (%rl); the wheel
+# sets them
 {rating}
 # the large cover, and the grille in its place
 %Vl(bigart,{big_x},{big_y},{big},{big},-)
@@ -1931,24 +2087,33 @@ WPS = """\
 %Cd
 %Vl(bignote,{bignote_x},{bignote_y},{cover_h},{cover_h},-)
 %xd(O)
-# the lyrics over the window; and the speeds: the WPS code draws into these
+# the lyrics over the window
 %Vl(lyrics,{margin},{lyrics_y},{grid},{lyrics_h},{lyrics_font})%Vf(INK)
-%Vl(speed,0,{speed_y},{w},{speed_h},4)%Vf(SECOND)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: a knob in the cover's place turned to the value the wheel has it
+# at, a dot at Normal past its ticks, and a tortoise for slower and a hare for
+# faster at its scale's ends (%kK, the firmware's, as %nK), the window the
+# song's progress as ever; under it, in the times' place, the value (%kv)
+%xl(slower,Pitch Slower.bmp,{slower_x},{slower_y})
+%xl(faster,Pitch Faster.bmp,{faster_x},{faster_y})
+%Vl(speed,{margin},{cover_y},{cover},{cover},-)%Vf(INK)
+%kK(slower,faster)
+%Vl(speed,{margin},{times_y},{grid},{time_rows},4)%Vf(INK)
+%al%kv
 """
 
 SIGNAL_SETTING = "dieter colour"
 
 
-def np_status(prooms, text_y, cell):
+def np_status(prooms, text_y, cell, text="%s%ac%Sx(Now Playing)"):
     """Now Playing's clock and title, and with Battery Percentage theirs: on
     the iPod photo the title in the middle of the room between the clock,
     then as wide as its widest time, and the glyphs; on the Video in the
     screen's middle, narrower where it would reach them. Its viewports and
-    what Battery Percentage shows of them"""
+    what Battery Percentage shows of them; text: the title, the radio's too"""
     M = L["SM"]
     clock_w, _, _ = L["CLOCK"]
     title_x, title_w = L["NP_TITLE"]
-    text = "%s%ac%Sx(Now Playing)"
 
     def vp(label, x, w):
         return "%%Vl(%s,%d,%d,%d,%d,5)%%Vf(INK)" % (label, x, text_y, w, cell)
@@ -1981,10 +2146,21 @@ def lamp_x(i, col, lamps):
     return int(round(col + L["SMALL_R"] + L["SMALL_BEZ"] + i * L["SMALL_PITCH"] - lamps[0] / 2))
 
 
-def by_rating_rtl(position, lit, dark):
+def by_rating_rtl(position, lit, dim, dark, half=None):
     """lit by the lamp's place in a line that fills from its end, right to
     left: the place at the right the first star"""
-    return by_rating(2 * (4 - position), lit, dark)
+    return half_lamp(4 - position, lit, dim, dark, half)
+
+
+def half_lamp(star, lit, dim, dark, half=None):
+    """the lamp of a star (0 to 4): lit for the whole star, by %rl for a
+    half (1 lit, 2 dim, 3 out, as it flickers), else dark. half: the half's
+    own pictures, under (drawn first), lit, dim and out, where they aren't
+    the whole star's"""
+    under, hlit, hdim, hdark = half or ("", lit, dim, dark)
+    return by_rating(2 * star + 1, lit,
+                     by_rating(2 * star, "%s%%?rl<%s|%s|%s>" % (under, hlit, hdim, hdark),
+                               dark))
 
 
 def by_rating(least, lit, dark):
@@ -2057,7 +2233,7 @@ def wps():
         total = sum(r + g for _, r, g in parts)
         under = L["MODES_Y"] + rep[1] + 2
         y = max(int(cy0 + C / 2 - total / 2), under)
-        y = max(min(y, L["WIN"][1] - 2 - total), L["STATUS"] + 2)
+        y = max(min(y, L["WIN"][1] - 2 - total), L["STATUS"] + 1 + L["LIP"])
         if y < under:
             raise ValueError("the details reach the modes' glyphs: %d rows over" % (under - y))
         res = []
@@ -2083,13 +2259,28 @@ def wps():
                 x0 = lamp_x(0, col, lamps)
                 line_w = lamp_x(4, col, lamps) - x0 + lamps[0]
                 lit = "%%%%xd(ld%%d,%%%%St(%s),1)" % SIGNAL_SETTING
+                dim = "%%%%xd(ld%%d,%%%%St(%s),%d)" % (SIGNAL_SETTING, 1 + len(SIGNALS))
                 for suffix, x in (("l", x0), ("q", col + col_w - line_w)):
                     block_vps.append("%%Vl(%s%s,%d,%d,%d,%d,-)" % (label, suffix, x, ly, line_w,
                                                                    lamps[1]))
                     block_vps.append("".join(
-                        (by_rating(2 * i, lit % i, "%%xd(ld%d,1)" % i)
-                         if suffix == "l" else by_rating_rtl(i, lit % i, "%%xd(ld%d,1)" % i))
+                        (half_lamp(i, lit % i, dim % i, "%%xd(ld%d,1)" % i)
+                         if suffix == "l"
+                         else by_rating_rtl(i, lit % i, dim % i, "%%xd(ld%d,1)" % i))
                         for i in range(5)))
+            elif what == "count" and label.startswith("s"):
+                # a song's Pitch where it isn't Normal (%kp, "85%"), in the
+                # signal colour at the place's end, the place narrower then:
+                # s<lines><rating><format>p, and ...n without it. The orange's
+                # (MARK_SIGNAL) the firmware gives the one set
+                font, colour, text = line[what]
+                mark_w = max(fsm.width("%d%%" % pc) for pc in range(50, 201))
+                vp = "%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)"
+                block_vps += [vp % (label + "n", col, y, col_w, rows, font, colour), text,
+                              vp % (label + "p", col, y, col_w - mark_w - 6, rows, font,
+                                    colour), text,
+                              vp % (label + "p", col + col_w - mark_w, y, mark_w, rows, font,
+                                    "MARK_SIGNAL"), "%ar%?kp<%kp|>"]
             else:
                 font, colour, text = line[what]
                 block_vps += ["%%Vl(%s,%d,%d,%d,%d,%d)%%Vf(%s)" % (label, col, y, col_w, rows,
@@ -2098,7 +2289,13 @@ def wps():
     def choose(view):
         def song(n):
             def rating(fmt):
-                on, off = ("%%Vd(s%d%d%d)" % (n, r, fmt) for r in (1, 0))
+                def shown(r):
+                    # Pitch's view hides its mark (%kp): the place whole there
+                    if view == "speed":
+                        return "%%Vd(s%d%d%d)%%Vd(s%d%d%dn)" % ((n, r, fmt) * 2)
+                    return ("%%Vd(s%d%d%d)%%?kp<%%Vd(s%d%d%dp)|%%Vd(s%d%d%dn)>"
+                            % ((n, r, fmt) * 3))
+                on, off = (shown(r) for r in (1, 0))
                 lamps_vp = "s%d1%d" % (n, fmt)
                 on += "%%?Sr<%%Vd(%sq)|%%Vd(%sl)>" % (lamps_vp, lamps_vp)
                 if view == "rating":
@@ -2115,7 +2312,8 @@ def wps():
             if L["TITLE_LINES"] == 1:
                 return kind(1)
             return "%%?nW(title)<%s|%s>" % (kind(2), kind(1))
-        return "%%?kk<%s|%s|%s>" % ("" if view == "speed" else by_title(song),
+        # a song's speed view is its Pitch's
+        return "%%?kk<%s|%s|%s>" % (by_title(song),
                                      by_title(lambda n: "%%Vd(e%d)" % n), by_title(book))
     block = "%%?if(%%mw, <, 3)<%s|%%?mw<||||%s|%s>>" % (choose("normal"), choose("rating"),
                                                        choose("speed"))
@@ -2134,7 +2332,7 @@ def wps():
     lamp_images = []
     for i in range(5):
         x = lamp_x(i, col, lamps) - x0
-        lamp_images.append("%%xl(ld%d,Small Lamp.bmp,%d,0,%d)" % (i, x, 1 + len(SIGNALS)))
+        lamp_images.append("%%xl(ld%d,Small Lamp.bmp,%d,0,%d)" % (i, x, 1 + 2 * len(SIGNALS)))
 
     # the bar: one viewport a needle, by the signal colour and while paused;
     # the scrubber's has a knob. No volume's: the window keeps the song's
@@ -2163,24 +2361,39 @@ def wps():
     bar = "%Vd(lip)" + pick("pb")
     scrub = "%Vd(lip)" + pick("sc") + "%Vd(times)"
     volume = bar + "%Vd(volume)"
+    speed = bar + "%Vd(speed)"
+    (slower_x, slower_y), (faster_x, faster_y) = pitch_places()
 
     # the rating's keys: each the key's picture, and over it its lamp lit
     kcy, kxs = key_place()
     _, half = rating_key(palette("Dieter"))
     # its frames: the lamp dark, then lit in each signal colour, by the
-    # setting's value (a frame by a tag's value counts from 1)
+    # setting's value (a frame by a tag's value counts from 1); a half star's
+    # key the dark one with its lamp's box over it, dark, lit or dim in the
+    # colour as it flickers (Half Key.bmp)
     # one viewport, each key a label of the same picture at its place
     rx0, ry0 = int(round(kxs[0])) - half, int(round(kcy)) - half
     rating = []
     for k, kx in enumerate(kxs):
         rating.append("%%xl(yk%d,Rating Key.bmp,%d,0,%d)" % (k, int(round(kx)) - half - rx0,
                                                            1 + len(SIGNALS)))
+    bx, by, _, _ = key_lamp_box(half)
+    for k, kx in enumerate(kxs):
+        rating.append("%%xl(hk%d,Half Key.bmp,%d,%d,%d)" % (k, int(round(kx)) - half - rx0 + bx,
+                                                           by, 1 + 2 * len(SIGNALS)))
     rating.append("%%Vl(rating,%d,%d,%d,%d,-)" % (rx0, ry0, int(round(kxs[-1])) + half - rx0,
                                                   2 * half))
-    keys_ltr = "".join(by_rating(2 * k, "%%xd(yk%d,%%St(%s),1)" % (k, SIGNAL_SETTING),
-                                 "%%xd(yk%d,1)" % k) for k in range(5))
-    keys_rtl = "".join(by_rating_rtl(k, "%%xd(yk%d,%%St(%s),1)" % (k, SIGNAL_SETTING),
-                                     "%%xd(yk%d,1)" % k) for k in range(5))
+    key_lit = "%%%%xd(yk%%d,%%%%St(%s),1)" % SIGNAL_SETTING
+    half_lit = "%%%%xd(hk%%d,%%%%St(%s),1)" % SIGNAL_SETTING
+    half_dim = "%%%%xd(hk%%d,%%%%St(%s),%d)" % (SIGNAL_SETTING, 1 + len(SIGNALS))
+
+    def key_half(k):
+        """a half star's key at place k: the dark key, its lamp's box over it"""
+        return ("%%xd(yk%d,1)" % k, half_lit % k, half_dim % k, "%%xd(hk%d,1)" % k)
+    keys_ltr = "".join(half_lamp(k, key_lit % k, None, "%%xd(yk%d,1)" % k, key_half(k))
+                       for k in range(5))
+    keys_rtl = "".join(by_rating_rtl(k, key_lit % k, None, "%%xd(yk%d,1)" % k, key_half(k))
+                       for k in range(5))
     rating.append("%%?Sr<%s|%s>" % (keys_rtl, keys_ltr))
 
     grid = W - 2 * M
@@ -2199,14 +2412,19 @@ def wps():
                 block_vps="\n".join(block_vps), needles="\n".join(needles),
                 win_x=L["WIN"][0], lip_y=L["WIN"][3], win_w=L["WIN"][2] - L["WIN"][0],
                 bar_vps="\n".join(bar_vps), bar=bar, scrub=scrub, volume=volume,
+                speed=speed, slower_x=slower_x, slower_y=slower_y, faster_x=faster_x,
+                faster_y=faster_y,
                 times_y=L["TIMES_Y"], time_w=time_w, time_rows=fsm.height,
+                # Volume Lock.bmp, make_volume_lock.py's, is its Hold glyph
+                lock_x=W - M - SIZES["Hold"][0], lock_w=SIZES["Hold"][0],
+                lock_h=SIZES["Hold"][1],
+                lock_y=L["TIMES_Y"] + (fsm.height - SIZES["Hold"][1]) // 2,
                 times_right=W - M - time_w, under_x=M + time_w + 4,
                 under_w=grid - 2 * (time_w + 4), grid=grid, rating="\n".join(rating),
                 half_grid=grid // 2, level_x=W - M - grid // 2,
                 big=L["BIG"], big_x=L["BIG_X"], big_y=L["BIG_Y"], w=W,
                 bignote_x=big_no_cover_place()[0], bignote_y=big_no_cover_place()[1],
-                lyrics_y=L["LYRICS_Y"], lyrics_h=L["WIN"][1] - 5 - L["LYRICS_Y"],
-                speed_y=min(L["WIN"][1] - 3, H - L["SPEED_H"]), speed_h=L["SPEED_H"])
+                lyrics_y=L["LYRICS_Y"], lyrics_h=L["WIN"][1] - 5 - L["LYRICS_Y"])
     return text
 
 
@@ -2223,6 +2441,9 @@ def look_pictures(look, p):
     cv, x, y = grille_picture(p)
     write_bmp16(os.path.join(folder, "Grille.bmp"), cv, x, y)
     write_bmp32(os.path.join(folder, "Quick Scroll.bmp"), qs_key(p))
+    for name, shape, height in (("Pitch Slower", pitch_glyphs.TORTOISE, PITCH_HEIGHTS[0]),
+                                ("Pitch Faster", pitch_glyphs.HARE, PITCH_HEIGHTS[1])):
+        write_bmp32(os.path.join(folder, name + ".bmp"), pitch_picture(p, shape, height))
     bx, by, _, _ = bar_box()
     track, filled = window_pictures(p)
     write_bmp16(os.path.join(folder, "Window.bmp"), track, bx, by)
@@ -2251,6 +2472,7 @@ def look_pictures(look, p):
             strip.px[i * cv.h + yy] = [list(c) for c in cv.px[yy]]
             strip.a[i * cv.h + yy] = list(cv.a[yy])
     write_bmp32(os.path.join(folder, "Rating Key.bmp"), strip)
+    write_bmp32(os.path.join(folder, "Half Key.bmp"), half_key(keys, keys[0].w // 2))
     return folder
 
 
@@ -2270,6 +2492,19 @@ def cover_flow_slides():
                     cv, 0, 0)
 
 
+
+def radio_pane():
+    """the main menu's pane on the Radio row, in Dieter's fonts and colours:
+    on its floor, past the wall's shadow"""
+    if L is VIDEO:
+        fonts, vps = radio_layout.themed_pane("video", 160, 160,
+                                              (4, "53-Inter-Letters.fnt,160"), 3, 3, 2,
+                                              "INK", "SECOND", "PANE", inset=4)
+    else:
+        fonts, vps = radio_layout.themed_pane("photo", 110, 110, 1, 2, 3, 2,
+                                              "INK", "SECOND", "PANE", inset=4)
+    return "\n".join(t for t in (fonts, vps) if t) + "\n"
+
 def main():
     header()
     cover_flow_slides()
@@ -2287,13 +2522,15 @@ def main():
             size = small_lamp_size()
             SIZES["Small Lamps"] = (size, size, 1)
             look_pictures(look, p)
-            texts = {"sbs": sbs(), "wps": wps()}
+            texts = {"sbs": radio_layout.play_glyph_radio(sbs()) + radio_pane(), "wps": wps(),
+                     "fms": fms(look.endswith("-Dark"))}
             colours = {
                 "INK": hex565(p["INK"]), "SECOND": hex565(p["SECOND"]),
                 "PANE": hex565(p["PANE"]), "W_RIM": hex565(p["W_RIM"]),
                 "GROUND": hex565(p["GROUND"]),
                 "COVER_SHADOW": hex565(mix(p["G_FOOT"], (0, 0, 0), 9)),
                 "RING_GROUND": ring_ground(p),
+                "MARK_SIGNAL": hex565(rgb(SIGNALS[0][2 if p["DARK"] else 1])),
             }
             colours["FLOOR"] = "%02X%02X%02X" % floor(p)
             for i, c in enumerate(wall(p)):

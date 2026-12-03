@@ -32,6 +32,7 @@
 #include "menu.h"
 #include "photos_panel.h"
 #include "misc.h"
+#include "playback.h"
 #include "exported_menus.h"
 #include "scrobbler.h"
 #include "tree.h"
@@ -60,6 +61,7 @@
 #include "viewport.h"
 #include "core_alloc.h"
 #include "file.h"
+#include "about_screen.h"
 
 static const struct browse_folder_info config = {ROCKBOX_DIR, SHOW_CFG};
 static int show_info(void);
@@ -87,8 +89,12 @@ static int reset_settings(void)
        or none, in place of those of the theme left */
     night_mode_boot();
     settings_save();
+    /* the fonts too taken with the music stopped: under music each would
+       start the track again */
+    audio_reload_begin();
     settings_apply(true);
     settings_apply_skins();
+    audio_reload_end();
     language_screen();
     return 0;
 }
@@ -140,7 +146,9 @@ MENUITEM_FUNCTION(turn_off_item, MENU_EXITAFTERTHISMENU, ID2P(LANG_TURN_OFF),
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)
 /* Rebuild Synced Covers: the computer's artwork is set aside, and the next
    sync makes every cover again, with the frames the main menu's cover is
-   read from. Pressed again before that sync, it offers the old ones back. */
+   read from. Pressed again before that sync, it offers the old ones back;
+   after a sync that left some out, which wait for the next one, it offers
+   to make those here instead. */
 #define COVERS_LINES    10
 #define COVERS_LINE     128
 /* what a song's covers take in all of Finder's sizes, and its part of
@@ -205,15 +213,30 @@ static void covers_size(char *buf, size_t len, sector_t kib, bool up)
 
 /* The questions' screens, their texts gone from the stack before Updating
    Library, which the main thread's 8 KB are for: true for Select.
+   waiting: that many covers to make here rather than at the next sync;
    put_back: the old covers back; else the new artwork beside the old, which
    stays until it is there, and false also with no room for it, after saying so. */
-static NO_INLINE bool covers_ask(bool put_back, bool playing)
+static NO_INLINE bool covers_ask(int waiting, bool put_back, bool playing)
 {
     struct covers_text t;
     t.count = 0;
-    if (put_back)
+    if (waiting > 0)
     {
-        covers_text_add(&t, str(LANG_REBUILD_COVERS_NEXT_SYNC));
+        char number[24], text[3 * COVERS_LINE];
+        format_count_grouped(number, sizeof(number), waiting);
+        snprintf(text, sizeof(text),
+                 plural_str(waiting, LANG_COVERS_WAITING_ONE,
+                            LANG_COVERS_WAITING_FEW, LANG_COVERS_WAITING_MANY),
+                 number);
+        covers_text_add(&t, (const unsigned char *)text);
+        /* "it" for one cover alone: 21 has the singular noun in the
+           one-few-many languages, but not the pronoun */
+        covers_text_add(&t, str(waiting == 1 ? LANG_COVERS_WAITING_MAKE_ONE
+                                             : LANG_COVERS_WAITING_MAKE_MANY));
+    }
+    else if (put_back)
+    {
+        covers_text_add(&t, str(LANG_REBUILD_COVERS_RETURN));
         covers_text_add(&t, str(LANG_REBUILD_COVERS_PUT_BACK));
     }
     else
@@ -242,6 +265,27 @@ static NO_INLINE bool covers_ask(bool put_back, bool playing)
                                      NULL, NULL) == YESNO_YES;
 }
 
+/* The covers a sync after Rebuild Synced Covers left out, which the next
+   should bring, made here instead, at once, on Updating Library's screen, as
+   the covers of copied songs are: Menu leaves the rest to the next one */
+static void covers_make_waiting(int waiting, bool playing)
+{
+    if (!covers_ask(waiting, false, playing))
+        return;
+    /* the making takes memory */
+    if (playing)
+        audio_stop();
+    if (!tagcache_covers_can_change())
+    {
+        splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
+        return;
+    }
+    itunesdb_covers_wait_end();
+    show_library_update();
+    /* the cover of the song to resume, if it's made now */
+    menu_cover_resume_look();
+}
+
 static int rebuild_covers(void)
 {
     const bool playing = audio_status() != 0;
@@ -251,6 +295,13 @@ static int rebuild_covers(void)
     if (!tagcache_covers_can_change())
     {
         splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
+        return 0;
+    }
+    /* the covers a sync since left out, still to come */
+    const int waiting = put_back ? 0 : itunesdb_covers_waiting();
+    if (waiting > 0)
+    {
+        covers_make_waiting(waiting, playing);
         return 0;
     }
     enum synced_covers_description described = DESCRIPTION_READY;
@@ -271,7 +322,7 @@ static int rebuild_covers(void)
             return 0;
         }
     }
-    if (!covers_ask(put_back, playing))
+    if (!covers_ask(0, put_back, playing))
         return 0;
     if (playing)
     {
@@ -723,108 +774,10 @@ static int show_info(void)
 }
 
 
-/* What this iPod holds and is, one line for each, its name and then its value, as on
-   a stock iPod. The Rockbox this is built on, from git describe of its upstream. */
-#define ABOUT_ROCKBOX   "4.0+ f3ffe789ef"
-#define ABOUT_THEME     "iClassic Square"
-#define ABOUT_LINES     14
-#define ABOUT_LINE_SIZE 64
-static char about_lines[ABOUT_LINES][ABOUT_LINE_SIZE];
-static int about_count;
-
-static void about_add(const char *name, const char *value)
-{
-    if (about_count < ABOUT_LINES)
-        snprintf(about_lines[about_count++], ABOUT_LINE_SIZE, "%s\t%s", name, value);
-}
-
-static void about_add_number(int lang_id, int number)
-{
-    char value[16];
-    if (number < 0)
-        return;
-    snprintf(value, sizeof(value), "%d", number);
-    about_add(str(lang_id), value);
-}
-
-/* In units of 1000, as the Mac shows the same disk */
-static void about_add_size(int lang_id, sector_t kib)
-{
-    char value[16];
-    const uint64_t bytes = (uint64_t)kib * 1024;
-    if (bytes >= 1000000000)
-        snprintf(value, sizeof(value), str(LANG_ABOUT_GB), (int)(bytes / 1000000000));
-    else
-        snprintf(value, sizeof(value), str(LANG_ABOUT_MB), (int)(bytes / 1000000));
-    about_add(str(lang_id), value);
-}
-
-static void about_prepare(void)
-{
-    char value[48];
-    about_count = 0;
-
-    const char *device = itunesdb_device_name();
-    if (device && device[0])
-        strlcpy(about_lines[about_count++], device, ABOUT_LINE_SIZE);
-
-    about_add_number(LANG_SONGS, tagcache_get_song_count());
-    about_add_number(LANG_ALBUMS, tagcache_get_tag_count(tag_album));
-    about_add_number(LANG_ARTISTS, tagcache_get_tag_count(tag_artist));
-    about_add_number(LANG_PHOTOS, photos_count());
-
-    sector_t size = 0, free = 0;
-    volume_size(IF_MV(0,) &size, &free);
-    about_add_size(LANG_ABOUT_CAPACITY, size);
-    about_add_size(LANG_ABOUT_USED, size - free);
-    about_add_size(LANG_ABOUT_AVAILABLE, free);
-
-    if (battery_level() >= 0)
-    {
-        snprintf(value, sizeof(value), "%d %%", battery_level());
-        about_add(str(LANG_BATTERY_MENU), value);
-    }
-    if (!charger_inserted())
-    {
-        update_runtime();
-        snprintf(value, sizeof(value), "%d:%02d", global_status.runtime / 3600,
-                 global_status.runtime / 60 % 60);
-        about_add(str(LANG_ABOUT_ON_BATTERY), value);
-    }
-
-    struct tm tm;
-    if (itunesdb_sync_date(&tm))
-    {
-        format_date_text(value, sizeof(value), DATE_DAY_MONTH_YEAR,
-                         tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-        about_add(str(LANG_ABOUT_LAST_SYNC), value);
-    }
-
-    about_add("RockWheel", rbversion);
-    about_add("Rockbox", ABOUT_ROCKBOX);
-    about_add(str(LANG_ABOUT_THEME), ABOUT_THEME);
-}
-
-static const char *about_get_name(int item, void *data, char *buffer, size_t size)
-{
-    (void)data; (void)buffer; (void)size;
-    return about_lines[item];
-}
-
-static int about_action(int action, struct gui_synclist *lists)
-{
-    lists->callback_draw_item = menu_draw_value_line;
-    return action == ACTION_STD_OK ? ACTION_NONE : action;
-}
-
+/* What this iPod holds and is, on three cards as a stock 5G's */
 static int show_about(void)
 {
-    struct simplelist_info info;
-    about_prepare();
-    simplelist_info_init(&info, str(LANG_ABOUT), about_count, NULL);
-    info.get_name = about_get_name;
-    info.action_callback = about_action;
-    return simplelist_show_list(&info) ? 1 : 0;
+    return about_screen() ? 1 : 0;
 }
 
 MENUITEM_FUNCTION(show_info_item, 0, ID2P(LANG_ABOUT),
@@ -889,11 +842,22 @@ MENUITEM_FUNCTION(main_menu_config_item, 0, ID2P(LANG_MAIN_MENU),
 MAKE_MENU(settings_sound, ID2P(LANG_SOUND_SETTINGS), NULL, Icon_NOICON,
           &ipod_eq_row, &replaygain_type, &volume_limit, &crossfeed, &balance);
 
+#ifdef HAVE_PITCHCONTROL
+/* music's Pitch: its values in a list, the one chosen with Select heard at
+   once; Now Playing's menu has it too, in a view of its own (wps.c) */
+MENUITEM_SETTING(music_pitch_item, &global_settings.music_pitch, NULL);
+/* and with it On its view in Now Playing's Select cycle too */
+MENUITEM_SETTING(music_pitch_view_item, &global_settings.music_pitch_view, NULL);
+#endif
+
 /* the speeds of podcasts and audiobooks not here: Now Playing's speed view
    sets them, on the episode or book that plays (wps.c) */
 MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
 #ifdef HAVE_CROSSFADE
           &crossfade,
+#endif
+#ifdef HAVE_PITCHCONTROL
+          &music_pitch_item, &music_pitch_view_item,
 #endif
           &resume_rewind,
 #ifdef HAVE_HEADPHONE_DETECTION
@@ -906,10 +870,20 @@ MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
           );
 
 /* General: the wheel and the buttons, the dark screen's and the sleep's, and
-   Search's. Keep Picture right under Wake Screen; Battery Capacity right
-   above Turn Off After Sleep, whose Auto goes by it */
+   Search's. Keep Picture right under Wake Screen;
+   Battery Capacity right above Turn Off After Sleep, whose Auto goes by it */
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
 MENUITEM_SETTING(wheel_sensitivity_item, &global_settings.wheel_sensitivity, NULL);
+#endif
+#ifdef HAVE_USB_ASK
+/* USB, under General: whether a computer gets the disk; its values in a list
+   of their own, each with its hint (option_select.c) */
+MENUITEM_SETTING(usb_item, &global_settings.usb_mode, NULL);
+#endif
+#ifdef HAVE_CAR_SETTING
+/* Car, under USB: what a car finds on the USB port; its values in a
+   list of their own, each with its hint (option_select.c) */
+MENUITEM_SETTING(car_item, &global_settings.car_mode, NULL);
 #endif
 MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #ifdef HAVE_BACKLIGHT
@@ -933,10 +907,32 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
 #endif
           &ipod_keyclick_menu);
 
+/* right under Backlight: on external power, the screen lit all the time */
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+MENUITEM_SETTING(backlight_always_on_charging_item,
+                 &global_settings.backlight_always_on_charging, NULL);
+#endif
+/* Dark on Hold under them: On, Hold puts the light out at once; Off, as on
+   a stock iPod, the light keeps its timer under Hold */
+#if defined(HAVE_BACKLIGHT) && defined(HAS_BUTTON_HOLD)
+MENUITEM_SETTING(dark_on_hold_item,
+                 &global_settings.backlight_on_button_hold, NULL);
+#endif
+/* Display's row beside Brightness */
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+MENUITEM_SETTING(brightness_shortcut_item, &global_settings.brightness_shortcut,
+                 NULL);
+#endif
+/* Night Shift under them, the screen warmer all the time: right above Night
+   Mode, whose menu has a Night Shift of its own for the night */
+#ifdef HAVE_LCD_TINT
+MENUITEM_SETTING(night_shift_item, &global_settings.night_shift, NULL);
+#endif
+
 /* About, then sections: the music's settings with the sleep timer, which
    stops it; the screen's; the menus' rows; and the system's at the end:
-   General, the clock, the language, Legal, Rebuild Synced Covers, Reset and
-   Turn Off.
+   General, USB, Car, the clock, the language, Legal, Rebuild Synced
+   Covers, Reset and Turn Off.
    A section's name is a bar none selects (MENUITEM_GROUP). 1.2's list had
    grown to four screens with Rockbox's groups, and the iPod classic's order
    kept the EQ, Sound Check and Volume Limit apart. Rockbox's full settings
@@ -950,13 +946,26 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &show_info_item,
         &settings_group_music,
         &shuffle_item, &repeat_mode,
-        &settings_sound, &settings_playback, &sleep_timer_item,
+        &settings_sound, &settings_playback,
+#if CONFIG_TUNER
+        &radio_region_item, /* with the Radio Remote attached */
+#endif
+        &sleep_timer_item,
         &settings_group_display,
 #ifdef HAVE_BACKLIGHT
         &backlight_timeout,
+#if CONFIG_CHARGING
+        &backlight_always_on_charging_item,
+#endif
+#ifdef HAS_BUTTON_HOLD
+        &dark_on_hold_item,
+#endif
 #endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
-        &brightness_item,
+        &brightness_item, &brightness_shortcut_item,
+#endif
+#ifdef HAVE_LCD_TINT
+        &night_shift_item,
 #endif
         &night_row, &appearance_menu,
         &settings_group_menus,
@@ -966,6 +975,12 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &wps_menu_row,
         &settings_group_system,
         &settings_general,
+#ifdef HAVE_USB_ASK
+        &usb_item,
+#endif
+#ifdef HAVE_CAR_SETTING
+        &car_item,
+#endif
 #if CONFIG_RTC
         &timedate_item,
 #endif

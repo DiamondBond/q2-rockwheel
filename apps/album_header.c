@@ -45,6 +45,8 @@
 #include "string-extra.h"
 #include "system.h"
 #include "kernel.h"
+#include "file.h"
+#include "core_alloc.h"
 #include "font.h"
 #include "lcd.h"
 #include "lang.h"
@@ -58,10 +60,12 @@
 #include "tagcache.h"
 #include "tagtree.h"
 #include "itunesdb.h"
+#include "album_years.h"
 #include "album_header.h"
 #include "list_covers.h"
 #include "gui/cover_caution.h"
 #include "gui/skin_engine/menu_cover.h"
+#include "usb_iap2.h"
 
 #define COVER_MAX    60
 /* the cover's side: the theme's, 60 without one of its own */
@@ -107,8 +111,11 @@ static struct {
     int commit;
     /* the read asked for: of the album of this song, from the playback's
        buffer if it's playing; numbered, as another album opened, or the
-       covers made again, leave one being read unshown */
+       covers made again, leave one being read unshown. Of the album of this
+       number in the table of years, its cover's song looked for by the
+       reader (album_header_cover_song()); -1 for the song's own */
     int32_t song;
+    int no;
     bool playing;
     /* or a playlist's collage, of the covers of these songs' albums, -1 past
        them, side pixels a side; read into cells, each a part of the square
@@ -318,17 +325,27 @@ static struct {
     bool lock_ready;
 } finding;
 
-int album_header_find_art(int32_t song, struct itunesdb_art *art)
+/* made at its first use, with no yield between the test and the making; a
+   thread that holds it may take it again */
+static void finding_lock(void)
 {
-    struct tagcache_search *tcs = &finding.tcs;
-    art->reason = 0;
-    /* made at its first use, with no yield between the test and the making */
     if (!finding.lock_ready)
     {
         mutex_init(&finding.lock);
         finding.lock_ready = true;
     }
     mutex_lock(&finding.lock);
+}
+
+/* bumped as the covers or the table of their songs change, for what's kept
+   of them (album_header_album_art()) */
+static volatile unsigned covers_changed;
+
+int album_header_find_art(int32_t song, struct itunesdb_art *art)
+{
+    struct tagcache_search *tcs = &finding.tcs;
+    art->reason = 0;
+    finding_lock();
     if (!tagcache_search(tcs, tag_title))
     {
         mutex_unlock(&finding.lock);
@@ -354,6 +371,285 @@ int album_header_song_cover(int32_t song)
 {
     struct itunesdb_art art;
     return album_header_find_art(song, &art);
+}
+
+/* An album's songs looked through for its cover at Updating Library
+   (album_header_cover_songs()): so many at most, the first in its own order,
+   as its list has them, by disc and track, then as the database has them;
+   of music, as Music lists them */
+#define COVER_SONGS 8
+struct cover_songs {
+    int count;
+    uint32_t key[COVER_SONGS];
+    int32_t song[COVER_SONGS];
+};
+
+static void cover_song_add(struct cover_songs *c, uint32_t key, int32_t song)
+{
+    int k = c->count;
+    if (k == COVER_SONGS)
+    {
+        /* after one of the same key, which the database has before it */
+        if (key >= c->key[k - 1])
+            return;
+        k--;
+    }
+    else
+        c->count++;
+    for (; k > 0 && key < c->key[k - 1]; k--)
+    {
+        c->key[k] = c->key[k - 1];
+        c->song[k] = c->song[k - 1];
+    }
+    c->key[k] = key;
+    c->song[k] = song;
+}
+
+/* the order of a song in its album, by disc and then track: those without
+   either first, as the list has them */
+static uint32_t cover_song_key(const int32_t *tag_seek)
+{
+    const uint32_t disc = MIN((uint32_t)MAX(tag_seek[tag_discnumber], 0), 255);
+    const uint32_t track = MIN((uint32_t)MAX(tag_seek[tag_tracknumber], 0),
+                               0xffffff);
+    return disc << 24 | track;
+}
+
+/* Many albums' songs looked through in one pass: each album's in its place
+   in list, by the order of their numbers */
+struct cover_songs_of {
+    const int *nos;
+    int n;
+    struct cover_songs *list;
+};
+
+/* the album of the table of years whose cover a song's is to be, as
+   album_header_cover_song() has it: of a name's compilations, their first */
+static int cover_album_of(const int32_t *tag_seek)
+{
+    const int no = album_years_number(tag_seek[tag_album],
+                                      tag_seek[tag_albumartist]);
+    const int compilations = album_years_compilation_first(no);
+    return compilations >= 0 ? compilations : no;
+}
+
+/* with the database's memory held still: nothing waits here */
+static void cover_songs_of(int idx_id, const int32_t *tag_seek, void *data)
+{
+    struct cover_songs_of *c = data;
+    if (tagcache_track_kind(idx_id) != 0)
+        return;
+    const int no = cover_album_of(tag_seek);
+    int lo = 0, hi = c->n;
+    while (lo < hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (c->nos[mid] < no)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    if (no >= 0 && lo < c->n && c->nos[lo] == no)
+        cover_song_add(&c->list[lo], cover_song_key(tag_seek), idx_id);
+}
+
+bool album_header_cover_songs(const int *nos, int n, int32_t *songs,
+                              void *room, size_t size,
+                              bool (*go_on)(int done))
+{
+    /* the making's own, on its thread alone */
+    static struct itunesdb_art art;
+    struct cover_songs *list = (struct cover_songs *)ALIGN_UP((uintptr_t)room,
+                                                              sizeof(int32_t));
+    size -= MIN(size, (size_t)((char *)list - (char *)room));
+    const int most = size / sizeof(*list);
+    for (int i = 0; i < n; i++)
+        songs[i] = album_years_first_track(nos[i]);
+    /* as many albums a pass as there's room for, the other threads let run
+       through it and between every 16 albums' lookups */
+    for (int from = 0; from < n && most > 0; from += most)
+    {
+        struct cover_songs_of c = { nos + from, MIN(n - from, most), list };
+        for (int i = 0; i < c.n; i++)
+            list[i].count = 0;
+        if (!tagcache_for_each_track_yielding(cover_songs_of, &c))
+            return false;
+        for (int i = 0; i < c.n; i++)
+        {
+            if ((i & 15) == 0 && !go_on(from + i))
+                return false;
+            for (int k = 0; k < list[i].count; k++)
+            {
+                const int32_t song = list[i].song[k];
+                if (song != songs[from + i]
+                    && album_header_find_art(song, &art) > 0)
+                {
+                    songs[from + i] = song;
+                    break;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+/* The albums whose cover's song isn't their first song's, as Updating
+   Library found them (list_covers_make()): in COVER_TABLE_FILE, for the
+   database and the table of years as they were then; in memory as it's
+   loaded with the rows' covers (list_covers_load()), at Updating Library or
+   with the music stopped, and only read while browsing or playing, never
+   made. Their numbers, sorted, then their songs: 8 bytes an album, none for
+   a library whose albums' first songs have their covers, 24 KB at most for
+   3,000 albums of 23,000 songs. Without it, or of another table, an album's
+   cover is its first song's, as before the rule */
+#define COVER_TABLE_FILE    ROCKBOX_DIR "/album_cover_songs.dat"
+#define COVER_TABLE_MAGIC   0x52424353 /* "RBCS" */
+#define COVER_TABLE_VERSION 1
+struct cover_table_header {
+    uint32_t magic, version;
+    int32_t commitid;
+    uint32_t count, table, compilations; /* the table of years' */
+    uint32_t n;
+};
+static int cover_table_handle;
+static struct cover_table_header cover_table_head;
+
+/* the header is of the database and the table of years as they are */
+static bool cover_table_of_now(const struct cover_table_header *h)
+{
+    return h->magic == COVER_TABLE_MAGIC && h->version == COVER_TABLE_VERSION
+           && album_years_ready() && h->commitid == tagcache_get_commitid()
+           && h->count == (uint32_t)album_years_count()
+           && h->table == album_years_hash()
+           && h->compilations == album_years_compilations_hash();
+}
+
+bool album_header_cover_table_write(const int *nos, const int32_t *songs,
+                                    int n, int commitid)
+{
+    const struct cover_table_header h = {
+        .magic = COVER_TABLE_MAGIC, .version = COVER_TABLE_VERSION,
+        .commitid = commitid, .count = album_years_count(),
+        .table = album_years_hash(),
+        .compilations = album_years_compilations_hash(), .n = n,
+    };
+    const int fd = whole_file_open(COVER_TABLE_FILE);
+    const bool ok = fd >= 0 && write(fd, &h, sizeof(h)) == sizeof(h)
+        && write(fd, nos, n * sizeof(*nos)) == (ssize_t)(n * sizeof(*nos))
+        && write(fd, songs, n * sizeof(*songs)) == (ssize_t)(n * sizeof(*songs));
+    return fd >= 0 && whole_file_close(fd, COVER_TABLE_FILE, ok);
+}
+
+bool album_header_cover_table_current(void)
+{
+    struct cover_table_header h;
+    const int fd = open(COVER_TABLE_FILE, O_RDONLY);
+    const bool read_ok = fd >= 0 && read(fd, &h, sizeof(h)) == sizeof(h);
+    if (fd >= 0)
+        close(fd);
+    return read_ok && cover_table_of_now(&h);
+}
+
+void album_header_cover_table_load(void)
+{
+    struct cover_table_header h;
+    if (cover_table_handle > 0)
+        cover_table_handle = core_free(cover_table_handle);
+    memset(&cover_table_head, 0, sizeof(cover_table_head));
+    /* the songs found before with it */
+    covers_changed++;
+    const int fd = open(COVER_TABLE_FILE, O_RDONLY);
+    if (fd < 0)
+        return;
+    const size_t size = sizeof(int32_t) * 2;
+    if (read(fd, &h, sizeof(h)) == sizeof(h) && cover_table_of_now(&h)
+        && h.n <= h.count && h.n > 0)
+    {
+        cover_table_handle = core_alloc(h.n * size);
+        if (cover_table_handle > 0
+            && read(fd, core_get_data(cover_table_handle), h.n * size)
+               == (ssize_t)(h.n * size))
+            cover_table_head = h;
+        else if (cover_table_handle > 0)
+            cover_table_handle = core_free(cover_table_handle);
+    }
+    close(fd);
+}
+
+/* the album's cover's song from the table, -1 if it's its first song's or
+   the table isn't of the albums as they are */
+static int32_t cover_table_song(int no)
+{
+    if (cover_table_handle <= 0 || !cover_table_of_now(&cover_table_head))
+        return -1;
+    const int32_t *nos = core_get_data(cover_table_handle);
+    int lo = 0, hi = cover_table_head.n;
+    while (lo < hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (nos[mid] < no)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    return lo < (int)cover_table_head.n && nos[lo] == no
+           ? nos[cover_table_head.n + lo] : -1;
+}
+
+int32_t album_header_cover_song(int no)
+{
+    /* a name's compilations, one album: by the first of them */
+    const int compilations = album_years_compilation_first(no);
+    if (compilations >= 0)
+        no = compilations;
+    const int32_t first = album_years_first_track(no);
+    if (first < 0)
+        return -1;
+    const int32_t song = cover_table_song(no);
+    return song >= 0 ? song : first;
+}
+
+/* the song Now Playing asked for last and its album's cover, or none: not
+   looked up again as it's drawn anew, until the database, the table of
+   years or the covers change */
+static struct {
+    char path[MAX_PATH];
+    bool found;
+    struct itunesdb_art art;
+    unsigned generation, covers;
+    int commit;
+} album_art_last;
+
+bool album_header_album_art(const struct mp3entry *id3, const char *path,
+                            struct itunesdb_art *art)
+{
+    if (!tagcache_is_in_ram() || !path)
+        return false;
+    finding_lock();
+    const unsigned generation = album_years_generation();
+    const unsigned covers = covers_changed;
+    const int commit = tagcache_get_commitid();
+    if (album_art_last.generation != generation || album_art_last.covers != covers
+        || album_art_last.commit != commit || strcmp(album_art_last.path, path))
+    {
+        const long idx = id3 && id3->tagcache_idx > 0 ? id3->tagcache_idx - 1
+                                                      : tagcache_find_entry(path);
+        const int no = idx < 0 ? -1
+            : album_years_number(tagcache_sort_key(idx, tag_album),
+                                 tagcache_sort_key(idx, tag_albumartist));
+        const int32_t song = no >= 0 ? album_header_cover_song(no) : -1;
+        album_art_last.found = song >= 0 && song != idx
+            && album_header_find_art(song, &album_art_last.art) > 0;
+        strmemccpy(album_art_last.path, path, sizeof(album_art_last.path));
+        album_art_last.generation = generation;
+        album_art_last.covers = covers;
+        album_art_last.commit = commit;
+    }
+    const bool found = album_art_last.found;
+    if (found)
+        *art = album_art_last.art;
+    mutex_unlock(&finding.lock);
+    return found;
 }
 
 /* the song of the database entry is of the album these seeks name: tagcache_idx,
@@ -447,6 +743,28 @@ static void NO_INLINE read_collage(unsigned wanted, const int32_t *songs,
     }
 }
 
+/* a plugin starting (album_header_reader_wait()): a car's cover on its way
+   keeps the thread no more */
+static volatile bool reader_ending;
+/* the thread resting for a car's cover's next piece, woken as anything is
+   asked of it (reader_start()) or it is to end */
+static struct semaphore reader_wake;
+static bool reader_wake_ready;
+/* a plugin runs (album_header_reader_hold()): a car's cover starts the
+   thread no more */
+static volatile bool car_held;
+#ifdef HAVE_USB_IAP2
+/* none while a plugin runs (car_held): the worker makes a car's cover then */
+#define car_cover_to_read() (iap2_cover_to_read() && !car_held)
+#define car_cover_read()    iap2_cover_read()
+#define car_cover_waits()   (iap2_cover_waits() && !reader_ending \
+                             && !car_held)
+#else
+#define car_cover_to_read() false
+#define car_cover_read()    do { } while (0)
+#define car_cover_waits()   false
+#endif
+
 /* The reader: each cover asked for, until none is, shown if it's still the
    one wanted; then its thread ends. One it couldn't look for or read, as
    with USB coming or a disk's error, is looked for again the next time the
@@ -455,18 +773,33 @@ static void NO_INLINE read_collage(unsigned wanted, const int32_t *songs,
    rests, and the map they're read by made again as asked (list_covers.c),
    after the header's, which its screen waits for.
    Behind the UI, which has the CPU at each of a read's yields before it, as
-   a wheel's step comes; the header's as the UI, which waits for it. Last,
-   the menus' cover from its song's own picture (menu_cover.c) */
+   a wheel's step comes; the header's as the UI, which waits for it. Then an
+   iPhone Mode car's cover of the track just begun, a step at a time (its
+   file's head, a piece of it, a band of a picture made), back here between
+   them, so that a header asked for meanwhile is read after one step at
+   most (firmware/usbstack/iap2/artwork.c); while a car's song's JPEG is on
+   its way, the thread is kept, resting between its pieces until woken,
+   rather than made again for each; none of a car's while a plugin runs.
+   Last, the menus' cover from its song's own picture (menu_cover.c) */
 static void cover_reader(void)
 {
-    while (cover.to_read || list_covers_to_read() || menu_cover_to_read())
+    while (cover.to_read || car_cover_to_read() || list_covers_to_read()
+           || menu_cover_to_read() || car_cover_waits())
     {
         if (!cover.to_read)
         {
-            if (list_covers_to_read())
+            if (car_cover_to_read())
+                car_cover_read();
+            else if (list_covers_to_read())
                 list_covers_read();
-            else
+            else if (menu_cover_to_read())
                 menu_cover_read();
+            else
+                /* a car's cover on its way, its ring full until the car
+                   takes a piece: the thread kept for the next, woken as it
+                   is taken, or a header, a list's or the menus' cover is
+                   asked; a second at most, in case */
+                semaphore_wait(&reader_wake, HZ);
             continue;
         }
 #ifdef HAVE_PRIORITY_SCHEDULING
@@ -484,7 +817,8 @@ static void cover_reader(void)
 #endif
             continue;
         }
-        const int32_t song = cover.song;
+        const int32_t song = cover.no >= 0 ? album_header_cover_song(cover.no)
+                                           : cover.song;
         const int32_t album = cover.album, albumartist = cover.albumartist;
         const bool playing = cover.playing;
         struct itunesdb_art art;
@@ -530,8 +864,17 @@ static void cover_reader(void)
 
 static bool reader_start(bool give_slot)
 {
+    if (!reader_wake_ready)
+    {
+        semaphore_init(&reader_wake, 1, 0);
+        reader_wake_ready = true;
+    }
     if (cover.reading)
+    {
+        /* resting, perhaps: on at once */
+        semaphore_release(&reader_wake);
         return true;
+    }
     cover.reading = true;
     if (give_slot)
         menu_cover_give_slot();
@@ -570,6 +913,7 @@ static void find_cover(const struct tagtree_album *album)
     cover.width = 0;
     cover.reason = 0;
     cover.song = album->first;
+    cover.no = album->no;
     cover.playing = album_playing(album);
     cover.wanted++;
     cover.to_read = true;
@@ -607,6 +951,7 @@ static void find_collage(const int32_t *songs)
     cover.side = side;
     cover.commit = commit;
     cover.album = cover.albumartist = -1;
+    cover.no = -1;
     cover.playing = false;
     cover.width = 0;
     cover.cells = 0;
@@ -637,6 +982,45 @@ int album_header_song_cover(int32_t song)
 {
     (void)song;
     return 0;
+}
+
+int32_t album_header_cover_song(int no)
+{
+    const int compilations = album_years_compilation_first(no);
+    return album_years_first_track(compilations >= 0 ? compilations : no);
+}
+
+bool album_header_album_art(const struct mp3entry *id3, const char *path,
+                            struct itunesdb_art *art)
+{
+    (void)id3; (void)path; (void)art;
+    return false;
+}
+
+bool album_header_cover_songs(const int *nos, int n, int32_t *songs,
+                              void *room, size_t size,
+                              bool (*go_on)(int done))
+{
+    (void)room; (void)size; (void)go_on;
+    for (int i = 0; i < n; i++)
+        songs[i] = album_years_first_track(nos[i]);
+    return true;
+}
+
+bool album_header_cover_table_write(const int *nos, const int32_t *songs,
+                                    int n, int commitid)
+{
+    (void)nos; (void)songs; (void)n; (void)commitid;
+    return true;
+}
+
+bool album_header_cover_table_current(void)
+{
+    return true;
+}
+
+void album_header_cover_table_load(void)
+{
 }
 #endif /* ITUNESDB_HAVE_ART */
 
@@ -696,9 +1080,14 @@ static bool album_texts(struct tree_context *c, const struct tagtree_album *albu
     font_set_text_form(header.name_form);
     header.lines = wrap_name(text, name_font(font), width);
 
-    /* none for a show whose episodes' authors differ */
-    if (album->albumartist < 0
-        || !tagtree_album_text(c, tag_albumartist, text, sizeof(text)))
+    /* "Various Artists" for a name's compilations of several album artists,
+       one album, as iTunes has it, its songs of several; an artist's page, of
+       one album artist's songs, names it, as before (the owner's decision,
+       2026-12-02); none for a show whose episodes' authors differ */
+    if (album->albumartist < 0 && album_years_compilation_shared(album->no))
+        strlcpy(text, str(LANG_VARIOUS_ARTISTS), sizeof(text));
+    else if (album->albumartist < 0
+             || !tagtree_album_text(c, tag_albumartist, text, sizeof(text)))
         text[0] = '\0';
     else if (!strcmp(text, UNTAGGED))
         strlcpy(text, str(tagtree_album_is_book(c) ? LANG_UNKNOWN_AUTHOR
@@ -945,18 +1334,50 @@ bool album_header_cover_came(void)
 void album_header_reader_wait(void)
 {
 #ifdef ITUNESDB_HAVE_ART
-    /* the rows' asked for not read: lists' covers wait for the wheel again */
+    /* the rows' asked for not read: lists' covers wait for the wheel again;
+       a car's cover on its way starts the thread again as it needs */
     list_covers_cancel();
     menu_cover_read_cancel();
+    reader_ending = true;
+    if (reader_wake_ready)
+        semaphore_release(&reader_wake);
     /* the flag drops just before the thread ends, without a yield between */
     while (cover.reading)
         sleep(1);
+    reader_ending = false;
+#endif
+}
+
+void album_header_reader_hold(void)
+{
+#ifdef ITUNESDB_HAVE_ART
+    car_held = true;
+#endif
+    album_header_reader_wait();
+}
+
+void album_header_reader_release(void)
+{
+#ifdef ITUNESDB_HAVE_ART
+    car_held = false;
+#endif
+}
+
+bool album_header_reader_held(void)
+{
+#ifdef ITUNESDB_HAVE_ART
+    return car_held;
+#else
+    return false;
 #endif
 }
 
 void album_header_forget_cover(void)
 {
 #ifdef ITUNESDB_HAVE_ART
+    /* an album's cover found before for Now Playing too: not by the
+       lookup's lock, which a lookup may hold as it waits for the database */
+    covers_changed++;
     /* one being read too, which is of the covers before */
     cover.known = false;
     cover.width = 0;

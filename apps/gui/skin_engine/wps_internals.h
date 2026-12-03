@@ -104,6 +104,8 @@ struct gui_img {
     int buflib_handle;
     OFFSETTYPE(char*) label;
     int display;
+    int16_t drawn;          /* the subimage last drawn, -1 none: an update of
+                               the lamps alone puts what changed on the screen */
     bool loaded;            /* load state */
     bool using_preloaded_icons; /* using the icon system instead of a bmp */
     bool is_9_segment;
@@ -124,6 +126,19 @@ struct image_display {
     OFFSETTYPE(struct wps_token*) token; /* the token to get the subimage number from */
     int16_t subimage;
     int16_t offset; /* offset into the bitmap strip to start */
+};
+
+/* %nL: the right speaker's picture, none in a skin without one, and the
+   lock's, which takes its place at a volume limit (draw_volume_lock()) */
+struct volume_lock {
+    OFFSETTYPE(struct gui_img*) speaker;
+    OFFSETTYPE(struct gui_img*) lock;
+};
+
+/* %kK: the pictures at the speed view's knob's scale's ends */
+struct speed_knob {
+    OFFSETTYPE(struct gui_img*) slower;
+    OFFSETTYPE(struct gui_img*) faster;
 };
 
 struct progressbar {
@@ -168,6 +183,9 @@ struct progressbar {
     int16_t inset, inset_long;
     /* the bar draws its times at this y, -1: none */
     int16_t times_y;
+    /* the speed view's bar (%kb): an image at Normal's place, its own y
+       under the bar's top (option "mark"); NULL: none */
+    OFFSETTYPE(struct gui_img *) mark;
 };
 
 struct draw_rectangle {
@@ -429,6 +447,7 @@ struct wps_data
 #endif
 
     bool peak_meter_enabled;
+    bool rating_lamp;       /* has %rl, Dieter's flickering half lamp */
     bool wps_sb_tag;
     bool show_sb_on_wps;
     bool wps_loaded;

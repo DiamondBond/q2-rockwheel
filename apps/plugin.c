@@ -58,6 +58,7 @@
 #include "skin_engine/menu_cover.h"
 #include "panic.h"
 #include "on_the_go.h"
+#include "radio.h"
 #ifdef HAVE_TAGCACHE
 #include "ipod_playlists.h"
 #include "album_header.h"
@@ -1010,12 +1011,34 @@ static const struct plugin_api rockbox_api = {
     root_menu_cover_flow_left,
 #endif
     buf_hold_fill,
+#if CONFIG_TUNER
+    radio_play_pause,
+#endif
+#ifdef ITUNESDB_HAVE_ART
+    itunesdb_song_waiting,
+#endif
+    album_years_number,
+    album_years_compilation_first,
+    album_years_compilation_shared,
+#ifdef HAVE_TAGCACHE
+    tagcache_track_compilation,
+    tagtree_path_in_compilations,
+#endif
+#ifdef ITUNESDB_HAVE_ART
+    album_header_cover_song,
+    album_header_find_art,
+#endif
+#ifdef HAVE_TAGCACHE
+    tagcache_find_entry,
+#endif
 };
 
 static int plugin_buffer_handle;
 static size_t plugin_buffer_size;
 
 static bool plugin_running;
+/* and is a game, of the games' folder (plugin_load()) */
+static bool plugin_game;
 
 static bool keep_screen;
 
@@ -1036,11 +1059,23 @@ bool plugin_is_running(void)
     return plugin_running;
 }
 
+bool plugin_is_game(void)
+{
+    return plugin_running && plugin_game;
+}
+
 /* As many times as the buffer was handed out or a plugin loaded into it: one
    that keeps something in it between, as Search its names, knows by this
    whether it's still there, rather than by marks in it that a borrower
    writing anywhere else would leave */
 static unsigned int plugin_buffer_generation;
+
+/* the covers' reader given back to a car's cover, as plugin_load() leaves */
+#ifdef HAVE_TAGCACHE
+#define reader_release() album_header_reader_release()
+#else
+#define reader_release() do { } while (0)
+#endif
 
 int plugin_load(const char* plugin, const void* parameter)
 {
@@ -1070,8 +1105,9 @@ int plugin_load(const char* plugin, const void* parameter)
     menu_cover_end();
 #ifdef HAVE_TAGCACHE
     /* every thread slot it had before, as Cover Flow's two: not one taken by
-       an album's cover being read meanwhile */
-    album_header_reader_wait();
+       an album's cover being read meanwhile, nor by a car's until the plugin
+       has ended (reader_release() at each way out) */
+    album_header_reader_hold();
 #endif
 #ifdef HAVE_WHEEL_ACCELERATION
     /* and the wheel's steps whole, as from Now Playing's volume by a hotkey:
@@ -1096,6 +1132,7 @@ int plugin_load(const char* plugin, const void* parameter)
         {
             /* not allowing another plugin to load */
             logf("Attempt to load plugin `%s` while another non-TSR plugin `%s` is running.", plugin, current_plugin);
+            reader_release();
             return PLUGIN_OK;
         }
 
@@ -1105,6 +1142,7 @@ int plugin_load(const char* plugin, const void* parameter)
         if (exit_status == PLUGIN_TSR_CONTINUE)
         {
             /* not allowing another plugin to load */
+            reader_release();
             return PLUGIN_OK;
         }
         else
@@ -1116,7 +1154,10 @@ int plugin_load(const char* plugin, const void* parameter)
             if (!reenter)
                 resume_plugin = strdupa(current_plugin);
             else if (exit_status == PLUGIN_TSR_TERMINATE)
+            {
+                reader_release();
                 return PLUGIN_OK; /* don't even load the new plugin either */
+            }
         }
     }
 
@@ -1136,6 +1177,7 @@ int plugin_load(const char* plugin, const void* parameter)
         }
         /* (voiced above) */
         splashf(HZ*2, str(LANG_PLUGIN_CANT_OPEN), plugin);
+        reader_release();
         return -1;
     }
 
@@ -1161,6 +1203,7 @@ int plugin_load(const char* plugin, const void* parameter)
         current_plugin_handle = NULL;
         splash(HZ*2, hdr ? ID2P(LANG_PLUGIN_WRONG_VERSION)
                          : ID2P(LANG_PLUGIN_WRONG_MODEL));
+        reader_release();
         return -1;
     }
 
@@ -1216,7 +1259,6 @@ int plugin_load(const char* plugin, const void* parameter)
 
     plugin_check_open_close__enter();
 
-#ifdef HAVE_WHEEL_ACCELERATION
     /* a game: one of the games' folder, as Extras > Games opens them. Cover
        Flow, Photos, the text viewers, Credits, the Pitch screen, Extras'
        clock, calendar and stopwatch and the rest are not, and turn as the
@@ -1228,6 +1270,8 @@ int plugin_load(const char* plugin, const void* parameter)
 #endif
     const bool game = !strncmp(game_path, PLUGIN_GAMES_DIR "/",
                                sizeof(PLUGIN_GAMES_DIR "/") - 1);
+    plugin_game = game;
+#ifdef HAVE_WHEEL_ACCELERATION
     /* a game turns the wheel with a button held, as the steps went before
        (wheel_policy.h) */
     const bool press_quiet = button_wheel_is_press_quiet();
@@ -1244,6 +1288,7 @@ int plugin_load(const char* plugin, const void* parameter)
     plugin_running = true;
     int rc = p_hdr->entry_point(parameter); /* run the loaded plugin */
     plugin_running = false;
+    reader_release();
 #ifdef HAVE_DISK_STORAGE
     splash_keep_size(false); /* dropped if the plugin drew no splash */
 #endif
@@ -1374,6 +1419,14 @@ size_t plugin_reserve_buffer(size_t buffer_size)
 unsigned int plugin_buffer_gen(void)
 {
     return plugin_buffer_generation;
+}
+
+size_t plugin_buffer_room(void)
+{
+    if (current_plugin_handle)
+        return plugin_size >= PLUGIN_BUFFER_SIZE
+               ? 0 : PLUGIN_BUFFER_SIZE - plugin_size;
+    return PLUGIN_BUFFER_SIZE;
 }
 
 void* plugin_get_buffer(size_t *buffer_size)

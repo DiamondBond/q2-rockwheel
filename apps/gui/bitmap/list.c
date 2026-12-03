@@ -255,6 +255,102 @@ void list_pin_groups(const struct gui_synclist *list)
     pinned_groups = list;
 }
 
+/* the one list that pins its sections' names, and how it finds a row's
+   section (list_pin_sections()), or NULL */
+static const struct gui_synclist *pinned_sections;
+static list_section_of *pinned_section_of;
+
+void list_pin_sections(const struct gui_synclist *list,
+                       list_section_of *section_of)
+{
+    pinned_sections = section_of ? list : NULL;
+    pinned_section_of = section_of;
+}
+
+void list_unpin_sections(const struct gui_synclist *list)
+{
+    if (pinned_sections == list)
+        list_pin_sections(NULL, NULL);
+}
+
+int list_pinned_row(const struct gui_synclist *list, int start)
+{
+    if ((list != pinned_groups && list != pinned_sections)
+        || !list->callback_is_group || list_groups_light(list)
+        || start <= 0 || start >= list->nb_items
+        || list->callback_is_group(start, list->data)
+        || (start >= list->selected_item
+            && start < list->selected_item + list->selected_size))
+        return -1;
+    /* over a group's or a section's last row too, the next one's name under
+       it: two names in a row for that step, rather than one that vanishes */
+    if (list == pinned_sections)
+        return pinned_section_of(start, list->data);
+    int pinned = start - 1;
+    while (pinned >= 0 && !list->callback_is_group(pinned, list->data))
+        pinned--;
+    return pinned;
+}
+
+/* A group's or a section's name in Classic: the status line's ground
+   (approved mockup 8a), its rows over its hairline as its skin's backdrop
+   has them, drawn out between a hairline of the bar's own over and under
+   them (UI_CLASSIC_BAR_LINE): over the bar's height less two, or less one
+   at the list's top, where none is over it, under the status line's
+   hairline or Search's rule, and the first row is drawn twice. Each
+   row from the dither of 8 columns no glyph is over, which the brightness
+   strip takes too (brightness_strip.c). In the dark look the dark one's.
+   Without that backdrop, or under a status skin or a backdrop not
+   Classic's own (one picked in the file browser), whose ground the name's
+   colour may not suit, UI_COLOUR_GROUP_BAR's grey */
+void list_group_ground(struct screen *display, int y, int width, int height)
+{
+#if LCD_DEPTH >= 16
+    const fb_data *backdrop = skin_status_backdrop();
+    const int status = UI_CLASSIC_STATUS_ROWS;
+    if (backdrop && height > 2 && width <= LCD_WIDTH && ui_theme_status_own())
+    {
+        static fb_data line[LCD_WIDTH];
+        const int phase = (*display->current_viewport)->x;
+        const bool top_line = y > 0;
+        /* by the look loaded, as the ground is: its ground colour, set with
+           the skins, which Night Mode's schedule loads after it sets the
+           dark look (as the name's colour, menu.c) */
+        const bool dark = RGB_UNPACK_GREEN(global_settings.bg_color) < 128;
+        const fb_data edge = FB_SCALARPACK(dark ? UI_CLASSIC_BAR_LINE_DARK
+                                                : UI_CLASSIC_BAR_LINE);
+        for (int i = 0; i < height; i++)
+        {
+            if ((i == 0 && top_line) || i == height - 1)
+            {
+                for (int x = 0; x < 8; x++)
+                    line[x] = edge;
+            }
+            else
+            {
+                /* its first and last rows as the status line's */
+                const int r = height > 3
+                              ? MAX(i - 1, 0) * (status - 2) / (height - 3) : 0;
+                const fb_data *src = backdrop + r * LCD_WIDTH + 100;
+                for (int x = 0; x < 8; x++)
+                    line[x] = src[(phase + x) & 7];
+            }
+            /* the 8 repeated by doubling copies: each step of the wheel
+               draws this for every name shown */
+            for (int n = 8; n < width; n *= 2)
+                memcpy(&line[n], line, MIN(n, width - n) * sizeof(*line));
+            display->bitmap_part(line, 0, 0, LCD_WIDTH, 0, y + i, width, 1);
+        }
+        return;
+    }
+#endif
+    const unsigned fg = display->get_foreground();
+    display->set_drawmode(DRMODE_SOLID);
+    display->set_foreground(LIST_GROUP_BAR_COLOUR);
+    display->fillrect(0, y, width, height);
+    display->set_foreground(fg);
+}
+
 /* The band of hints under a list of settings: the hint of the row selected,
    in three lines at most. 14 px in two lines was too small to read at a
    glance, and 17 px hardly larger. */
@@ -931,33 +1027,28 @@ void list_draw(struct screen *display, struct gui_synclist *list)
     const int subline_font = two_lines ? list_subline_font(list_text_vp->font) : -1;
     const bool covers = two_lines && list->callback_get_cover;
 
-    /* A list that pins its groups' names (list_pin_groups()): where the top
-       row is a row of a group whose name has gone up past the screen, that
-       name is drawn there in the row's place, so the group one is in is
-       always named. Not over the last row before the next group's name, nor
-       over the selected row, which is the top one of a page with paginated
-       scrolling */
-    int pinned = -1;
+    /* A list that pins its groups' or its sections' names: where the top row
+       is a row of a group whose name has gone up past the screen, that name
+       is drawn there in the row's place (list_pinned_row()), over the
+       group's last row too, the next name under it, so the group one is in
+       is named unless that row is the selected one. The list stays of whole rows: the name takes the
+       row's place whole, and the next one takes it from it as whole, with
+       nothing moved */
+    const int pinned = screen == SCREEN_MAIN ? list_pinned_row(list, start) : -1;
     /* Up Next's light groups' names (list_light_groups()), drawn here; none
        pinned there */
     const bool light = screen == SCREEN_MAIN && list_groups_light(list);
-    if (list == pinned_groups && !light && list->callback_is_group && screen == SCREEN_MAIN
-        && start > 0 && start < list->nb_items
-        && !list->callback_is_group(start, list->data)
-        && !(start >= list->selected_item
-             && start < list->selected_item + list->selected_size)
-        && !(start + 1 < list->nb_items
-             && list->callback_is_group(start + 1, list->data)))
-    {
-        pinned = start - 1;
-        while (pinned >= 0 && !list->callback_is_group(pinned, list->data))
-            pinned--;
-    }
+    /* Classic's sections' names on the status line's ground (8a) */
+    const bool classic_sections = list == pinned_sections && list->callback_is_group
+                                  && screen == SCREEN_MAIN
+                                  && global_settings.ui_theme == UI_THEME_CLASSIC;
 
     for (int row = MAX(start, list->block_rows); row < end && row < list->nb_items; row++)
     {
         i = row == start && pinned >= 0 ? pinned : row;
         const bool light_group = light && list->callback_is_group(i, list->data);
+        const bool section_name = classic_sections
+                                  && list->callback_is_group(i, list->data);
         /* do the text */
         enum themable_icons icon;
         unsigned const char *s;
@@ -1093,8 +1184,8 @@ void list_draw(struct screen *display, struct gui_synclist *list)
             is_selected = true;
 #ifdef HAVE_LCD_COLOR
             /* a theme's selected name in its signal colour on the band
-               (Dieter's on the iPod photo): the name alone, as its subline
-               and its values keep their tones */
+               (Dieter's): the name, and a setting's value beside it
+               (menu_draw_value_line()); its subline keeps its tone */
             if (ui_metric(UI_METRIC_SELECTION_SIGNAL) && (style & STYLE_GRADIENT))
                 linedes.text_color = ui_colour(UI_COLOUR_SIGNAL);
 #endif
@@ -1136,6 +1227,16 @@ void list_draw(struct screen *display, struct gui_synclist *list)
             && list->callback_has_children
             && list->callback_has_children(i, list->data))
             style |= STYLE_CHEVRON;
+#ifdef HAVE_LCD_COLOR
+        /* a section's name in Classic: on the status line's ground, drawn
+           under it below, in the list's text colour, its second line too;
+           the loaded look's, as the ground is (menu_draw_value_line()) */
+        if (section_name)
+        {
+            style = STYLE_NONE | STYLE_COLORED;
+            linedes.text_color = global_settings.fg_color;
+        }
+#endif
         linedes.style = style;
         /* of two lines, only the selected row's name: it's drawn in its part
            alone (line.c); none under Quick Scroll's letter */
@@ -1159,6 +1260,8 @@ void list_draw(struct screen *display, struct gui_synclist *list)
         list_info.icon = icon;
         list_info.dsp_text = entry_name;
         list_info.item_offset = item_offset;
+        if (section_name)
+            list_group_ground(display, list_info.y, list_text_vp->width, row_h);
 
         /* A row of two lines: the second line's part, its background or the
            selection's gradient there; the name's part over it, whose speaker
@@ -1197,6 +1300,9 @@ void list_draw(struct screen *display, struct gui_synclist *list)
         }
         if (light_group)
             draw_light_group(&list_info);
+        else if (section_name)
+            /* its text alone, not a group's bar */
+            _default_listdraw_fn(&list_info);
         else
             callback_draw_item(&list_info);
         if (band)

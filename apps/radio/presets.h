@@ -17,20 +17,24 @@
  * KIND, either express or implied.
  *
  ****************************************************************************/
- 
-int  handle_radio_presets(void);
-int  handle_radio_add_preset(void);
 
-int  presets_scan(void *viewports);
+/* The favourites: the stations marked on the dial, kept in a .fmr file of
+ * Rockbox's presets (FMPRESET_PATH/Favorites.fmr unless Settings names
+ * another), in the order of their frequencies. Their memory is taken as the
+ * radio screen opens, with the music stopped, and kept; a .fmr opened in the
+ * file browser takes it there, as before. */
+
+void presets_load(void);
 bool presets_have_changed(void);
+/* written as the radio screen is left, never while it plays */
 void presets_save(void);
+void preset_list_clear(void);
 
-int  preset_list_load(void);
-int  preset_list_save(void);    // prompts for name of preset file and saves
-int  preset_list_clear(void);
-
-void preset_next(int direction);
+/* the frequency tuned into the favourites or out of them: 1 added, 0
+   removed, -1 without room */
+int  preset_toggle(void);
+/* the next favourite up the dial (1) or down it (-1), round its ends, tuned;
+   false without any */
+bool preset_next(int direction);
 void preset_set_current(int preset);
 int  preset_find(int freq);
-void preset_talk(int preset, bool fallback, bool enqueue);
-

@@ -27,28 +27,36 @@
 #include "screen_access.h"
 #include "bmp.h"
 
-enum radio_scan_mode {
-    RADIO_SCAN_MODE = 0,
-    RADIO_PRESET_MODE,
+/* What the strip under the frequency shows, Select switching (%tv) */
+enum radio_view {
+    RADIO_VIEW_DIAL = 1,    /* the dial: the wheel tunes */
+    RADIO_VIEW_RDS,         /* the station's text: the wheel is the volume */
 };
 
 #if CONFIG_TUNER
 void radio_load_presets(const char *filename);
-void radio_save_presets(void);
 void radio_init(void) INIT_ATTR;
 void radio_screen(void);
 void radio_start(void);
 void radio_pause(void);
 void radio_stop(void);
+/* the radio on, playing or paused: paused or played on in place, as its
+   screen's Play does, for a remote's Play on another screen; false with the
+   radio off */
+bool radio_play_pause(void);
 bool radio_hardware_present(void);
 bool in_radio_screen(void);
 bool radio_is_stereo(void);
 
-enum radio_scan_mode radio_get_mode(void); /* RADIO_SCAN_MODE, RADIO_PRESET_MODE */
-void radio_set_mode(enum radio_scan_mode);
+enum radio_view radio_get_view(void);
 
+/* the frequency tuned, or to be tuned when the radio starts */
 int radio_get_current_frequency(void);
 void radio_set_current_frequency(int freq);
+/* to a frequency of the region's grid: shown at once, the tuner's own set
+   when the wheel rests (the driver's), and kept for the next start */
+void radio_tune(int freq);
+int snap_freq_to_grid(int freq);
 
 int radio_current_preset(void);
 int radio_preset_count(void);
@@ -60,10 +68,8 @@ void toggle_mono_mode(bool mono);
 #define MAX_FMPRESET_LEN 27
 
 int radio_get_preset_freq(int preset);
+/* the favourite's own name, empty if it has none */
 const char* radio_get_preset_name(int preset, char *buffer, size_t buffer_len);
-#if 0 /* disabled in draw_progressbar() */
-void presets_draw_markers(struct screen *screen, int x, int y, int w, int h);
-#endif
 
 #ifdef HAVE_ALBUMART
 void radioart_init(bool entering_screen);
@@ -71,6 +77,14 @@ int radio_get_art_hid(struct dim *requested_dim);
 #endif
 
 void next_station(int direction);
+
+/* the radio screen's frequency and dial, and the main menu's pane for Radio,
+   drawn into the skins' viewports of those names as they are cleared
+   (radio_skin.c); radio_screen: the radio screen's skin */
+struct gui_wps;
+struct skin_viewport;
+void radio_skin_draw(struct gui_wps *gwps, struct skin_viewport *svp,
+                     const char *label, bool radio_screen);
 
 
 enum fms_exiting {
@@ -82,6 +96,8 @@ enum fms_exiting {
 int fms_do_button_loop(bool update_screen);
 void fms_fix_displays(enum fms_exiting toggle_state);
 
+#else
+static inline bool radio_play_pause(void) { return false; }
 #endif /* CONFIG_TUNER */
 
 #endif /* RADIO_H */

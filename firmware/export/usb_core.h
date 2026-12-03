@@ -55,6 +55,9 @@ struct usb_class_driver;
 
 void usb_core_init(void);
 void usb_core_exit(void);
+#ifdef USB_ENABLE_IAP
+unsigned long usb_core_serial_hash(void);
+#endif
 /* IRQ context, after both EP0 directions and their stale completions have
  * been cancelled. Does not release a request buffer still owned by a handler. */
 void usb_core_control_cancelled(void);

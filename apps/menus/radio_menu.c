@@ -23,139 +23,84 @@
 #include "menu.h"
 #include "icon.h"
 #include "radio.h"
+#include "tuner.h"
 #include "lang.h"
 #include "settings.h"
-#include "presets.h"
+#include "action.h"
 #include "exported_menus.h"
-#include "sound_menu.h" /* recording_menu()   */
-#include "talk.h"
 
-#ifdef HAVE_RECORDING
-#include "recording.h"  /* recording_screen() */
+/* Settings > Radio Region, as a stock iPod has it with the Radio Remote: its
+   five regions, each the tuner's region of the same band and steps
+   (firmware/tuner.c). Asia is the region Rockbox calls Other, whose steps
+   are Europe's; Australia's 200 kHz are Korea's. */
+static const struct {
+    int lang;
+    int region;
+} radio_regions[] = {
+    { LANG_FM_AMERICAS,  REGION_US_CANADA },
+    { LANG_FM_ASIA,      REGION_OTHER },
+    { LANG_FM_AUSTRALIA, REGION_KOREA },
+    { LANG_FM_EUROPE,    REGION_EUROPE },
+    { LANG_FM_JAPAN,     REGION_JAPAN },
+};
+#define RADIO_REGIONS ((int)ARRAYLEN(radio_regions))
+#define RADIO_REGION_EUROPE 3
 
-#if defined(HAVE_FMRADIO_REC)
-#define FM_RECORDING_SCREEN
-static int fm_recording_screen(void)
+/* the row of a region; Rockbox's Italy, from a setting it saved, Europe's */
+static int region_row(int region)
 {
-    bool ret;
-
-    if (radio_get_current_frequency() == 0)
-        return 0;
-
-    /* switch recording source to FMRADIO for the duration */
-    int rec_source = global_settings.rec_source;
-    global_settings.rec_source = AUDIO_SRC_FMRADIO;
-    ret = recording_screen(true);
-
-    /* safe to reset as changing sources is prohibited here */
-    global_settings.rec_source = rec_source;
-
-    return ret;
+    for (int i = 0; i < RADIO_REGIONS; i++)
+        if (radio_regions[i].region == region)
+            return i;
+    return RADIO_REGION_EUROPE;
 }
 
-MENUITEM_FUNCTION(recscreen_item, 0, ID2P(LANG_RECORDING),
-                  fm_recording_screen, NULL, Icon_Recording);
-#endif /* defined(HAVE_FMRADIO_REC) */
-
-#if defined(HAVE_FMRADIO_REC)
-#define FM_RECORDING_SETTINGS
-static int fm_recording_settings(void)
+static int radio_region_list(void)
 {
-    int ret = recording_menu(true);
-
-    return ret;
+    struct opt_items items[RADIO_REGIONS];
+    for (int i = 0; i < RADIO_REGIONS; i++)
+    {
+        items[i].string = ID2P(radio_regions[i].lang);
+        items[i].voice_id = radio_regions[i].lang;
+    }
+    const int row = region_row(global_settings.fm_region);
+    int choice = row;
+    set_option(str(LANG_RADIO_REGION), &choice, RB_INT, items, RADIO_REGIONS,
+               NULL);
+    /* by the region, not the row: Rockbox's Italy, shown as Europe, becomes
+       Europe as that is chosen */
+    if (radio_regions[choice].region != global_settings.fm_region)
+    {
+        global_settings.fm_region = radio_regions[choice].region;
+        set_radio_region(global_settings.fm_region);
+        settings_save();
+    }
+    return 0;
 }
 
-MENUITEM_FUNCTION(recsettings_item, 0, ID2P(LANG_RECORDING_SETTINGS),
-                  fm_recording_settings, NULL, Icon_Recording);
-#endif /* defined(HAVE_FMRADIO_REC) */
-#endif /* HAVE_RECORDING */
-
-#ifndef FM_PRESET
-MENUITEM_FUNCTION(radio_presets_item, 0, ID2P(LANG_PRESET),
-                  handle_radio_presets, NULL, Icon_NOICON);
-#endif
-#ifndef FM_PRESET_ADD
-MENUITEM_FUNCTION(radio_addpreset_item, 0, ID2P(LANG_FM_ADD_PRESET),
-                  handle_radio_add_preset, NULL, Icon_NOICON);
-#endif
-
-MENUITEM_FUNCTION(presetload_item, 0, ID2P(LANG_FM_PRESET_LOAD),
-                  preset_list_load, NULL, Icon_NOICON);
-MENUITEM_FUNCTION(presetsave_item, 0, ID2P(LANG_FM_PRESET_SAVE),
-                  preset_list_save, NULL, Icon_NOICON);
-MENUITEM_FUNCTION(presetclear_item, 0, ID2P(LANG_FM_PRESET_CLEAR),
-                  preset_list_clear, NULL, Icon_NOICON);
-
-MENUITEM_SETTING(set_region, &global_settings.fm_region, NULL);
-MENUITEM_SETTING(force_mono, &global_settings.fm_force_mono, NULL);
-#if defined(HAVE_RDS_CAP) && defined(CONFIG_RTC)
-MENUITEM_SETTING(sync_rds_time, &global_settings.sync_rds_time, NULL);
-#endif
-
-#ifndef FM_MODE
-
-static char* get_mode_text(int selected_item, void * data,
-                           char *buffer, size_t buffer_len)
+/* "Radio Region" and the region */
+static char *radio_region_name(int selected_item, void *data,
+                               char *buffer, size_t buffer_len)
 {
-    int radio_mode = radio_get_mode();
     (void)selected_item;
     (void)data;
-    snprintf(buffer, buffer_len, "%s %s", str(LANG_MODE),
-             radio_mode ? str(LANG_PRESET) :
-                          str(LANG_RADIO_SCAN_MODE));
+    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_RADIO_REGION),
+             str(radio_regions[region_row(global_settings.fm_region)].lang));
     return buffer;
 }
-static int mode_speak_item(int selected_item, void * data)
+
+/* only while a tuner is there, the Radio Remote's */
+static int radio_region_callback(int action,
+                                 const struct menu_item_ex *this_item,
+                                 struct gui_synclist *this_list)
 {
-    int radio_mode = radio_get_mode();
-    (void)selected_item;
-    (void)data;
-    long talk_ids[4];
-    talk_ids[0] = LANG_MODE;
-    talk_ids[1] = radio_mode != RADIO_SCAN_MODE? LANG_PRESET : LANG_RADIO_SCAN_MODE;
-    talk_ids[2] = TALK_FINAL_ID;
-    talk_idarray(talk_ids, true);
-    return 0;
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && !radio_hardware_present())
+        return ACTION_EXIT_MENUITEM;
+    return action;
 }
-static int toggle_radio_mode(void)
-{
-    int radio_mode = radio_get_mode();
-    radio_set_mode((radio_mode == RADIO_SCAN_MODE) ?
-                 RADIO_PRESET_MODE : RADIO_SCAN_MODE);
-    return 0;
-}
-MENUITEM_FUNCTION_DYNTEXT(radio_mode_item, 0, toggle_radio_mode,
-                          get_mode_text, mode_speak_item,
-                          NULL, NULL, Icon_NOICON);
-#endif
 
-MENUITEM_FUNCTION_W_PARAM(scan_presets_item, 0,
-                          ID2P(LANG_FM_SCAN_PRESETS),
-                          presets_scan, NULL, NULL, Icon_NOICON);
-
-MAKE_MENU(radio_settings_menu, ID2P(LANG_FM_MENU), NULL,
-            Icon_Radio_screen,
-#ifndef FM_PRESET
-            &radio_presets_item,
-#endif
-#ifndef FM_PRESET_ADD
-            &radio_addpreset_item,
-#endif
-            &presetload_item, &presetsave_item, &presetclear_item,
-            &force_mono,
-#ifndef FM_MODE
-            &radio_mode_item,
-#endif
-            &set_region, &sound_settings,
-#ifdef FM_RECORDING_SCREEN
-            &recscreen_item,
-#endif
-#ifdef FM_RECORDING_SETTINGS
-            &recsettings_item,
-#endif
-#if defined(HAVE_RDS_CAP) && defined(CONFIG_RTC)
-            &sync_rds_time,
-#endif
-            &scan_presets_item);
-
+MENUITEM_FUNCTION_DYNTEXT(radio_region_item, 0, radio_region_list,
+                          radio_region_name, NULL, NULL,
+                          radio_region_callback, Icon_NOICON);

@@ -238,9 +238,17 @@ struct fat_recount
     unsigned long us;         /* the steps' time in microseconds, */
     unsigned long read_us;    /* of it reading; both 0 where the target
                                  can't tell */
+    unsigned long parts;      /* the FAT's parts counted, */
+    unsigned long of;         /* of so many: all of them for a whole count */
+    unsigned long off;        /* since boot, the times the parts' count
+                                 differed from the volume's at an unmount */
 };
 int fat_recount_free(IF_MV(int volume,) void *buf, unsigned long size,
                      struct fat_recount *r);
+/* a write to the drive, from storage_write_sectors(): while the counted
+   volume is unmounted, it marks the parts of the FAT it reaches to be
+   counted again (fat.c) */
+void fat_disk_written(IF_MD(int drive,) sector_t start, int count);
 #endif
 
 /** Misc. **/

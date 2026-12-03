@@ -46,6 +46,7 @@
 #include "wps.h"
 #include "chapters.h"
 #include "wheel_policy.h"
+#include "radio.h"
 
 /* The minimum number of pending button events in queue before starting
  * to limit list drawing interval.
@@ -206,9 +207,11 @@ void gui_synclist_init(struct gui_synclist * gui_list,
     int selected_size, struct viewport list_parent[NB_SCREENS]
     )
 {
-    /* another list in its place, as on the stack: its groups as they are */
+    /* another list in its place, as on the stack: its groups as they are,
+       and none pinned as sections until its owner pins them again */
     if (light_groups == gui_list)
         light_groups = NULL;
+    list_unpin_sections(gui_list);
     gui_list->callback_get_item_icon = NULL;
     gui_list->callback_has_children = NULL;
     gui_list->callback_is_group = NULL;
@@ -1016,6 +1019,36 @@ static void _lists_uiviewport_update_callback(unsigned short id,
         gui_synclist_draw(current_lists);
 }
 
+bool gui_list_skip_track(int action)
+{
+    switch (action)
+    {
+        case ACTION_LIST_SKIPPREV:
+            if (audio_status() & AUDIO_STATUS_PLAY)
+            {
+                struct mp3entry *id3 = audio_current_track();
+                if (id3 && id3->elapsed >= DEFAULT_SKIP_THRESH)
+                {
+                    if (!chapters_skip(id3, -1))
+                    {
+                        audio_pre_ff_rewind();
+                        audio_ff_rewind(0);
+                    }
+                }
+                else
+                    audio_prev();
+            }
+            return true;
+        case ACTION_LIST_SKIPNEXT:
+            if ((audio_status() & AUDIO_STATUS_PLAY)
+                && !chapters_skip(audio_current_track(), 1))
+                audio_next();
+            return true;
+        default:
+            return false;
+    }
+}
+
 bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
 {
     int action = *actionptr;
@@ -1168,6 +1201,15 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
             return true;
 #endif
         case ACTION_LIST_PLAYPAUSE:
+            /* a remote's Play with the radio on, which audio_status() doesn't
+               show: the radio paused or played on in place, not another
+               screen opened; the iPod's own Play as before */
+            if ((get_action_statuscode(NULL) & ACTION_REMOTE)
+                && radio_play_pause())
+            {
+                do_sbs_update_callback(0, NULL);
+                return true;
+            }
             if (!(audio_status() & AUDIO_STATUS_PLAY))
             {
                 /* nothing to pause, let the caller resume in the WPS */
@@ -1180,26 +1222,8 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
             return true;
 
         case ACTION_LIST_SKIPPREV:
-            if (audio_status() & AUDIO_STATUS_PLAY)
-            {
-                struct mp3entry *id3 = audio_current_track();
-                if (id3 && id3->elapsed >= DEFAULT_SKIP_THRESH)
-                {
-                    if (!chapters_skip(id3, -1))
-                    {
-                        audio_pre_ff_rewind();
-                        audio_ff_rewind(0);
-                    }
-                }
-                else
-                    audio_prev();
-            }
-            return true;
-
         case ACTION_LIST_SKIPNEXT:
-            if ((audio_status() & AUDIO_STATUS_PLAY)
-                && !chapters_skip(audio_current_track(), 1))
-                audio_next();
+            gui_list_skip_track(action);
             return true;
         case ACTION_STD_PREVREPEAT:
             allow_wrap = false; /* Prevent list wraparound on repeating actions */

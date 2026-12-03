@@ -23,6 +23,7 @@
 #include "usb.h"
 #include "disk.h"
 #include "pathfuncs.h"
+#include "fat.h"
 
 #ifdef HAVE_SDMMC_HOST
 # include "sdmmc_host.h"
@@ -250,7 +251,7 @@ static void NORETURN_ATTR storage_thread(void)
 #if (CONFIG_STORAGE & STORAGE_ATA)
         case Q_STORAGE_SLEEP:
         case Q_STORAGE_WAKE_AHEAD:
-            storage_event_send(bdcast, ev.id, 0);
+            storage_event_send(bdcast, ev.id, ev.data);
             break;
 #endif
 
@@ -315,6 +316,13 @@ void storage_wake_ahead(void)
 {
     if (storage_thread_id) {
         queue_post(&storage_queue, Q_STORAGE_WAKE_AHEAD, 0);
+    }
+}
+
+void storage_wake_disk(void)
+{
+    if (storage_thread_id) {
+        queue_post(&storage_queue, Q_STORAGE_WAKE_AHEAD, 1);
     }
 }
 #endif /* (CONFIG_STORAGE & STORAGE_ATA) */
@@ -472,6 +480,11 @@ int storage_read_sectors(IF_MD(int drive,) sector_t start, int count,
 int storage_write_sectors(IF_MD(int drive,) sector_t start, int count,
                           const void* buf)
 {
+#ifndef BOOTLOADER
+    /* every write, for the count of free clusters after USB: those the
+       computer makes to the FAT have it counted again there (fat.c) */
+    fat_disk_written(IF_MD(drive,) start, count);
+#endif
 #ifdef CONFIG_STORAGE_MULTI
     int driver=(storage_drivers[drive] & DRIVER_MASK)>>DRIVER_OFFSET;
     int ldrive=(storage_drivers[drive] & DRIVE_MASK)>>DRIVE_OFFSET;

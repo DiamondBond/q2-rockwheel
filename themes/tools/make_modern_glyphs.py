@@ -29,7 +29,8 @@ import os
 import sys
 
 from make_theme_glyphs import (HERE, ROOT, bmp, capsule, catalogue_marks, disc, ident,
-                               playing_status, read_png, rgb, smart_gear, table)
+                               playing_status, read_png, rgb, smart_gear, split_halves,
+                               table, with_halves)
 
 # "Catalogue Marks", Playlists' marks, are drawn by catalogue_marks(), 13 px wide,
 # and the smart playlists' by smart_gear()
@@ -69,7 +70,9 @@ SHUFFLE_SONGS = (
 )
 # the set stars over the five unset ones' outlines, in one bitmap: name -> its
 # ground, the set ones' colour, and whether a first frame of the ground alone
-# is added (the small ones have no frame of none)
+# is added (the small ones have no frame of none). The rating view's half
+# stars are a picture of their own, one star's box drawn over the whole stars
+# (with_halves(), split_halves())
 STARS = {"Ratings": ("Ratings Ground", "SMALL", True),
          "Stars": ("Stars Ground", "ACCENT", False)}
 # Now Playing's bars, track and fill: a capsule 9 px thick in a box as high as
@@ -191,6 +194,8 @@ def main():
         # the stars: each frame's set ones over the ground's
         for name, (ground_name, role, none) in STARS.items():
             g, rows = load(name)
+            if name == "Stars":
+                g, rows = with_halves("modern", g, rows)
             gg, ground = load(ground_name)
             assert (gg["width"], gg["height"]) == (g["width"], g["height"]), name
             h = g["height"]
@@ -206,6 +211,11 @@ def main():
                         row.append(tuple((ink[k] * a + quiet[k] * under) // max(total, 1)
                                          for k in range(3)) + (total,))
                     stars.append(row)
+            if name == "Stars":
+                stars, half = split_halves("modern", stars, h)
+                bmp(os.path.join(folder_out, "Half Star.bmp"), len(half[0]), h, None, half)
+                if look == "Modern" and not screen:
+                    sizes.append("Half_Star %d %d 1" % (len(half[0]), h))
             bmp(os.path.join(folder_out, name + ".bmp"), g["width"], len(stars), None, stars)
             if look == "Modern" and not screen:
                 sizes.append("%s %d %d %d" % (name, g["width"], h, len(stars) // h))

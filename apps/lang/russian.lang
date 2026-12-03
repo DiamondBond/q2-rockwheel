@@ -18207,13 +18207,13 @@
 </phrase>
 <phrase>
   id: LANG_ABOUT_THEME
-  desc: the theme, in About
+  desc: deprecated
   user: core
   <source>
-    *: "Theme Based On"
+    *: ""
   </source>
   <dest>
-    *: "Тема на основе"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -18249,13 +18249,13 @@
 </phrase>
 <phrase>
   id: LANG_ABOUT_AVAILABLE
-  desc: how much of the disk is free, in About
+  desc: deprecated
   user: core
   <source>
-    *: "Available"
+    *: ""
   </source>
   <dest>
-    *: "Свободно"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -18531,13 +18531,13 @@
 </phrase>
 <phrase>
   id: LANG_NIGHT_SCHEDULE
-  desc: in the Night Mode screen, the group of when it turns on and off by itself
+  desc: deprecated
   user: core
   <source>
-    *: "Schedule"
+    *: ""
   </source>
   <dest>
-    *: "Расписание"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -18545,13 +18545,13 @@
 </phrase>
 <phrase>
   id: LANG_NIGHT_ON_SCHEDULE
-  desc: in the Night Mode screen: it turns on and off by itself at those times
+  desc: deprecated
   user: core
   <source>
-    *: "On a Schedule"
+    *: ""
   </source>
   <dest>
-    *: "По расписанию"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -22534,15 +22534,15 @@
 </phrase>
 <phrase>
   id: LANG_HINT_REBUILD_COVERS
-  desc: the hint in the band under Settings while Rebuild Synced Covers is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings while Rebuild Synced Covers is selected, in three lines at most: what the user gets from it: covers that are missing or blurry come right at the next sync with the computer (Finder or iTunes)
   user: core
   <source>
-    *: "Your computer makes every cover again at the next sync, with sharp ones for the main menu."
-    ipodcolor: "Your computer makes every cover again at the next sync, with sharp ones for the main menu."
+    *: "Fixes missing or blurry covers at the next sync."
+    ipodcolor: "Fixes missing or blurry covers at the next sync."
   </source>
   <dest>
-    *: "При следующей синхронизации компьютер заново создаст все обложки, с чёткими для главного меню."
-    ipodcolor: "При следующей синхронизации компьютер пересоздаст обложки, чёткие для главного меню."
+    *: "Исправит пропавшие или размытые обложки при следующей синхронизации."
+    ipodcolor: "Исправит пропавшие или размытые обложки при следующей синхронизации."
   </dest>
   <voice>
     *: ""
@@ -22550,15 +22550,15 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_ABOUT
-  desc: on the question's screen of Rebuild Synced Covers, wrapped in lines: one sentence, as the hint under the row has said what it is for: until the next sync the synced covers are missing. 'Your computer' as the row's hint (LANG_HINT_REBUILD_COVERS) says it: a Mac or a PC, whichever syncs the iPod, with Finder or iTunes
+  desc: on the question's screen of Rebuild Synced Covers, wrapped in lines: one sentence, as the hint under the row has said what it is for: until the next sync with the computer (Finder or iTunes) the synced covers are not shown
   user: core
   <source>
-    *: "Until the next sync with your computer, synced covers are not shown."
-    ipodcolor: "Until the next sync with your computer, synced covers are not shown."
+    *: "Covers will be hidden until the next sync."
+    ipodcolor: "Covers will be hidden until the next sync."
   </source>
   <dest>
-    *: "До следующей синхронизации с компьютером его обложки не показываются."
-    ipodcolor: "До следующей синхронизации с компьютером его обложки не показываются."
+    *: "Обложки будут скрыты до следующей синхронизации."
+    ipodcolor: "Обложки будут скрыты до следующей синхронизации."
   </dest>
   <voice>
     *: ""
@@ -22594,13 +22594,13 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_NEXT_SYNC
-  desc: a message after Rebuild Synced Covers is confirmed, and the first lines of its screen when selected again before a sync
+  desc: a message of Rebuild Synced Covers after it is confirmed, when there is no synced artwork to set aside, and when the old covers can't be put back as the computer has begun the new: the user is to sync the iPod with the computer now (Finder or iTunes), which writes every cover again
   user: core
   <source>
-    *: "The covers will be made at the next sync."
+    *: "Now sync your iPod."
   </source>
   <dest>
-    *: "Обложки будут созданы при следующей синхронизации."
+    *: "Теперь синхронизируйте iPod."
   </dest>
   <voice>
     *: ""
@@ -24642,5 +24642,1046 @@
   </dest>
   <voice>
     *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_MAH
+  desc: the unit after a battery's capacity in a setting's value, as Settings > General > Battery Capacity shows it (1000 mAh): milliampere-hours as the language writes their symbol; short, as the value goes beside its setting's name on the iPod photo's rows of one line. Right-to-left languages keep mAh: the value is drawn number first, and a unit in their own letters would be read before it
+  user: core
+  <source>
+    *: "mAh"
+  </source>
+  <dest>
+    *: "мА·ч"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_KHZ
+  desc: the unit after a frequency of kilohertz in a setting's value (44.1 kHz): the language's own symbol for kilohertz; right-to-left languages keep kHz, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "kHz"
+  </source>
+  <dest>
+    *: "кГц"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_HZ
+  desc: the unit after a frequency of hertz in a setting's value (700 Hz): the language's own symbol for hertz, as in LANG_UNIT_KHZ; right-to-left languages keep Hz, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "Hz"
+  </source>
+  <dest>
+    *: "Гц"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_DB
+  desc: the unit after a level of decibels in a setting's value (-3 dB): the language's own symbol for decibels; right-to-left languages keep dB, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "dB"
+  </source>
+  <dest>
+    *: "дБ"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UNIT_PX
+  desc: the unit after a length of pixels in a setting's value (6 px): the language's own short abbreviation for pixels; right-to-left languages keep px, as LANG_UNIT_MAH says
+  user: core
+  <source>
+    *: "px"
+  </source>
+  <dest>
+    *: "пкс"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_IAP2
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_IAP2
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR
+  desc: in Settings, the row right under General, with its value at the right: what a car, a dock or a speaker finds on the iPod's USB port. Short, as its value goes beside it
+  user: core
+  <source>
+    *: "Car"
+  </source>
+  <dest>
+    *: "Машина"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR_STANDARD
+  desc: a value of Car (LANG_CAR), the default: the iPod is an iPod to cars, docks and speakers (Apple's iAP, kept literal in brackets). Short, beside Car on the row
+  user: core
+  <source>
+    *: "Standard (iAP)"
+  </source>
+  <dest>
+    *: "Стандартный (iAP)"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR_IPHONE
+  desc: a value of Car (LANG_CAR): the iPod answers cars that take only an iPhone, passing for one (Apple's iAP 2, kept literal in brackets, with its space). Short, beside Car on the row
+  user: core
+  <source>
+    *: "iPhone Mode (iAP 2)"
+  </source>
+  <dest>
+    *: "Как iPhone (iAP 2)"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR_USB_DRIVE
+  desc: a value of Car (LANG_CAR): no iAP at all, so a car reads the iPod as a USB memory stick. Short, beside Car on the row
+  user: core
+  <source>
+    *: "USB Drive"
+  </source>
+  <dest>
+    *: "USB-накопитель"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_CAR_STANDARD
+  desc: the hint under Car's list while Standard (iAP) is selected, two lines at most: what it is for. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "For cars, docks and speakers made for the iPod: they play your music."
+  </source>
+  <dest>
+    *: "Для машин, доков и колонок для iPod: они играют вашу музыку."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_CAR_IPHONE
+  desc: the hint under Car's list while iPhone Mode (iAP 2) is selected, two lines at most: what it is for. Experimental: it may not work with every car yet. No percent sign
+  user: core
+  <source>
+    *: "For newer cars that take only an iPhone. Experimental."
+  </source>
+  <dest>
+    *: "Для новых машин, которые принимают только iPhone. Экспериментально."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_CAR_USB_DRIVE
+  desc: the hint under Car's list while USB Drive is selected, two lines at most: what it is for. No percent sign
+  user: core
+  <source>
+    *: "For cars that play music from a USB stick: the car reads the files itself."
+  </source>
+  <dest>
+    *: "Для машин, которые играют музыку с флешки: машина сама читает файлы."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NIGHT_SHIFT
+  desc: in Settings > Display, and in the Night Mode screen: warmer colours, less blue, on the whole screen, all the time or while Night Mode is on; Off or its strength in percent. Apple's own name for iOS's Night Shift in the language, as Apple's support pages write it: kept in English in most languages, 夜览 in Simplified Chinese, 夜覽 in Traditional Chinese, الإضاءة الدافئة in Arabic; Night Shift where Apple has none
+  user: core
+  <source>
+    *: "Night Shift"
+  </source>
+  <dest>
+    *: "Night Shift"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NIGHT_AUTOMATIC
+  desc: a value of Night Mode, beside Off and On: on by itself during its Night Hours
+  user: core
+  <source>
+    *: "Automatic"
+  </source>
+  <dest>
+    *: "Автоматически"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NIGHT_HOURS
+  desc: in the Night Mode screen, the group of Starts and Ends, shown while it is Automatic
+  user: core
+  <source>
+    *: "Night Hours"
+  </source>
+  <dest>
+    *: "Ночные часы"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_NIGHT_AUTOMATIC
+  desc: the hint under Night Mode's values Off, On and Automatic while Automatic is selected, in three lines at most: it turns on by itself at night, from the time of the row Starts to that of Ends, which are under it in the Night Mode screen, with their names as translated (LANG_NIGHT_STARTS, LANG_NIGHT_ENDS)
+  user: core
+  <source>
+    *: "On by itself at night: from Starts to Ends below."
+  </source>
+  <dest>
+    *: "Включается сам ночью: от «Начала» до «Конца» ниже."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_NIGHT_HOURS
+  desc: the hint under Night Mode's first row in the Night Mode screen while it is Automatic, in three lines at most: it is on each night from the first time to the second (Starts, Ends), each %s a time as 22:00 or 10:00 PM, in that order
+  user: core
+  <source>
+    *: "On from %s to %s each night."
+  </source>
+  <dest>
+    *: "Включён каждую ночь с %s до %s."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_RADIO
+  desc: the main menu's row of the FM radio, after Extras, shown while Apple's Radio Remote is attached, and the radio screen's title, as on a stock iPod: short, as the status line has the battery beside it
+  user: core
+  <source>
+    *: none
+    radio: "Radio"
+  </source>
+  <dest>
+    *: none
+    radio: "Радио"
+  </dest>
+  <voice>
+    *: none
+    radio: "Радио"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_RADIO_REGION
+  desc: Settings' row of the radio's region, which sets the band and its steps, shown while Apple's Radio Remote is attached; its value, a region's name, goes beside it
+  user: core
+  <source>
+    *: none
+    radio: "Radio Region"
+  </source>
+  <dest>
+    *: none
+    radio: "Регион радио"
+  </dest>
+  <voice>
+    *: none
+    radio: "Регион радио"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_AMERICAS
+  desc: a radio region in Settings > Radio Region: North and South America (87.9-107.9 MHz in 200 kHz steps, as the tuner has them)
+  user: core
+  <source>
+    *: none
+    radio: "Americas"
+  </source>
+  <dest>
+    *: none
+    radio: "Америка"
+  </dest>
+  <voice>
+    *: none
+    radio: "Америка"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_ASIA
+  desc: a radio region in Settings > Radio Region: Asia (87.5-108 MHz in 100 kHz steps)
+  user: core
+  <source>
+    *: none
+    radio: "Asia"
+  </source>
+  <dest>
+    *: none
+    radio: "Азия"
+  </dest>
+  <voice>
+    *: none
+    radio: "Азия"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_AUSTRALIA
+  desc: a radio region in Settings > Radio Region: Australia (87.5-108 MHz in 200 kHz steps)
+  user: core
+  <source>
+    *: none
+    radio: "Australia"
+  </source>
+  <dest>
+    *: none
+    radio: "Австралия"
+  </dest>
+  <voice>
+    *: none
+    radio: "Австралия"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_ADDED_TO_FAVORITES
+  desc: a short splash on the radio screen as Select held marks the station tuned as a favourite, a triangle on the dial
+  user: core
+  <source>
+    *: none
+    radio: "Added to Favorites"
+  </source>
+  <dest>
+    *: none
+    radio: "Добавлено в избранное"
+  </dest>
+  <voice>
+    *: none
+    radio: "Добавлено в избранное"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_FM_REMOVED_FROM_FAVORITES
+  desc: a short splash on the radio screen as Select held takes the station tuned out of the favourites
+  user: core
+  <source>
+    *: none
+    radio: "Removed from Favorites"
+  </source>
+  <dest>
+    *: none
+    radio: "Удалено из избранного"
+  </dest>
+  <voice>
+    *: none
+    radio: "Удалено из избранного"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BRIGHTNESS_SHORTCUT
+  desc: in Settings, under Display, the row after Brightness, Off or On: with it on, Select and Menu pressed together open a strip at the foot of any screen whose wheel sets the brightness; short, as Off or On goes beside it on the same row
+  user: core
+  <source>
+    *: none
+    backlight_brightness: "Brightness Shortcut"
+  </source>
+  <dest>
+    *: none
+    backlight_brightness: "Быстрая яркость"
+  </dest>
+  <voice>
+    *: none
+    backlight_brightness: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_BRIGHTNESS_SHORTCUT
+  desc: the hint in the band under Settings while Brightness Shortcut is selected, in three lines at most: Select and Menu, the iPod buttons, keep their names
+  user: core
+  <source>
+    *: none
+    backlight_brightness: "Press Select and Menu together to set the brightness from any screen."
+  </source>
+  <dest>
+    *: none
+    backlight_brightness: "Нажмите Select и Menu вместе, чтобы настроить яркость с любого экрана."
+  </dest>
+  <voice>
+    *: none
+    backlight_brightness: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_ROW
+  desc: in Settings, the row right under General, with its value at the right: whether a computer the iPod is connected to gets its disk to sync, or the iPod only charges. Short, as its value goes beside it
+  user: core
+  <source>
+    *: "USB"
+  </source>
+  <dest>
+    *: "USB"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_SYNC
+  desc: a value of USB (LANG_USB_ROW), the default: a computer gets the iPod's disk, to sync with Finder or iTunes, as on a stock iPod. Also the first answer in the question at connection (LANG_USB_ASK_TITLE). Short, beside USB on the row
+  user: core
+  <source>
+    *: "Sync"
+  </source>
+  <dest>
+    *: "Синхронизация"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_CHARGE_ONLY
+  desc: a value of USB (LANG_USB_ROW): a computer gets no disk, the iPod only charges and can be used meanwhile. Also the second answer in the question at connection (LANG_USB_ASK_TITLE). Short, beside USB on the row
+  user: core
+  <source>
+    *: "Charge Only"
+  </source>
+  <dest>
+    *: "Только зарядка"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_ASK
+  desc: a value of USB (LANG_USB_ROW): at each connection to a computer the iPod asks whether to sync or only charge. Short, beside USB on the row
+  user: core
+  <source>
+    *: "Ask Every Time"
+  </source>
+  <dest>
+    *: "Спрашивать"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB
+  desc: the hint in the band under Settings while USB (LANG_USB_ROW) is selected, two lines at most: the values other than Sync it has. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "Charge Only, or ask each time it connects to a computer."
+  </source>
+  <dest>
+    *: "Только зарядка или вопрос при каждом подключении к компьютеру."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB_SYNC
+  desc: the hint under USB's list while Sync is selected, two lines at most: what it does. Finder and iTunes are the Mac's and Windows' apps that sync the iPod, kept as they are. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "Finder and iTunes see the iPod when it connects, and it charges."
+  </source>
+  <dest>
+    *: "Finder и iTunes видят iPod при подключении, и он заряжается."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB_CHARGE_ONLY
+  desc: the hint under USB's list while Charge Only is selected, two lines at most: the computer gets no disk; a button held while plugging the cable in syncs that once. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "It only charges; the computer won't see it. Hold a button as it connects to sync."
+  </source>
+  <dest>
+    *: "Только зарядка; компьютер его не увидит. Для синхронизации держите кнопку при подключении."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USB_ASK
+  desc: the hint under USB's list while Ask Every Time is selected, two lines at most: it asks at each connection, and until it is answered the iPod only charges. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  user: core
+  <source>
+    *: "It asks each time it connects; until you choose, it only charges."
+  </source>
+  <dest>
+    *: "Спрашивает при каждом подключении; пока вы не выберете, только заряжается."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_ASK_TITLE
+  desc: the title of the list shown as the iPod connects to a computer with USB set to Ask Every Time, its rows Sync and Charge Only: whether the computer gets the disk to sync. One line in the title bar
+  user: core
+  <source>
+    *: "Sync with this computer?"
+  </source>
+  <dest>
+    *: "Синхронизировать с этим компьютером?"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_NOT_SYNCING
+  desc: one line in bold under the big battery of the charging screen, with USB set to Charge Only and a computer connected: the computer won't sync with the iPod. One line across the screen
+  user: core
+  <source>
+    *: "Charge Only: not syncing."
+  </source>
+  <dest>
+    *: "Только зарядка: без синхронизации."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CHARGE_SCREEN_CHARGING
+  desc: the title of the charging screen (a big battery), in the middle of its title bar, while the battery charges, as on a stock iPod. One or two short words
+  user: core
+  <source>
+    *: "Charging"
+  </source>
+  <dest>
+    *: "Зарядка"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CHARGE_SCREEN_CHARGED
+  desc: the title of the same screen once the battery is full and the iPod runs on the computer's power, as on a stock iPod. One or two short words
+  user: core
+  <source>
+    *: "Charged"
+  </source>
+  <dest>
+    *: "Заряжен"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VOLUME_LIMIT_PROMPT
+  desc: Volume Limit's screen, in bold over the volume bar in two or three lines: turning the wheel moves the mark under the bar to the highest volume allowed, and the iPod's centre button sets it. Name that button Select, in Latin letters, as LANG_HINT_BRIGHTNESS_SHORTCUT does; choosing the volume is the language's own verb, so that Select isn't said twice
+  user: core
+  <source>
+    *: "Choose a new maximum volume and press Select to continue."
+  </source>
+  <dest>
+    *: "Выберите новый предел громкости и нажмите Select, чтобы продолжить."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_NIGHT_SHIFT
+  desc: the hint under the Night Mode screen while Night Shift is selected, in three lines at most: the whole screen gets warmer, less blue colours while Night Mode is on, with its name as translated (LANG_NIGHT_MODE). Its Off leaves Settings > Display's Night Shift in effect, which this hint needn't say
+  user: core
+  <source>
+    *: "Tints the screen warmer while Night Mode is on."
+  </source>
+  <dest>
+    *: "Делает цвета экрана теплее, пока включён Ночной режим."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_CONNECTED
+  desc: in bold under the orange disc of Classic's screen while a computer has the iPod's disk to sync, as on a stock iPod classic: the iPod is connected to the computer. One or two short words
+  user: core
+  <source>
+    *: "Connected"
+  </source>
+  <dest>
+    *: "Подключено"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_EJECT_FIRST
+  desc: the line under LANG_USB_CONNECTED on Classic's screen while a computer has the iPod's disk: eject the iPod on the computer (Finder, iTunes) before unplugging its cable. One line across the iPod photo's screen: keep it short
+  user: core
+  <source>
+    *: "Eject before disconnecting."
+  </source>
+  <dest>
+    *: "Извлеките перед отключением."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USB_OK_TO_DISCONNECT_TITLE
+  desc: in bold under the orange disc of Classic's screen once the computer has ejected the iPod and its cable may be unplugged, as on a stock iPod classic; in title case where the language has one (LANG_USB_OK_TO_DISCONNECT is the other themes' sentence). Short
+  user: core
+  <source>
+    *: "OK to Disconnect"
+  </source>
+  <dest>
+    *: "Можно отсоединить"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONNECT_TO_POWER
+  desc: in bold low on Classic's screen of an empty battery as the iPod turns itself off, as on a stock iPod classic: plug the iPod into a charger or a computer. One line, short
+  user: core
+  <source>
+    *: "Connect to Power"
+  </source>
+  <dest>
+    *: "Подключите питание"
+  </dest>
+  <voice>
+    *: "Подключите питание"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_AUDIO
+  desc: About's first card: the space the audio files take, a kind in the capacity bar's legend beside its colour, its size after it. Short: on the iPod photo the name and the size share about 180 px
+  user: core
+  <source>
+    *: "Audio"
+  </source>
+  <dest>
+    *: "Аудио"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_PHOTOS
+  desc: About's first card: the space the photos Finder syncs take, a kind in the capacity bar's legend. Short: on the Video the name and the size share about 115 px; Photos' own word (LANG_PHOTOS) where it fits
+  user: core
+  <source>
+    *: "Photos"
+  </source>
+  <dest>
+    *: "Фото"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_OTHER
+  desc: About's first card: the used space that is neither audio nor photos, a kind in the capacity bar's legend. Short
+  user: core
+  <source>
+    *: "Other"
+  </source>
+  <dest>
+    *: "Другое"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_FREE
+  desc: About's first card: the free space, a kind in the capacity bar's legend. Short
+  user: core
+  <source>
+    *: "Free"
+  </source>
+  <dest>
+    *: "Свободно"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_VERSION
+  desc: About's third card: RockWheel's version, its number after it
+  user: core
+  <source>
+    *: "Version"
+  </source>
+  <dest>
+    *: "Версия"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_SERIAL
+  desc: About's third card: the iPod's serial number, as on its back, after it in a row. Short: the number takes most of the row
+  user: core
+  <source>
+    *: "Serial"
+  </source>
+  <dest>
+    *: "Серийный номер"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_MODEL
+  desc: About's third card: the iPod's model number, as MA448, after it in a row
+  user: core
+  <source>
+    *: "Model"
+  </source>
+  <dest>
+    *: "Модель"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_FORMAT
+  desc: About's third card: how the iPod's disk is formatted, Windows after it, as on a stock iPod
+  user: core
+  <source>
+    *: "Format"
+  </source>
+  <dest>
+    *: "Формат"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ABOUT_GB_TENTHS
+  desc: a size of 1 to 100 GB with its tenths in About's legend, as 38.2 GB: the whole GB, the language's decimal mark, the tenth, and LANG_ABOUT_GB's unit
+  user: core
+  <source>
+    *: "%d.%d GB"
+  </source>
+  <dest>
+    *: "%d,%d ГБ"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MUSIC_PITCH
+  desc: in Settings > Playback, Now Playing's menu and over Now Playing's view of it: how fast and how high songs play, speed and pitch together, as a record turned faster or slower on a turntable. Short: its value, Normal or 85%, stands beside it on the row
+  user: core
+  <source>
+    *: "Pitch"
+  </source>
+  <dest>
+    *: "Высота тона"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_MUSIC_PITCH
+  desc: under Settings > Playback's rows while Pitch is selected: what it does, songs only (podcasts and audiobooks keep their own speeds)
+  user: core
+  <source>
+    *: "Songs play faster and higher, or slower and lower, as on a turntable."
+  </source>
+  <dest>
+    *: "Песни звучат быстрее и выше или медленнее и ниже, как на проигрывателе пластинок."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BRIGHTNESS_PROMPT
+  desc: Settings > Brightness, in bold over the brightness bar as Volume Limit's text is over its bar, in at most three lines: turning the wheel sets the brightness at once, and Select (the centre button) leaves with it set. Name the button Select in Latin letters, as LANG_HINT_BRIGHTNESS_SHORTCUT does
+  user: core
+  <source>
+    *: "Choose a brightness and press Select to continue."
+  </source>
+  <dest>
+    *: "Выберите яркость и нажмите Select, чтобы продолжить."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_DISPLAY_NIGHT_SHIFT
+  desc: the hint under Settings > Display's rows while Night Shift is selected, in three lines at most: the whole screen gets warmer, less blue colours all the time, day and night (Night Mode has a Night Shift of its own)
+  user: core
+  <source>
+    *: "Tints the screen warmer, less blue, all the time."
+  </source>
+  <dest>
+    *: "Постоянно делает цвета экрана теплее, с меньшей долей синего."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HALF_STARS
+  desc: a setting of Settings > Appearance, in its Now Playing section, right under Rating: On, the wheel in Now Playing's rating screen rates a song by half stars (3½, 4, 4½...); Off, by whole stars, as on a stock iPod. Either way a half star given on the Mac shows as it is. Values Off and On
+  user: core
+  <source>
+    *: "Half Stars"
+  </source>
+  <dest>
+    *: "Половинки звёзд"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MUSIC_PITCH_VIEW
+  desc: in Settings > Playback right under Pitch, a setting On or Off: whether Pitch (LANG_MUSIC_PITCH's word) has a view of its own in Now Playing's cycle of views by Select, after the scrubber, for songs too; Now Playing as LANG_NOW_PLAYING has it. Short: On or Off stands beside it on the row
+  user: core
+  <source>
+    *: "Pitch in Now Playing"
+  </source>
+  <dest>
+    *: "Вид высоты тона"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_MUSIC_PITCH_VIEW
+  desc: under Settings > Playback's rows while Pitch in Now Playing is selected, in three lines at most: with it On, Select in Now Playing comes to Pitch's view after the scrubber (the bar to move through the song), where turning the wheel changes Pitch
+  user: core
+  <source>
+    *: "Pitch gets a view of its own in Now Playing, after the scrubber: turn the wheel there to change it."
+  </source>
+  <dest>
+    *: "У высоты тона свой вид в «Исполняется», после полосы перемотки: её меняет колесо."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_REBUILD_COVERS_RETURN
+  desc: the first line of Rebuild Synced Covers' screen when it is selected again before a sync, above LANG_REBUILD_COVERS_PUT_BACK: the covers come back by themselves at the next sync with the computer
+  user: core
+  <source>
+    *: "Covers will return at the next sync."
+  </source>
+  <dest>
+    *: "Обложки вернутся при следующей синхронизации."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_ONE
+  desc: a message at the end of Updating Library, and the first lines of Rebuild Synced Covers' screen, after a sync that followed Rebuild Synced Covers and didn't bring every cover: %s is how many covers the computer is yet to write, the number as LANG_DIGIT_GROUP writes it: 1 (21 in one-few-many languages); the user is to sync again. Plain words, nothing of how it works
+  user: core
+  <source>
+    *: "%s cover hasn't synced yet. Sync again."
+  </source>
+  <dest>
+    *: "%s обложка ещё не синхронизирована. Повторите синхронизацию."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_FEW
+  desc: as LANG_COVERS_WAITING_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "%s covers haven't synced yet. Sync again."
+  </source>
+  <dest>
+    *: "%s обложки ещё не синхронизированы. Повторите синхронизацию."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_MANY
+  desc: as LANG_COVERS_WAITING_ONE, for the other counts
+  user: core
+  <source>
+    *: "%s covers haven't synced yet. Sync again."
+  </source>
+  <dest>
+    *: "%s обложек ещё не синхронизированы. Повторите синхронизацию."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_MAKE_ONE
+  desc: the question after LANG_COVERS_WAITING_ONE on Rebuild Synced Covers' screen: Select makes that cover on the iPod now, from the picture in the song's file, rather than at the next sync; for exactly one cover
+  user: core
+  <source>
+    *: "Make it on this iPod instead?"
+  </source>
+  <dest>
+    *: "Сделать её на самом iPod?"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVERS_WAITING_MAKE_MANY
+  desc: as LANG_COVERS_WAITING_MAKE_ONE, for every other count, 21 too in one-few-many languages
+  user: core
+  <source>
+    *: "Make them on this iPod instead?"
+  </source>
+  <dest>
+    *: "Сделать их на самом iPod?"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_DIGIT_GROUP
+  desc: the numbers 1234 and 12345 as the language writes counts, a plain space between them: the first says whether a count of four digits is grouped, the second what goes between the groups of three of a larger one (12,345): '1,234 12,345' in English, '1.234 12.345' in German, '1234 12 345' in Russian, whose four digits stand together; a space in a number is a no-break space (U+00A0), never a plain one, at which a line could break. Western digits only
+  user: core
+  <source>
+    *: "1,234 12,345"
+  </source>
+  <dest>
+    *: "1234 12 345"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BACKLIGHT_ALWAYS_ON_CHARGING
+  desc: in Settings, under Display, the row right under Backlight, Off or On: on, the screen stays lit all the time while the iPod has external power (a charger, a computer, a dock, a car); off, Backlight's timer applies on power too. Short, as Off or On goes beside it on the same row
+  user: core
+  <source>
+    *: none
+    charging: "Always On When Charging"
+  </source>
+  <dest>
+    *: none
+    charging: "Всегда горит при зарядке"
+  </dest>
+  <voice>
+    *: none
+    charging: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VARIOUS_ARTISTS
+  desc: in place of an album artist, wherever an album is shown with one (Cover Flow, the albums' rows in Music's lists and Search, the album's header): an album marked a compilation whose songs have several album artists, as one without an album artist and songs of several artists has, or two compilations of one name; as iTunes names it, in Apple's own words for it where the language has them
+  user: core
+  <source>
+    *: "Various Artists"
+  </source>
+  <dest>
+    *: "Разные исполнители"
+  </dest>
+  <voice>
+    *: "Разные исполнители"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_DARK_ON_HOLD
+  desc: in Settings, under Display, the row under Always On When Charging, Off or On: on, switching on the iPod's Hold switch puts the screen out at once; off, as on a stock iPod, the screen stays lit under Hold until Backlight's time is up. Hold named as Apple's iPod guides name the switch in the language. Short, as Off or On goes beside it on the same row
+  user: core
+  <source>
+    *: none
+    hold_button: "Dark on Hold"
+  </source>
+  <dest>
+    *: none
+    hold_button: "Гасить экран при Hold"
+  </dest>
+  <voice>
+    *: none
+    hold_button: ""
   </voice>
 </phrase>

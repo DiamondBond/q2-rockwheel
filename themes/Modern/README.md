@@ -16,12 +16,13 @@ Modern is a clean, flat list interface:
 - Rows 30 px high in Inter SemiBold, 35 px for a row of two lines, with no
   hairlines between them. The selected row is a flat band of the accent across
   the whole list, its text white. In Settings the band is a light grey and the
-  setting's name is in the accent.
-- A chevron on every row that leads on. Section headings, the marks before
-  names and the speaker of the song playing are in the accent; Music's rows
-  each have a mark. On and Off values are small capsule switches, green when
-  on. The scrollbar is a thin line.
-- A light grey status bar, 24 px with the hairline under it, on every screen:
+  setting's name and value are in the accent.
+- A chevron on every row that leads on. Section headings, settings' values,
+  the marks before names and the speaker of the song playing are in the
+  accent; Music's rows each have a mark. On and Off values are small capsule
+  switches, green when on. The scrollbar is a thin line.
+- A light grey status bar, 30 px with the hairline under it, on every screen,
+  a list's first row right under it:
   the clock at the left, the screen's title in the middle, and at the right,
   from the edge inwards, the battery, play or pause (a padlock while Hold is
   on) and a moon while Night Mode is on. A title too wide for the middle
@@ -129,9 +130,11 @@ Its main parameters, at the top of the script:
   `apps/gui/ui_theme.c`: change both together.
 - `REFLECT_LIGHT` and `REFLECT_DARK`: the reflection's rows and its strength
   at the top, out of 256, for `%Cr`.
-- The layout: `STATUS` (the status bar's rows), `MARGIN`, `LIST_TOP` and
-  `LIST_ROWS` (the lists' area), `SPLIT` (the main menu's width), `COVER_TOP`
-  and `COVER` (Now Playing's cover), `REFLECTION`, `COL` (the details' column),
+- The layout: `STATUS` (the status bar's rows), `MARGIN` and `END` (the
+  status bar's sides: its clock's ink where the rows' text ink starts, its
+  battery's nub where the rows' chevrons end), `LIST_TOP` and `LIST_ROWS`
+  (the lists' area), `SPLIT` (the main menu's width), `COVER_TOP` and `COVER`
+  (Now Playing's cover), `REFLECTION`, `COL` (the details' column),
   `TITLE_ROWS`, `ARTIST_ROWS`, `SMALL_ROWS` and the gaps of the details block,
   `BAR_Y`, `TIMES_Y` and `MODES_Y`.
 
@@ -166,7 +169,12 @@ The export's format:
   one PNG a look, in `modern/light/` and `modern/dark/`, used as drawn.
 - The PNGs are 8-bit RGBA, not interlaced.
 - The stars are each frame of `Ratings` or `Stars` over the outlines in
-  `Ratings Ground` or `Stars Ground`.
+  `Ratings Ground` or `Stars Ground`. The export's `Stars` are whole; the
+  script draws a half star too, the next star's left half and its right half
+  faint, as the export's small halves are, and writes that star's box alone
+  as `Half Star.bmp`, which the skin draws over the whole stars where the
+  rating has a half (`with_halves()` and `split_halves()` in
+  `make_theme_glyphs.py`).
 
 Some glyphs are drawn by code instead: Playlists' marks and the smart
 playlists' gear (`catalogue_marks()` and `smart_gear()` in
@@ -309,7 +317,10 @@ font role does. The main values:
   `UI_METRIC_ACCENT_MARKS` and `UI_METRIC_MENU_MARKS` 1, the marks in the
   accent and on Music's rows; `UI_METRIC_PANE_LEFT` 160, the pane's first
   column, as `SPLIT` in the script; `UI_METRIC_COVER_RADIUS` 0, square covers
-  in Now Playing; the `UI_METRIC_HEADER_*` values for an album's header.
+  in Now Playing; `UI_METRIC_STATUS_ROWS` 30 (16 on the iPod photo), the
+  status bar with its hairline, `STATUS` in the script, which a cover's room
+  in Now Playing stays under; the `UI_METRIC_HEADER_*` values for an album's
+  header.
 - **Fonts:** `list_font` `19-Inter-SemiBold` and `font[]`, as in the table
   above.
 

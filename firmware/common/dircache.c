@@ -3015,6 +3015,365 @@ int dircache_search_next(unsigned int flags, struct dircache_fileref *dcfrefp,
     return rc;
 }
 
+/* A name as a path's component is compared with it: decoded the same way as
+   open_path_component() does, as find_in_folder() has it */
+static void entry_name_decoded(char *dst, const struct dircache_entry *ce)
+{
+    entry_name_copy(dst, ce);
+    if (ce->direntries == 1)
+        iso_decode_d_name(dst);
+}
+
+/* Whether path names the file the reference is of, as a search of the path
+   would find it: the reference good, its serial numbers as it was made, and
+   each component of the path, from the last, the name of its entry or of a
+   folder above it, compared as a search compares them, up to the volume's
+   root, which the path names by its specifier. A path a search would take
+   otherwise, as one with no volume specifier, a "." or ".." component or two
+   separators in a row, isn't taken for it: false, as for a reference gone. */
+bool dircache_fileref_names(const struct dircache_fileref *dcfrefp,
+                            const char *path)
+{
+    bool names = false;
+    const char *rest = path;
+#ifdef HAVE_MULTIVOLUME
+    const int volume = path_strip_volume(path, &rest, false);
+    if (volume < 0 || volume >= NUM_VOLUMES)
+        return false;
+#endif
+    char name[DC_MAX_NAME + 1];
+
+    dircache_lock();
+
+    if (!dircache_runinfo.handle
+        || check_file_serialnum(&dcfrefp->dcfile) < 0
+        || get_file_serialhash(&dcfrefp->dcfile) != dcfrefp->serialhash)
+        goto out;
+
+    size_t end = strlen(rest);
+    int idx = dcfrefp->dcfile.idx;
+    while (idx > 0)
+    {
+        struct dircache_entry *ce = get_entry(idx);
+        if (!ce)
+            goto out;
+        size_t sep = end;
+        while (sep > 0 && rest[sep - 1] != PATH_SEPCH)
+            sep--;
+        const size_t complen = end - sep;
+        const bool dots = rest[sep] == '.'
+                          && (complen == 1
+                              || (complen == 2 && rest[sep + 1] == '.'));
+        if (sep == 0 || !complen || dots)
+            goto out;
+        entry_name_decoded(name, ce);
+        if (strncasecmp(rest + sep, name, complen) || name[complen] != '\0')
+            goto out;
+        end = sep - 1; /* the separator before it */
+        idx = ce->up;
+    }
+    /* the volume's root, and none of the path left but its separator */
+    if (idx == 0 || end != 0)
+        goto out;
+#ifdef HAVE_MULTIVOLUME
+    if (IF_MV_VOL(-idx - 1) != volume)
+        goto out;
+#endif
+    names = true;
+out:
+    dircache_unlock();
+    return names;
+}
+
+/* The walk's folder found at path, a folder the cache has: 1, or 0 if it has
+   none there */
+int dircache_walk_start(struct dircache_walk *walkp, const char *path)
+{
+    struct dircache_fileref ref;
+    dircache_fileref_init(&ref);
+    dircache_dcfile_init(&walkp->top);
+    dircache_dcfile_init(&walkp->dir);
+    dircache_dcfile_init(&walkp->file);
+    walkp->left = 0;
+    walkp->done = false;
+    if (dircache_search(DCS_CACHED_PATH | DCS_UPDATE_FILEREF, &ref, path) < 3)
+        return 0;
+
+    dircache_lock();
+    struct dircache_entry *ce = get_entry(ref.dcfile.idx);
+    const bool folder = ce && (ce->attr & ATTR_DIRECTORY)
+                        && check_file_serialnum(&ref.dcfile) == 0;
+    /* the whole walk's: each entry once at most, whatever the lists say */
+    walkp->left = dircache.numentries + 1;
+    dircache_unlock();
+    if (!folder)
+        return 0;
+    walkp->top = ref.dcfile;
+    return 1;
+}
+
+/* The first folder among a folder's entries from idx on: 0 for none, < 0
+   for lists that go round, as no entry is gone over twice. A folder's "."
+   and ".." are folders with no entries below them here (create_entry()) */
+static int next_folder(int idx, unsigned int *left)
+{
+    while (idx > 0)
+    {
+        struct dircache_entry *ce = get_entry(idx);
+        if (!*left || !ce)
+            return -1;
+        (*left)--;
+        if ((ce->attr & ATTR_DIRECTORY) && ce->serialnum)
+            return idx;
+        idx = ce->next;
+    }
+    return 0;
+}
+
+int dircache_walk_next(struct dircache_walk *walkp, char *dirname, char *name,
+                       size_t size, struct dircache_fileref *dcfrefp)
+{
+    int rc = 0;
+    char buf[DC_MAX_NAME + 1];
+
+    dircache_lock();
+
+    if (walkp->done)
+        goto out;
+    if (!dircache_runinfo.handle || check_file_serialnum(&walkp->top) < 0)
+    {
+        rc = -1;
+        goto out;
+    }
+
+    struct dircache_entry *ce;
+    int file;
+    if (walkp->dir.idx > 0)
+    {
+        /* from where the last one was, all as it was */
+        ce = get_entry(walkp->dir.idx);
+        if (check_file_serialnum(&walkp->dir) < 0 || ce->up != walkp->top.idx)
+        {
+            rc = -2;
+            goto out;
+        }
+        if (walkp->file.idx > 0)
+        {
+            ce = get_entry(walkp->file.idx);
+            if (check_file_serialnum(&walkp->file) < 0
+                || ce->up != walkp->dir.idx)
+            {
+                rc = -3;
+                goto out;
+            }
+            file = ce->next;
+        }
+        else
+            file = ce->down;
+    }
+    else
+    {
+        /* the first folder's first */
+        const int dir = next_folder(get_entry(walkp->top.idx)->down,
+                                    &walkp->left);
+        if (dir <= 0)
+        {
+            walkp->done = true;
+            rc = dir < 0 ? -4 : 0;
+            goto out;
+        }
+        walkp->dir.idx = dir;
+        walkp->dir.serialnum = get_entry(dir)->serialnum;
+        file = get_entry(dir)->down;
+    }
+
+    while (1)
+    {
+        /* the folder's next file */
+        while (file > 0)
+        {
+            ce = get_entry(file);
+            if (!walkp->left || !ce)
+            {
+                walkp->done = true;
+                rc = -4;
+                goto out;
+            }
+            walkp->left--;
+            if (!(ce->attr & ATTR_DIRECTORY) && ce->serialnum)
+                break;
+            file = ce->next;
+        }
+        if (file > 0)
+            break;
+        /* or the next folder's first */
+        const int dir = next_folder(get_entry(walkp->dir.idx)->next,
+                                    &walkp->left);
+        if (dir <= 0)
+        {
+            walkp->done = true;
+            rc = dir < 0 ? -4 : 0;
+            goto out;
+        }
+        walkp->dir.idx = dir;
+        walkp->dir.serialnum = get_entry(dir)->serialnum;
+        dircache_dcfile_init(&walkp->file);
+        file = get_entry(dir)->down;
+    }
+
+    walkp->file.idx = file;
+    walkp->file.serialnum = ce->serialnum;
+    dcfrefp->dcfile = walkp->file;
+    dcfrefp->serialhash = get_file_serialhash(&dcfrefp->dcfile);
+    entry_name_decoded(buf, ce);
+    strmemccpy(name, buf, size);
+    entry_name_decoded(buf, get_entry(walkp->dir.idx));
+    strmemccpy(dirname, buf, size);
+    rc = 1;
+out:
+    dircache_unlock();
+    return rc;
+}
+
+/* The entries of a folder are all in the cache: its scan settled, and
+   none left out, as a name too long leaves one (FRONTIER_ZONED) */
+static bool folder_cached_whole(int idx)
+{
+    return get_frontier(idx) == FRONTIER_SETTLED;
+}
+
+int dircache_tree_start(struct dircache_tree *treep, const char *path)
+{
+    struct dircache_fileref ref;
+    dircache_fileref_init(&ref);
+    treep->depth = 0;
+    treep->left = 0;
+    dircache_dcfile_init(&treep->dir[0]);
+    dircache_dcfile_init(&treep->at);
+    const int found = dircache_search(DCS_CACHED_PATH | DCS_UPDATE_FILEREF,
+                                      &ref, path);
+    if (found < 3)
+        /* none there for sure, its folder cached whole; or not known */
+        return found < 0 && errno == ENOENT ? 0 : -1;
+
+    int rc = -1;
+    dircache_lock();
+    const int idx = ref.dcfile.idx;
+    if (check_file_serialnum(&ref.dcfile) == 0)
+    {
+        /* a volume's root, or a folder */
+        struct dircache_entry *ce = idx > 0 ? get_entry(idx) : NULL;
+        if (idx < 0 || (ce && (ce->attr & ATTR_DIRECTORY)))
+        {
+            rc = folder_cached_whole(idx) ? 1 : -1;
+            treep->dir[0] = ref.dcfile;
+            /* the whole walk's: each entry once at most */
+            treep->left = dircache.numentries + 1;
+        }
+    }
+    dircache_unlock();
+    return rc;
+}
+
+int dircache_tree_next(struct dircache_tree *treep, char *name, size_t size,
+                       struct dircache_tree_info *infop)
+{
+    char buf[DC_MAX_NAME + 1];
+    int rc;
+
+    dircache_lock();
+
+    if (!dircache_runinfo.handle || treep->depth < 0
+        || check_file_serialnum(&treep->dir[treep->depth]) < 0)
+    {
+        rc = -1;
+        goto out;
+    }
+
+    int idx;
+    if (treep->at.idx > 0)
+    {
+        /* after the one given last, all as it was */
+        struct dircache_entry *ce = get_entry(treep->at.idx);
+        if (check_file_serialnum(&treep->at) < 0
+            || ce->up != treep->dir[treep->depth].idx)
+        {
+            rc = -2;
+            goto out;
+        }
+        idx = ce->next;
+    }
+    else
+        idx = *get_downidxp(treep->dir[treep->depth].idx);
+
+    /* a folder's end: on after it in the one above */
+    while (idx == 0)
+    {
+        if (treep->depth == 0)
+        {
+            rc = 0;
+            goto out;
+        }
+        treep->at = treep->dir[treep->depth--];
+        if (check_file_serialnum(&treep->at) < 0)
+        {
+            rc = -3;
+            goto out;
+        }
+        idx = get_entry(treep->at.idx)->next;
+    }
+
+    struct dircache_entry *ce = get_entry(idx);
+    if (!treep->left || !ce || !ce->serialnum)
+    {
+        rc = -4;
+        goto out;
+    }
+    treep->left--;
+    treep->at.idx = idx;
+    treep->at.serialnum = ce->serialnum;
+
+    entry_name_decoded(buf, ce);
+    strmemccpy(name, buf, size);
+    infop->attr = ce->attr;
+    infop->size = (ce->attr & ATTR_DIRECTORY) ? 0 : ce->filesize;
+#ifdef DIRCACHE_NATIVE
+    infop->time = (uint32_t)ce->wrtdate << 16 | ce->wrttime;
+#else
+    infop->time = ce->mtime;
+#endif
+    rc = 1;
+out:
+    dircache_unlock();
+    return rc;
+}
+
+int dircache_tree_enter(struct dircache_tree *treep)
+{
+    int rc = 0;
+
+    dircache_lock();
+
+    struct dircache_entry *ce = treep->at.idx > 0 ? get_entry(treep->at.idx)
+                                                  : NULL;
+    if (!ce || check_file_serialnum(&treep->at) < 0
+        || !(ce->attr & ATTR_DIRECTORY))
+        rc = -1;
+    else if (treep->depth + 1 >= DIRCACHE_TREE_DEPTH)
+        rc = -2;
+    else if (!folder_cached_whole(treep->at.idx))
+        rc = -3;
+    else
+    {
+        treep->dir[++treep->depth] = treep->at;
+        dircache_dcfile_init(&treep->at);
+    }
+
+    dircache_unlock();
+    return rc;
+}
+
+
 /** Debug screen/info stuff **/
 
 /**

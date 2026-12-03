@@ -42,7 +42,7 @@ extern const struct menu_item_ex
 #ifdef AUDIOHW_HAVE_EQ
         audiohw_eq_tone_controls,   /* audiohw_eq_menu.c */
 #endif
-        radio_settings_menu,        /* radio_menu.c     */
+        radio_region_item,          /* radio_menu.c     */
         theme_menu,                 /* theme_menu.c     */
         extras_menu;                /* extras_menu.c    */
 
@@ -93,7 +93,9 @@ struct browse_folder_info {
 int browse_folder(void *param); /* in theme_menu.c as it is mostly used there */
 
 #endif /* ! PLUGIN */
-void volume_limit_screen(void); /* sound_menu.c */
+/* Volume Limit's screen, the stock 5G's; the volume capped by the limit
+   chosen as it leaves (apps/gui/volume_limit.c) */
+void volume_limit_screen(void);
 int language_screen(void); /* settings_menu.c: the list of languages */
 
 #endif /*_EXPORTED_MENUS_H */

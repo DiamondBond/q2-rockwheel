@@ -12,19 +12,22 @@ Quiet and precise, with a little depth:
 
 - Warm whites and light greys with near-black type; the dark version is the
   black of a device's body. The ground is lit from the top. Nothing is in
-  colour but the cover and one small signal: the cursor's dot, Now Playing's
-  needle, Search's caret and chosen key, Cover Flow's chosen track and the
-  rating's lit lamps.
+  colour but the cover and one small signal: the selected row's name,
+  settings' values, Now Playing's needle, Search's caret and chosen key, Cover Flow's
+  chosen track and the rating's lit lamps.
 - One margin of 16 px (14 on the iPod photo) for the names, the covers and
   the scale; the status line's clock and glyphs 4 px from the screen's sides,
   where the menu's text starts.
 - Rows of 27 px in Inter SemiBold, 36 for two lines. The selected row is a
-  flat band the list's width, its top row lit and its foot shaded, with a dot
-  in the signal colour in the left margin. A chevron on the selected row, and
+  flat band the list's width, its top row lit (right under the status line
+  the hairline instead) and its foot shaded, its name in the signal colour.
+  A chevron on the selected row, and
   on the main menu's Now Playing row while it is selected, as in Classic. A
   group's name is small and grey, low in its row, a hairline under it. On and
   Off are words.
-- A status line on its own strip, a hairline and a lit lip under it.
+- A status line on its own strip with a hairline under it, a list's first
+  row right under the hairline (on 220x176 a lit lip under the hairline, the
+  list's first row over both).
 - The main menu's pane is a recess: the cover fills it, its wall's shadow over
   the cover's first columns. With nothing playing it shows a speaker's
   grille punched in its floor, the library's count under it; beside Settings
@@ -36,8 +39,12 @@ Quiet and precise, with a little depth:
   grey while paused, with a knob while scrubbing. The volume shows in the same
   window, "Volume" printed under it and the level at the right. The rating
   view is five push keys, their lamps lit for the stars set; the small rating
-  line is five small lamps. Without a cover, its place is recessed with the
-  grille.
+  line is five small lamps. A half star's lamp is lit, and now and then, at a
+  random 20 to 60 s, goes out and flickers as with a loose contact: Quake's
+  "fluorescent flicker" at its 100 ms a letter, each change through a dim
+  frame of 40 ms. The firmware steps it (`%rl`, apps/gui/skin_engine/rating_lamp.c)
+  and puts only the lamp's box on the screen for each step. Without a cover,
+  its place is recessed with the grille.
 - Quick Scroll's letter is cut into a light round key; Search's letters are
   typewriter keys, the one chosen ringed in the signal colour.
 
@@ -88,9 +95,9 @@ look's `bevel[]` (the band's lit top and shaded foot),
 `UI_METRIC_PANE_SHADE`, `UI_METRIC_RING_TICKS`, `UI_METRIC_SEARCH_KEYS`,
 `UI_METRIC_SPLASH_HIGHLIGHT`; Quick Scroll's key is the status bar skin's
 picture labelled `qskey` (`skin_image()`). Its skins use `%nv(1)`, the
-volume's level alone, and `%xS(label)`, a picture drawn as a mask in the
-signal colour, besides the tags Neo's README lists. The setting is
-`dieter colour`.
+volume's level alone, `%xS(label)`, a picture drawn as a mask in the
+signal colour, and `%rl`, a half star's lamp as it flickers (1 lit, 2 dim,
+3 out), besides the tags Neo's README lists. The setting is `dieter colour`.
 
 ## Author and licence
 

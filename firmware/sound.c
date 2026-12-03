@@ -245,7 +245,24 @@ static int hw_volume_max_cb(void)
     return max;
 }
 
-static void set_prescaled_volume(void)
+#ifndef BOOTLOADER
+/* The volume as last set, the one heard instead (sound_set_volume_heard()),
+   and an accessory's mute (sound_set_volume_muted()) */
+static int volume_set;
+static int volume_heard = SOUND_VOLUME_AS_SET;
+static bool volume_muted;
+
+/* the codec's: silent while muted; else the one heard instead, if there is
+   one, or the volume as set, the least of the bar's too */
+static int codec_volume(void)
+{
+    if (volume_muted)
+        return sound_min(SOUND_VOLUME);
+    return volume_heard != SOUND_VOLUME_AS_SET ? volume_heard : volume_set;
+}
+#endif
+
+static void write_prescaled_volume(void)
 {
 #if defined(TONE_PRESCALER) || !defined(AUDIOHW_HAVE_MONO_VOLUME)
     const int minvol = sound_value_to_cb(SOUND_VOLUME, sound_min(SOUND_VOLUME));
@@ -320,6 +337,33 @@ static void set_prescaled_volume(void)
 #endif /* AUDIOHW_HAVE_LINEOUT */
 }
 
+#ifndef BOOTLOADER
+/* a write of the codec's volume begun, by any thread */
+static volatile unsigned int volume_writes;
+#endif
+
+/* The codec's volume, as it is when written. The UI's thread and an
+   accessory's both write it, and a write can wait on the codec's bus, where
+   the other thread runs meanwhile: one begun meanwhile, as Volume Limit's
+   screen closing while an accessory sets the volume, may finish before this
+   one, whose older volume would then stay. So a write that another began
+   during is written again, from the volume as it is then */
+static void set_prescaled_volume(void)
+{
+#ifndef BOOTLOADER
+    unsigned int write;
+    do
+    {
+        write = ++volume_writes;
+        sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, codec_volume());
+        write_prescaled_volume();
+    }
+    while (write != volume_writes);
+#else
+    write_prescaled_volume();
+#endif
+}
+
 void sound_set_volume(int value)
 {
     if (!audio_is_initialized)
@@ -337,11 +381,36 @@ void sound_set_volume(int value)
         value = global_settings.volume_limit;
 
     global_status.volume = value;
-#endif
-
+    volume_set = value;
+    /* a volume set lifts an accessory's mute, as the codec took it before the
+       mute had a flag of its own */
+    volume_muted = false;
+#else
     sound_prescaler.volume = sound_value_to_cb(SOUND_VOLUME, value);
+#endif
+    /* the codec at it, or at the one heard instead (codec_volume()) */
     set_prescaled_volume();
 }
+
+#ifndef BOOTLOADER
+void sound_set_volume_muted(bool muted)
+{
+    volume_muted = muted;
+    if (!audio_is_initialized)
+        return;
+    set_prescaled_volume();
+}
+
+void sound_set_volume_heard(int value)
+{
+    if (value != SOUND_VOLUME_AS_SET)
+        value = MAX(sound_min(SOUND_VOLUME), MIN(value, sound_max(SOUND_VOLUME)));
+    volume_heard = value;
+    if (!audio_is_initialized)
+        return;
+    set_prescaled_volume();
+}
+#endif
 
 void sound_set_eq_makeup(int tenth_db)
 {

@@ -1657,6 +1657,22 @@ static void cache_create(struct font* pf)
     font_cache_create(&pf->cache, cache_buf, cache_size, bitmap_size);
 }
 
+/* While set, nothing is read from a font's file: a glyph not in its cache
+ * is blank, as during USB, and counted. For the last screen of a power-off
+ * on a battery too low for the disk (apps/gui/classic_power.c) */
+static bool cache_only;
+static unsigned int cache_misses;
+
+void font_set_cache_only(bool on)
+{
+    cache_only = on;
+}
+
+unsigned int font_cache_misses(void)
+{
+    return cache_misses;
+}
+
 /*
  * Returns width of character
  */
@@ -1670,15 +1686,19 @@ int font_get_width(struct font* pf, ucschar_t char_code)
         char_code = pf->defaultchar;
     char_code -= pf->firstchar;
 
-    if (pf->fd >= 0 && pf != &sysfont)
+    if (pf->fd >= 0 && pf != &sysfont && !cache_only)
         width = font_cache_get(&pf->cache,char_code,false,load_cache_entry,pf)->width;
-    else if (pf->disabled &&
+    else if ((pf->disabled || (pf->fd >= 0 && pf != &sysfont)) &&
         (e = font_cache_get(&pf->cache,char_code,true,load_cache_entry,pf)))
-        width = e->width; /* falls back to pf->maxwidth if !e */
-    else if (pf->width)
-        width = pf->width[char_code];
+        width = e->width;
     else
-        width = pf->maxwidth;
+    {
+        /* falls back to pf->maxwidth: not in a closed file's cache, or in
+           an open one's while nothing may be read */
+        if (pf->disabled || (pf->fd >= 0 && pf != &sysfont))
+            cache_misses++;
+        width = pf->width ? pf->width[char_code] : pf->maxwidth;
+    }
 
     return width;
 }
@@ -1692,13 +1712,13 @@ const unsigned char* font_get_bits(struct font* pf, ucschar_t char_code)
         char_code = pf->defaultchar;
     char_code -= pf->firstchar;
 
-    if (pf->fd >= 0 && pf != &sysfont)
+    if (pf->fd >= 0 && pf != &sysfont && !cache_only)
     {
         bits =
             (unsigned char*)font_cache_get(&pf->cache, char_code,
                                 false, load_cache_entry, pf)->bitmap;
     }
-    else if (pf->disabled)
+    else if (pf->disabled || (pf->fd >= 0 && pf != &sysfont))
     {
         /* the font handle is closed, but the cache is intact. Attempt
          * a lookup, which is very likely to succeed. Return a placeholder
@@ -1712,6 +1732,7 @@ const unsigned char* font_get_bits(struct font* pf, ucschar_t char_code)
             /* Could attempt to find a suitable fallback glyph from the same
              * font. For now just return blank space which is
              * reserved by cache_create() at buffer_start */
+            cache_misses++;
             bits = pf->buffer_start;
         }
     }

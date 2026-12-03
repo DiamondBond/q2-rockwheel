@@ -691,22 +691,13 @@ static void read_suspended(void)
            ok ? "yes" : "no");
 }
 
-/* The audio buffer gives way to the memory, which starts a playing track
-   again where it was but leaves a paused one stopped: that one is put back,
-   paused. No mutex is held over the allocation: the stop it may cause notes
-   the play, which takes log_mtx. */
+/* The audio buffer gives way to the memory, which starts the track again
+   where it was, playing or paused. No mutex is held over the allocation: the
+   stop it may cause notes the play, which takes log_mtx. */
 static void take_memory(void)
 {
     if (log_handle > 0 || log_refused)
         return;
-    const bool paused = audio_status() & AUDIO_STATUS_PAUSE;
-    unsigned long elapsed = 0, offset = 0;
-    if (paused)
-    {
-        const struct mp3entry *id3 = audio_current_track();
-        elapsed = id3->elapsed;
-        offset = id3->offset;
-    }
     const int handle = core_alloc(SCROBBLER_ALLOC);
     if (handle > 0)
     {
@@ -718,11 +709,6 @@ static void take_memory(void)
         log_refused = true;
     DEBUGF("scrobbler: %d bytes of memory %s\n", SCROBBLER_ALLOC,
            handle > 0 ? "taken" : "refused");
-    if (paused && !(audio_status() & AUDIO_STATUS_PLAY))
-    {
-        audio_play(elapsed, offset);
-        audio_pause();
-    }
 }
 
 void scrobbler_apply(bool on)

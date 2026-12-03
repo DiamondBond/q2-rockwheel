@@ -44,6 +44,7 @@
 #include "wps_internals.h"
 #include "menu_cover.h"
 #include "hang_text.h"
+#include "gui/classic_power.h"
 
 #define FAILSAFENAME "rockbox_failsafe"
 
@@ -186,7 +187,7 @@ static void skin_reset_buffers(int item, int screen)
 #endif
 }
 
-static void skins_reload(bool stop_audio)
+static void skins_reload(bool music_stopped)
 {
     int i;
     /* With something on the screen the theme is off for this, as it is at boot: a
@@ -200,9 +201,6 @@ static void skins_reload(bool stop_audio)
     }
 
     font_load_fallback();
-
-    if (stop_audio && (audio_status() & AUDIO_STATUS_PLAY))
-        audio_stop();
 
     bool first_run = skin_backdrop_init();
 
@@ -232,7 +230,7 @@ static void skins_reload(bool stop_audio)
     /* Quick Scroll's, for good, after the skins', which come first for the
        fonts' places; its memory taken with the music stopped: at boot, or at
        a change of theme if it isn't loaded yet */
-    if (stop_audio)
+    if (music_stopped)
     {
         list_load_fonts();
         list_load_initial_font();
@@ -241,7 +239,7 @@ static void skins_reload(bool stop_audio)
     /* any backdrop that was loaded with "-" has to be reloaded because
      * the setting may have changed, which it hasn't for skins swapped while playing:
      * they've only just loaded it */
-    if (stop_audio)
+    if (music_stopped)
         skin_backdrop_load_setting();
     viewportmanager_theme_changed(THEME_STATUSBAR);
 
@@ -259,11 +257,16 @@ static void skins_reload(bool stop_audio)
     }
 }
 
+/* Skins and fonts of any size, their memory taken with the music stopped; it
+   goes on after them */
 void settings_apply_skins(void)
 {
+    audio_reload_begin();
     skins_reload(true);
     /* in the language, the font and the colours now set */
     hang_text_render();
+    classic_power_prime();
+    audio_reload_end();
 }
 
 /* For skins with all the same album art sizes as those before them, so that what's
@@ -430,6 +433,16 @@ struct gui_wps *skin_get_gwps(enum skinnable_screens skin, enum screen_type scre
         cpu_boost(false);
     }
     return &skins[skin][screen].gui_wps;
+}
+
+bool skin_data_is(const struct wps_data *data, enum skinnable_screens skin)
+{
+    FOR_NB_SCREENS(i)
+    {
+        if (data == &skins[skin][i].data)
+            return true;
+    }
+    return false;
 }
 
 bool skin_has_file(enum skinnable_screens skin, enum screen_type screen)

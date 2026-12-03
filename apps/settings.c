@@ -35,6 +35,7 @@
 #include "sound.h"
 #include "settings.h"
 #include "hang_text.h"
+#include "gui/classic_power.h"
 #ifdef HAVE_COMPOSITE_VIDEO_OUT
 #include "videoout.h"
 #endif
@@ -510,17 +511,28 @@ bool settings_load_config(const char* file, bool apply)
     {
         night_mode_boot();
         settings_save();
-        /* another theme: all of it, the music stopped before anything loads */
+#ifdef HAVE_TAGCACHE
+        /* of a language its caller sorts the library for */
+        library_language_stop_music();
+#endif
+        /* another theme: all of it, the music stopped while it loads */
         if (global_settings.ui_theme != old_theme)
         {
             ui_theme_switch();
             return true;
         }
+        /* its fonts too taken with the music stopped: under music each
+           would start the track again */
+        const bool skins = theme_changed
+                           || global_settings.dark_theme != old_dark;
+        if (skins)
+            audio_reload_begin();
         settings_apply(true);
-        if (theme_changed || global_settings.dark_theme != old_dark)
+        if (skins)
         {
             settings_apply_skins();
             lyrics_forget(); /* wrapped again in the theme's fonts */
+            audio_reload_end();
         }
     }
     return true;
@@ -1035,6 +1047,12 @@ static void reset_hidden_settings(void)
 #ifdef HAVE_TAGCACHE
         &global_settings.autoresume_enable,
 #endif
+#ifdef HAVE_BACKLIGHT_FADING_INT_SETTING
+        /* the Video's light comes on and goes out at once, as a stock
+           iPod's: no fade */
+        &global_settings.backlight_fade_in,
+        &global_settings.backlight_fade_out,
+#endif
     };
     for (size_t i = 0; i < ARRAYLEN(hidden); i++)
     {
@@ -1059,6 +1077,14 @@ void sleep_poweroff_apply(int choice)
 }
 #endif
 
+#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
+void settings_backlight_plugged(int timeout, bool always_on)
+{
+    global_settings.backlight_timeout_plugged = always_on ? 0 : timeout;
+    backlight_set_timeout_plugged(global_settings.backlight_timeout_plugged);
+}
+#endif
+
 void settings_apply(bool read_disk)
 {
     logf("%s", __func__);
@@ -1080,6 +1106,10 @@ void settings_apply(bool read_disk)
 #ifdef HAVE_SCROBBLER
     /* and Last.fm's log's, the same way */
     scrobbler_apply(global_settings.scrobbler);
+#endif
+#ifdef HAVE_CAR_SETTING
+    /* and iPhone Mode's, the same way, before a car may connect */
+    car_mode_apply(global_settings.car_mode);
 #endif
     menu_cover_changed(global_settings.moving_cover);
 #ifdef HAVE_TAGCACHE
@@ -1129,7 +1159,8 @@ void settings_apply(bool read_disk)
 #ifdef HAVE_BACKLIGHT
     backlight_set_timeout(global_settings.backlight_timeout);
 #if CONFIG_CHARGING
-    backlight_set_timeout_plugged(global_settings.backlight_timeout_plugged);
+    settings_backlight_plugged(global_settings.backlight_timeout,
+                               global_settings.backlight_always_on_charging);
 #endif
 #if    defined(HAVE_BACKLIGHT_FADING_INT_SETTING) \
     || defined(HAVE_BACKLIGHT_FADING_BOOL_SETTING)
@@ -1245,6 +1276,9 @@ void settings_apply(bool read_disk)
         /* the HANG screen's in the language and font just loaded: a .cfg's
            language loads no skins, and doesn't come to settings_apply_skins() */
         hang_text_render();
+        /* and Classic's Connect to Power's words, drawn when the disk may
+           no longer be read */
+        classic_power_prime();
 
 #ifdef HAVE_LCD_COLOR
         CHART(">read_color_theme_file");
@@ -1320,6 +1354,12 @@ void settings_apply(bool read_disk)
 #ifdef HAVE_REMOTE_LCD
     set_remote_backlight_filter_keypress(global_settings.remote_bl_filter_first_keypress);
 #endif
+#ifdef HAS_BUTTON_HOLD
+    /* Dark on Hold is Off or On: an older config's "on", lit all the time
+       under Hold, is Off, under which Hold doesn't darken the screen either */
+    if ((unsigned)global_settings.backlight_on_button_hold > 1)
+        global_settings.backlight_on_button_hold = 0;
+#endif
     backlight_set_on_button_hold(global_settings.backlight_on_button_hold);
 
 #ifdef HAVE_LCD_SLEEP_SETTING
@@ -1355,7 +1395,8 @@ void settings_apply(bool read_disk)
     memcpy(&calibration_parameters, &global_settings.ts_calibration_data, sizeof(struct touchscreen_parameter));
 #endif
 
-#if !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
+#if (!defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))) \
+    || defined(HAVE_USB_ASK)
     usb_set_mode(global_settings.usb_mode);
 #endif
 #if defined(USB_ENABLE_AUDIO) || defined(HAVE_HOST_USB_AUDIO)

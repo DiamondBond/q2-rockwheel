@@ -51,22 +51,24 @@ VIDEO = screen(os.path.join(HERE, "..", "iClassic-Square", ".rockbox"),
                # make_night_icon.py's, on the dark bar
                HEADER_GLYPHS=("Battery", "Playing Status", "Hold Icon",
                               "Memory Access", "Radio Icon", "Stereo Icon"),
-               GROUND_GLYPHS=("Stars", "Ratings", "Signal", "Volume Left", "Volume Right",
-                              "Art Mask", "Scrub Hints", "Repeat Icon", "Shuffle Icon",
-                              "Status Shuffle Albums"),
+               GROUND_GLYPHS=("Stars", "Half Star", "Ratings", "Signal", "Volume Left", "Volume Right",
+                              "Volume Lock", "Art Mask", "Scrub Hints", "Repeat Icon",
+                              "Shuffle Icon", "Status Shuffle Albums", "Pitch Slower",
+                              "Pitch Faster", "Pitch Normal"),
                COPIED=("Scrub Knob", "Disk Fill", "Photos Icon"),
                DRAWN_MODES=False)
 PHOTO = screen(os.path.join(HERE, "..", "iClassic-Square", "220x176", ".rockbox"),
                HEADER_HEIGHT=15,    # make_classic_header.py's PHOTO_ROWS
                BAR_X=40, BAR_Y=143, BAR_W=140, ART=(9, 31, 105, 127),
                ART_REFLECTION_ROWS=14, LIGHT_REFLECTION="%Cr(14,128)",
-               SKINS=("wps", "sbs"),
+               SKINS=("wps", "sbs", "fms"),
                PANELS=(("backdrops", "iClassic_bd.bmp", True), ("wps", "About Backdrop.bmp", True),
                        ("wps", "Wide Backdrop.bmp", False)),
                PANEL_X=110,  # the main menu's pane
                HEADER_GLYPHS=(),
-               GROUND_GLYPHS=("Stars", "Ratings", "Volume Left", "Volume Right", "Art Mask",
-                              "Scrub Hints"),
+               GROUND_GLYPHS=("Stars", "Half Star", "Ratings", "Volume Left", "Volume Right", "Volume Lock",
+                              "Art Mask", "Scrub Hints", "Pitch Slower", "Pitch Faster",
+                              "Pitch Normal"),
                COPIED=("Scrub Knob", "Disk Fill", "Photos Icon"),
                # Now Playing's modes drawn in the dark colours: glyph_pixel()'s mix
                # by luma would thin their smoothed edges
@@ -82,8 +84,10 @@ Q2 = screen(os.path.join(HERE, "..", "iClassic-Square", "375x320", ".rockbox"),
             PANELS=VIDEO["PANELS"],
             PANEL_X=187,
             HEADER_GLYPHS=(),
-            GROUND_GLYPHS=("Stars", "Ratings", "Volume Left", "Volume Right", "Art Mask",
-                           "Scrub Hints", "Repeat Icon", "Shuffle Icon", "Status Shuffle Albums"),
+            GROUND_GLYPHS=("Stars", "Half Star", "Ratings", "Volume Left", "Volume Right",
+                           "Volume Lock", "Art Mask", "Scrub Hints", "Repeat Icon",
+                           "Shuffle Icon", "Status Shuffle Albums", "Pitch Slower",
+                           "Pitch Faster", "Pitch Normal"),
             COPIED=("Scrub Knob", "Disk Fill"),
             DRAWN_MODES=False)
 
@@ -94,9 +98,14 @@ def use(layout):
 
 use(VIDEO)
 
+# the radio's LCD (radio_layout.py's CLASSIC): its inks, light and pale in standby, and
+# the needle's pale one
+RADIO = {"3C3F33": "E4ECBF", "B4BB8E": "4C5238", "C9A08C": "5E3A30"}
+# Classic's blue (Pitch's mark, make_classic_np.py), the lighter one of its
+# selection on the dark ground
 TEXT = {"000000": "F2F2F6", "666666": "B4B6BA", "888888": "8E9094", "8a8d8a": "8E9094",
-        "767676": "8E9094"}
-BACK = {"FFFFFF": "121214"}
+        "767676": "8E9094", "2969D6": "5A9AEF", **RADIO}
+BACK = {"FFFFFF": "121214", **RADIO}
 
 
 def read_bmp(path, alpha=None):

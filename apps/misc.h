@@ -28,8 +28,10 @@
 
 extern const unsigned char * const byte_units[];
 extern const unsigned char * const * const kibyte_units;
-/* a value's unit (UNIT_SEC...) as shown beside it, a time's in the menu's
-   language: "" for UNIT_INT, NULL for one without a word (UNIT_SIGNED) */
+/* a value's unit (UNIT_SEC...) as shown beside it, in the menu's language
+   where misc.c has a phrase for it (per sec, MB, kb/s, units/10ms and % are
+   the same in every language): "" for UNIT_INT, NULL for one without a word
+   (UNIT_SIGNED) */
 const char *unit_string(int unit);
 /* Format a large-range value for output, using the appropriate unit so that
  * the displayed value is in the range 1 <= display < 1000 (1024 for "binary"
@@ -145,6 +147,10 @@ int fast_readline(int fd, char *buf, int buf_size, void *parameters,
 bool settings_parseline(char* line, char** name, char** value);
 long default_event_handler_ex(long event, void (*callback)(void *), void *parameter);
 long default_event_handler(long event);
+/* the work after a USB session, if it's still owed and its event
+   (SYS_USB_AFTER) may have been dropped by a clear of the queue since: for
+   the main menu's loop */
+void usb_after_session_work(void);
 bool list_stop_handler(void);
 void car_adapter_mode_init(void) INIT_ATTR;
 void validate_start_directory_init(void) INIT_ATTR;
@@ -318,6 +324,13 @@ int *speech_speed_setting(int kind);
 int speech_speed_count(int kind);
 int speech_speed_percent(int kind, int value);
 const char *speech_speed_name(int percent, bool as_number);
+/* Music's Pitch, speed and pitch together, in per cent from MUSIC_PITCH_MIN
+   to MUSIC_PITCH_MAX (music_pitch); and a value's name: "Normal" for 100,
+   else "85%", in buf */
+#define MUSIC_PITCH_MIN 50
+#define MUSIC_PITCH_MAX 200
+int music_pitch_percent(void);
+const char *music_pitch_name(int percent, char *buf, size_t size);
 #endif
 
 void push_current_activity(enum current_activity screen);
@@ -330,20 +343,45 @@ void push_activity_without_refresh(enum current_activity screen);
 void pop_current_activity(void);
 void pop_current_activity_without_refresh(void);
 enum current_activity get_current_activity(void);
+/* the screen the work after a USB session is for: the one the session
+   returned to, also under the charging screen after an eject */
+enum current_activity usb_work_activity(void);
 
 /* Format a sound value like: "-1.05 dB"    (negative values)
  *                            " 1.05 dB"    (positive values include leading space)
  */
 void format_sound_value(char *buf, size_t buf_sz, int snd, int val);
 
-/* The volume by the share of the volume bar, as the iPod's settings show it: Off
-   (the top), then 95% to 5% in steps of 5 (settings_list.c) */
+/* The volume by the share of the volume bar: Off (the top), then 95% to 5% in
+   steps of 5 (settings_list.c). Night Mode's volume goes by it; the bar's own
+   steps at multiples of 5 have its volumes (volume_of_step()), and it reads a
+   limit of a config.cfg's dB alone and the %nv token's percentage of a volume
+   set elsewhere */
 #define VOLUME_STEPS 20
 extern const int volume_steps[VOLUME_STEPS];
 /* the step nearest vol, in dB */
 int volume_step_nearest(int vol);
 /* "80%", or Off for the top */
 const char *format_volume_step(char *buf, size_t buf_sz, int vol);
+
+/* Volume Limit by the volume bar's own steps, a percent each: 1 to 99, and
+   none at VOLUME_LIMIT_NONE, the right end (global_settings.volume_limit_step,
+   its volume in volume_limit). Night Mode's volume keeps the table above */
+#define VOLUME_LIMIT_NONE 100
+/* a step's volume, in dB: the bar's at it, as the limit caps it */
+int volume_limit_volume(int step);
+/* the limit's step: the one chosen while the limit is its volume; else, as
+   Night Mode's or a config.cfg's dB alone, the table's step nearest it */
+int volume_limit_step(void);
+/* the limit at a step, and its volume */
+void volume_limit_set(int step);
+/* "73%", or Off */
+const char *format_volume_limit(char *buf, size_t buf_sz);
+/* the same for a step not set yet, as Volume Limit's triangle's */
+const char *format_volume_limit_step(char *buf, size_t buf_sz, int step);
+/* the volume up at its limit, at the limit's step of the bar: Now Playing's
+   lock */
+bool volume_at_limit(void);
 
 /* Set skin_token parameter to true to format a sound value for
  * display in themes, like:   "-1.05"       (negative values)
@@ -359,6 +397,9 @@ void format_sound_value_ex(char *buf, size_t buf_sz, int snd, int val, bool skin
 
 /* the phrase of one, few or many for n, in the forms the language has */
 const char *plural_str(long n, int one, int few, int many);
+/* n as the language writes a count, by LANG_DIGIT_GROUP: its digits in
+   threes, from 1000 or from 10000 up, as "5,677" or "5677" and "12 345" */
+void format_count_grouped(char *buf, size_t size, unsigned long n);
 
 #ifndef PLUGIN
 enum core_load_bmp_error

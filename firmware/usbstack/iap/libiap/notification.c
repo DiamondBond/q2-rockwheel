@@ -73,7 +73,13 @@ void iap_notify_hold_switch_state(struct IAPContext* ctx, uint8_t state) {
 
 IAPBool iap_periodic_tick(struct IAPContext* ctx) {
     if(ctx->waiting_for_audio_attrs_ack) {
-        return iap_true;
+        /* an accessory that never acks TrackNewAudioAttributes would hear
+         * of nothing again: written off after a second */
+        if(++ctx->audio_attrs_wait_ticks < 10) {
+            return iap_true;
+        }
+        warn("no ack for the audio attributes");
+        ctx->waiting_for_audio_attrs_ack = iap_false;
     }
 
     ctx->flushing_notifications = iap_true;

@@ -43,9 +43,9 @@ static unsigned char log_brightness[32] = {
 static unsigned brightness = 100;   /* 1 to 255 */
 static bool enabled = false;
 
-/* Handling B03 in backlight_hw_on() and backlight_hw_off() makes backlight go off
- * without delay. Not doing that does a short (fixed) fade out. Opt for the
- * latter. */
+/* B03 is set in light_on() and cleared in backlight_hw_off(), so the light
+ * goes off at once; left set, it would go off in a short (fixed) hardware
+ * fade-out. */
 
 static void light_on(void)
 {

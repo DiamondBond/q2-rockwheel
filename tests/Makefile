@@ -13,6 +13,8 @@
 #   make -C tests check-keys     the sort and album keys
 #   make -C tests check-itunesdb iTunesDB and ArtworkDB, whole and damaged
 #   make -C tests check-covers   the prepared covers' sums and tables
+#   make -C tests check-noise    a cover or bytes that aren't one
+#                                (cover_noise.c)
 #   make -C tests check-codecs   the codecs through warble
 #   make -C tests check-compilations
 #                                the parsers' compilation marks, through
@@ -30,6 +32,13 @@
 #                                proof
 #   make -C tests check-bar      a bar's slider's place and the skins'
 #                                percentages, against the old 32-bit maths
+#   make -C tests check-iap2     iAP2's link layer and control session
+#                                against a car the test plays; the car
+#                                table's copy on the disk
+#   make -C tests check-usblog   a host's USB requests in the accessory log
+#   make -C tests check-usbfallback
+#                                USB Drive's fallback to a plain drive, its
+#                                clock and its notes
 #   make -C tests clean
 #
 # Built under tests/build. The sources are built with the simulator's
@@ -88,16 +97,23 @@ FIRMWARE_OBJ := $(addprefix $(OBJ)/,$(FIRMWARE_SRC:.c=.o))
 LIB_OBJ := $(OBJ)/lib/check.o $(OBJ)/lib/stubs.o $(OBJ)/lib/simfs.o \
 	$(OBJ)/apps/file_write.o
 
-.PHONY: all check check-keys check-itunesdb check-covers check-codecs \
+.PHONY: all check check-keys check-itunesdb check-covers check-noise \
+	check-codecs \
 	check-wheel check-disk check-lines check-panic check-hang check-fw \
-	check-orders check-bar check-compilations clean
+	check-orders check-bar check-iap check-iap2 check-usblog \
+	check-usbfallback check-compilations clean
 all: $(BUILD)/test_keys $(BUILD)/test_itunesdb $(BUILD)/test_covers \
+	$(BUILD)/test_cover_noise \
 	$(BUILD)/test_wheel $(BUILD)/test_panic_record $(BUILD)/test_hang \
-	$(BUILD)/test_fw $(BUILD)/test_orders $(BUILD)/test_skin_ratio
+	$(BUILD)/test_fw $(BUILD)/test_orders $(BUILD)/test_skin_ratio \
+	$(BUILD)/test_iap $(BUILD)/test_iap2 $(BUILD)/test_iap2_copy \
+	$(BUILD)/test_usb_acclog $(BUILD)/test_usb_fallback
 
-check: check-keys check-itunesdb check-covers check-wheel check-codecs \
+check: check-keys check-itunesdb check-covers check-noise check-wheel \
+	check-codecs \
 	check-compilations check-disk check-lines check-panic check-hang \
-	check-fw check-orders check-bar
+	check-fw check-orders check-bar check-iap check-iap2 check-usblog \
+	check-usbfallback
 
 $(OBJ)/%.o: $(ROOT)/%.c
 	@mkdir -p $(dir $@)
@@ -119,6 +135,11 @@ $(OBJ)/covers/%.o: $(TESTS)/covers/%.c
 	@echo CC $(subst $(ROOT)/,,$<)
 	@$(HOST_CC) $(CFLAGS) -MMD -c $< -o $@
 
+$(OBJ)/noise/%.o: $(TESTS)/noise/%.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(CFLAGS) -MMD -c $< -o $@
+
 $(OBJ)/panic/%.o: $(TESTS)/panic/%.c
 	@mkdir -p $(dir $@)
 	@echo CC $(subst $(ROOT)/,,$<)
@@ -132,7 +153,8 @@ $(OBJ)/itunesdb/%.o: $(TESTS)/itunesdb/%.c
 # The keys: sortkey.c, album_years.c's album_date_order() and itunesdb.c's
 # itunesdb_album_key()
 $(BUILD)/test_keys: $(OBJ)/keys/test_keys.o $(OBJ)/apps/album_years.o \
-		$(OBJ)/apps/itunesdb.o $(OBJ)/apps/covers_table.o $(FIRMWARE_OBJ) \
+		$(OBJ)/apps/itunesdb.o $(OBJ)/apps/covers_table.o \
+		$(OBJ)/apps/cover_noise.o $(FIRMWARE_OBJ) \
 		$(LIB_OBJ)
 	@echo LD $(notdir $@)
 	@$(HOST_CC) $(LDFLAGS) -o $@ $^
@@ -143,7 +165,8 @@ check-keys: $(BUILD)/test_keys
 # iTunesDB and ArtworkDB: test_itunesdb.c builds itunesdb.c itself, to reach
 # its parser's static functions
 $(BUILD)/test_itunesdb: $(OBJ)/itunesdb/test_itunesdb.o \
-		$(OBJ)/apps/covers_table.o $(FIRMWARE_OBJ) $(LIB_OBJ)
+		$(OBJ)/apps/covers_table.o $(OBJ)/apps/cover_noise.o \
+		$(FIRMWARE_OBJ) $(LIB_OBJ)
 	@echo LD $(notdir $@)
 	@$(HOST_CC) $(LDFLAGS) -o $@ $^
 
@@ -155,6 +178,15 @@ $(BUILD)/test_covers: $(OBJ)/covers/test_covers.o $(OBJ)/apps/covers_table.o \
 
 check-covers: $(BUILD)/test_covers
 	@$(BUILD)/test_covers
+
+# A cover or bytes that aren't one: cover_noise.c, which needs nothing else
+$(BUILD)/test_cover_noise: $(OBJ)/noise/test_cover_noise.o \
+		$(OBJ)/apps/cover_noise.o $(OBJ)/lib/check.o
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+check-noise: $(BUILD)/test_cover_noise
+	@$(BUILD)/test_cover_noise
 
 # The crash record: panic_record.c, which the panic and the boot's reader use
 $(BUILD)/test_panic_record: $(OBJ)/panic/test_panic_record.o \
@@ -463,6 +495,136 @@ check-compilations: warble
 		$(TESTS)/codecs/fixtures $(COMPILATION_CASES)
 	@$(PYTHON) -I -B $(TESTS)/metadata/check_compilations.py $(WARBLE) \
 		$(COMPILATION_CASES)
+
+# libiap protocol state machine, IDPS, DB browsing, and playback/skip controls
+IAP_LIB_DIR := $(ROOT)/firmware/usbstack/iap/libiap
+IAP_LIB_SRC := debug.c fid-token-values.c hid.c iap.c notification.c span.c
+IAP_LIB_OBJ := $(addprefix $(OBJ)/iap/lib/,$(IAP_LIB_SRC:.c=.o))
+IAP_CFLAGS  := -std=gnu11 -g -O1 $(SANITIZE) -I$(TESTS)/iap/host_inc \
+	-I$(ROOT)/firmware/usbstack/iap -Wall -Wextra
+
+$(OBJ)/iap/lib/%.o: $(IAP_LIB_DIR)/%.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(IAP_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/iap/test_iap.o: $(TESTS)/iap/test_iap.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(IAP_CFLAGS) -I$(TESTS)/lib -MMD -c $< -o $@
+
+$(BUILD)/test_iap: $(OBJ)/iap/test_iap.o $(IAP_LIB_OBJ) $(OBJ)/lib/check.o
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+check-iap: $(BUILD)/test_iap
+	@$(BUILD)/test_iap
+
+# iAP2 without a car: the link layer, the control session and the covers
+# against a car the test plays, through HID reports; the playback buffer,
+# ArtworkDB and the covers' reader stand-ins (host_inc)
+IAP2_DIR    := $(ROOT)/firmware/usbstack/iap2
+IAP2_SRC    := link.c control.c artwork.c
+IAP2_OBJ    := $(addprefix $(OBJ)/iap2/,$(IAP2_SRC:.c=.o))
+IAP2_CFLAGS := -std=gnu11 -g -O1 $(SANITIZE) -I$(TESTS)/iap2/host_inc \
+	-I$(IAP2_DIR) -Wall -Wextra
+
+$(OBJ)/iap2/%.o: $(IAP2_DIR)/%.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(IAP2_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/iap2/test_iap2.o: $(TESTS)/iap2/test_iap2.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(IAP2_CFLAGS) -I$(TESTS)/lib -MMD -c $< -o $@
+
+$(BUILD)/test_iap2: $(OBJ)/iap2/test_iap2.o $(IAP2_OBJ) $(OBJ)/lib/check.o
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+# The car table's copy (iap2/copy.c), written and read over simfs.c with
+# file_write.c as they are: whole, damaged, cut short, of another stamp
+$(OBJ)/iap2copy/copy.o: $(IAP2_DIR)/copy.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(CFLAGS) -I$(IAP2_DIR) -Wall -Wextra -MMD -c $< -o $@
+
+$(OBJ)/iap2copy/test_iap2_copy.o: $(TESTS)/iap2/test_iap2_copy.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(CFLAGS) -I$(IAP2_DIR) -Wall -Wextra -MMD -c $< -o $@
+
+$(BUILD)/test_iap2_copy: $(OBJ)/iap2copy/test_iap2_copy.o \
+		$(OBJ)/iap2copy/copy.o $(LIB_OBJ) $(FIRMWARE_OBJ)
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+IAP2COPY_RUN := $(BUILD)/iap2copy
+check-iap2: $(BUILD)/test_iap2 $(BUILD)/test_iap2_copy
+	@$(BUILD)/test_iap2
+	@rm -rf $(IAP2COPY_RUN)
+	@$(BUILD)/test_iap2_copy $(IAP2COPY_RUN)
+
+# A host's USB requests in the accessory log: usb_acclog.c and acclog.c as
+# they are, built as the iPod builds them (HAVE_ACCLOG, HAVE_USB_ACCLOG and
+# HAVE_USB_FALLBACK, which the simulator's configuration lacks), the log
+# written over simfs.c
+USBLOG_CFLAGS := $(CFLAGS) -DHAVE_ACCLOG -DHAVE_USB_ACCLOG \
+	-DHAVE_USB_FALLBACK -I$(ROOT)/firmware/usbstack -Wall -Wextra
+USBLOG_OBJ := $(OBJ)/usblog/usb_acclog.o $(OBJ)/usblog/acclog.o \
+	$(OBJ)/usblog/test_usb_acclog.o
+
+$(OBJ)/usblog/usb_acclog.o: $(ROOT)/firmware/usbstack/usb_acclog.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/usblog/acclog.o: $(ROOT)/firmware/common/acclog.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/usblog/test_usb_acclog.o: $(TESTS)/usblog/test_usb_acclog.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(BUILD)/test_usb_acclog: $(USBLOG_OBJ) $(OBJ)/lib/simfs.o $(OBJ)/lib/stubs.o \
+		$(OBJ)/lib/check.o $(FIRMWARE_OBJ)
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+USBLOG_RUN := $(BUILD)/usblog
+check-usblog: $(BUILD)/test_usb_acclog
+	@rm -rf $(USBLOG_RUN)
+	@$(BUILD)/test_usb_acclog $(USBLOG_RUN)
+
+# USB Drive's fallback: usb_fallback.c as the iPod builds it
+# (HAVE_USB_FALLBACK), with usb_acclog.c and acclog.c, the stack's calls
+# played by the test
+USBFALLBACK_OBJ := $(OBJ)/usblog/usb_fallback.o $(OBJ)/usblog/usb_acclog.o \
+	$(OBJ)/usblog/acclog.o $(OBJ)/usblog/test_usb_fallback.o
+
+$(OBJ)/usblog/usb_fallback.o: $(ROOT)/firmware/usbstack/usb_fallback.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(OBJ)/usblog/test_usb_fallback.o: $(TESTS)/usblog/test_usb_fallback.c
+	@mkdir -p $(dir $@)
+	@echo CC $(subst $(ROOT)/,,$<)
+	@$(HOST_CC) $(USBLOG_CFLAGS) -MMD -c $< -o $@
+
+$(BUILD)/test_usb_fallback: $(USBFALLBACK_OBJ) $(OBJ)/lib/simfs.o \
+		$(OBJ)/lib/stubs.o $(OBJ)/lib/check.o $(FIRMWARE_OBJ)
+	@echo LD $(notdir $@)
+	@$(HOST_CC) $(LDFLAGS) -o $@ $^
+
+USBFALLBACK_RUN := $(BUILD)/usbfallback
+check-usbfallback: $(BUILD)/test_usb_fallback
+	@rm -rf $(USBFALLBACK_RUN)
+	@$(BUILD)/test_usb_fallback $(USBFALLBACK_RUN)
 
 clean:
 	rm -rf $(BUILD)

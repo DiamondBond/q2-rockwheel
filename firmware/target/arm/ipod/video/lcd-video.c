@@ -484,15 +484,38 @@ static bool clip_rect(int *x, int *y, int *width, int *height)
     return true;
 }
 
+#ifdef HAVE_LCD_TINT
+/* lcd_write_data() with the tint (lcd-as-video.S) */
+extern void lcd_write_data_tint(const fb_data *addr, int pixelcount,
+                                unsigned int tint);
+
+/* the pixels to the BCM, warmed if tint, lcd_tint as read for the rectangle.
+   Not lcd_write_data() itself: it uploads the BCM's firmware too. Inlined,
+   for no call of its own: a test and a branch more than before, untinted */
+static FORCE_INLINE void write_pixels(const fb_data *addr, int count,
+                                      unsigned int tint)
+{
+    if (tint)
+        lcd_write_data_tint(addr, count, tint);
+    else
+        lcd_write_data(addr, count);
+}
+#else
+#define write_pixels(addr, count, tint) lcd_write_data(addr, count)
+#endif
+
 /* addr, the rectangle's first pixel, to the BCM taken */
 static void write_rect(const fb_data *addr, int x, int y, int width, int height)
 {
     unsigned bcmaddr = BCMA_CMDPARAM + (LCD_WIDTH*2) * y + (x << 1);
+#ifdef HAVE_LCD_TINT
+    const unsigned int tint = lcd_tint;
+#endif
 
     if (width == LCD_WIDTH)
     {
         bcm_write_addr(bcmaddr);
-        lcd_write_data(addr, width * height);
+        write_pixels(addr, width * height, tint);
     }
     else
     {
@@ -500,7 +523,7 @@ static void write_rect(const fb_data *addr, int x, int y, int width, int height)
         {
             bcm_write_addr(bcmaddr);
             bcmaddr += (LCD_WIDTH*2);
-            lcd_write_data(addr, width);
+            write_pixels(addr, width, tint);
             addr += LCD_WIDTH;
         }
         while (--height > 0);
@@ -517,6 +540,14 @@ void lcd_update_rect(int x, int y, int width, int height)
 #ifdef HAVE_LCD_SLEEP
     if (!lcd_state.display_on)
         return;
+#endif
+#ifdef HAVE_LCD_TINT
+    if (lcd_tint_whole && lcd_tint_take_whole())
+    {
+        x = y = 0;
+        width = LCD_WIDTH;
+        height = LCD_HEIGHT;
+    }
 #endif
 
     if (!clip_rect(&x, &y, &width, &height))
@@ -563,7 +594,7 @@ void lcd_update_from(const fb_data *frame)
     if (!lcd_block_tick())
         return;
     bcm_write_addr(BCMA_CMDPARAM);
-    lcd_write_data(frame, LCD_WIDTH * LCD_HEIGHT);
+    write_pixels(frame, LCD_WIDTH * LCD_HEIGHT, lcd_tint);
     lcd_unblock_and_update();
 }
 #endif

@@ -56,6 +56,7 @@ drive_info.c
 #if (CONFIG_PLATFORM & PLATFORM_NATIVE)
 free_space.c
 #endif
+disk_use.c
 open_plugin.c
 onplay.c
 playlist.c
@@ -103,12 +104,15 @@ screen_access.c
 gui/icon.c
 gui/list.c
 gui/transition.c
+gui/brightness_strip.c
 gui/line.c
 gui/cover_caution.c
 gui/ui_theme.c
 gui/bitmap/list.c
 gui/bitmap/list-skinned.c
 gui/option_select.c
+gui/volume_limit.c
+gui/about_screen.c
 #ifdef HAVE_PITCHCONTROL
 gui/pitchscreen.c
 #endif
@@ -143,6 +147,7 @@ gui/skin_engine/skin_display.c
 gui/skin_engine/skin_engine.c
 gui/skin_engine/skin_parser.c
 gui/skin_engine/skin_render.c
+gui/skin_engine/rating_lamp.c
 gui/skin_engine/skin_tokens.c
 #ifdef HAVE_TOUCHSCREEN
 gui/skin_engine/skin_touchsupport.c
@@ -215,11 +220,15 @@ usb_keymaps.c
 #ifndef USB_NONE
 gui/usb_screen.c
 #endif
+#ifdef USB_IPOD_IDENTITY
+gui/classic_power.c
+#endif
 #ifdef HAVE_TAGCACHE
 tagcache.c
 sortkey.c
 itunesdb.c
 covers_table.c
+cover_noise.c
 synced_covers.c
 smart_playlists.c
 library_playlists.c

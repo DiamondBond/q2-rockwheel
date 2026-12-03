@@ -21,9 +21,17 @@
 # b<speed><format>. The same in the iPod photo's skin,
 # themes/iClassic-Square/220x176, by its layout (PHOTO), and the Shanling
 # Q2's, themes/iClassic-Square/375x320 (Q2).
+#
+# A song's Pitch where it isn't Normal (%kp, "85%") stands at the right end of
+# its place's line in Classic's blue (ACCENT, which the firmware turns to
+# Classic's colour, the dark skin's to its lighter blue), the place's line
+# narrower then, scrolling where it doesn't fit: s<stars><format>p, and
+# s<stars><format>n without it. The speed view of a song is its Pitch's.
 
 import os
 import struct
+
+import fnt_width
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BEGIN = "# begin: made by themes/tools/make_classic_np.py, not edited here"
@@ -40,6 +48,8 @@ CHAPTER = "%?kc<%kc|%id>"
 # leaves and the speed's own. With no speed, the time left has the whole width.
 LEFT = "%nx%al%kl%ar%?ks< %ks|>"
 PLACE = "%s%al%pp %Sx(of) %pe"
+MARK = "%ar%?kp<%kp|>"
+ACCENT = "2969D6"
 
 
 # The layouts by screen, set in turn as globals (use()); the iPod Video's:
@@ -66,6 +76,8 @@ VIDEO = dict(
         "speed": (2, 16, "767676", "%al%?ks<%ks|>"),
     },
     PITCH=18,               # from a line's baseline to the next one's
+    PLACE_FONT="17-Inter-Bold",  # the place's font, 7
+    MARK_GAP=6,             # between the place and Pitch's mark
     # each font's ink in its viewport: its capitals' top row and its
     # baseline; the stars' and the format's first and last rows
     INK={1: (6, 16), 3: (4, 12), 7: (4, 12), 2: (3, 10), 4: (3, 13), "stars": (1, 11)},
@@ -104,6 +116,8 @@ PHOTO = dict(
         "speed": (2, 15) + VIDEO["LINES"]["speed"][2:],
     }),
     PITCH=14,
+    PLACE_FONT="14-Inter-Bold",
+    MARK_GAP=4,
     INK={1: (4, 12), 3: (3, 10), 7: (3, 10), 2: (3, 10), 4: (3, 13), "stars": (1, 11)},
     # the battery's viewport at 191; two rows under the bar's line of 16
     BATTERY_RIGHT=215,
@@ -180,10 +194,27 @@ def variants():
     return out
 
 
+def mark_width():
+    """the widest of Pitch's marks, 50% to 200%, in the place's font"""
+    return max(fnt_width.width(PLACE_FONT, "%d%%" % p) for p in range(50, 201))
+
+
 def viewports():
     out = []
     for label, parts in variants().items():
         for what, y, rows in block(parts):
+            if what == "place":
+                # without Pitch's mark, and with it at the line's end
+                font, _, colour, text = LINES[what]
+                mark_w = mark_width()
+                narrow = COL_W - mark_w - MARK_GAP
+                out += ["%%Vl(%sn,%d,%d,%d,%d,%d)%%Vf(%s)" % (label, COL, y, COL_W, rows,
+                                                             font, colour), text,
+                        "%%Vl(%sp,%d,%d,%d,%d,%d)%%Vf(%s)" % (label, COL, y, narrow, rows,
+                                                             font, colour), text,
+                        "%%Vl(%sp,%d,%d,%d,%d,%d)%%Vf(%s)" % (label, COL + COL_W - mark_w, y,
+                                                             mark_w, rows, font, ACCENT), MARK]
+                continue
             if what == "stars":
                 out += ["%%Vl(%s,%d,%d,%d,%d,-)" % (label, COL, y, COL_W, STARS_ROWS),
                         "%?Sr<" + "|".join(
@@ -204,7 +235,12 @@ def viewports():
 def choose(view):
     """the block's viewports by the track and the settings, in a view"""
     def stars(fmt):
-        on, off = ("%%Vd(s%d%d)" % (s, fmt) for s in (1, 0))
+        def shown(s):
+            # Pitch's view hides its mark (%kp): the place whole there
+            if view == "speed":
+                return "%%Vd(s%d%d)%%Vd(s%d%dn)" % ((s, fmt) * 2)
+            return "%%Vd(s%d%d)%%?kp<%%Vd(s%d%dp)|%%Vd(s%d%dn)>" % ((s, fmt) * 3)
+        on, off = (shown(s) for s in (1, 0))
         if view == "rating":
             return off
         # Rating: Always, Only Rated (%rr: none, then by half stars), Never
@@ -216,8 +252,8 @@ def choose(view):
         return "%%?ks<%%Vd(b1%d)|%%Vd(b0%d)>" % (fmt, fmt)
     song = "%%?St(now playing format)<%s|%s>" % (stars(1), stars(0))
     books = "%%?St(now playing format)<%s|%s>" % (book(1), book(0))
-    # a song has no speed view
-    return "%%?kk<%s|%%Vd(e)|%s>" % ("" if view == "speed" else song, books)
+    # a song's speed view is its Pitch's
+    return "%%?kk<%s|%%Vd(e)|%s>" % (song, books)
 
 
 def modes():
