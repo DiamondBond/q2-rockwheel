@@ -457,7 +457,7 @@ static void draw_rows(const struct row *rows, int n, int top, int bottom)
                       ? ui_metric(UI_METRIC_ROW_HEIGHT) : name_h;
     const int pitch = MIN(row_h, (bottom - top) / n);
     const int inset = ui_metric(UI_METRIC_TEXT_INSET);
-    const int margin = ui_metric(UI_METRIC_VALUE_MARGIN);
+    const int margin = UI_END_MARGIN(&vp, ui_metric(UI_METRIC_VALUE_MARGIN));
     const int gap = ui_metric(UI_METRIC_VALUE_GAP);
     const unsigned text_c = ui_colour(UI_COLOUR_TEXT);
     const unsigned value_c = ui_colour(UI_COLOUR_VALUE);
@@ -686,7 +686,11 @@ static void draw(int card)
         }
         default:
         {
+#ifdef SHANLING_Q2
+            const int y = draw_band(MODEL_NAME);
+#else
             const int y = draw_band("iPod");
+#endif
             n = add_row(rows, n, str(LANG_ABOUT_VERSION), rbversion);
             n = add_row(rows, n, "Rockbox", ABOUT_ROCKBOX);
             if (about.serial[0])
@@ -696,8 +700,10 @@ static void draw(int card)
             capacity_text(value, sizeof(value),
                           (uint64_t)about.size_kib * 1024);
             n = add_row(rows, n, str(LANG_ABOUT_CAPACITY), value);
+#ifndef SHANLING_Q2
             /* the iPod's disk is FAT32, which a stock iPod calls so */
             n = add_row(rows, n, str(LANG_ABOUT_FORMAT), "Windows");
+#endif
             draw_rows(rows, n, y + LIST_DY, foot);
             break;
         }

@@ -83,8 +83,14 @@
 #else
 #define TEXT_MARGIN   15
 #define TEXT_RAISE    6
+#ifdef UI_375X320
+/* clear of the glass over the Shanling Q2's corners (ui_theme.h) */
+#define CLASSIC_BAR_X 46
+#define CLASSIC_BAR_W 281
+#else
 #define CLASSIC_BAR_X 30
 #define CLASSIC_BAR_W 254
+#endif
 #define PLAIN_X       16
 #define PLAIN_Y       195
 #define PLAIN_W       288

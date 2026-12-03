@@ -680,7 +680,11 @@ const char *itunesdb_device_name(void)
         read_device_name();
         device_name_read = true;
     }
+#ifdef SHANLING_Q2
+    return device_name[0] ? device_name : MODEL_NAME;
+#else
     return device_name[0] ? device_name : "iPod";
+#endif
 }
 
 void itunesdb_device_name_refresh(void)
