@@ -1200,19 +1200,19 @@ void list_draw(struct screen *display, struct gui_synclist *list)
        the glass: a hint's band goes on to the foot under it, under the
        scrollbar's foot too, and goes from there with the hint; any other
        list has its ground there, over what a list before left */
-    struct viewport foot = *parent;
-    foot.y = parent->y + parent->height;
-    foot.height = LCD_HEIGHT - foot.y;
-    if (foot.height > 0)
+    struct viewport foot_vp = *parent;
+    foot_vp.y = parent->y + parent->height;
+    foot_vp.height = LCD_HEIGHT - foot_vp.y;
+    if (foot_vp.height > 0)
     {
         if (hint)
         {
-            band.height += foot.height;
-            list_draw_hint(display, &foot, NULL, 0);
+            band.height += foot_vp.height;
+            list_draw_hint(display, &foot_vp, NULL, 0);
         }
         else
         {
-            display->set_viewport(&foot);
+            display->set_viewport(&foot_vp);
             display->clear_viewport();
         }
         display->set_viewport(parent);
