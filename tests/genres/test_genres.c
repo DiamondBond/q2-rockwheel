@@ -84,6 +84,7 @@ static void load_id3_names(const char *path)
         id3_count++;
         p = q + 1;
     }
+    free(src);
 }
 
 static const char *how_name(int how)
@@ -306,7 +307,7 @@ int main(int argc, char **argv)
     struct genre_table t;
     CHECK(genre_table_load(&t, dat, size));
     if (check_failed)
-        return check_done("genres");
+        goto done;
     t.id3_name = id3_name;
     CHECK_EQ(t.crc, crc_32(dat + GENRE_TABLE_HEAD, size - GENRE_TABLE_HEAD,
                            0xffffffff));
@@ -320,11 +321,19 @@ int main(int argc, char **argv)
     }
     check_case = NULL;
 
-    int cases = run_cases(&t, read_file(argv[2], &n));
-    int names = check_names(&t, read_file(argv[3], &n));
+    char *text = read_file(argv[2], &n);
+    int cases = run_cases(&t, text);
+    free(text);
+    text = read_file(argv[3], &n);
+    int names = check_names(&t, text);
+    free(text);
     check_damaged(dat, size);
     printf("genres: %d cases, %d names of %u shown genres, %u keys, "
            "%u bytes\n", cases, names, t.shown_count, t.names_count,
            (unsigned int)size);
+done:
+    free(dat);
+    for (unsigned int i = 0; i < id3_count; i++)
+        free(id3[i]);
     return check_done("genres");
 }

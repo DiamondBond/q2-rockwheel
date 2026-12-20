@@ -21,6 +21,7 @@
 #include "config.h"
 #include <stdio.h>
 #include <string.h>
+#include "strcasecmp.h"
 #include <errno.h>
 #include "system.h"
 #include "kernel.h"

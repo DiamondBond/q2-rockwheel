@@ -423,5 +423,7 @@ int main(int argc, char **argv)
         perror(argv[2]);
         return 1;
     }
+    free(out);
+    free(text);
     return 0;
 }
