@@ -115,8 +115,9 @@ struct gui_img {
                                battery's charge, unless the setting says */
     bool note;              /* a missing cover's note: its alpha alone is
                                drawn, in the theme's colours for a note */
-    bool photos_panel;      /* Photos' collage (photos_panel.h): drawn on the
-                               panel's ground where a backdrop is under it */
+    bool glass;             /* a large sign: its alpha alone is drawn, in the
+                               signs' paint, in a note's place (%xG,
+                               apps/gui/glass.h) */
     bool accent;            /* in the theme's accent, as Classic's colour has
                                it (%xA) */
 };
@@ -140,6 +141,8 @@ struct speed_knob {
     OFFSETTYPE(struct gui_img*) slower;
     OFFSETTYPE(struct gui_img*) faster;
 };
+
+enum bar_fill_same { FILL_SAME_UNKNOWN, FILL_SAME_YES, FILL_SAME_NO };
 
 struct progressbar {
     enum skin_token_type type;
@@ -176,6 +179,10 @@ struct progressbar {
      * there), so that the fill meets the line rather than the slider's
      * left edge */
     bool fill_under;
+    /* whether the fill's picture is the track's own, of a size and kind
+       draw_progressbar() compares (enum bar_fill_same): the pictures don't
+       change while the skin is loaded */
+    signed char fill_same;
 
     OFFSETTYPE(struct gui_img *) backdrop;
     const struct settings_list *setting;
@@ -317,6 +324,31 @@ struct playlistviewer {
    256 at its top, down to none */
 #define SKIN_REFLECTION_ROWS  22
 #define SKIN_REFLECTION_ALPHA 128
+/* the rows of one that fades as a stock iPod classic's, to the screen's
+   foot under the cover (%Cr's third number) */
+#define SKIN_REFLECTION_ROWS_MAX 80
+
+/* Such a reflection runs on under the skin's other viewports, the times
+   and the bar: below the cover it is drawn into the backdrop shown too,
+   the skin's or the one in the cover's colours made of it, where that has
+   its ground, so that whatever is cleared there shows it (skin_display.c).
+   The rows and columns of the screen it is in,
+   which pixels of them had the ground's colour as the backdrop was loaded,
+   a bit each, and that colour on each row */
+struct skin_reflection_strip {
+    int16_t x, y, width, height;
+    /* the viewport the cover was drawn in, which hides it as it hides */
+    int16_t vp_x, vp_y, vp_width, vp_height;
+    bool built;     /* the bits read from the backdrop as loaded */
+    bool drawn;     /* the backdrop has a reflection in it */
+    /* that backdrop the cover's colours' (cover_palette_backdrop()), not
+       the skin's own */
+    bool tinted;
+#if LCD_DEPTH == 16
+    fb_data ground[SKIN_REFLECTION_ROWS_MAX];
+#endif
+    unsigned char mask[SKIN_REFLECTION_ROWS_MAX][(LCD_WIDTH + 7) / 8];
+};
 
 struct skin_albumart {
     /* Album art support */
@@ -330,8 +362,11 @@ struct skin_albumart {
     unsigned char state; /* WPS_ALBUMART_NONE, _CHECK, _LOAD */
     bool reflect;        /* with its reflection under it: %Cr */
     /* %Cr(rows, strength): its rows, at most the default's, and its strength
-       at the top of 256 (a dark skin's stronger) */
-    unsigned char reflect_rows, reflect_alpha;
+       at the top of 256 (a dark skin's stronger); %Cr(rows, strength, fade):
+       at most SKIN_REFLECTION_ROWS_MAX, fading over fade rows as a stock
+       iPod classic's, else 0 for a fade to its foot */
+    unsigned char reflect_rows, reflect_alpha, reflect_fade;
+    OFFSETTYPE(struct skin_reflection_strip *) strip;
 
     int draw_handle;
 };
@@ -437,6 +472,8 @@ struct wps_data
      * view; a %Cd draws whichever %Cl came last before it */
     OFFSETTYPE(struct skin_albumart *) albumart2;
     int    playback_aa_slot2;
+    /* its slots claimed as the main menu pane's (playback_claim_aa_slot()) */
+    bool   aa_pane;
     /* copy of albumart to survive skin resets, used to check if albumart
      * dimensions changed on skin change */
     int16_t last_albumart_width, last_albumart_height;
@@ -446,6 +483,9 @@ struct wps_data
     OFFSETTYPE(struct skin_token_list *) skinvars;
 #endif
 
+    /* the longest of its %mv's: Now Playing's volume view shows so long
+       after a change of the volume, as the skin has it (wps.c) */
+    unsigned short volume_view_ticks;
     bool peak_meter_enabled;
     bool rating_lamp;       /* has %rl, Dieter's flickering half lamp */
     bool wps_sb_tag;

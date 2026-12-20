@@ -280,8 +280,6 @@ typedef fb_data pix_t;
    a stock iPod's, with the room of the status bar it has given to it */
 #define DISPLAY_WIDTH ITUNESDB_SLIDE_SIZE
 #define COVER_FLOW_TOP (LCD_HEIGHT * 11 / 120)
-/* the album and its artist under it this far apart: 22 on a screen 240 high */
-#define COVER_FLOW_LINES (LCD_HEIGHT * 11 / 120)
 #define DISPLAY_OFFS (DISPLAY_WIDTH - LCD_HEIGHT / 2 + COVER_FLOW_TOP)
 #else
 #define DISPLAY_WIDTH MAX((LCD_HEIGHT * LCD_PIXEL_ASPECT_HEIGHT / \
@@ -299,7 +297,15 @@ typedef fb_data pix_t;
 #endif
 #define CAM_DIST_R (CAM_DIST << PFREAL_SHIFT)
 #define DISPLAY_LEFT_R (PFREAL_HALF - LCD_WIDTH * PFREAL_HALF)
+#ifdef ITUNESDB_HAVE_ART
+/* The slides' size before they were made at the stock centre's (itunesdb.h):
+   an album's opening and its card are set out in it, to look as they did */
+#define OPEN_WIDTH MIN(MAX(LCD_HEIGHT * 17 / 30, LCD_WIDTH * 2 / 5), \
+                       LCD_HEIGHT * 2 / 3)
+#define MAXSLIDE_LEFT_R (PFREAL_HALF - OPEN_WIDTH * PFREAL_HALF)
+#else
 #define MAXSLIDE_LEFT_R (PFREAL_HALF - DISPLAY_WIDTH * PFREAL_HALF)
+#endif
 
 #define SLIDE_CACHE_SIZE 64 /* probably more than can be loaded */
 
@@ -319,15 +325,16 @@ typedef fb_data pix_t;
 #else
 #define SLIDE_SCREEN ""
 #endif
-/* 2: of the size of the larger covers */
-#define EMPTY_SLIDE_NOTE CACHE_PREFIX "/emptynote2" SLIDE_SCREEN ".pfraw"
+/* 2: of the size of the larger covers; 3: of the slides at the stock
+   centre's size (itunesdb.h) */
+#define EMPTY_SLIDE_NOTE CACHE_PREFIX "/emptynote3" SLIDE_SCREEN ".pfraw"
 /* Dieter's: the grille in the pane's floor, by look */
-#define EMPTY_SLIDE_GRILLE CACHE_PREFIX "/emptygrille1.pfraw"
-#define EMPTY_SLIDE_GRILLE_DARK CACHE_PREFIX "/emptygrille1d.pfraw"
+#define EMPTY_SLIDE_GRILLE CACHE_PREFIX "/emptygrille2.pfraw"
+#define EMPTY_SLIDE_GRILLE_DARK CACHE_PREFIX "/emptygrille2d.pfraw"
 #define EMPTY_SLIDE ((char *)empty_slide_files()[0]) /* the pfraw calls take a char * */
 /* an album whose picture isn't shown: the note's slide with a "?" in its
-   place (Missing Covers Caution) */
-#define UNSHOWN_SLIDE CACHE_PREFIX "/unshown1" SLIDE_SCREEN ".pfraw"
+   place (Why No Cover) */
+#define UNSHOWN_SLIDE CACHE_PREFIX "/unshown2" SLIDE_SCREEN ".pfraw"
 #define UNSHOWN_SLIDE_BMP PLUGIN_DEMOS_DIR "/pictureflow_unshownslide.bmp"
 #define EMPTY_SLIDE_BMP (empty_slide_files()[1])
 #define SPLASH_BMP PLUGIN_DEMOS_DIR "/pictureflow_splash.bmp"
@@ -347,14 +354,13 @@ typedef fb_data pix_t;
 #define CONFIG_VERSION 1
 
 #ifdef ITUNESDB_HAVE_ART
-/* As on a stock iPod: the covers on either side close together, at a steep
-   angle, the nearest ones tucked behind the middle one, of which a strip of a
-   third shows. There's no menu for these here, and an old config file mustn't
-   keep the old look. */
+/* There's no menu for these here, and an old config file mustn't keep
+   another look: the card's zoom, and the covers loaded beside the middle one
+   (view_slides_loaded()). The spacing and the margin, of RockWheel's own
+   motion, are as pictureflow.cfg had them with it. */
 #define COVER_FLOW_SPACING 27
 #define COVER_FLOW_MARGIN  -18
 #define COVER_FLOW_ZOOM    100
-#define COVER_FLOW_TILT    72
 #define COVER_FLOW_SLIDES  5
 #endif
 #define CONFIG_FILE "pictureflow.cfg"
@@ -389,6 +395,9 @@ struct pf_config_t
         again (ITUNESDB_COVER_FLOW_BACK) */
      bool back_to_tracks;
 };
+
+/* the most artists or albums: their counts are saved in 16 bits */
+#define INDEX_COUNT_MAX 0xffff
 
 struct pf_index_t {
     uint32_t            header; /*INDEX_HDR*/
@@ -455,6 +464,14 @@ struct slide_data {
     PFreal cx;
     PFreal cy;
     PFreal distance;
+    /* a cover posed, as the stock motion's are, is depth away from the
+       plane of the screen, and distance further, as seen by a stock iPod's
+       eye if near_eye (STOCK_FOCAL away), else by RockWheel's (CAM_DIST);
+       one not posed, the card an album opens with, is placed by distance
+       and angle */
+    bool posed;
+    bool near_eye;
+    PFreal depth;
 };
 
 struct slide_cache {
@@ -659,20 +676,133 @@ static void pf_config_read(void)
 static pix_t *buffer; /* for now it always points to the lcd framebuffer */
 static uint8_t reflect_table[REFLECT_HEIGHT];
 static struct slide_data center_slide;
-static struct slide_data left_slides[MAX_SLIDES_COUNT];
-static struct slide_data right_slides[MAX_SLIDES_COUNT];
-static int slide_frame;
+
+#if defined(ITUNESDB_HAVE_ART) && defined(HAVE_LCD_COLOR)
+/* Every theme's Cover Flow, on the 320x240 screen and on the iPod photo's:
+   a stock iPod Classic's, as AstraPod read it
+   from Apple's code. A cover is a square STOCK_SIDE units wide, the eye
+   STOCK_EYE units in front of the plane z = 0, and a point (x, y, z) shows
+   x * STOCK_FOCAL / (STOCK_EYE - z) px from the middle of the screen. The
+   middle cover rests at z 72.5 facing the eye, 128 px wide (88 on the iPod
+   photo, STOCK_FOCAL being half the screen's width); the others stand
+   beside it as walls edge on to it, the nearest at x 55, then 15 further
+   each, at z 40; all of them 9 units above the middle of the screen, their
+   reflections half as tall under them. A scroll starts every cover from
+   where it is to its new place at once, the whole way in 1 s eased out
+   (E(t) = 1 - (1 - t)^5, turning as it goes): another on the way starts
+   them all again from where they are then. Only those within STOCK_BAND
+   units of the middle are drawn; one coming into it starts from a wall 15
+   units beyond its neighbour's start. RockWheel's open and close an album,
+   as from the middle one at rest. */
+#define PF_STOCK
+#if defined(USB_IPOD_IDENTITY) && defined(UI_CLASSIC_5G_POWER)
+#define PF_STOCK_BAR /* the skin's title bar, drawn by the core */
+/* and Classic (5G)'s and Classic (7G)'s, the core's art of it */
+#define PF_STOCK_BAR_ART
+#elif defined(USB_IPOD_IDENTITY) && defined(UI_220X176)
+/* the iPod photo's: every theme's skin's bar */
+#define PF_STOCK_BAR
+#endif
+#define STOCK_EYE       160
+#define STOCK_FOCAL     (LCD_WIDTH / 2)
+#define STOCK_SIDE      70
+#define STOCK_HALF      (STOCK_SIDE / 2)
+#define STOCK_Y         (-9)    /* the covers' middle: up is less */
+#define STOCK_MIDDLE_Z  (PFREAL_ONE * 145 / 2)
+#define STOCK_WALL_X    55
+#define STOCK_WALL_GAP  15
+#define STOCK_WALL_Z    40
+#define STOCK_BAND      100
+#define STOCK_EASE_US   1000000
+#define STOCK_ONE       65536   /* the ease's whole way */
+/* clicks of the wheel a cover, those short of it kept either way */
+#define STOCK_WHEEL_DIV 4
+/* in the band at most: 14, as they are 15 units apart at least */
+#define STOCK_LIVE      16
+/* the walls on each side at rest */
+#define STOCK_REST_WALLS ((STOCK_BAND - STOCK_WALL_X - 1) / STOCK_WALL_GAP + 1)
+/* a slide, DISPLAY_WIDTH px, is a cover's STOCK_SIDE units: its middle
+   from the screen's and its depth for an eye this many px away */
+#define STOCK_CX(x)     ((x) * DISPLAY_WIDTH / STOCK_SIDE)
+#define STOCK_DEPTH(eye, z) \
+    ((eye) * (DISPLAY_WIDTH * (STOCK_EYE * PFREAL_ONE - (z)) / STOCK_SIDE \
+              - STOCK_FOCAL * PFREAL_ONE) / STOCK_FOCAL)
+/* the horizon, the screen's middle, in its rows from its top */
+#define STOCK_HORIZON(sh) ((sh) * (STOCK_HALF - STOCK_Y) * PFREAL_ONE / STOCK_SIDE)
+/* its reflection's rows, half its height: at a half at its top, to none */
+#define STOCK_REFLECT   MIN(DISPLAY_WIDTH / 2, REFLECT_HEIGHT)
+/* the cover's names, their caps' feet on a stock 2.0.5's rows */
+#define STOCK_CAPTION_FOOT  (LCD_HEIGHT * 203 / 240)
+#define STOCK_CAPTION_FOOT2 (LCD_HEIGHT * 221 / 240)
+/* the album's card and the bar over it as a stock 2.0.5's (panel_places()) */
+static bool stock_card;
+static uint8_t stock_reflect_table[REFLECT_HEIGHT];
+#else
+/* built only where it can be (apps/plugins/SUBDIRS) */
+#error "Cover Flow is a stock iPod's: RGB565 covers on a colour screen"
+#endif
+#ifdef PF_STOCK_BAR
+/* In a theme without the bar's art, Classic (5G)'s and Classic (7G)'s
+   (classic5g_title_bar()), and in every theme on the iPod photo, which has
+   no art, the theme's own bar, as its skin draws it (sb_skin_title_bar()):
+   its rows, 0 for the art's or for none; and as last drawn, in Cover Flow's
+   own buffer (init()), with what it showed then */
+#define SKIN_BAR_MAX_ROWS 32
+static int skin_bar_rows;
+static pix_t *skin_bar;
+static int skin_bar_drawn = -1;
+/* the bar perhaps in colours changed meanwhile, as the Control Center
+   closes (ACTION_REDRAW): drawn again as it is next drawn in the screen's
+   framebuffer, the last drawn shown till then */
+static bool skin_bar_stale;
+/* what the title bar shows: the battery, the charger, the music; and in a
+   skin's bar the battery's percent too, Hold, Night Mode and the clock's
+   minute */
+static int stock_bar_state(void)
+{
+#ifdef PF_STOCK_BAR_ART
+    int state = rb->classic5g_title_bar_state();
+    if (!skin_bar_rows)
+        return state;
+    state = (state & 0xf) | ((rb->battery_level() + 1) & 0x7f) << 4;
+#else
+    /* the iPod photo's, in classic5g_title_bar_state()'s bits: the music
+       playing or paused (it has no radio), the charger's charging or
+       charged */
+    const int audio = rb->audio_status();
+    int state = !(audio & AUDIO_STATUS_PLAY) ? 0
+                : (audio & AUDIO_STATUS_PAUSE) ? 2 : 1;
+#if CONFIG_CHARGING
+    if (rb->charger_inserted())
+        state |= rb->charging_state() ? 1 << 2 : 2 << 2;
+#endif
+    state |= ((rb->battery_level() + 1) & 0x7f) << 4;
+#endif
+#ifdef HAS_BUTTON_HOLD
+    if (rb->button_hold())
+        state |= 1 << 11;
+#endif
+    if (rb->global_settings->night_mode)
+        state |= 1 << 12;
+#if CONFIG_RTC
+    const struct tm *tm = rb->get_time();
+    state |= (tm->tm_hour * 60 + tm->tm_min) << 13;
+#endif
+    return state;
+}
+/* and as it showed in the last frame */
+static int stock_bar_shown = -1;
+static bool stock_bar_changed(void)
+{
+    return stock_bar_state() != stock_bar_shown || skin_bar_stale;
+}
+#else
+#define skin_bar_rows 0
+static inline bool stock_bar_changed(void) { return false; }
+#endif
+
 static int step;
 static int target;
-/* With a wheel that turns fast the covers roll: they go at a speed that follows
-   the wheel's, and when it's let go, what they follow runs down. In 1/65536 of a
-   slide a frame; roll_speed is 0 when they aren't rolling. */
-static int roll_speed;
-static int roll_aim;
-static bool roll_free; /* the wheel has been let go */
-static int roll_carry; /* what they had when a finger came back on the wheel */
-static bool roll_settling; /* slowing down for good, onto a cover already chosen */
-static int roll_settle_time; /* in 1/16 frames: how fast it slows */
 #ifdef HAVE_WHEEL_POSITION
 static bool wheel_timer_set;
 static bool wheel_events = true; /* the driver's, off over the covers */
@@ -683,36 +813,9 @@ static void wheel_clicks_taken(void);
 static inline void wheel_start(void) {}
 static inline void wheel_clicks_taken(void) {}
 #endif
-static int anim_speed; /* what they last moved by */
-static bool anim_turning; /* just turned back, in the same place */
-/* << or >> held: on to the first album or the last, quicker frame by frame,
-   slowing onto it; what a frame may move so far, in 1/65536 of a slide */
-static bool seeking;
-static int seek_cap;
-/* the wheel's clicks a slide: 16 slides a turn, as many as the lists' rows at
-   Wheel Sensitivity's Low (24 at Medium and High), as users found the covers
-   too quick even turned slowly */
-#define WHEEL_SLIDE_CLICKS  6
-/* of a click a second, at 25 frames a second: at the speed of the wheel */
-#define ROLL_PER_CLICK      (65536 / (WHEEL_SLIDE_CLICKS * 25))
-#define ROLL_SPEED_MAX      81920 /* a slide and a quarter, from one turn */
-#define ROLL_SPEED_TOP      131072 /* two slides, from turns one after the other */
-#define ROLL_SPEED_MIN      18000 /* about what the stop on the next slide starts with */
-#define ROLL_LAST_SLIDES    6554  /* the most for each slide left, with what's below */
-#define ROLL_LAST_SPEED     22000
-#define ROLL_FOLLOW         3     /* 1/n of the difference is made up in a frame */
-#define ROLL_FRICTION       24    /* 1/n of what they follow is lost in a frame */
-#define ROLL_CLICKS_MAX     288   /* a second, 3 turns: over a few moments it's no surer */
-#define ROLL_TRAVEL_FULL    64    /* clicks; with less, it's that much of the wheel's speed */
-/* The end of a roll: what's left of the way is lost at a steady rate, so that the speed
-   falls by the same share every frame, as it does on an iPod touch, and they glide on
-   for about three covers. The cover they land on is chosen so that the speed doesn't
-   change where this begins. */
-#define ROLL_SETTLE_FRAMES  11
-#define ROLL_SETTLE_MIN     900   /* the last of it, or it would never get there */
 /* The animations go by the time and not by the frames drawn, so that the covers
-   are as quick with music playing as without, and the wheel's speed is theirs: in
-   the frames of 1/25 s that all of the above is in, ANIM_ONE to a frame */
+   are as quick with music playing as without: in frames of 1/25 s, ANIM_ONE to
+   a frame */
 #define ANIM_FRAME_US       (1000000 / 25)
 #define ANIM_ONE            256
 #define ANIM_MOST           (3 * ANIM_ONE) /* after a stall, no more than that at once */
@@ -724,11 +827,7 @@ static unsigned long anim_clock;
 static bool anim_clock_running;
 static int anim_part;  /* the time of this frame */
 static int anim_keys;  /* toward the next key frame of the zoom */
-static int fade;
 static int center_index = 0; /* index of the slide that is in the center */
-static int itilt;
-static PFreal offsetX;
-static PFreal offsetY;
 static int number_of_slides;
 static bool is_initial_slide = true;
 static bool show_tracks_while_browsing = false;
@@ -790,18 +889,27 @@ static volatile bool thread_loading;
 
 static int cover_animation_keyframe;
 #if defined(ITUNESDB_HAVE_ART) && defined(HAVE_LCD_COLOR)
+/* the panel's places, inside its edge, as panel_places() sets them */
+static struct {
+    int x, y, w, h;
+    int head, rule;     /* the album's and artist's rows, a rule's under them */
+    int row, rows;      /* a track's rows, and how many show */
+    int pad;            /* the text's from its sides */
+    int frame_dist, frame_offs; /* the card's CARD_FRAME_DIST and _OFFS */
+} panel;
 /* The panel with its edge as a picture that turns as a cover does, column after
    column: the other side of the cover as it opens, which becomes the panel, as
    on a stock iPod. Square, as it's turned where it's drawn. Turned to its edge,
    the cover goes on turning as the card, which grows into the panel: at the
    cover's pace, from where the cover was, as tall as its edge there. Its depth
-   to start with, and its rows below the horizon. */
+   to start with, and its rows below the horizon, for the other themes' card
+   (PANEL_*); a larger one's as far back as it is larger (panel_places()). */
 #define CARD_FRAME_COUNT    11
 #define CARD_FRAME_DIST     158
 #define CARD_FRAME_OFFS     52
-#define CARD_OFFS           (PANEL_Y + PANEL_H + 1 - LCD_HEIGHT / 2)
-#define CARD_W              (PANEL_W + 2)
-#define CARD_H              (PANEL_H + 2)
+#define CARD_OFFS           (panel.y + panel.h + 1 - LCD_HEIGHT / 2)
+#define CARD_W              (panel.w + 2)
+#define CARD_H              (panel.h + 2)
 #define CARD_SQUARE         (CARD_W == CARD_H)
 static struct dim *card;            /* NULL without room for it */
 static bool card_drawn;             /* of the album and tracks as they are now */
@@ -909,7 +1017,7 @@ static void tracks_unlock(void)
    and microseconds for the work at Select and the frames */
 static struct {
     long opened_at;         /* 0 when not counting: Updating Library's run */
-    long boosted;           /* Cover Flow's own 80 MHz */
+    long boosted;           /* the time of Cover Flow's own boost */
     long boosted_at;
     int opened, ready;      /* albums opened, and of them made ahead */
     unsigned long made_most, made_all; /* the making at Select, when not */
@@ -919,9 +1027,16 @@ static struct {
     int frame_in_key;       /* the key frame that one reached */
     int darks, sleeps;      /* the screen went dark, and the iPod to sleep */
     long dark_after, sleep_after; /* the last of each, after the last use */
+    bool start_read;        /* the covers in view read before the first frame
+                               (start_read()), with the slide or without */
+    bool start_read_all;    /* all of them, rather than given up */
+    long start_read_ticks;  /* and how long it took, to the first frame */
+    int smooth_drawn, smooth_given_up; /* the frames at rest smoothed, and
+                                          those given up for a key */
+    unsigned long smooth_most; /* the longest of those drawn */
 } cf_marks;
 
-/* Cover Flow's hold of the 80 MHz, one at most: up while the covers move, the
+/* Cover Flow's hold of the boost, one at most: up while the covers move, the
    slides load or a card is made, down at rest. The boost is counted, so each
    up has its one down, as it quits too (cleanup()). */
 static bool pf_boosted;
@@ -1017,7 +1132,7 @@ static bool progress_cancel(int step, int count, char *msg)
     const struct text_message prompt = {
             (const char*[]) {"Quit?", "Progress will be lost"}, 2};
 
-    int action = rb->get_action(CONTEXT_STD,TIMEOUT_NOBLOCK);
+    int action = rb->get_action_busy(CONTEXT_STD,TIMEOUT_NOBLOCK);
 #ifdef ITUNESDB_HAVE_ART
     if (preparing && (action == SYS_USB_CONNECTED || action == SYS_POWEROFF
                       || action == SYS_REBOOT))
@@ -1464,6 +1579,12 @@ static void init_reflect_table(void)
         reflect_table[i] =
             (768 * (REFLECT_HEIGHT - i) + (5 * REFLECT_HEIGHT / 2)) /
             (5 * REFLECT_HEIGHT);
+#ifdef PF_STOCK
+    /* a half at its top edge, none at its foot, at the middle of each row */
+    for (i = 0; i < STOCK_REFLECT; i++)
+        stock_reflect_table[i] = (128 * (2 * (STOCK_REFLECT - i) - 1)
+                                  + STOCK_REFLECT) / (2 * STOCK_REFLECT);
+#endif
 }
 
 
@@ -1548,8 +1669,9 @@ static void take_album_dates(void)
 }
 
 /* The album of the table of years (album_years.h) a slide is of, if it's of a
-   name's compilations, which Music's lists, Search and Cover Flow have as one
-   album: the first of them's number; -1 for another, or without the table */
+   name's merged compilations, which Music's lists, Search and Cover Flow have
+   as one album: the first of them's number; -1 for another, or without the
+   table */
 static int slide_compilation(int slide_index)
 {
     if (slide_index < 0 || slide_index >= pf_idx.album_ct)
@@ -1573,15 +1695,15 @@ static int compare_merge(const void *a, const void *b)
     return (x > y) - (x < y);
 }
 
-/* A name's compilations, of every album artist, are one album in Music's
-   lists: one slide here too, the entry of the album their row there stands
-   for, the first of them (album_years_compilation_first()), at its artist's
-   place and their date (take_album_dates()); or the first of theirs here if
-   that one has none. The others' entries go. Of the table of years as it is,
-   at each start, as the dates are: the list saved keeps each album of each
-   artist apart, as an import changes the marks without a commit. With room
-   for two numbers an entry in scratch, borrowed; without it, or without the
-   table, the albums stay apart */
+/* A name's merged compilations, of every album artist, are one album in
+   Music's lists: one slide here too, the entry of the album their row there
+   stands for, the first of them (album_years_compilation_first()), at its
+   artist's place and their date (take_album_dates()); or the first of theirs
+   here if that one has none. The others' entries go. Of the table of years
+   as it is, at each start, as the dates are: the list saved keeps each album
+   of each artist apart, as an import changes the marks without a commit.
+   With room for two numbers an entry in scratch, borrowed; without it, or
+   without the table, the albums stay apart */
 static void merge_compilations(void *scratch, size_t size)
 {
     const int n = pf_idx.album_ct;
@@ -1699,11 +1821,14 @@ static int get_tcs_search_res(int type, struct tagcache_search *tcs,
             break;
         }
 
-        l = tcs->result_len;
+        /* a result read from the disk counts its tag's padding */
+        l = rb->strlen(tcs->result) + 1;
 
-        if ( data_size + l > *bufsz )
+        const int count = type == ePFS_ARTIST ? pf_idx.artist_ct
+                                              : pf_idx.album_ct;
+        if ( data_size + l > *bufsz || count == INDEX_COUNT_MAX )
         {
-            /* not enough memory */
+            /* not enough memory, or as many as a count holds */
             ret = ERROR_BUFFER_FULL;
             break;
         }
@@ -1764,9 +1889,10 @@ static int create_album_untagged(struct tagcache_search *tcs,
                 pf_idx.album_index[-(pf_idx.album_ct - 1)].artist_seek)
                 continue;
 
-            if (sizeof(struct album_data) > *bufsz)
+            if (sizeof(struct album_data) > *bufsz
+                || pf_idx.album_ct == INDEX_COUNT_MAX)
             {
-                /* not enough memory */
+                /* not enough memory, or as many as the count holds */
                 ret = ERROR_BUFFER_FULL;
                 break;
             }
@@ -1824,11 +1950,28 @@ static int create_album_untagged(struct tagcache_search *tcs,
     return ret;
 }
 
+/* An index's n entries of size bytes, each written below the one before from
+   end down, put in order at to, below them: the two can overlap, as with a
+   list of more than half the buffer, whose entries copied one at a time took
+   the place of those not copied yet */
+static void entries_down(void *to, void *end, int n, size_t size)
+{
+    char t[MAX(sizeof(struct album_data), sizeof(struct artist_data))];
+    char *lo = (char *)end - (size_t)n * size, *hi = (char *)end - size;
+    for (; lo < hi; lo += size, hi -= size)
+    {
+        rb->memcpy(t, lo, size);
+        rb->memcpy(lo, hi, size);
+        rb->memcpy(hi, t, size);
+    }
+    rb->memmove(to, (char *)end - (size_t)n * size, (size_t)n * size);
+}
+
 /* Create an index of all artists from the database */
 static int build_artist_index(struct tagcache_search *tcs,
                                  void **buf, size_t *bufsz)
 {
-    int i, res = SUCCESS;
+    int res = SUCCESS;
     struct artist_data* tmp_artist;
 
     /* artist index starts at end of buf it will be rearranged when finalized */
@@ -1847,8 +1990,8 @@ static int build_artist_index(struct tagcache_search *tcs,
     /* finalize the artist index */
     ALIGN_BUFFER(*buf, *bufsz, alignof(struct artist_data));
     tmp_artist = (struct artist_data*)*buf;
-    for (i = pf_idx.artist_ct - 1; i >= 0; i--)
-        tmp_artist[i] = pf_idx.artist_index[-i];
+    entries_down(tmp_artist, pf_idx.artist_index + 1, pf_idx.artist_ct,
+                 sizeof(struct artist_data));
 
     pf_idx.artist_index = tmp_artist;
     /* move buf ptr to end of artist_index */
@@ -1912,6 +2055,14 @@ static struct {
     struct artist_data *artists;/* by seek */
     unsigned char *seen;        /* the album's first track came */
     int extra, room;            /* albums added behind album_index */
+    bool overflow;              /* one more than the room came */
+    /* where there's room for them, NULL else: the albums added, by album
+       and artist; and <untagged>'s entries once all are seen, those
+       without their artist's name (artist_idx < 0) first, then the others
+       by artist */
+    int *extra_by, *untagged_by;
+    int untagged_none, untagged_count;
+    bool untagged_ready;
 } by_seek;
 
 static int compare_album_seeks(const void *a, const void *b)
@@ -1944,6 +2095,40 @@ static int artist_name_of(long seek)
     return -1;
 }
 
+/* the album added for this album and artist, -1 for none; with extra_by,
+   *at its place there, as one added goes */
+static int extra_of(long album, long artist, int *at)
+{
+    const struct album_data *extra = pf_idx.album_index + pf_idx.album_ct;
+    if (!by_seek.extra_by)
+    {
+        for (int i = 0; i < by_seek.extra; i++)
+        {
+            if (extra[i].seek == album && extra[i].artist_seek == artist)
+                return i;
+        }
+        return -1;
+    }
+    int lo = 0, hi = by_seek.extra;
+    while (lo < hi)
+    {
+        const int mid = (lo + hi) / 2;
+        const struct album_data *e = &extra[by_seek.extra_by[mid]];
+        if (e->seek < album || (e->seek == album && e->artist_seek < artist))
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    *at = lo;
+    if (lo < by_seek.extra)
+    {
+        const int i = by_seek.extra_by[lo];
+        if (extra[i].seek == album && extra[i].artist_seek == artist)
+            return i;
+    }
+    return -1;
+}
+
 /* A track of an album with the name of another artist's. The database lists
    each name once, "Greatest Hits" for all who made one, so this album is added
    behind the others: first_of_name is the place in order of an album with the
@@ -1952,29 +2137,109 @@ static void album_of_other_artist(int idx_id, long album, long artist, int year,
                                   int first_of_name)
 {
     struct album_data *extra = pf_idx.album_index + pf_idx.album_ct;
-    for (int i = 0; i < by_seek.extra; i++)
+    int at = 0;
+    const int i = extra_of(album, artist, &at);
+    if (i >= 0)
     {
-        if (extra[i].seek == album && extra[i].artist_seek == artist)
-        {
-            if (year > extra[i].year)
-                extra[i].year = year;
-            return;
-        }
+        if (year > extra[i].year)
+            extra[i].year = year;
+        return;
     }
     int idx = artist_name_of(artist);
-    if (by_seek.extra == by_seek.room || idx < 0
-        || first_of_name >= pf_idx.album_ct)
+    if (idx < 0 || first_of_name >= pf_idx.album_ct)
         return;
     const struct album_data *same =
         &pf_idx.album_index[by_seek.order[first_of_name]];
     if (same->seek != album)
         return;
+    if (by_seek.extra == by_seek.room)
+    {
+        by_seek.overflow = true;
+        return;
+    }
+    if (by_seek.extra_by)
+    {
+        rb->memmove(&by_seek.extra_by[at + 1], &by_seek.extra_by[at],
+                    (by_seek.extra - at) * sizeof(int));
+        by_seek.extra_by[at] = by_seek.extra;
+    }
     struct album_data *a = &extra[by_seek.extra++];
     *a = *same;
     a->artist_idx = idx;
     a->artist_seek = artist;
     a->year = year;
     a->first_track = idx_id;
+}
+
+static int compare_untagged(const void *a, const void *b)
+{
+    const int i = *(const int *)a, j = *(const int *)b;
+    const struct album_data *x = &pf_idx.album_index[i];
+    const struct album_data *y = &pf_idx.album_index[j];
+    const int named_x = x->artist_idx >= 0, named_y = y->artist_idx >= 0;
+    if (named_x != named_y)
+        return named_x - named_y;
+    if (x->artist_seek != y->artist_seek)
+        return (x->artist_seek > y->artist_seek)
+               - (x->artist_seek < y->artist_seek);
+    return (i > j) - (i < j);
+}
+
+/* <untagged>'s n entries from order's place lo, all seen now, into
+   untagged_by: no entry's artist changes once it is seen. Sorted without a
+   yield (not pf_sort()), as tagcache_for_each_track()'s f mustn't yield */
+static void untagged_index(int lo, int n)
+{
+    int *by = by_seek.untagged_by;
+    rb->memcpy(by, &by_seek.order[lo], n * sizeof(int));
+    rb->qsort(by, n, sizeof(int), compare_untagged);
+    int none = 0;
+    while (none < n && pf_idx.album_index[by[none]].artist_idx < 0)
+        none++;
+    by_seek.untagged_none = none;
+    by_seek.untagged_count = n;
+    by_seek.untagged_ready = true;
+}
+
+/* A track of <untagged> once its entries are indexed, as album_of_track()'s
+   loop over them all: those without their artist's name take its year, its
+   artist's its year and itself as their first. Whether one is its artist's */
+static bool untagged_track(int idx_id, long artist, int year)
+{
+    const int *by = by_seek.untagged_by;
+    bool found = false;
+    for (int k = 0; k < by_seek.untagged_none; k++)
+    {
+        struct album_data *a = &pf_idx.album_index[by[k]];
+        if (year > a->year)
+            a->year = year;
+        if (a->artist_seek == artist)
+        {
+            if (a->first_track < 0)
+                a->first_track = idx_id;
+            found = true;
+        }
+    }
+    int lo = by_seek.untagged_none, hi = by_seek.untagged_count;
+    while (lo < hi)
+    {
+        const int mid = (lo + hi) / 2;
+        if (pf_idx.album_index[by[mid]].artist_seek < artist)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    for (; lo < by_seek.untagged_count
+           && pf_idx.album_index[by[lo]].artist_seek == artist; lo++)
+    {
+        struct album_data *a = &pf_idx.album_index[by[lo]];
+        if (year > a->year)
+            a->year = year;
+        if (a->first_track < 0)
+            a->first_track = idx_id;
+        found = true;
+    }
+    return found;
 }
 
 /* Albums of music alone, as Music's lists, when the tracks' kinds are in
@@ -1985,26 +2250,15 @@ static bool music_only(void)
     return ITUNESDB_ALBUM_INDEX_MUSIC_ONLY(rb->tagcache_kind_if_known);
 }
 
-static void album_of_track(int idx_id, const int32_t *tag_seek, void *data)
+/* The track for each entry of its album from order's place lo, more than
+   one only for <untagged>, as the searches would give them: whether one is
+   its artist's, and in *end the place past them */
+static bool album_entries_track(int idx_id, long album, long artist, int year,
+                                int lo, int *end)
 {
-    (void)data;
-    if (rb->tagcache_kind_if_known(idx_id) > 0)
-        return;
-    long album = tag_seek[tag_album], artist = tag_seek[tag_albumartist];
-    int year = tag_seek[tag_year];
-
-    /* the albums of this seek, more than one only for <untagged> */
-    int lo = 0, hi = pf_idx.album_ct;
-    while (lo < hi)
-    {
-        int mid = (lo + hi) / 2;
-        if (pf_idx.album_index[by_seek.order[mid]].seek < album)
-            lo = mid + 1;
-        else
-            hi = mid;
-    }
     bool found = false;
-    for (int k = lo; k < pf_idx.album_ct; k++)
+    int k = lo;
+    for (; k < pf_idx.album_ct; k++)
     {
         int j = by_seek.order[k];
         struct album_data *a = &pf_idx.album_index[j];
@@ -2028,36 +2282,87 @@ static void album_of_track(int idx_id, const int32_t *tag_seek, void *data)
         if (a->artist_seek == artist)
             found = true;
     }
+    *end = k;
+    return found;
+}
+
+static void album_of_track(int idx_id, const int32_t *tag_seek, void *data)
+{
+    (void)data;
+    if (rb->tagcache_kind_if_known(idx_id) > 0)
+        return;
+    long album = tag_seek[tag_album], artist = tag_seek[tag_albumartist];
+    int year = tag_seek[tag_year];
+
+    /* the albums of this seek */
+    int lo = 0, hi = pf_idx.album_ct;
+    while (lo < hi)
+    {
+        int mid = (lo + hi) / 2;
+        if (pf_idx.album_index[by_seek.order[mid]].seek < album)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    const bool untagged = album == pf_idx.album_untagged_seek;
+    bool found;
+    if (untagged && by_seek.untagged_ready)
+        found = untagged_track(idx_id, artist, year);
+    else
+    {
+        int end;
+        found = album_entries_track(idx_id, album, artist, year, lo, &end);
+        /* all of <untagged>'s seen now */
+        if (untagged && by_seek.untagged_by)
+            untagged_index(lo, end - lo);
+    }
     if (!found)
         album_of_other_artist(idx_id, album, artist, year, lo);
 }
 
-/* false when the database isn't in memory or there is no room.
-   *music_alone: whether the list is of music alone, for its stamp. With no
-   room it is as music_only() says now, though the list is made by searches:
-   made again it would be the same, so it isn't made again at every load. */
-static bool assign_albums_from_ram(void *buf, size_t buf_size,
-                                   bool *music_alone)
+enum assigned { ASSIGNED, NOT_IN_RAM, NO_ROOM };
+
+/* *music_alone: whether the list is of music alone, for its stamp. Without
+   room the list isn't made: the searches instead take each album a walk of
+   every track, hours for the tens of thousands of albums that leave no room.
+   One walk of the tracks, of the database in memory or else on the disk. */
+static enum assigned assign_albums_from_ram(void *buf, size_t buf_size,
+                                            bool *music_alone)
 {
-    /* far more than albums share a name, 17 names of 1668 on one iPod */
     by_seek.extra = 0;
-    by_seek.room = pf_idx.album_ct / 8 + 64;
-    size_t room = by_seek.room * sizeof(struct album_data);
-    size_t need = room + pf_idx.album_ct * (sizeof(int) + 1)
-                + pf_idx.artist_ct * sizeof(struct artist_data)
-                + 2 * sizeof(long);
+    by_seek.overflow = false;
+    const size_t fixed = pf_idx.album_ct * (sizeof(int) + 1)
+                         + pf_idx.artist_ct * sizeof(struct artist_data)
+                         + 2 * sizeof(long);
     *music_alone = false;
-    if (need > buf_size)
-    {
-        *music_alone = music_only();
-        return false;
-    }
+    if (fixed > buf_size)
+        return NO_ROOM;
+    /* The albums of a name's other album artists, behind the index: in all
+       the buffer the rest leaves, with an index of them and <untagged>'s
+       where that has room for both; a list of more is not made */
+    const size_t spare = buf_size - fixed;
+    const size_t index_bytes = (pf_idx.album_ct + 1) * sizeof(int);
+    by_seek.room = MIN(spare > index_bytes
+                       ? (spare - index_bytes) / (sizeof(struct album_data)
+                                                  + sizeof(int))
+                       : spare / sizeof(struct album_data),
+                       (size_t)(INDEX_COUNT_MAX - MIN(pf_idx.album_ct,
+                                                      INDEX_COUNT_MAX)));
+    const size_t room = by_seek.room * sizeof(struct album_data);
     buf = (char *)buf + room;
     buf_size -= room;
     ALIGN_BUFFER(buf, buf_size, sizeof(long));
     by_seek.artists = buf;
     by_seek.order = (int *)(by_seek.artists + pf_idx.artist_ct);
     by_seek.seen = (unsigned char *)(by_seek.order + pf_idx.album_ct);
+    /* and past them the indexes, if the rest has room */
+    int *indexes = (int *)ALIGN_UP((uintptr_t)(by_seek.seen + pf_idx.album_ct),
+                                   sizeof(int));
+    const bool indexed = (char *)(indexes + by_seek.room + pf_idx.album_ct)
+                         <= (char *)buf + buf_size;
+    by_seek.extra_by = indexed ? indexes : NULL;
+    by_seek.untagged_by = indexed ? indexes + by_seek.room : NULL;
+    by_seek.untagged_ready = false;
 
     rb->memcpy(by_seek.artists, pf_idx.artist_index,
                pf_idx.artist_ct * sizeof(struct artist_data));
@@ -2070,8 +2375,13 @@ static bool assign_albums_from_ram(void *buf, size_t buf_size,
     }
     pf_sort(by_seek.order, pf_idx.album_ct, sizeof(int), compare_album_seeks);
     pf_yield();
-    if (!rb->tagcache_for_each_track(album_of_track, NULL))
-        return false;
+    /* the seeks of either are those of the searches */
+    if (!(rb->tagcache_is_in_ram()
+          ? rb->tagcache_for_each_track(album_of_track, NULL)
+          : rb->tagcache_for_each_track_on_disk(album_of_track, NULL)))
+        return NOT_IN_RAM;
+    if (by_seek.overflow)
+        return NO_ROOM;
     pf_yield();
     *music_alone = music_only();
     if (*music_alone)
@@ -2090,66 +2400,97 @@ static bool assign_albums_from_ram(void *buf, size_t buf_size,
         pf_idx.album_ct = kept;
     }
     pf_idx.album_ct += by_seek.extra;
-    return true;
+    return ASSIGNED;
 }
 #endif /* HAVE_TC_RAMCACHE */
 
-/* the albums' artists and years by a search of each album */
+/* the entry of the artist of this seek in the artists' index, -1 for none:
+   looked for from the one found last, as an album's tracks are mostly by
+   one */
+static int artist_entry_of(long seek, int *last)
+{
+    for (int k = 0; k < pf_idx.artist_ct; k++)
+    {
+        const int i = (*last + k) % pf_idx.artist_ct;
+        if (pf_idx.artist_index[i].seek == seek)
+        {
+            *last = i;
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* The albums' artists and years by a search of each album: an album has the
+   artist of its first track, as the walk gives it (assign_albums_from_ram()),
+   and each other album artist of its name an album behind the others, in
+   buf, which starts where the index ends; a list of more than buf holds
+   isn't made */
 static int assign_albums_by_search(void *buf, size_t buf_size)
 {
     static char tcs_buf[TAGCACHE_BUFSZ];
     const long tcs_bufsz = sizeof(tcs_buf);
-    int i, j, last, final, retry;
+    const int albums = pf_idx.album_ct;
+    struct album_data *extra = buf;
+    const int room = MIN(buf_size / sizeof(*extra),
+                         (size_t)(INDEX_COUNT_MAX
+                                  - MIN(albums, INDEX_COUNT_MAX)));
+    int added = 0, last = 0;
 
     /* Assign indices */
     draw_splashscreen(buf, buf_size);
-    draw_progressbar(0, pf_idx.album_ct, STR_STEP_ASSIGNING_ALBUMS);
-    for (j = 0; j < pf_idx.album_ct; j++)
+    draw_progressbar(0, albums, STR_STEP_ASSIGNING_ALBUMS);
+    for (int j = 0; j < albums; j++)
     {
         /* Prevent idle poweroff */
         rb->reset_poweroff_timer();
 
-        if (progress_cancel(j, pf_idx.album_ct, STR_STEP_ASSIGNING_ALBUMS))
+        if (progress_cancel(j, albums, STR_STEP_ASSIGNING_ALBUMS))
             return ERROR_USER_ABORT;
 
-        if (pf_idx.album_index[j].artist_seek >= 0) { continue; }
+        struct album_data *a = &pf_idx.album_index[j];
+        if (a->artist_seek >= 0)
+            continue;
 
         rb->tagcache_search(&tcs, tag_albumartist);
-        rb->tagcache_search_add_filter(&tcs, tag_album, pf_idx.album_index[j].seek);
-
-        last = 0;
-        final = pf_idx.artist_ct;
-        retry = 0;
-        if (rb->tagcache_get_next(&tcs, tcs_buf, tcs_bufsz))
+        rb->tagcache_search_add_filter(&tcs, tag_album, a->seek);
+        /* a track each, an artist's again and again */
+        const int first_extra = added;
+        bool full = false;
+        while (!full && rb->tagcache_get_next(&tcs, tcs_buf, tcs_bufsz))
         {
-
-retry_artist_lookup:
-            retry++;
-            for (i = last; i < final; i++)
+            const long seek = tcs.result_seek;
+            const int i = artist_entry_of(seek, &last);
+            if (i < 0 || a->artist_seek == seek)
+                continue;
+            if (a->artist_seek < 0)
             {
-                if (tcs.result_seek == pf_idx.artist_index[i].seek)
-                {
-                    int idx = pf_idx.artist_index[i].name_idx;
-                    pf_idx.album_index[j].artist_idx = idx;
-                    pf_idx.album_index[j].artist_seek = tcs.result_seek;
-                    last = i; /* last match, start here next loop */
-                    final = pf_idx.artist_ct;
-                    retry = 0;
-                    break;
-                }
+                a->artist_idx = pf_idx.artist_index[i].name_idx;
+                a->artist_seek = seek;
+                continue;
             }
-            if (retry > 0 && retry < 2)
-            {
-                /* no match start back at beginning */
-                final = last;
-                last = 0;
-                goto retry_artist_lookup;
-            }
+            int k = first_extra;
+            while (k < added && extra[k].artist_seek != seek)
+                k++;
+            if (k < added)
+                continue;
+            full = added == room;
+            if (full)
+                break;
+            extra[added] = *a;
+            extra[added].artist_idx = pf_idx.artist_index[i].name_idx;
+            extra[added].artist_seek = seek;
+            extra[added].first_track = -1;
+            added++;
         }
         rb->tagcache_search_finish(&tcs);
+        if (full)
+            return ERROR_BUFFER_FULL;
     }
+    pf_idx.album_ct += added;
 
-    draw_splashscreen(buf, buf_size);
+    draw_splashscreen((unsigned char *)(extra + added),
+                      buf_size - added * sizeof(*extra));
 
     return assign_album_year();
 }
@@ -2209,8 +2550,8 @@ static int make_album_index(void)
     /* finalize the album index */
     ALIGN_BUFFER(buf, buf_size, alignof(struct album_data));
     tmp_album = (struct album_data*)buf;
-    for (i = pf_idx.album_ct - 1; i >= 0; i--)
-        tmp_album[i] = pf_idx.album_index[-i];
+    entries_down(tmp_album, pf_idx.album_index + 1, pf_idx.album_ct,
+                 sizeof(struct album_data));
 
     pf_idx.album_index = tmp_album;
     /* move buf ptr to end of album_index */
@@ -2218,7 +2559,11 @@ static int make_album_index(void)
 
     /* Assign indices */
 #ifdef HAVE_TC_RAMCACHE
-    if (assign_albums_from_ram(buf, buf_size, &music_alone))
+    const enum assigned assigned =
+        assign_albums_from_ram(buf, buf_size, &music_alone);
+    if (assigned == NO_ROOM)
+        return ERROR_BUFFER_FULL;
+    if (assigned == ASSIGNED)
     {
         /* with the albums it added */
         buf = pf_idx.album_index + pf_idx.album_ct;
@@ -2227,9 +2572,13 @@ static int make_album_index(void)
     else
 #endif
     {
+        const int before = pf_idx.album_ct;
         res = assign_albums_by_search(buf, buf_size);
         if (res < SUCCESS)
             return res;
+        /* with the albums it added */
+        buf = pf_idx.album_index + pf_idx.album_ct;
+        buf_size -= (pf_idx.album_ct - before) * sizeof(struct album_data);
     }
     /* of music alone or not, as assigned */
     made_stamp.entries = ITUNESDB_ALBUM_INDEX_ENTRIES(made_stamp.entries,
@@ -2514,7 +2863,7 @@ static char* get_album_artist(const int slide_index)
 }
 
 /* the album artist shown for a slide: "Various Artists" for a name's
-   compilations of several, one album, as iTunes names it */
+   merged compilations of several, one album, as iTunes names it */
 static const char *get_album_artist_shown(const int slide_index)
 {
     if (rb->album_years_compilation_shared(slide_compilation(slide_index)))
@@ -2594,12 +2943,13 @@ static int id3_get_index(struct mp3entry *id3)
                 !rb->strcasecmp(pf_idx.artist_names + artist_idx, current_artist))
                 return i;
         }
-        /* a compilation's song: the slide of its name's compilations,
-           which has another of their album artists. By its entry, or by
-           its file for tags filled without one (retrieve_id3()) */
+        /* a merged compilation's song: the slide of its name's merged
+           compilations, which has another of their album artists. By its
+           entry, or by its file for tags filled without one
+           (retrieve_id3()) */
         const long idx_id = id3->tagcache_idx > 0 ? id3->tagcache_idx - 1
                             : rb->tagcache_find_entry(id3->path);
-        if (idx_id >= 0 && rb->tagcache_track_compilation(idx_id))
+        if (idx_id >= 0 && rb->tagcache_track_merged(idx_id))
         {
             for (i = 0; i < pf_idx.album_ct; i++)
             {
@@ -2736,8 +3086,8 @@ static void create_track_index(const int slide_index)
     rb->tagcache_search_add_filter(&tcs, tag_album,
                                    pf_idx.album_index[slide_index].seek);
 
-    /* a name's compilations' songs, of music, of every album artist, as
-       their row in Albums has them (tag_virt_compilation) */
+    /* a name's merged compilations' songs, of music, of every album artist,
+       as their row in Albums has them (tag_virt_compilation 2) */
     const bool compilations = slide_compilation(slide_index) >= 0;
     if (pf_idx.album_index[slide_index].artist_idx >= 0 && !compilations)
         rb->tagcache_search_add_filter(&tcs, tag_albumartist,
@@ -2748,7 +3098,7 @@ static void create_track_index(const int slide_index)
 
     while (rb->tagcache_get_next(&tcs, tcs_buf, tcs_bufsz))
     {
-        if (compilations && (!rb->tagcache_track_compilation(tcs.idx_id)
+        if (compilations && (!rb->tagcache_track_merged(tcs.idx_id)
                              || rb->tagcache_kind_if_known(tcs.idx_id) > 0))
             continue;
         int disc_num = rb->tagcache_get_numeric(&tcs, tag_discnumber);
@@ -3431,10 +3781,14 @@ static int create_empty_slide(bool force)
 
         if (!save_pfraw(EMPTY_SLIDE, &aa_cache.input_bmp))
             return false;
-        /* the question mark's, before the note, and the note's of the smaller
-           covers */
+        /* the question mark's, before the note, the note's of the smaller
+           covers, and those of the larger slides (136) */
         rb->remove(CACHE_PREFIX "/emptyslide.pfraw");
         rb->remove(CACHE_PREFIX "/emptynote.pfraw");
+        rb->remove(CACHE_PREFIX "/emptynote2.pfraw");
+        rb->remove(CACHE_PREFIX "/emptygrille1.pfraw");
+        rb->remove(CACHE_PREFIX "/emptygrille1d.pfraw");
+        rb->remove(CACHE_PREFIX "/unshown1.pfraw");
     }
 
     return true;
@@ -4198,61 +4552,11 @@ static void reset_slides(void)
     center_slide.cy = 0;
     center_slide.distance = 0;
     center_slide.slide_index = center_index;
-
-    int i;
-    for (i = 0; i < pf_cfg.num_slides; i++) {
-        struct slide_data *si = &left_slides[i];
-        si->angle = itilt;
-        si->cx = -(offsetX + pf_cfg.slide_spacing * i * PFREAL_ONE);
-        si->cy = offsetY;
-        si->slide_index = center_index - 1 - i;
-        si->distance = 0;
-    }
-
-    for (i = 0; i < pf_cfg.num_slides; i++) {
-        struct slide_data *si = &right_slides[i];
-        si->angle = -itilt;
-        si->cx = offsetX + pf_cfg.slide_spacing * i * PFREAL_ONE;
-        si->cy = offsetY;
-        si->slide_index = center_index + 1 + i;
-        si->distance = 0;
-    }
-}
-
-
-/**
- Updates look-up table and other stuff necessary for the rendering.
- Call this when the viewport size or slide dimension is changed.
- *
- * To calculate the offset that will provide the proper margin, we use the same
- * projection used to render the slides. The solution for xc, the slide center,
- * is:
- *                         xp * (zo + xs * sin(r))
- * xc = xp - xs * cos(r) + ───────────────────────
- *                                    z
- * TODO: support moving the side slides toward or away from the camera
- */
-static void recalc_offsets(void)
-{
-    PFreal xs = PFREAL_HALF - DISPLAY_WIDTH * PFREAL_HALF;
-    PFreal zo;
-    PFreal xp = (DISPLAY_WIDTH * PFREAL_HALF - PFREAL_HALF +
-                pf_cfg.center_margin * PFREAL_ONE) * pf_cfg.zoom / 100;
-    PFreal cosr, sinr;
-
-#ifdef ITUNESDB_HAVE_ART
-    itilt = COVER_FLOW_TILT * IANGLE_MAX / 360;
-#else
-    itilt = 70 * IANGLE_MAX / 360;      /* approx. 70 degrees tilted */
+#ifdef PF_STOCK
+    /* opened and closed as RockWheel's, by its eye, from where it rests */
+    center_slide.posed = true;
+    center_slide.depth = STOCK_DEPTH(CAM_DIST, STOCK_MIDDLE_Z);
 #endif
-    cosr = fcos(-itilt);
-    sinr = fsin(-itilt);
-    zo = CAM_DIST_R * 100 / pf_cfg.zoom - CAM_DIST_R +
-        fmuln(MAXSLIDE_LEFT_R, sinr, PFREAL_SHIFT - 2, 0);
-    offsetX = xp - fmul(xs, cosr) + fmuln(xp,
-        zo + fmuln(xs, sinr, PFREAL_SHIFT - 2, 0), PFREAL_SHIFT - 2, 0)
-        / CAM_DIST;
-    offsetY = DISPLAY_WIDTH / 2 * (fsin(itilt) + PFREAL_ONE / 2);
 }
 
 /**
@@ -4338,9 +4642,14 @@ struct slide_cols {
     PFreal zo, sinr;
     PFreal xsnum, xsden, xsnumi, xsdeni;  /* at column xi */
     PFreal xs;          /* at column xi, when flat */
+    const PFreal *xs_at; /* turned, each column's xs from xi on; or NULL */
     int xi, xend;       /* its columns */
     int offs;           /* its rows below the horizon, as the covers' DISPLAY_OFFS */
     bool reflect;       /* with its reflection under it */
+    bool posed;         /* its rows placed by horizon, not by offs */
+    bool near_eye;      /* seen from STOCK_FOCAL, not CAM_DIST */
+    PFreal horizon;
+    int reflect_rows;   /* at most */
     uint8_t reftab[REFLECT_HEIGHT];
 };
 
@@ -4427,16 +4736,25 @@ static volatile int cop_from SHAREDBSS_ATTR;
 
 static struct slide_cols slide_cols[2 * MAX_SLIDES_COUNT + 1];
 static int slide_cols_count;
+/* the turned slides' columns' xs, divided for once a frame as add_picture()
+   finds where each slide ends; a slide whose columns don't all fit keeps
+   none here, and all its columns are divided again as they're drawn */
+#define COLUMN_XS (2 * LCD_WIDTH)
+static PFreal column_xs[COLUMN_XS];
+static int column_xs_used;
 
 /**
   Ready a picture to be drawn as a slide is with the given alpha, in front of
   those readied before: so many of its rows below the horizon, and its
-  reflection under it if reflect
+  reflection under it if reflect. Posed, it is where the stock poses have
+  it instead, to a fraction of a row.
  */
 static void add_picture(const struct slide_data *slide, const struct dim *bmp,
                         const int alpha, int offs, bool reflect)
 {
-    if (slide->angle > 255 || slide->angle < -255)
+    /* posed, a wall is turned a right angle from the eye */
+    const int most = slide->posed ? IANGLE_MAX / 4 : IANGLE_MAX / 4 - 1;
+    if (slide->angle > most || slide->angle < -most)
         return;
 
     struct slide_cols *s = &slide_cols[slide_cols_count];
@@ -4448,26 +4766,61 @@ static void add_picture(const struct slide_data *slide, const struct dim *bmp,
     s->reflect = reflect;
     s->slide_left = -s->sw * PFREAL_HALF + PFREAL_HALF;
 
+#ifdef PF_STOCK
+    const uint8_t *table = slide->posed ? stock_reflect_table : reflect_table;
+    s->reflect_rows = slide->posed ? STOCK_REFLECT : REFLECT_HEIGHT;
+    const int cam = slide->near_eye ? STOCK_FOCAL : CAM_DIST;
+#else
+    const uint8_t *table = reflect_table;
+    s->reflect_rows = REFLECT_HEIGHT;
+    const int cam = CAM_DIST;
+#endif
+    const PFreal cam_r = cam << PFREAL_SHIFT;
+#ifdef PF_STOCK
+    s->posed = slide->posed;
+    s->horizon = STOCK_HORIZON(s->sh);
+#endif
+    s->near_eye = slide->near_eye;
     if (alpha == 256) { /* opaque -> copy table */
-        rb->memcpy(s->reftab, reflect_table, sizeof(s->reftab));
+        rb->memcpy(s->reftab, table, sizeof(s->reftab));
     } else {            /* precalculate faded table */
         int i, lalpha;
         for (i = 0; i < REFLECT_HEIGHT; i++) {
-            lalpha = reflect_table[i];
+            lalpha = table[i];
             s->reftab[i] = (MULUQ(lalpha, alpha) + 129) >> 8;
         }
     }
 
     PFreal cosr = fcos(slide->angle);
     PFreal sinr = fsin(slide->angle);
-    PFreal zo = PFREAL_ONE * slide->distance + CAM_DIST_R * 100 / pf_cfg.zoom
-        - CAM_DIST_R - fmuln(MAXSLIDE_LEFT_R, fabs(sinr), PFREAL_SHIFT - 2, 0);
+    PFreal zo;
+    if (slide->posed)
+        zo = slide->depth + PFREAL_ONE * slide->distance;
+    else
+        zo = PFREAL_ONE * slide->distance + CAM_DIST_R * 100 / pf_cfg.zoom
+            - CAM_DIST_R - fmuln(MAXSLIDE_LEFT_R, fabs(sinr), PFREAL_SHIFT - 2, 0);
     PFreal xs = s->slide_left;
-    PFreal xp = fdiv(CAM_DIST * (slide->cx + fmul(xs, cosr)),
-        (CAM_DIST_R + zo + fmul(xs,sinr)));
+    PFreal xp = fdiv(cam * (slide->cx + fmul(xs, cosr)),
+        (cam_r + zo + fmul(xs,sinr)));
+#ifdef PF_STOCK
+    /* A posed cover turned away from the eye, as one going by fast is on
+       the side it comes from, shows its back: its right edge left of its
+       left one, the picture mirrored, as stock's back texture. Its columns
+       go from its right edge then. */
+    if (slide->posed)
+    {
+        const PFreal right = -s->slide_left;
+        const PFreal zl = cam_r + zo + fmul(xs, sinr);
+        const PFreal zr = cam_r + zo + fmul(right, sinr);
+        const PFreal xr = zl > 0 && zr > 0
+            ? fdiv(cam * (slide->cx + fmul(right, cosr)), zr) : xp;
+        if (xr < xp)
+            xp = xr;
+    }
+#endif
 
-    /* Since we're finding the screen position of the left edge of the slide,
-     * we round up.
+    /* Since we're finding the screen position of the slide's left end, we
+     * round up.
      */
     int xi = (fmax(DISPLAY_LEFT_R, xp) - DISPLAY_LEFT_R + PFREAL_ONE - 1)
         >> PFREAL_SHIFT;
@@ -4475,10 +4828,10 @@ static void add_picture(const struct slide_data *slide, const struct dim *bmp,
     if (xi >= LCD_WIDTH) {
         return;
     }
-    s->xsnum = CAM_DIST * (slide->cx - xp) - fmuln(xp, zo, PFREAL_SHIFT - 2, 0);
-    s->xsden = fmuln(xp, sinr, PFREAL_SHIFT - 2, 0) - CAM_DIST * cosr;
+    s->xsnum = cam * (slide->cx - xp) - fmuln(xp, zo, PFREAL_SHIFT - 2, 0);
+    s->xsden = fmuln(xp, sinr, PFREAL_SHIFT - 2, 0) - cam * cosr;
     s->xs = fdiv(s->xsnum, s->xsden);
-    s->xsnumi = -CAM_DIST_R - zo;
+    s->xsnumi = -cam_r - zo;
     s->xsdeni = sinr;
     s->zo = zo;
     s->sinr = sinr;
@@ -4490,6 +4843,8 @@ static void add_picture(const struct slide_data *slide, const struct dim *bmp,
        zero, and gives nonsense there */
     PFreal xsnum = s->xsnum, xsden = s->xsden;
     xs = s->xs;
+    PFreal *at = s->flat ? NULL : &column_xs[column_xs_used];
+    const int room = COLUMN_XS - column_xs_used;
     int x;
     for (x = xi; x < LCD_WIDTH; x++) {
         int column = (xs - s->slide_left) / PFREAL_ONE;
@@ -4499,12 +4854,19 @@ static void add_picture(const struct slide_data *slide, const struct dim *bmp,
             xs += PFREAL_ONE;
         else
         {
+            if (x - xi < room)
+                at[x - xi] = xs;
+            else
+                at = NULL;
             xsnum += s->xsnumi;
             xsden += s->xsdeni;
             xs = fdiv(xsnum, xsden);
         }
     }
     s->xend = x;
+    s->xs_at = at;
+    if (at)
+        column_xs_used += x - xi;
     slide_cols_count++;
 }
 
@@ -4528,6 +4890,13 @@ static void render_column(const struct slide_cols *s, PFreal xs, pix_t *col,
     const int alpha = s->alpha;
     int column = (xs - s->slide_left) / PFREAL_ONE;
     int dy = PFREAL_ONE;
+    /* by constants, which the compiler turns into multiplications */
+#ifdef PF_STOCK
+    if (!s->flat && s->near_eye)
+        dy = ((STOCK_FOCAL << PFREAL_SHIFT) + s->zo + fmul(xs, s->sinr)
+              + STOCK_FOCAL / 2) / STOCK_FOCAL; /* rounded: a wall's rows */
+    else
+#endif
     if (!s->flat)
         dy = (CAM_DIST_R + s->zo + fmul(xs, s->sinr)) / CAM_DIST;
     if (dy <= 0)
@@ -4535,8 +4904,13 @@ static void render_column(const struct slide_cols *s, PFreal xs, pix_t *col,
 
     const pix_t *ptr = &s->src[column * sh];
 
-    /* from the horizon up */
+    /* from the horizon up; posed, from the middle of the row above it, so
+       that a row is drawn if its middle is on the slide */
     int p = (sh-1-s->offs) * PFREAL_ONE;
+#ifdef PF_STOCK
+    if (s->posed)
+        p = s->horizon - dy / 2;
+#endif
     int plim = MAX(0, p - (LCD_HEIGHT/2-1) * dy);
     p -= *up * dy;
     pix_t *pixel = col + ((LCD_HEIGHT/2)-1 - *up) * STRIP_STEP;
@@ -4576,9 +4950,13 @@ static void render_column(const struct slide_cols *s, PFreal xs, pix_t *col,
 
     /* from the horizon down: the rest of the slide, then its reflection */
     p = (sh-s->offs) * PFREAL_ONE;
+#ifdef PF_STOCK
+    if (s->posed)
+        p = s->horizon + dy / 2;
+#endif
     plim = MIN(sh * PFREAL_ONE, p + (LCD_HEIGHT/2) * dy);
     int plim2 = !s->reflect ? plim
-              : MIN(MIN(sh + REFLECT_HEIGHT, sh * 2) * PFREAL_ONE,
+              : MIN(MIN(sh + s->reflect_rows, sh * 2) * PFREAL_ONE,
                     p + (LCD_HEIGHT/2) * dy);
     p += *down * dy;
     /* a slide too wide and low to reach the horizon starts at its top */
@@ -4625,6 +5003,185 @@ static void render_column(const struct slide_cols *s, PFreal xs, pix_t *col,
     *down += (pixel - from) / STRIP_STEP;
 }
 
+#ifdef PF_STOCK
+/* The covers at rest drawn smooth, as a stock iPod draws them once they stop:
+   each pixel of a wall the mean of the four of its picture around where it
+   falls, and the rows its top and bottom edges cross by how much of them it
+   covers, over the ground or its reflection. While they move, render_column()'s
+   nearest pixels and whole rows, as stock's. The middle cover faces the eye
+   at its own size, a pixel of its picture each, and is drawn by
+   render_column() at rest too. A smooth frame is given up between its
+   strips as a key or a cover's step of the wheel comes, unless it is the
+   last one (leave_frame()): theirs first, today's frames as the covers
+   move, and it is drawn again once they rest. */
+static bool pf_smooth;
+static bool smooth_stoppable = true;
+#ifdef PF_COP_FROM
+static volatile bool smooth_given_up SHAREDBSS_ATTR; /* the COP stops too */
+#else
+static bool smooth_given_up;
+#endif
+static bool smooth_interrupted(void);
+
+/* a pixel with room above each of its channels, and from a towards b by f
+   in 32nds, every channel at once (LCD_PIXELFORMAT RGB565, as
+   ITUNESDB_HAVE_ART has it), rounded: half of 32 added to each channel, as
+   cut off a blend of blends would darken the picture by a step */
+#define SMOOTH_SPREAD(c)   (((uint32_t)(c) | ((uint32_t)(c) << 16)) & 0x07e0f81fu)
+#define SMOOTH_UNSPREAD(w) ((pix_t)(((w) & 0xf81fu) | (((w) >> 16) & 0x07e0u)))
+#define SMOOTH_ROUND       0x02008010u
+static inline uint32_t smooth_lerp(uint32_t a, uint32_t b, unsigned f)
+{
+    return ((a * (32 - f) + b * f + SMOOTH_ROUND) >> 5) & 0x07e0f81fu;
+}
+
+/* the picture at v, its rows from its top edge (a row PFREAL_ONE), between
+   its columns a and b, fx 32nds of the way to b: spread */
+static inline uint32_t smooth_at(const pix_t *a, const pix_t *b, unsigned fx,
+                                 int sh, PFreal v)
+{
+    const PFreal w = v - PFREAL_HALF; /* from the middle of its first row */
+    int r = 0;
+    unsigned fy = 0;
+    if (w > 0)
+    {
+        r = w >> PFREAL_SHIFT;
+        fy = (w >> (PFREAL_SHIFT - 5)) & 31;
+        if (r >= sh - 1)
+        {
+            r = sh - 1;
+            fy = 0;
+        }
+    }
+    const uint32_t top = smooth_lerp(SMOOTH_SPREAD(a[r]), SMOOTH_SPREAD(b[r]), fx);
+    if (!fy)
+        return top;
+    return smooth_lerp(top, smooth_lerp(SMOOTH_SPREAD(a[r + 1]),
+                                        SMOOTH_SPREAD(b[r + 1]), fx), fy);
+}
+
+/* faded by a as render_column() fades: into the dark ground, or the light */
+static inline pix_t smooth_faded(pix_t c, int a, bool light)
+{
+    if (a >= 256)
+        return c;
+    return light ? (pix_t)~fade_color((pix_t)~c, a) : fade_color(c, a);
+}
+
+/**
+  One column of a wall at rest, smooth, beyond the rows filled there already:
+  as render_column() places its rows
+ */
+/* (x << 5) / d of an edge's row, x from 0 to under d: a bit of it at a time,
+   five steps without a division. d is under 2^31 / STOCK_FOCAL, so no step
+   goes past 31 bits */
+static inline unsigned edge_part(PFreal x, PFreal d)
+{
+    unsigned q = 0;
+    for (int i = 0; i < 5; i++)
+    {
+        x <<= 1;
+        q <<= 1;
+        if (x >= d)
+        {
+            x -= d;
+            q |= 1;
+        }
+    }
+    return q;
+}
+
+static void render_column_smooth(const struct slide_cols *s, PFreal xs,
+                                 pix_t *col, short *up, short *down)
+{
+    const int sh = s->sh;
+    const int alpha = s->alpha;
+    const bool light = pf_light;
+    const uint32_t back = SMOOTH_SPREAD(pf_back);
+    const PFreal dy = ((STOCK_FOCAL << PFREAL_SHIFT) + s->zo + fmul(xs, s->sinr)
+                       + STOCK_FOCAL / 2) / STOCK_FOCAL;
+    if (dy <= 0)
+        return;
+    const PFreal half = dy / 2;
+
+    /* across: from the middle of the column xs is in towards the next */
+    const PFreal t = xs - s->slide_left;
+    int c = 0;
+    unsigned fx = 0;
+    if (t > 0)
+    {
+        c = t >> PFREAL_SHIFT;
+        fx = (t >> (PFREAL_SHIFT - 5)) & 31;
+        if (c >= s->sw - 1)
+        {
+            c = s->sw - 1;
+            fx = 0;
+        }
+    }
+    const pix_t *a = &s->src[c * sh];
+    const pix_t *b = fx ? a + sh : a;
+
+    /* from the horizon up: its whole rows, then the one its top edge
+       crosses, over the ground (a cover behind is lower there at rest).
+       That edge half a row below the picture's top, where stock draws it
+       at rest: its moving frames' rows, these rows' while moving, reach
+       half a row higher than its edge at rest, and its picture at rest
+       still starts there, its first half row not shown */
+    PFreal p = s->horizon - half - *up * dy;
+    pix_t *pixel = col + ((LCD_HEIGHT/2) - 1 - *up) * STRIP_STEP;
+    int rows = LCD_HEIGHT/2 - *up, n = 0;
+    for (; n < rows && p >= dy; n++, p -= dy, pixel -= STRIP_STEP)
+        *pixel = smooth_faded(SMOOTH_UNSPREAD(smooth_at(a, b, fx, sh, p)),
+                              alpha, light);
+    if (n < rows && p > 0)
+    {
+        const unsigned part = edge_part(p, dy);
+        const pix_t mine = smooth_faded(SMOOTH_UNSPREAD(smooth_at(a, b, fx, sh, p)),
+                                        alpha, light);
+        *pixel = SMOOTH_UNSPREAD(smooth_lerp(back, SMOOTH_SPREAD(mine), part));
+        n++;
+    }
+    *up += n;
+
+    /* from the horizon down: its whole rows, the one its bottom edge
+       crosses, then its reflection */
+    const PFreal end = sh * PFREAL_ONE;
+    const PFreal rend = s->reflect
+        ? MIN(sh + s->reflect_rows, sh * 2) * PFREAL_ONE : end;
+    p = s->horizon + half + *down * dy;
+    pixel = col + ((LCD_HEIGHT/2) + *down) * STRIP_STEP;
+    rows = LCD_HEIGHT/2 - *down;
+    n = 0;
+    for (; n < rows && p + half <= end; n++, p += dy, pixel += STRIP_STEP)
+        *pixel = smooth_faded(SMOOTH_UNSPREAD(smooth_at(a, b, fx, sh, p)),
+                              alpha, light);
+    if (n < rows && p - half < end && p + half > end)
+    {
+        const unsigned part = edge_part(end - (p - half), dy);
+        const pix_t mine = smooth_faded(SMOOTH_UNSPREAD(smooth_at(a, b, fx, sh, p)),
+                                        alpha, light);
+        uint32_t under = back;
+        if (s->reflect)
+            under = SMOOTH_SPREAD(smooth_faded(SMOOTH_UNSPREAD(smooth_at(a, b, fx, sh,
+                        end - (p + half - end) / 2)), s->reftab[0], light));
+        *pixel = SMOOTH_UNSPREAD(smooth_lerp(under, SMOOTH_SPREAD(mine), part));
+        n++;
+        p += dy;
+        pixel += STRIP_STEP;
+    }
+    if (s->reflect)
+    {
+        for (; n < rows && p < rend; n++, p += dy, pixel += STRIP_STEP)
+        {
+            const PFreal ty = p - end;
+            *pixel = smooth_faded(SMOOTH_UNSPREAD(smooth_at(a, b, fx, sh, end - ty)),
+                                  s->reftab[ty >> PFREAL_SHIFT], light);
+        }
+    }
+    *down += n;
+}
+#endif /* PF_STOCK */
+
 /**
   The columns of a slide in the strip, which starts at x0 and ends before x1
  */
@@ -4639,6 +5196,8 @@ static void render_slide_columns(const struct slide_cols *s, struct strip *st,
     PFreal xsnum = 0, xsden = 0, xs;
     if (s->flat)
         xs = s->xs + (x - s->xi) * PFREAL_ONE;
+    else if (s->xs_at)
+        xs = s->xs_at[x - s->xi];
     else
     {
         xsnum = s->xsnum + (x - s->xi) * s->xsnumi;
@@ -4646,12 +5205,26 @@ static void render_slide_columns(const struct slide_cols *s, struct strip *st,
         xs = x == s->xi ? s->xs : fdiv(xsnum, xsden);
     }
 
+#ifdef PF_STOCK
+    const bool smooth = pf_smooth && s->posed && s->near_eye && !s->flat;
+#endif
     for (; x < x1; x++) {
+#ifdef PF_STOCK
+        if (smooth)
+            render_column_smooth(s, xs, STRIP_COLUMN(st, x0, x),
+                                 &st->filled_up[x - x0], &st->filled_down[x - x0]);
+        else
+#endif
         render_column(s, xs, STRIP_COLUMN(st, x0, x),
                       &st->filled_up[x - x0], &st->filled_down[x - x0]);
 
         if (s->flat)
             xs += PFREAL_ONE;
+        else if (s->xs_at)
+        {
+            if (x + 1 < x1)
+                xs = s->xs_at[x + 1 - s->xi];
+        }
         else
         {
             xsnum += s->xsnumi;
@@ -4690,12 +5263,412 @@ static void strip_to_buffer(const struct strip *st, int x0, int w)
 #endif
 
 
+#ifdef PF_STOCK
+/* a cover's place in the stock motion: x and z in units (PFREAL_ONE a
+   unit), yaw turned from facing the eye (IANGLE_MAX a turn, times
+   PFREAL_ONE), a wall on the right a quarter */
+struct stock_pose {
+    PFreal x, z, yaw;
+};
+/* where the covers in the band started from at the last scroll, from the
+   album stock_first on: those outside it from the nearest one's, as walls
+   15 units apart */
+static struct stock_pose stock_start[STOCK_LIVE];
+static int stock_first, stock_count;
+static unsigned long stock_t0;  /* the last scroll's, anim_now() */
+static int stock_ease;          /* how far they are now, to STOCK_ONE */
+/* Opened with the slide (slide_in), as stock 2.0.5's frames show it: the
+   covers at rest from the first frame on the screen; the names
+   STOCK_TITLES_US after it, and the title bar from then on drops in from
+   above in STOCK_BAR_DROP_US, eased out. A scroll or a jump meanwhile
+   shows them at once */
+#define STOCK_TITLES_US     70000
+#define STOCK_BAR_DROP_US   100000
+static bool stock_entering;
+static bool stock_enter_shown;       /* its first frame, at stock_t0 */
+static unsigned long stock_enter_us; /* since then, as this frame is drawn */
+
+static unsigned long anim_now(void);
+
+/* the place of a cover rel albums from the middle */
+static struct stock_pose stock_slot(int rel)
+{
+    struct stock_pose p = { 0, STOCK_MIDDLE_Z, 0 };
+    if (rel != 0)
+    {
+        const int side = rel > 0 ? 1 : -1;
+        p.x = side * (STOCK_WALL_X + STOCK_WALL_GAP * (abs(rel) - 1))
+              * PFREAL_ONE;
+        p.z = STOCK_WALL_Z * PFREAL_ONE;
+        p.yaw = side * (IANGLE_MAX / 4) * PFREAL_ONE;
+    }
+    return p;
+}
+
+/* E(t) = 1 - (1 - t)^5, t the time since the last scroll in seconds */
+static int stock_ease_at(unsigned long now)
+{
+    const unsigned long ms = (now - stock_t0) / 1000;
+    if (ms >= STOCK_EASE_US / 1000)
+        return STOCK_ONE;
+    if (ms == 0)
+        return 0;
+    /* 1 - t, under STOCK_ONE: its squares fit 32 bits */
+    const uint32_t u = STOCK_ONE - ms * STOCK_ONE / (STOCK_EASE_US / 1000);
+    const uint32_t u2 = (u * u) >> 16;
+    const uint32_t u4 = (u2 * u2) >> 16;
+    return STOCK_ONE - (int)((u4 * u) >> 16);
+}
+
+static struct stock_pose stock_start_of(int album)
+{
+    struct stock_pose p;
+    const int last = stock_first + stock_count - 1;
+    if (album < stock_first)
+    {
+        p = stock_start[0];
+        p.x -= (stock_first - album) * STOCK_WALL_GAP * PFREAL_ONE;
+    }
+    else if (album > last)
+    {
+        p = stock_start[stock_count - 1];
+        p.x += (album - last) * STOCK_WALL_GAP * PFREAL_ONE;
+    }
+    else
+        p = stock_start[album - stock_first];
+    return p;
+}
+
+static PFreal stock_lerp(PFreal from, PFreal to)
+{
+    return from + (PFreal)(((int64_t)(to - from) * stock_ease) >> 16);
+}
+
+/* where an album's cover is now, on its way to its place for center_index */
+static struct stock_pose stock_now(int album)
+{
+    const struct stock_pose from = stock_start_of(album);
+    const struct stock_pose to = stock_slot(album - center_index);
+    struct stock_pose p = { stock_lerp(from.x, to.x), stock_lerp(from.z, to.z),
+                            stock_lerp(from.yaw, to.yaw) };
+    return p;
+}
+
+/* at rest around center_index */
+static void stock_rest(void)
+{
+    const int first = MAX(0, center_index - STOCK_REST_WALLS);
+    const int last = MAX(center_index, MIN(number_of_slides - 1,
+                                           center_index + STOCK_REST_WALLS));
+    stock_ease = STOCK_ONE;
+    stock_first = first;
+    stock_count = last - first + 1;
+    for (int i = 0; i < stock_count; i++)
+        stock_start[i] = stock_slot(first + i - center_index);
+    stock_entering = false;
+}
+
+/* The covers in the band now, those that came into it from beside their
+   neighbours; those that left it forgotten, or kept as they were if none is
+   in it. One that left it may come back at once beside its neighbour, as on
+   a stock iPod, which takes it out and puts it in again: so again, until
+   they are the same. A cover's x grows with its album, 15 units an album at
+   least: the first and the last in the band are found by halves. */
+static void stock_band(void)
+{
+    const PFreal band = STOCK_BAND * PFREAL_ONE;
+    for (int pass = 0; pass < 4; pass++)
+    {
+        int lo = 0, hi = number_of_slides;
+        while (lo < hi)
+        {
+            const int mid = (lo + hi) / 2;
+            if (stock_now(mid).x > -band)
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+        const int first = lo;
+        hi = number_of_slides;
+        while (lo < hi)
+        {
+            const int mid = (lo + hi) / 2;
+            if (stock_now(mid).x >= band)
+                hi = mid;
+            else
+                lo = mid + 1;
+        }
+        const int last = MIN(lo - 1, first + STOCK_LIVE - 1);
+        if (last < first
+            || (first == stock_first && last == stock_first + stock_count - 1))
+            return;
+        struct stock_pose start[STOCK_LIVE];
+        for (int a = first; a <= last; a++)
+            start[a - first] = stock_start_of(a);
+        rb->memcpy(stock_start, start, sizeof(start));
+        stock_first = first;
+        stock_count = last - first + 1;
+    }
+}
+
+/* Steps albums on from center_index, at the ends no further: every cover
+   from where it is now towards its new place, all of them from now */
+static void stock_scroll(int steps)
+{
+    const int to = fbound(0, center_index + steps, number_of_slides - 1);
+    if (to == center_index)
+        return;
+    const unsigned long now = anim_now();
+    stock_ease = stock_ease_at(now);
+    for (int i = 0; i < stock_count; i++)
+        stock_start[i] = stock_now(stock_first + i);
+    stock_entering = false;
+    stock_t0 = now;
+    stock_ease = 0;
+    step = to > center_index ? 1 : -1;
+    center_index = target = to;
+    reset_slides();
+    pf_state = pf_scrolling;
+    rb->queue_remove_from_head(&thread_q, EV_WAKEUP);
+    rb->queue_post(&thread_q, EV_WAKEUP, 0);
+}
+
+/* once a frame as they move */
+static void stock_update(void)
+{
+    if (stock_entering)
+    {
+        /* at rest as stock_enter() set them, the names and the bar to come */
+        stock_enter_us = stock_enter_shown ? anim_now() - stock_t0 : 0;
+        if (stock_enter_us < STOCK_TITLES_US + STOCK_BAR_DROP_US)
+            return;
+    }
+    else
+    {
+        stock_ease = stock_ease_at(anim_now());
+        if (stock_ease < STOCK_ONE)
+        {
+            stock_band();
+            return;
+        }
+    }
+    stock_rest();
+    step = 0;
+    pf_state = pf_idle;
+}
+
+/* the middle one in the stock poses, rather than as an album opens */
+static bool stock_middle_posed(void)
+{
+    return pf_state == pf_idle || pf_state == pf_scrolling;
+}
+
+/* As it opens with the slide: the covers at rest around center_index, the
+   frames drawn on until the bar is in (stock_update()) */
+static void stock_enter(void)
+{
+    stock_rest();
+    stock_entering = true;
+    stock_enter_shown = false;
+    stock_enter_us = 0;
+    step = 1;
+    pf_state = pf_scrolling;
+}
+
+/* a frame on the screen: the enter's first, its time from then on */
+static void stock_frame_shown(void)
+{
+    if (stock_entering && !stock_enter_shown)
+    {
+        stock_enter_shown = true;
+        stock_t0 = anim_now();
+    }
+}
+
+#ifdef PF_STOCK_BAR
+/* how many of the title bar's rows are above the screen as it drops in */
+static int stock_bar_above(int rows)
+{
+    if (!stock_entering)
+        return 0;
+    if (stock_enter_us < STOCK_TITLES_US)
+        return rows;
+    const long left = ((long)(STOCK_TITLES_US + STOCK_BAR_DROP_US)
+                       - (long)stock_enter_us) / 1000;
+    const long all = STOCK_BAR_DROP_US / 1000;
+    return left <= 0 ? 0 : rows * left * left / (all * all);
+}
+#endif
+
+/* the names not yet, as it opens */
+static bool stock_titles_held(void)
+{
+    return stock_entering && stock_enter_us < STOCK_TITLES_US;
+}
+
+/* A cover as the eye sees it, in the stock units: its columns on the screen
+   as x / (STOCK_EYE - z) of its edges, in 1/STOCK_RAY (the screen's sides
+   at +-STOCK_RAY), and its yaw's cosine and sine */
+#define STOCK_RAY 4096
+struct stock_seen {
+    PFreal x, z, c, s;
+    int32_t left, right;
+};
+
+static void stock_seen_of(const struct stock_pose *p, struct stock_seen *v)
+{
+    const int angle = (p->yaw + PFREAL_HALF) >> PFREAL_SHIFT;
+    v->x = p->x;
+    v->z = p->z;
+    v->c = fcos(angle);
+    v->s = fsin(angle);
+    int32_t edge[2];
+    for (int i = 0; i < 2; i++)
+    {
+        const int side = i ? STOCK_HALF : -STOCK_HALF;
+        const int32_t x = p->x + side * v->c;
+        const int32_t d = STOCK_EYE * PFREAL_ONE - (p->z + side * v->s);
+        /* x * STOCK_RAY under 2^30: x within the band and half a cover */
+        edge[i] = d <= 0 ? (x < 0 ? -2 * STOCK_RAY : 2 * STOCK_RAY)
+                : x * STOCK_RAY / d;
+    }
+    v->left = MAX(MIN(edge[0], edge[1]), -STOCK_RAY);
+    v->right = MIN(MAX(edge[0], edge[1]), STOCK_RAY);
+}
+
+/* its distance from the eye along the ray q (as its columns), false where
+   the ray goes along it */
+static bool stock_depth_at(const struct stock_seen *v, int32_t q, PFreal *depth)
+{
+    const PFreal far = STOCK_EYE * PFREAL_ONE - v->z;
+    const int32_t den = v->c + q * v->s / STOCK_RAY;
+    if (abs(den) < PFREAL_ONE / 64)
+        return false;
+    /* in 32 bits: q * far under 2^30, along's numerator under 2^29 */
+    const int32_t along = (q * far / STOCK_RAY - v->x) * PFREAL_ONE / den;
+    *depth = far - (PFreal)(((int64_t)along * v->s) >> PFREAL_SHIFT);
+    return true;
+}
+
+/* 1 where a is in front of b, as far as both show, in the middle of the
+   columns they share; -1 where b is; 0 where they share none */
+static int stock_in_front(const struct stock_seen *a, const struct stock_seen *b)
+{
+    const int32_t lo = MAX(a->left, b->left), hi = MIN(a->right, b->right);
+    PFreal da, db;
+    if (lo >= hi || !stock_depth_at(a, lo + (hi - lo) / 2, &da)
+        || !stock_depth_at(b, lo + (hi - lo) / 2, &db) || da == db)
+        return 0;
+    return da < db ? 1 : -1;
+}
+
+/* order, n covers' poses from the back to the front, put so as the eye
+   sees them: each next the first of those left that is in front of none
+   of the others left; of covers through each other, the first */
+static void stock_depth_order(const struct stock_pose *pose, int *order, int n)
+{
+    struct stock_seen seen[STOCK_LIVE];
+    for (int i = 0; i < n; i++)
+        stock_seen_of(&pose[order[i]], &seen[i]);
+    signed char over[STOCK_LIVE][STOCK_LIVE];
+    for (int i = 0; i < n; i++)
+    {
+        over[i][i] = 0;
+        for (int j = i + 1; j < n; j++)
+            over[j][i] = -(over[i][j] = stock_in_front(&seen[i], &seen[j]));
+    }
+    int sorted[STOCK_LIVE];
+    bool taken[STOCK_LIVE] = { false };
+    for (int k = 0; k < n; k++)
+    {
+        int pick = -1, first = -1;
+        for (int i = 0; i < n && pick < 0; i++)
+        {
+            if (taken[i])
+                continue;
+            if (first < 0)
+                first = i;
+            int j = 0;
+            while (j < n && (taken[j] || over[i][j] <= 0))
+                j++;
+            if (j == n)
+                pick = i;
+        }
+        if (pick < 0)
+            pick = first;
+        taken[pick] = true;
+        sorted[k] = order[pick];
+    }
+    rb->memcpy(order, sorted, n * sizeof(int));
+}
+
+/* The covers in the band to be drawn, from the back to the front, as a
+   stock iPod's depth buffer shows them: first in the order AstraPod gives,
+   from the outermost in, the nearest last; then, where two show over each
+   other, the one nearer the eye there after the other. Covers turned as
+   they go by fast have one that went back nearer the middle than one
+   coming on: by the order alone it would show over it. The middle one's as
+   an album opens or closes isn't drawn here. */
+static void stock_add_covers(void)
+{
+    struct stock_pose pose[STOCK_LIVE];
+    int order[STOCK_LIVE];
+    int n = 0, nearest = 0;
+    if (stock_count <= 0) /* never: stock_rest() and stock_band() keep one */
+        return;
+    for (int i = 0; i < stock_count; i++)
+        pose[i] = stock_now(stock_first + i);
+    for (int l = 0, r = stock_count - 1; l <= r; n++)
+        order[n] = abs(pose[l].x) > abs(pose[r].x) ? l++ : r--;
+    for (int i = 1; i < n; i++)
+        if (pose[order[i]].z > pose[order[nearest]].z)
+            nearest = i;
+    const int front = order[nearest];
+    for (int i = nearest; i < n - 1; i++)
+        order[i] = order[i + 1];
+    order[n - 1] = front;
+
+    stock_depth_order(pose, order, n);
+
+    const bool middle = stock_middle_posed();
+    const int alpha = 256 - extra_fade;
+    for (int i = 0; i < n && alpha > 0; i++)
+    {
+        const struct stock_pose *p = &pose[order[i]];
+        const int album = stock_first + order[i];
+        if ((album == center_index && !middle)
+            || abs(p->x) >= STOCK_BAND * PFREAL_ONE)
+            continue;
+        const struct dim *bmp = surface(album);
+        if (!bmp)
+            continue;
+        struct slide_data slide = {
+            .slide_index = album,
+            .angle = -((p->yaw + PFREAL_HALF) >> PFREAL_SHIFT),
+            .cx = STOCK_CX(p->x),
+            .posed = true,
+            .near_eye = true,
+            .depth = STOCK_DEPTH(STOCK_FOCAL, p->z),
+        };
+        add_picture(&slide, bmp, alpha, 0, true);
+    }
+}
+#else
+static inline void stock_scroll(int steps) { (void)steps; }
+static inline void stock_update(void) {}
+static inline void stock_rest(void) {}
+static inline bool stock_middle_posed(void) { return false; }
+static inline void stock_add_covers(void) {}
+static inline void stock_enter(void) {}
+static inline void stock_frame_shown(void) {}
+static inline bool stock_titles_held(void) { return false; }
+#endif
+
 /**
   Jump to the given slide_index
  */
 static inline void set_current_slide(const int slide_index)
 {
-    roll_speed = 0;
     int old_center_index = center_index;
     step = 0;
     center_index = fbound(0, slide_index, number_of_slides - 1);
@@ -4705,8 +5678,8 @@ static inline void set_current_slide(const int slide_index)
         rb->queue_post(&thread_q, EV_WAKEUP, 0);
     }
     target = center_index;
-    slide_frame = center_index << 16;
     reset_slides();
+    stock_rest();
 }
 
 
@@ -4832,46 +5805,11 @@ static bool sort_albums(int new_sorting, bool from_settings)
 }
 
 /**
-  Start the animation for changing slides
- */
-static void start_animation(void)
-{
-    roll_speed = 0;
-    step = (target < center_slide.slide_index) ? -1 : 1;
-    pf_state = pf_scrolling;
-}
-
-static void update_scroll_animation(void);
-
-/**
   Go to the previous slide
  */
 static void show_previous_slide(void)
 {
-    seeking = false;
-    if (step == 0) {
-        if (center_index > 0) {
-            target = center_index - 1;
-            start_animation();
-        }
-    } else if ( step > 0 ) {
-        roll_speed = 0;
-        anim_turning = true;
-        target = center_index;
-        step = (target <= center_slide.slide_index) ? -1 : 1;
-        if (step < 0)
-            update_scroll_animation();
-    } else {
-        int ahead = fmax(0, center_index - 2);
-        /* the end of a glide: a step this way goes on past the cover it was
-           to stop on, where a finger held still stops it at the next */
-        if (roll_settling && roll_speed) {
-            roll_settling = false;
-            roll_speed = 0;
-            ahead = fmin(ahead, target);
-        }
-        target = ahead;
-    }
+    stock_scroll(-1);
 }
 
 
@@ -4880,29 +5818,7 @@ static void show_previous_slide(void)
  */
 static void show_next_slide(void)
 {
-    seeking = false;
-    if (step == 0) {
-        if (center_index < number_of_slides - 1) {
-            target = center_index + 1;
-            start_animation();
-        }
-    } else if ( step < 0 ) {
-        roll_speed = 0;
-        anim_turning = true;
-        target = center_index;
-        step = (target < center_slide.slide_index) ? -1 : 1;
-        if (step > 0)
-            update_scroll_animation();
-    } else {
-        int ahead = fmin(center_index + 2, number_of_slides - 1);
-        /* as in show_previous_slide() */
-        if (roll_settling && roll_speed) {
-            roll_settling = false;
-            roll_speed = 0;
-            ahead = fmax(ahead, target);
-        }
-        target = ahead;
-    }
+    stock_scroll(1);
 }
 
 
@@ -4914,6 +5830,15 @@ static void render_strips(struct strip *st, int from, int to)
 {
     const pix_t back = pf_back;
     for (int x0 = from; x0 < to; x0 += STRIP_W) {
+#ifdef PF_STOCK
+        if (pf_smooth && smooth_stoppable)
+        {
+            if (st == &strips[0] && !smooth_given_up && smooth_interrupted())
+                smooth_given_up = true;
+            if (smooth_given_up)
+                break;
+        }
+#endif
         int x1 = MIN(x0 + STRIP_W, to);
         rb->memset(st->filled_up, 0, sizeof(st->filled_up));
         rb->memset(st->filled_down, 0, sizeof(st->filled_down));
@@ -5008,87 +5933,36 @@ static void end_cop_thread(void)
 }
 #endif /* PF_COP_FROM */
 
-/**
-  Render the slides. Updates only the offscreen buffer.
-*/
-static void render_all_slides(void)
+/* The slides of this frame for render_strips(): drawn before a yield lets
+   the slide thread move them, or with that thread held (start_open()) */
+static void add_all_slides(void)
 {
     mylcd_set_background(pf_back);
     slide_cols_count = 0;
+    column_xs_used = 0;
+#ifdef PF_STOCK
+    /* smooth at rest, as the covers stop */
+    pf_smooth = pf_state == pf_idle;
+    smooth_given_up = false;
+#endif
 
-    int nleft = pf_cfg.num_slides;
-    int nright = pf_cfg.num_slides;
-
-    int alpha;
-    int index;
-    int incoming_alpha = 0; /* of the one coming to the middle */
-    /* The cover coming to the middle goes in front of the one leaving it as
-       soon as it starts to, as on a stock iPod. Passing by on the way to
-       another, it does once it's the nearer of the two to the middle: the one
-       in the middle is in front again with each cover reached, rather than
-       always under the next. */
-    const int towards = step > 0 ? (slide_frame & 0xffff)
-                                 : 65536 - (slide_frame & 0xffff);
-    const bool passing = roll_speed || abs(target - center_index) > 1;
-    const bool incoming_front = !passing || towards > 32768;
-    if (step == 0) {
-        /* no animation, boring plain rendering */
-        for (index = nleft - 2; index >= 0; index--) {
-            alpha = (index < nleft - 2) ? 256 : 128;
-            alpha -= extra_fade;
-            if (alpha > 0 )
-                add_slide(&left_slides[index], alpha);
-        }
-        for (index = nright - 2; index >= 0; index--) {
-            alpha = (index < nright - 2) ? 256 : 128;
-            alpha -= extra_fade;
-            if (alpha > 0 )
-                add_slide(&right_slides[index], alpha);
-        }
-    } else {
-        /* the first and last slide must fade in/fade out */
-
-        /* if step<0 and nleft==1, left_slides[0] is fading in  */
-        alpha = ((step > 0) ? 0 : ((nleft == 1) ? 256 : 128)) - fade / 2;
-        for (index = nleft - 1; index >= 0; index--) {
-            if (alpha > 0) {
-                if (step < 0 && index == 0 && incoming_front)
-                    incoming_alpha = alpha;
-                else
-                    add_slide(&left_slides[index], alpha);
-            }
-            alpha += 128;
-            if (alpha > 256) alpha = 256;
-        }
-        /* if step>0 and nright==1, right_slides[0] is fading in  */
-        alpha = ((step > 0) ? ((nright == 1) ? 128 : 0) : -128) + fade / 2;
-        for (index = nright - 1; index >= 0; index--) {
-            if (alpha > 0) {
-                if (step > 0 && index == 0 && incoming_front)
-                    incoming_alpha = alpha;
-                else
-                    add_slide(&right_slides[index], alpha);
-            }
-            alpha += 128;
-            if (alpha > 256) alpha = 256;
-        }
-    }
-    alpha = 256;
-    if (step != 0 && pf_cfg.num_slides <= 2) /* fading out center slide */
-        alpha = (step > 0) ? 256 - fade / 2 : 128 + fade / 2;
+    stock_add_covers();
     /* turned to its edge, behind the tracks: not a line of it above and below */
 #if CARD_FRAME_COUNT > 0
     if (card_frame && card_drawn)
         add_picture(&card_slide, card, 256, card_offs(), false);
     else
 #endif
-    if (pf_state != pf_show_tracks)
-        add_slide(&center_slide, alpha);
-    /* the cover coming to the middle over the one leaving it, as soon as it
-       starts to, as on a stock iPod: added last, it's drawn in front */
-    if (incoming_alpha > 0)
-        add_slide(step > 0 ? &right_slides[0] : &left_slides[0], incoming_alpha);
+    if (pf_state != pf_show_tracks && !stock_middle_posed())
+        add_slide(&center_slide, 256);
+}
 
+/**
+  Render the slides. Updates only the offscreen buffer.
+*/
+static void render_slides_now(void)
+{
+    add_all_slides();
 #ifdef PF_COP_FROM
     if (cop_draws) {
         /* the slides out of this core's cache to the COP, and no line of
@@ -5108,10 +5982,21 @@ static void render_all_slides(void)
         const unsigned long wait_start = PF_USEC_TIMER;
         const unsigned long cpu_us = wait_start - cpu_start;
 #endif
+#ifdef PF_STOCK
+        unsigned int spins = 0;
+#endif
         while (cop_busy) {
             /* not every cycle: the word is in DRAM, which the COP draws
                from too */
             for (volatile int i = 0; i < 16; i++);
+#ifdef PF_STOCK
+            /* a key come while the COP still draws a smooth frame gives up
+               its strips too, as at the CPU's: looked for every 64 times
+               round, far more often than a strip takes */
+            if (pf_smooth && smooth_stoppable && !smooth_given_up
+                && !(++spins & 63) && smooth_interrupted())
+                smooth_given_up = true;
+#endif
             if (TIME_AFTER(*rb->current_tick, timeout)) {
                 /* Too late: not used again, but let finish, as it may be
                    drawing or showing a frame still, the slides held where
@@ -5133,6 +6018,12 @@ static void render_all_slides(void)
            as long before the CPU as it was. */
         const unsigned long waited = PF_USEC_TIMER - wait_start;
         const long strip_us = MAX(cpu_us / MAX(from / STRIP_W, 1), 200ul);
+#ifdef PF_STOCK
+        /* a frame at rest smoothed, or given up, isn't a moving one's
+           work: the share kept as the moving frames found it */
+        if (pf_smooth)
+            return;
+#endif
         if (waited > COP_SLOW_US && from < LCD_WIDTH - STRIP_W)
         {
             const int strips_more = MAX((long)waited / (4 * strip_us), 1);
@@ -5173,30 +6064,24 @@ static void render_all_slides(void)
     render_strips(&strips[0], 0, LCD_WIDTH);
 }
 
-
-/* The slide this many from the middle one in the direction they go, or the last */
-static int slide_ahead(int slides)
+static void render_all_slides(void)
 {
-    return fbound(0, center_index + slides * step, number_of_slides - 1);
-}
-
-/* the cover they'd get to at this speed, and the rate that gets them there */
-static void roll_settle_start(void)
-{
-    const int want = roll_speed * ROLL_SETTLE_FRAMES;
-    int slides = 1;
-    int way;
-
-    while (true) {
-        target = slide_ahead(slides);
-        way = abs((target << 16) - slide_frame);
-        if (way >= want - 32768 || target == slide_ahead(slides + 1))
-            break;
-        slides++;
+#ifdef PF_STOCK
+    const unsigned long from = anim_now();
+#endif
+    render_slides_now();
+#ifdef PF_STOCK
+    /* for the health log: what the frame at rest costs */
+    if (pf_smooth && smooth_given_up)
+        cf_marks.smooth_given_up++;
+    else if (pf_smooth)
+    {
+        cf_marks.smooth_drawn++;
+        cf_marks.smooth_most = MAX(cf_marks.smooth_most, anim_now() - from);
     }
-    roll_settle_time = fmax(way * 16 / roll_speed, 16);
-    roll_settling = true;
+#endif
 }
+
 
 /**
   Updates the animation effect. Call this periodically from a timer.
@@ -5205,175 +6090,7 @@ static void update_scroll_animation(void)
 {
     if (step == 0)
         return;
-
-    int speed = 16384;
-    int i;
-
-    /* deaccelerate when approaching the target */
-    if (true) {
-        const int max = 2 * 65536;
-
-        int fi = slide_frame;
-        fi -= (target << 16);
-        if (fi < 0)
-            fi = -fi;
-        fi = fmin(fi, max);
-
-        int ia = IANGLE_MAX * (fi - max / 2) / (max * 2);
-        speed = 512 + 16384 * (PFREAL_ONE + fsin(ia)) / PFREAL_ONE;
-    }
-
-    /* a sixth of the way left a frame, from a slide a frame up, doubling:
-       hundreds of albums in a second or so, slowing onto the last ones */
-    if (seeking) {
-        const int left = abs((target << 16) - slide_frame);
-        seek_cap = fmin(seek_cap * 2, 64 * 65536);
-        speed = fmax(fmin(left / 6, seek_cap), 16384);
-    }
-
-    if (roll_speed) {
-        const int left = step > 0 ? number_of_slides - 1 - center_index
-                                  : center_index;
-        if (roll_free)
-            roll_aim -= roll_aim * anim_part / (ROLL_FRICTION * ANIM_ONE);
-        else
-            roll_carry -= roll_carry * anim_part / (ROLL_FRICTION * ANIM_ONE);
-        /* another flick takes them out of it */
-        if (roll_settling && roll_aim >= ROLL_SPEED_MIN)
-            roll_settling = false;
-        if (!roll_settling) {
-            roll_speed += (fmin(roll_aim, left * ROLL_LAST_SLIDES + ROLL_LAST_SPEED)
-                           - roll_speed) * fmin(anim_part, ROLL_FOLLOW * ANIM_ONE)
-                          / (ROLL_FOLLOW * ANIM_ONE);
-            roll_speed = fmax(roll_speed, ROLL_SPEED_MIN);
-            /* the last slide being nearer than that, they stop on it as usual */
-            if (target == center_index + 2 * step)
-                speed = roll_speed;
-            /* run down, or the end of the albums near enough to glide to it */
-            if (roll_free
-                && ((roll_aim < ROLL_SPEED_MIN && roll_speed < ROLL_SPEED_MIN + 2048)
-                    || left * 65536 <= roll_speed * ROLL_SETTLE_FRAMES))
-                roll_settle_start();
-        }
-        if (roll_settling) {
-            /* a finger on the wheel: the next cover will do, at the same pace */
-            if (!roll_free && abs(target - center_index) > 1)
-                target = slide_ahead(1);
-            int left_of_way = abs((target << 16) - slide_frame);
-            speed = fmax(left_of_way * 16 / roll_settle_time, ROLL_SETTLE_MIN);
-            roll_speed = speed;
-        }
-    }
-    anim_speed = speed;
-
-    /* as far as the time of the frame takes them, and not past the cover they
-       stop on, which a stall would: going back, they are on it below its place */
-    /* never still, as a cover just reached going back would be the one left */
-    int move = fmax(speed * anim_part / ANIM_ONE, 1);
-    const int way = step > 0 ? (target << 16) - slide_frame
-                             : slide_frame - ((target << 16) - 1);
-    if (way >= 0 && move > way)
-        move = way;
-    slide_frame += move * step;
-
-    int index = slide_frame >> 16;
-    int pos = slide_frame & 0xffff;
-    int neg = 65536 - pos;
-    int tick = (step < 0) ? neg : pos;
-    PFreal ftick = (tick * PFREAL_ONE) >> 16;
-
-    /* the leftmost and rightmost slide must fade away */
-    fade = pos / 256;
-
-    if (step < 0)
-        index++;
-    if (center_index != index) {
-        center_index = index;
-        /* one waiting is enough: past album after album, quicker than the
-           slide thread read their covers, as from songs with no cover made,
-           they filled its queue, and the plugin stopped on it */
-        rb->queue_remove_from_head(&thread_q, EV_WAKEUP);
-        rb->queue_post(&thread_q, EV_WAKEUP, 0);
-        center_slide.slide_index = center_index;
-        for (i = 0; i < pf_cfg.num_slides; i++)
-            left_slides[i].slide_index = center_index - 1 - i;
-        for (i = 0; i < pf_cfg.num_slides; i++)
-            right_slides[i].slide_index = center_index + 1 + i;
-        /* gliding with the wheel let go, a click an album as it passes, as its
-           steps click while it's turned (watch_wheel()); one a frame at most */
-        if (roll_speed && roll_free)
-            rb->keyclick_click(true, step > 0 ? BUTTON_SCROLL_FWD
-                                              : BUTTON_SCROLL_BACK);
-        const bool rolled = roll_speed != 0 || seeking;
-        if (roll_speed && !roll_settling) {
-            /* a finger stopped them: from the speed that the stop on the next
-               slide starts with */
-            if (roll_aim < ROLL_SPEED_MIN && roll_speed < ROLL_SPEED_MIN + 2048) {
-                roll_speed = 0;
-                target = slide_ahead(1);
-            } else
-                target = slide_ahead(2);
-        }
-        /* rolling, nothing is dropped so they go evenly; and turning back this is
-           the same place counted from the other slide, not a slide reached */
-        if (!anim_turning && !rolled)
-            slide_frame = index << 16;
-    }
-    anim_turning = false;
-
-    center_slide.angle = (step * tick * itilt) >> 16;
-    center_slide.cx = -step * fmul(offsetX, ftick);
-    center_slide.cy = fmul(offsetY, ftick);
-
-    if (center_index == target) {
-        seeking = false;
-        reset_slides();
-        pf_state = pf_idle;
-        slide_frame = center_index << 16;
-        step = 0;
-        fade = 256;
-        roll_speed = 0;
-        roll_settling = false;
-        return;
-    }
-
-    for (i = 0; i < pf_cfg.num_slides; i++) {
-        struct slide_data *si = &left_slides[i];
-        si->angle = itilt;
-        si->cx =
-            -(offsetX + pf_cfg.slide_spacing * i * PFREAL_ONE + step
-                        * pf_cfg.slide_spacing * ftick);
-        si->cy = offsetY;
-    }
-
-    for (i = 0; i < pf_cfg.num_slides; i++) {
-        struct slide_data *si = &right_slides[i];
-        si->angle = -itilt;
-        si->cx =
-            offsetX + pf_cfg.slide_spacing * i * PFREAL_ONE - step
-                      * pf_cfg.slide_spacing * ftick;
-        si->cy = offsetY;
-    }
-
-    if (step > 0) {
-        PFreal ftick = (neg * PFREAL_ONE) >> 16;
-        right_slides[0].angle = -(neg * itilt) >> 16;
-        right_slides[0].cx = fmul(offsetX, ftick);
-        right_slides[0].cy = fmul(offsetY, ftick);
-    } else {
-        PFreal ftick = (pos * PFREAL_ONE) >> 16;
-        left_slides[0].angle = (pos * itilt) >> 16;
-        left_slides[0].cx = -fmul(offsetX, ftick);
-        left_slides[0].cy = fmul(offsetY, ftick);
-    }
-
-    /* must change direction ? */
-    if (target < index)
-        if (step > 0)
-            step = -1;
-    if (target > index)
-        if (step < 0)
-            step = 1;
+    stock_update();
 }
 
 
@@ -5419,6 +6136,78 @@ static int panel_small_font = FONT_UI;  /* of the artist */
 static int panel_ox = PANEL_X, panel_oy = PANEL_Y;
 static struct frame_buffer_t *panel_fb; /* NULL for the screen's */
 
+#ifdef PF_STOCK
+/* the themes whose card is a stock 2.0.5's */
+static bool stock_card_theme(void)
+{
+#ifdef UI_CLASSIC_7G
+    if (rb->global_settings->ui_theme == UI_THEME_CLASSIC)
+        return true;
+#endif
+#ifdef UI_THEME_HAS_CLASSIC_5G
+    /* with 2.0.5's places in Classic (5G) too (the owner, 2026-12-03) */
+    if (rb->global_settings->ui_theme == UI_THEME_CLASSIC_5G)
+        return true;
+#endif
+    return false;
+}
+#endif
+
+/* The panel's places: the other themes' (PANEL_*), or as a stock 2.0.5's
+   album card measures on the Video (stock_card, 04-album-tracks): its edge
+   256 wide in the middle, from row 27 under the title bar, which stays (7
+   rows under Classic (7G)'s bar of 20, 3 under Classic (5G)'s of 24),
+   as tall as it is wide, past the screen's foot; the album and the artist
+   in a head of 42 rows, a rule of 2 under it, the tracks in rows of 24
+   from row 72, seven of them to the foot; the text 12 from the sides. Set
+   once its motion is known, before the card's room is taken. */
+static void panel_places(void)
+{
+    panel.w = PANEL_W;
+    panel.h = PANEL_H;
+    panel.x = PANEL_X;
+    panel.y = PANEL_Y;
+    panel.head = PANEL_HEAD;
+    panel.rule = 0;
+    panel.row = PANEL_ROW;
+    panel.rows = PANEL_ROWS;
+    panel.pad = PANEL_PAD;
+#ifdef PF_STOCK
+    stock_card = stock_card_theme();
+    if (stock_card)
+    {
+        panel.w = panel.h = LCD_WIDTH * 4 / 5 - 2;
+        panel.x = (LCD_WIDTH - panel.w) / 2;
+        panel.y = LCD_HEIGHT * 28 / 240;
+        panel.head = LCD_HEIGHT * 42 / 240;
+        panel.rule = 2;
+        panel.row = LCD_HEIGHT / 10;
+        panel.rows = (LCD_HEIGHT - panel.y - panel.head - panel.rule) / panel.row;
+        panel.pad = LCD_WIDTH * 12 / 320;
+    }
+#endif
+#ifdef PF_STOCK_BAR
+    /* the other card under a skin's bar, which stays over it as stock's
+       over its card: as many rows of covers between them as there (7), on
+       the iPod photo 5, the Video's rows scaled to its height; stock's card
+       in its own place there, 3 rows under a bar of 16 as under Classic
+       (5G)'s of 24 */
+#ifdef UI_220X176
+    if (skin_bar_rows && !stock_card)
+        panel.y = MIN(MAX(panel.y, skin_bar_rows + 6), LCD_HEIGHT - panel.h);
+#else
+    if (skin_bar_rows)
+        panel.y = MIN(MAX(panel.y, skin_bar_rows + 8), LCD_HEIGHT - panel.h);
+#endif
+#endif
+    /* as tall as the cover's edge to start with, a larger card further */
+    panel.frame_dist = (CAM_DIST + CARD_FRAME_DIST) * CARD_W / (PANEL_W + 2)
+                       - CAM_DIST;
+    panel.frame_offs = CARD_FRAME_OFFS * CARD_H / (PANEL_H + 2);
+    panel_ox = panel.x;
+    panel_oy = panel.y;
+}
+
 /* The theme's, which are loaded already: asked for with as many glyphs as it
    has them, so they are shared as they are and take no room of their own */
 static void load_panel_fonts(void)
@@ -5442,10 +6231,8 @@ static void unload_panel_fonts(void)
 }
 
 /* the theme's selection, its start colour at the top, its end at the bottom */
-static void panel_gradient(int x, int y, int w, int h)
+static void rows_gradient(int x, int y, int w, int h, unsigned a, unsigned b)
 {
-    const unsigned a = rb->global_settings->lss_color;
-    const unsigned b = rb->global_settings->lse_color;
     rb->lcd_set_drawmode(DRMODE_SOLID);
     for (int r = 0; r < h; r++)
     {
@@ -5458,14 +6245,49 @@ static void panel_gradient(int x, int y, int w, int h)
     }
 }
 
+static void panel_gradient(int x, int y, int w, int h)
+{
+    rows_gradient(x, y, w, h, rb->global_settings->lss_color,
+                  rb->global_settings->lse_color);
+}
+
+/* a stock 2.0.5's head (stock_card): a grey blue going lighter down, its
+   last three rows darker */
+static void stock_head(int x, int y, int w, int h)
+{
+    static const unsigned char foot[3][3] = {
+        { 132, 170, 189 }, { 132, 162, 181 }, { 115, 142, 165 } };
+    rows_gradient(x, y, w, h - 3, LCD_RGBPACK(82, 130, 165),
+                  LCD_RGBPACK(140, 178, 206));
+    for (int r = 0; r < 3; r++)
+    {
+        rb->lcd_set_foreground(LCD_RGBPACK(foot[r][0], foot[r][1], foot[r][2]));
+        rb->lcd_hline(x, x + w - 1, y + h - 3 + r);
+    }
+}
+
 /* str as it fits in width in the current font, cut with an ellipsis */
-static const char *fit_text(const char *str, int width, char *buf, size_t size)
+static const char *fit_text(const char *str, int font, int width, char *buf,
+                            size_t size)
 {
     static const char ellipsis[] = "\xe2\x80\xa6";
     int w = rb->lcd_getstringsize(str, NULL, NULL);
     if (w <= width)
         return str;
     const int ew = rb->lcd_getstringsize(ellipsis, NULL, NULL);
+    /* the letters before the first start too wide with it, in one pass; a
+       start a letter at a time, each copied and measured, where the text has
+       an incomplete character */
+    const int found = size > sizeof(ellipsis) ?
+        rb->font_fitcopy((const unsigned char *)str,
+                         MIN(rb->strlen(str), size - sizeof(ellipsis)),
+                         width - ew, true, font) : -1;
+    if (found >= 0)
+    {
+        rb->memcpy(buf, str, found);
+        rb->memcpy(buf + found, ellipsis, sizeof(ellipsis));
+        return buf;
+    }
     size_t fits = 0, len = 0;
     while (str[len] && len + sizeof(ellipsis) < size)
     {
@@ -5485,13 +6307,79 @@ static const char *fit_text(const char *str, int width, char *buf, size_t size)
     return buf;
 }
 
+/* The rows of a font's cell a glyph's ink takes, its pixels at least half
+   drawn, as line.c's glyph_ink(): false for a font without grey levels,
+   whose bits are laid out otherwise, or a glyph without ink */
+static bool glyph_rows(int font, ucschar_t ch, int *top, int *bottom)
+{
+    struct font *pf = rb->font_get(font);
+    if (!pf->depth)
+        return false;
+    const int width = rb->font_get_width(pf, ch);
+    const unsigned char *bits = rb->font_get_bits(pf, ch);
+    *top = -1;
+    for (int row = 0; row < (int)pf->height; row++)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            const int p = row * width + x;
+            if (((bits[p >> 1] >> ((p & 1) * 4)) & 0xf) < 8)
+            {
+                if (*top < 0)
+                    *top = row;
+                *bottom = row;
+                break;
+            }
+        }
+    }
+    return *top >= 0;
+}
+
+/* The head as Classic (5G)'s: the album's line and the artist's in one
+   block in the middle of the head, STOCK_HEAD_GAP rows between the album's
+   descenders (a 'g''s) and the artist's capitals (an 'H''s), so that its
+   large fonts don't touch; the tops of their cells. False for a font that
+   can't tell, the album then at the head's top, the artist at its foot */
+#define STOCK_HEAD_GAP 3
+static bool stock_head_rows(int py, int *album_y, int *artist_y)
+{
+    int caps_top, caps_foot, g_top, g_foot, small_top, small_foot;
+    if (!glyph_rows(FONT_UI, 'H', &caps_top, &caps_foot)
+        || !glyph_rows(FONT_UI, 'g', &g_top, &g_foot)
+        || !glyph_rows(panel_small_font, 'H', &small_top, &small_foot))
+        return false;
+    const int album_rows = MAX(caps_foot, g_foot) - caps_top + 1;
+    const int block = album_rows + STOCK_HEAD_GAP + small_foot - small_top + 1;
+    const int top = py + (panel.head - block) / 2;
+    *album_y = top - caps_top;
+    *artist_y = top + album_rows + STOCK_HEAD_GAP - small_top;
+    return true;
+}
+
 /* str fitted, in the form of its ideographs whole, as the selected track's
    name scrolls whole */
-static void put_fitted(int x, int y, const char *str, int width, char *buf, size_t size)
+static void put_fitted(int x, int y, const char *str, int font, int width,
+                       char *buf, size_t size)
 {
     rb->font_set_text_form(rb->font_text_form((const unsigned char *)str, -1));
-    rb->lcd_putsxy(x, y, fit_text(str, width, buf, size));
+    rb->lcd_putsxy(x, y, fit_text(str, font, width, buf, size));
     rb->font_set_text_form(-1);
+}
+
+/* vp made current, as lcd_set_viewport(), quietly when it is taller than the
+   LCD: the simulator's check in set_viewport measures any viewport against
+   the LCD, not against its own buffer, and stock's card, 256 rows in its own
+   buffer (make_card()), is taller than the Video's 240. Set with at most the
+   LCD's rows, then its own */
+static struct viewport *set_viewport_tall(struct viewport *vp)
+{
+    if (!vp)
+        return rb->lcd_set_viewport(NULL);
+    const int height = vp->height;
+    vp->height = MIN(height, LCD_HEIGHT);
+    struct viewport *const last = rb->lcd_set_viewport(vp);
+    vp->height = height;
+    return last;
 }
 
 static void draw_track_panel(bool loading)
@@ -5506,17 +6394,18 @@ static void draw_track_panel(bool loading)
     const unsigned paper = themed ? rb->ui_colour(UI_COLOUR_GROUND)
                          : light ? LCD_WHITE : LCD_RGBPACK(28, 28, 30);
     const unsigned edge = themed ? rb->ui_colour(UI_COLOUR_GROUP_RULE)
+                        : stock_card ? LCD_RGBPACK(123, 130, 132)
                         : light ? LCD_RGBPACK(190, 190, 190) : LCD_RGBPACK(64, 64, 68);
     const unsigned sel_ink = rb->global_settings->lst_color;
     const unsigned name_ink = themed ? rb->ui_colour(UI_COLOUR_SIGNAL) : sel_ink;
     const int px = panel_ox, py = panel_oy;
-    const int text_x = px + PANEL_PAD;
-    const int text_w = PANEL_W - 2 * PANEL_PAD;
+    const int text_x = px + panel.pad;
+    const int text_w = panel.w - 2 * panel.pad;
     char buf[MAX_PATH];
 
     rb->lcd_set_drawmode(DRMODE_SOLID);
     rb->lcd_set_foreground(edge);
-    rb->lcd_drawrect(px - 1, py - 1, PANEL_W + 2, PANEL_H + 2);
+    rb->lcd_drawrect(px - 1, py - 1, panel.w + 2, panel.h + 2);
     /* by the theme the head isn't in the selection's colours, under which
        the first track would not read as selected: the album in the panel's
        ink on its paper, the artist in the theme's small grey, a hairline
@@ -5525,15 +6414,21 @@ static void draw_track_panel(bool loading)
     rb->lcd_set_foreground(paper);
     if (plain_head)
     {
-        rb->lcd_fillrect(px, py, PANEL_W, PANEL_H);
+        rb->lcd_fillrect(px, py, panel.w, panel.h);
         rb->lcd_set_foreground(edge);
-        rb->lcd_hline(px, px + PANEL_W - 1, py + PANEL_HEAD - 1);
+        rb->lcd_hline(px, px + panel.w - 1, py + panel.head - 1);
     }
     else
     {
-        rb->lcd_fillrect(px, py + PANEL_HEAD, PANEL_W, PANEL_H - PANEL_HEAD);
-        panel_gradient(px, py, PANEL_W, PANEL_HEAD);
+        rb->lcd_fillrect(px, py + panel.head, panel.w, panel.h - panel.head);
+        if (stock_card)
+            stock_head(px, py, panel.w, panel.head);
+        else
+            panel_gradient(px, py, panel.w, panel.head);
     }
+    /* stock's rule under the head, in the edge's colour */
+    rb->lcd_set_foreground(edge);
+    rb->lcd_fillrect(px, py + panel.head, panel.w, panel.rule);
 
     /* the album and its artist */
     rb->lcd_set_drawmode(DRMODE_FG);
@@ -5541,22 +6436,25 @@ static void draw_track_panel(bool loading)
     int album_idx = 0;
     const int idx = center_slide.slide_index;
     const char *album = get_album_name_idx(idx, &album_idx);
-    /* the album at the top, the artist's line at the bottom, 3 from it */
+    /* in the middle of the head; with a font that can't tell where, the
+       album at the top, the artist's line at the bottom, 3 from it */
+    int album_y = py + 1;
+    int artist_y = py + panel.head - 3 - rb->font_get(panel_small_font)->height;
+    stock_head_rows(py, &album_y, &artist_y);
     rb->lcd_setfont(FONT_UI);
     if (album_idx != (int) pf_idx.album_untagged_idx)
-        put_fitted(text_x, py + 1, album, text_w, buf, sizeof(buf));
+        put_fitted(text_x, album_y, album, FONT_UI, text_w, buf, sizeof(buf));
     rb->lcd_setfont(panel_small_font);
     if (plain_head)
         rb->lcd_set_foreground(rb->ui_colour(UI_COLOUR_VALUE));
     /* the artist cut short, if it must be, rather than the year after it */
-    const int artist_y = py + PANEL_HEAD - 3 - rb->font_get(panel_small_font)->height;
     char year[16] = "";
     if (album_shown_year(idx) > 0)
         rb->snprintf(year, sizeof(year), " · %d", album_shown_year(idx));
     const int year_w = rb->lcd_getstringsize(year, NULL, NULL);
     const char *artist = get_album_artist_shown(idx);
     rb->font_set_text_form(rb->font_text_form((const unsigned char *)artist, -1));
-    artist = fit_text(artist, text_w - year_w, buf, sizeof(buf));
+    artist = fit_text(artist, panel_small_font, text_w - year_w, buf, sizeof(buf));
     const int artist_w = rb->lcd_getstringsize(artist, NULL, NULL);
     rb->lcd_putsxy(text_x, artist_y, artist);
     rb->font_set_text_form(-1);
@@ -5565,26 +6463,26 @@ static void draw_track_panel(bool loading)
 
     rb->lcd_setfont(panel_font);
     const int fh = rb->font_get(panel_font)->height;
-    int y = py + PANEL_HEAD;
+    int y = py + panel.head + panel.rule;
     if (loading)
     {
         rb->lcd_set_foreground(ink);
         const char *wait = rb->str(LANG_WAIT);
-        rb->lcd_putsxy(px + (PANEL_W - rb->lcd_getstringsize(wait, NULL, NULL)) / 2,
-                       y + (PANEL_H - PANEL_HEAD - fh) / 2, wait);
+        rb->lcd_putsxy(px + (panel.w - rb->lcd_getstringsize(wait, NULL, NULL)) / 2,
+                       y + (panel.rows * panel.row - fh) / 2, wait);
         rb->lcd_setfont(FONT_UI);
         return;
     }
 
     for (int i = pf_tracks.list_start;
-         i < pf_tracks.list_start + pf_tracks.list_visible; i++, y += PANEL_ROW)
+         i < pf_tracks.list_start + pf_tracks.list_visible; i++, y += panel.row)
     {
         const bool selected = i == pf_tracks.sel && !show_tracks_while_browsing;
         if (selected)
-            panel_gradient(px, y, PANEL_W, PANEL_ROW);
+            panel_gradient(px, y, panel.w, panel.row);
         rb->lcd_set_drawmode(DRMODE_FG);
         rb->lcd_set_foreground(selected ? sel_ink : ink);
-        const int ty = y + (PANEL_ROW - fh) / 2;
+        const int ty = y + (panel.row - fh) / 2;
 
         /* its length at the right, the name in what's left */
         int secs = pf_tracks.index[i].length, room = text_w;
@@ -5607,7 +6505,7 @@ static void draw_track_panel(bool loading)
         char *name = get_track_name(i);
         if (!selected)
         {
-            put_fitted(text_x, ty, name, room, buf, sizeof(buf));
+            put_fitted(text_x, ty, name, panel_font, room, buf, sizeof(buf));
             continue;
         }
         /* the chosen one scrolls when it doesn't fit, within its place */
@@ -5629,7 +6527,7 @@ static void draw_track_panel(bool loading)
         struct viewport *const last = rb->lcd_set_viewport(&vp);
         rb->lcd_set_foreground(name_ink);
         rb->lcd_putsxy(get_scroll_line_offset(PF_SCROLL_TRACK), 0, name);
-        rb->lcd_set_viewport(last);
+        set_viewport_tall(last); /* the card's, in make_card() */
         rb->lcd_setfont(panel_font);
     }
     rb->lcd_setfont(FONT_UI);
@@ -5670,13 +6568,13 @@ static bool make_card(void)
     vp.x = vp.y = 0;
     vp.width = CARD_W;
     vp.height = CARD_H;
-    struct viewport *const last = rb->lcd_set_viewport(&vp);
+    struct viewport *const last = set_viewport_tall(&vp);
     panel_ox = panel_oy = 1;
     panel_fb = &card_fb;
     draw_track_panel(false);
     panel_fb = NULL;
-    panel_ox = PANEL_X;
-    panel_oy = PANEL_Y;
+    panel_ox = panel.x;
+    panel_oy = panel.y;
     rb->lcd_set_viewport(last);
 
     /* its rows into columns, as the slides have them */
@@ -5696,8 +6594,8 @@ static bool make_card(void)
 #endif /* ITUNESDB_HAVE_ART && HAVE_LCD_COLOR */
 
 /* The session's lines for the health log, in memory until USB or the sleep:
-   how long Cover Flow held 80 MHz, how albums opened, and when the screen went
-   dark and the iPod to sleep in it */
+   how long Cover Flow held its boost, how albums opened, and when the screen
+   went dark and the iPod to sleep in it */
 static void cf_marks_note(void)
 {
     if (!cf_marks.opened_at)
@@ -5714,6 +6612,14 @@ static void cf_marks_note(void)
                     cf_marks.prepared, cf_marks.prepared_most / 1000,
                     cf_marks.frame_in / 1000, cf_marks.frame_in_key,
                     cf_marks.frame_out / 1000);
+    if (cf_marks.start_read)
+        rb->health_note("cover flow: the covers in view read before the first"
+                        " frame in %ld ms%s", cf_marks.start_read_ticks * 1000 / HZ,
+                        cf_marks.start_read_all ? "" : ", given up");
+    if (cf_marks.smooth_drawn || cf_marks.smooth_given_up)
+        rb->health_note("cover flow: %d frames at rest smoothed, the longest"
+                        " %lu ms; %d given up for a key", cf_marks.smooth_drawn,
+                        cf_marks.smooth_most / 1000, cf_marks.smooth_given_up);
     if (cf_marks.darks || cf_marks.sleeps)
         rb->health_note("cover flow: screen dark %d times, the last %ld s after"
                         " a use; asleep %d times, the last %ld s after",
@@ -5772,7 +6678,6 @@ static void adjust_album_display_for_setting(int old_val, int new_val)
         return;
 
     reset_track_list();
-    recalc_offsets();
     reset_slides();
 
     if (pf_state == pf_show_tracks)
@@ -6101,7 +7006,13 @@ static void set_cover_animation(int keyframe)
 {
     const int zoom = fbound(0, keyframe, ZOOMIN_FRAME_COUNT);
     const int turn = fbound(0, keyframe - ZOOMIN_FRAME_COUNT, ROTATE_FRAME_COUNT);
+#ifdef ITUNESDB_HAVE_ART
+    /* as near as a slide of OPEN_WIDTH came: the slide's own nearer by as
+       much as it is smaller, the same place on the screen */
+    center_slide.distance = zoom * ZOOMIN_FRAME_DIST * DISPLAY_WIDTH / OPEN_WIDTH;
+#else
     center_slide.distance = zoom * ZOOMIN_FRAME_DIST;
+#endif
     const int angle = zoom * ZOOMIN_FRAME_ANGLE + turn * ROTATE_FRAME_ANGLE;
     center_slide.angle = FLIP_SIDE * angle;
     extra_fade = zoom * ZOOMIN_FRAME_FADE;
@@ -6115,7 +7026,7 @@ static void set_cover_animation(int keyframe)
         card_slide.angle = FLIP_SIDE * fmin(0, angle
                                    + card_frame * ROTATE_FRAME_ANGLE - IANGLE_MAX / 2);
         card_slide.cx = card_slide.cy = 0;
-        card_slide.distance = CARD_FRAME_DIST * left / CARD_FRAME_COUNT;
+        card_slide.distance = panel.frame_dist * left / CARD_FRAME_COUNT;
     }
 #endif
 }
@@ -6124,8 +7035,8 @@ static void set_cover_animation(int keyframe)
 static int card_offs(void)
 {
 #if CARD_FRAME_COUNT > 0
-    return CARD_FRAME_OFFS
-           + (CARD_OFFS - CARD_FRAME_OFFS) * card_frame / CARD_FRAME_COUNT;
+    return panel.frame_offs
+           + (CARD_OFFS - panel.frame_offs) * card_frame / CARD_FRAME_COUNT;
 #else
     return DISPLAY_OFFS;
 #endif
@@ -6293,7 +7204,7 @@ static void track_list_yh(int char_height)
 void reset_track_list(void)
 {
 #if defined(ITUNESDB_HAVE_ART) && defined(HAVE_LCD_COLOR)
-    pf_tracks.list_visible = MIN(PANEL_ROWS, pf_tracks.count);
+    pf_tracks.list_visible = MIN(panel.rows, pf_tracks.count);
     pf_tracks.list_start = 0;
     pf_tracks.sel = 0;
     pf_tracks.last_sel = -1;
@@ -6538,6 +7449,34 @@ static bool track_list_ready(void)
     return true;
 }
 
+#ifdef ITUNESDB_HAVE_ART
+/* Analog Effect and the EQ's bands at rest, as the settings have it
+   (effects_follow_cover_flow()), from the opening; while the music waits for
+   Cover Flow paused it (paused_music), once it plays here, as nothing plays
+   till then; an album started here starts at rest. As set again as Cover
+   Flow quits, and before a choice here starts music for Now Playing: it
+   starts as it plays there. And as set while the screen is dark, where no
+   cover is drawn (the main loop's lit), at rest again as it's lit: each way
+   in its glide and fade, which turn back from wherever they are */
+static bool effects_rest, effects_dark;
+
+static void follow_effects(void)
+{
+    rb->effects_follow_cover_flow(effects_rest && !effects_dark);
+}
+
+static void rest_effects(bool rest)
+{
+    effects_rest = rest;
+    follow_effects();
+}
+
+static void dark_effects(bool dark)
+{
+    effects_dark = dark;
+    follow_effects();
+}
+#endif
 
 static bool menu_was_wide;
 
@@ -6611,14 +7550,17 @@ static int context_menu(void)
 {
     /* as Music's lists have it: Play Next and Play Last first, whenever songs can
        be queued, for the album or, on its songs, the song; On-The-Go, Add to
-       Playlist; and Go to Artist, its album artist's albums, Menu there back here
-       (root_menu.c) */
+       Playlist; on a song Start Mix; and Go to Artist, its album artist's
+       albums, Menu there back here (root_menu.c) */
     enum {
         PF_PLAY_NEXT = 0,
         PF_PLAY_LAST,
         PF_ON_THE_GO,
         PF_ADD_TO_PLAYLIST,
-        PF_GO_TO_ARTIST
+        PF_START_MIX,
+        PF_GO_TO_ARTIST,
+        PF_SORT_BY,
+        PF_CANCEL
     };
     /* and last Sort By, its value at the right end as in Albums: by album
        artist or by year */
@@ -6626,53 +7568,44 @@ static int context_menu(void)
     rb->snprintf(sort_by, sizeof(sort_by), "%s\t%s", rb->str(LANG_SORT_BY),
                  rb->str(pf_cfg.sort_albums_by == SORT_BY_YEAR ? LANG_SORT_YEAR
                                                                : LANG_SORT_ARTIST));
-    /* each with Cancel last */
-    MENUITEM_STRINGLIST(playing_menu, ID2P(LANG_ONPLAY_MENU_TITLE),
-                        context_menu_callback,
-                        ID2P(LANG_PLAY_NEXT),
-                        ID2P(LANG_PLAY_LAST),
-                        ID2P(LANG_ADD_TO_ON_THE_GO),
-                        ID2P(LANG_ADD_TO_PL),
-                        ID2P(LANG_GO_TO_ARTIST),
-                        sort_by,
-                        ID2P(LANG_CANCEL_0));
-    MENUITEM_STRINGLIST(stopped_menu, ID2P(LANG_ONPLAY_MENU_TITLE),
-                        context_menu_callback,
-                        ID2P(LANG_ADD_TO_ON_THE_GO),
-                        ID2P(LANG_ADD_TO_PL),
-                        ID2P(LANG_GO_TO_ARTIST),
-                        sort_by,
-                        ID2P(LANG_CANCEL_0));
-    /* without Go to Artist where it isn't offered, as opened by a file's
-       menu: its rows are the first of those, then Sort By */
-    MENUITEM_STRINGLIST(playing_menu_here, ID2P(LANG_ONPLAY_MENU_TITLE),
-                        context_menu_callback,
-                        ID2P(LANG_PLAY_NEXT),
-                        ID2P(LANG_PLAY_LAST),
-                        ID2P(LANG_ADD_TO_ON_THE_GO),
-                        ID2P(LANG_ADD_TO_PL),
-                        sort_by,
-                        ID2P(LANG_CANCEL_0));
-    MENUITEM_STRINGLIST(stopped_menu_here, ID2P(LANG_ONPLAY_MENU_TITLE),
-                        context_menu_callback,
-                        ID2P(LANG_ADD_TO_ON_THE_GO),
-                        ID2P(LANG_ADD_TO_PL),
-                        sort_by,
-                        ID2P(LANG_CANCEL_0));
     /* with Play Next and Play Last: whenever songs can be queued, with the
        music stopped into the list to resume too. Go to Artist where it's
        offered, but not for a compilation's song while Music has
        Compilations, whose artist Artists leaves out */
+    const char *path = get_track_filename(insert_whole_album ? 0 : pf_tracks.sel);
     const bool playing = rb->playlist_queue_possible();
     const bool go_to = rb->root_menu_go_to_later(NULL)
-        && !rb->tagtree_path_in_compilations(
-               get_track_filename(insert_whole_album ? 0 : pf_tracks.sel));
-    const int sort_row = (playing ? 4 : 2) + (go_to ? 1 : 0);
+        && !rb->tagtree_path_in_compilations(path);
+    const bool mix = !insert_whole_album && path && rb->song_mix_possible(path);
 
-    int chosen = rb->do_menu(playing ? (go_to ? &playing_menu : &playing_menu_here)
-                                     : (go_to ? &stopped_menu : &stopped_menu_here),
-                             NULL, NULL, false);
-    if (chosen == sort_row)
+    static const char *texts[PF_CANCEL + 1];
+    static int rows[PF_CANCEL + 1];
+    int count = 0;
+#define PF_ROW(row, text) do { rows[count] = (row); texts[count++] = (text); } while (0)
+    if (playing)
+    {
+        PF_ROW(PF_PLAY_NEXT, ID2P(LANG_PLAY_NEXT));
+        PF_ROW(PF_PLAY_LAST, ID2P(LANG_PLAY_LAST));
+    }
+    PF_ROW(PF_ON_THE_GO, ID2P(LANG_ADD_TO_ON_THE_GO));
+    PF_ROW(PF_ADD_TO_PLAYLIST, ID2P(LANG_ADD_TO_PL));
+    if (mix)
+        PF_ROW(PF_START_MIX, ID2P(LANG_START_MIX));
+    if (go_to)
+        PF_ROW(PF_GO_TO_ARTIST, ID2P(LANG_GO_TO_ARTIST));
+    PF_ROW(PF_SORT_BY, sort_by);
+    PF_ROW(PF_CANCEL, ID2P(LANG_CANCEL_0));
+#undef PF_ROW
+    static const struct menu_callback_with_desc desc =
+        { context_menu_callback, ID2P(LANG_ONPLAY_MENU_TITLE), Icon_NOICON };
+    const struct menu_item_ex menu =
+        { MT_RETURN_ID|MENU_HAS_DESC|MENU_ITEM_COUNT(count),
+          { .strings = texts }, { .callback_and_desc = &desc } };
+
+    int chosen = rb->do_menu(&menu, NULL, NULL, false);
+    if (chosen >= 0 && chosen < count)
+        chosen = rows[chosen];
+    if (chosen == PF_SORT_BY)
     {
         sort_albums(pf_cfg.sort_albums_by == SORT_BY_YEAR ? SORT_BY_ARTIST_AND_NAME
                                                           : SORT_BY_YEAR, true);
@@ -6680,23 +7613,23 @@ static int context_menu(void)
         pf_config_write();
         return 0;
     }
-    /* without the first two rows the rest are two up */
-    if (!playing && chosen >= 0)
-        chosen += PF_ON_THE_GO;
     switch (chosen)
     {
         case PF_GO_TO_ARTIST:
-        {
             /* by the song's album artist, or the album's first song's by
                disc and track: a slide's songs have one but for a name's
                compilations', offered only with Compilations off */
-            const char *path = get_track_filename(insert_whole_album ? 0
-                                                                     : pf_tracks.sel);
             if (!path)
                 return 0;
             rb->root_menu_go_to_later(path);
             return PF_LEAVE_FOR_LISTS;
-        }
+        case PF_START_MIX:
+            /* the mix starts with the song, Now Playing shows it; Menu
+               there back to these tracks, as after Select on one */
+#ifdef ITUNESDB_HAVE_ART
+            rest_effects(false);
+#endif
+            return rb->song_mix_start(path, false) ? PLUGIN_GOTO_WPS : 0;
         case PF_ON_THE_GO:
             pf_add_to_on_the_go();
             return 0;
@@ -6739,6 +7672,13 @@ static bool open_tracks_at_start;
    quits; not once Play played or paused it meanwhile */
 static bool paused_music;
 
+/* Opened from a list beside the pane in a theme whose Cover Flow opens
+   there with the doors (UI_METRIC_COVERFLOW_STOCK, ITUNESDB_COVER_FLOW_SLIDE):
+   it opens over that list and the pane with the core's doors (start_open()),
+   and leaves by Menu on a frame of its covers alone, which the core slides
+   back off (plugin_load_slide_off()) */
+static bool slide_in;
+
 /* Play on the covers, the iPod's and a remote's alike, and a remote's on an
    album's tracks too: it only plays and pauses, as in a list where no row
    plays. The radio, if it's on (as a remote's Play does it in the lists);
@@ -6763,17 +7703,20 @@ static bool play_pause(void)
 }
 
 /* the track there as it was left, from the history (back_sel), unless the
-   album's own is playing: that one */
+   album's own is playing: that one, found by the paths' hashes, as the
+   database's names have the volume on the iPod ("/<HDD0>/...") and the
+   song playing's may not, a Playlists line's */
 static int back_sel = -1;
 
 static void select_playing_track(void)
 {
     const struct mp3entry *id3 = rb->audio_current_track();
     int sel = back_sel < pf_tracks.count ? back_sel : -1;
+    const uint64_t playing = id3 ? rb->itunesdb_path_hash(id3->path) : 0;
     for (int i = 0; id3 && i < pf_tracks.count; i++)
     {
         const char *file = get_track_filename(i);
-        if (file && !rb->strcmp(file, id3->path))
+        if (file && rb->itunesdb_path_hash(file) == playing)
         {
             sel = i;
             break;
@@ -6838,7 +7781,10 @@ static bool select_album(unsigned int album, unsigned int artist)
 #endif
 
 /*
- * Puts selected album's tracks into a newly created playlist and starts playing
+ * Puts selected album's tracks into a newly created playlist and starts playing.
+ * The playlist is the album alone, a single's too: past its last song the music
+ * stops, or with Repeat All the album plays again, with Repeat One its song
+ * (playlist_next()).
  */
 static bool start_playback_(bool return_to_WPS)
 {
@@ -6862,23 +7808,22 @@ static bool start_playback_(bool return_to_WPS)
         return false;
     }
 
-#ifdef ITUNESDB_HAVE_ART
-    /* A single: within all songs, as an album of one would stop after it. Its
-       playlist was made at the import; without one, as any album. */
-    if (pf_tracks.count == 1
-        && rb->tagtree_play_song_in_library(get_track_filename(0)))
-    {
-        old_playlist = -1;
-        return true;
-    }
-#endif
-
     insert_whole_album = true;
     int start_index = pf_tracks.sel;
-    bool shuffle = rb->global_settings->playlist_shuffle;
-    /* can't reuse playlist if it may be out of sync with our track list */
-    if (shuffle || center_slide.slide_index != old_playlist
-                || (old_shuffle != shuffle))
+    /* an album played as one: Except Albums plays it in order */
+    bool shuffle = rb->playlist_shuffles(true);
+    /* the list made for this album last, kept only while it is still the
+       album in its order, as tagtree's playlist_place_of(): not shuffled
+       since, which Shuffle set with the music stopped doesn't undo, nor
+       added to, queued or edited by hand. Only where Cover Flow stays open
+       after a start (auto_wps 0): leaving for Now Playing, the plugin starts
+       again with none */
+    const struct playlist_info *current = rb->playlist_get_current();
+    const bool kept = center_slide.slide_index == old_playlist
+                      && current->shuffled == SHUFFLE_OFF
+                      && !(current->flags & PLAYLIST_FLAG_MODIFIED)
+                      && current->amount == pf_tracks.count;
+    if (shuffle || !kept || (old_shuffle != shuffle))
     {
         if (!pf_current_playlist_insert(PLAYLIST_REPLACE, false, true))
         {
@@ -6890,6 +7835,9 @@ static bool start_playback_(bool return_to_WPS)
         if (shuffle)
             start_index = rb->playlist_shuffle(0, pf_tracks.sel);
     }
+    /* the playlist, made or kept, is the album alone: marked as one
+       (playlist_mark_album()) */
+    rb->playlist_mark_album(true);
     rb->playlist_start(start_index, 0, 0);
     old_shuffle = shuffle;
 #ifdef USEGSLIB
@@ -6908,6 +7856,10 @@ static bool start_playback_(bool return_to_WPS)
    opening: Now Playing's own reads waited behind its chunks */
 static bool start_playback(bool return_to_WPS)
 {
+#ifdef ITUNESDB_HAVE_ART
+    /* started for Now Playing, as it plays there; started here, at rest */
+    rest_effects(!return_to_WPS);
+#endif
     rb->pcmbuf_hold_for_ui(HZ);
     rb->buf_hold_fill(2 * HZ);
     const bool played = start_playback_(return_to_WPS);
@@ -6925,7 +7877,7 @@ static void draw_album_text(void)
 {
     char album_and_year[MAX_PATH];
 
-    if (pf_cfg.show_album_name == ALBUM_NAME_HIDE)
+    if (pf_cfg.show_album_name == ALBUM_NAME_HIDE || stock_titles_held())
         return;
 #if defined(ITUNESDB_HAVE_ART) && defined(HAVE_LCD_COLOR)
     /* the card over where it was, and then the panel */
@@ -6942,20 +7894,9 @@ static void draw_album_text(void)
 
     char *albumtxt;
     char *artisttxt;
-    /* the album in the middle, or the one coming to it from half way there: its
-       name at once, as on a stock iPod. Faded out and in between albums, the
-       names blinked as the covers rolled by. */
+    /* the album in the middle, the new one's as the covers start towards it:
+       its name at once, as on a stock iPod */
     albumtxt_index = center_index;
-    if ( pf_state == pf_scrolling ) {
-        /* where the covers are in this frame: slide_frame is set to a new
-           centre as they reach it, which going left read as the whole way
-           to the next one, and the album beyond showed for a frame */
-        int part = fade;
-        if (step < 0)
-            part = 255 - part;
-        if (part > 128)
-            albumtxt_index = center_index + step;
-    }
     albumtxt = get_album_name_idx(albumtxt_index, &album_idx);
 
     if (pf_cfg.show_year && album_shown_year(albumtxt_index) > 0)
@@ -6984,7 +7925,7 @@ static void draw_album_text(void)
             break;
         case ALBUM_NAME_BOTTOM:
         case ALBUM_AND_ARTIST_BOTTOM:
-            albumtxt_y = (LCD_HEIGHT - (char_height * 5 / 2));
+            albumtxt_y = STOCK_CAPTION_FOOT + 1 - rb->font_get(FONT_UI)->ascent;
             break;
         case ALBUM_NAME_TOP:
         default:
@@ -6994,6 +7935,9 @@ static void draw_album_text(void)
 
     albumtxt_x = get_scroll_line_offset(PF_SCROLL_ALBUM);
 
+    /* on the reflections, as a stock iPod's: the cell of the line under
+       would cut this one's foot too, 18 px apart */
+    rb->lcd_set_drawmode(DRMODE_FG);
 
     if ((pf_cfg.show_album_name == ALBUM_AND_ARTIST_TOP)
         || (pf_cfg.show_album_name == ALBUM_AND_ARTIST_BOTTOM)){
@@ -7007,16 +7951,13 @@ static void draw_album_text(void)
         if (new_album)
             set_scroll_line(artisttxt, PF_SCROLL_ARTIST);
         artisttxt_x = get_scroll_line_offset(PF_SCROLL_ARTIST);
-#ifdef ITUNESDB_HAVE_ART
         /* the two lines close together, as on a stock iPod */
-        int y_offset = COVER_FLOW_LINES;
-#else
-        int y_offset = char_height + char_height/2;
-#endif
+        const int y_offset = STOCK_CAPTION_FOOT2 - STOCK_CAPTION_FOOT;
         mylcd_putsxy(artisttxt_x, albumtxt_y + y_offset, artisttxt);
     } else {
         mylcd_putsxy(albumtxt_x, albumtxt_y, album_and_year);
     }
+    rb->lcd_set_drawmode(DRMODE_SOLID);
 }
 
 /* The first frame on the screen: the music's buffer, not filled ahead while
@@ -7052,13 +7993,41 @@ static bool init(void)
 
     rb->memset(&cf_marks, 0, sizeof(cf_marks));
     cf_marks.opened_at = *rb->current_tick;
+#ifdef PF_STOCK
+#ifdef PF_STOCK_BAR
+    stock_bar_shown = -1;
+    /* the theme's own bar's rows, its memory taken below */
+    skin_bar = NULL;
+    skin_bar_drawn = -1;
+    skin_bar_stale = false;
+#ifdef PF_STOCK_BAR_ART
+    skin_bar_rows = !stock_card_theme()
+                    ? rb->sb_skin_title_bar(NULL, NULL, 0) : 0;
+#else
+    skin_bar_rows = rb->sb_skin_title_bar(NULL, NULL, 0);
+#endif
+    if (skin_bar_rows > SKIN_BAR_MAX_ROWS)
+        skin_bar_rows = 0;
+#endif
+#endif
     fill_resumed = false;
     /* while it opens; then the main loop's, as the covers move */
     pf_boost(true);
 
     wants_to_quit = false;
 #if defined(ITUNESDB_HAVE_ART) && defined(HAVE_LCD_COLOR)
+    panel_places();
     pf_light = !rb->global_settings->dark_theme;
+#ifdef UI_THEME_HAS_CLASSIC_5G
+    /* Classic (5G)'s look and Classic (7G)'s, light or dark by the look
+       Dark Theme gives them: Classic (5G)'s on the iPod photo too */
+    if (rb->global_settings->ui_theme == UI_THEME_CLASSIC_5G
+#ifdef UI_CLASSIC_7G
+        || rb->global_settings->ui_theme == UI_THEME_CLASSIC
+#endif
+       )
+        pf_light = RGB_UNPACK_GREEN(rb->ui_colour(UI_COLOUR_GROUND)) >= 128;
+#endif
 #endif
     pf_back = pf_light ? G_BRIGHT(255) : G_BRIGHT(0);
 
@@ -7113,6 +8082,29 @@ static bool init(void)
     buf = (void*)(grey_buf_used + (char*)buf);
 #endif
 
+#ifdef PF_STOCK_BAR
+    /* the bar's rows, from the buffer's start, word aligned */
+    if (skin_bar_rows)
+    {
+        const uintptr_t at = ((uintptr_t)buf + 3) & ~(uintptr_t)3;
+        const size_t used = at - (uintptr_t)buf
+                            + skin_bar_rows * LCD_WIDTH * sizeof(pix_t);
+        if (used < buf_size / 2)
+        {
+            skin_bar = (pix_t *)at;
+            buf = (char *)buf + used;
+            buf_size -= used;
+        }
+        else
+        {
+            /* no bar: the other card placed again, which panel_places()
+               above put under the bar */
+            skin_bar_rows = 0;
+            panel_places();
+        }
+    }
+#endif
+
     /* store buffer pointers and sizes */
     pf_idx.buf = buf;
     pf_idx.buf_sz = buf_size;
@@ -7149,8 +8141,8 @@ static bool init(void)
         }
     }
 
-    /* a name's compilations one slide, in the room after the list, not as
-       saved */
+    /* a name's merged compilations one slide, in the room after the list,
+       not as saved */
     if (ret == 0)
         merge_compilations(pf_idx.buf, pf_idx.buf_sz);
 
@@ -7282,12 +8274,9 @@ static bool init(void)
     pf_tracks.used = 0;
 
     extra_fade = 0;
-    slide_frame = 0;
     step = 0;
     target = 0;
-    fade = 256;
 
-    recalc_offsets();
     reset_slides();
 
 #ifdef USEGSLIB
@@ -7350,26 +8339,15 @@ static bool prompt_reinit(void)
 #ifdef HAVE_WHEEL_POSITION
 #define WHEEL_CLICKS        96 /* in a turn */
 #define WHEEL_READS         100 /* a second */
-#define WHEEL_RECENT        12 /* readings that its speed is taken over */
-#define WHEEL_RECENT_MIN    4  /* as if at least this many, as one can be off */
 #define WHEEL_CLICKS_MAX    8  /* in a reading: more is the place jumping when a finger
                                   comes off, as no one turns it 8 times a second */
 #define WHEEL_LOST          3  /* readings of no finger, as one can be lost for a moment */
-#define WHEEL_HELD          8  /* readings of a finger not moving, that stops the covers */
 
 /* The wheel, read by a timer and not once a frame: a quick swipe can be over before
    the next frame */
 static struct {
     int position; /* -1 with no finger on it */
     int lost;
-    signed char recent[WHEEL_RECENT];
-    int oldest;
-    int sum;      /* of recent */
-    int moving;   /* of recent, since it started to move */
-    int readings; /* since it was touched, or turned back */
-    int travel;   /* clicks this way, positive towards the next slide */
-    int energy;   /* what the covers are to follow, kept when it's let go */
-    bool let_go;
     /* every click it went, positive towards the next slide: the slides it
        steps go by these (watch_wheel()), and not by its events, of which a
        frame takes one, those coming meanwhile held as one by its driver */
@@ -7389,17 +8367,13 @@ static void wheel_read(void)
     if (position < 0)
     {
         if (wheel.position >= 0 && ++wheel.lost >= WHEEL_LOST)
-        {
             wheel.position = -1;
-            wheel.let_go = true;
-        }
         return;
     }
     wheel.lost = 0;
 
-    bool from_start = wheel.position < 0;
     int delta = 0;
-    if (!from_start)
+    if (wheel.position >= 0)
     {
         delta = position - wheel.position;
         if (delta < -WHEEL_CLICKS / 2)
@@ -7411,61 +8385,12 @@ static void wheel_read(void)
            or one turned back at its end */
         if (delta > WHEEL_CLICKS_MAX || delta < -WHEEL_CLICKS_MAX)
             delta = 0;
-        /* it wavers by a click or two when it's held */
-        from_start = (delta ^ wheel.travel) < 0 && abs(delta) > 2;
     }
     wheel.position = position;
     if (delta)
     {
         wheel.clicks += delta;
         wheel.moved_at = *rb->current_tick;
-    }
-
-    if (from_start)
-    {
-        rb->memset(wheel.recent, 0, sizeof(wheel.recent));
-        wheel.sum = wheel.moving = wheel.travel = wheel.energy = wheel.readings = 0;
-        wheel.let_go = false;
-    }
-    wheel.readings++;
-    if (delta == 0 && wheel.moving == 0)
-        return;
-
-    wheel.sum += delta - wheel.recent[wheel.oldest];
-    wheel.recent[wheel.oldest] = delta;
-    wheel.oldest = (wheel.oldest + 1) % WHEEL_RECENT;
-    wheel.moving = fmin(wheel.moving + 1, WHEEL_RECENT);
-    wheel.travel += delta;
-
-    const int direction = wheel.travel > 0 ? 1 : -1;
-    const int speed = direction * wheel.sum * WHEEL_READS
-                      / fmax(wheel.moving, WHEEL_RECENT_MIN);
-    wheel.energy = fmin(fbound(0, speed, ROLL_CLICKS_MAX) * ROLL_PER_CLICK
-                        * fmin(direction * wheel.travel, ROLL_TRAVEL_FULL)
-                        / ROLL_TRAVEL_FULL, ROLL_SPEED_MAX);
-}
-
-/* Start rolling that way if they can. The wheel can be too quick for its events to
-   have got them moving, or turned them back: going the other way, the first only
-   stops them. */
-static void roll_start(int direction)
-{
-    if (pf_state != pf_idle && pf_state != pf_scrolling)
-        return;
-    seeking = false;
-    roll_carry = 0;
-    for (int i = 0; i < 2 && step != direction; i++)
-    {
-        if (direction > 0)
-            show_next_slide();
-        else
-            show_previous_slide();
-    }
-    if (pf_state == pf_scrolling && step == direction)
-    {
-        roll_settling = false;
-        roll_speed = fmax(anim_speed, ROLL_SPEED_MIN);
-        target = slide_ahead(2);
     }
 }
 
@@ -7479,7 +8404,6 @@ static void wheel_clicks_taken(void)
 {
     wheel_clicks_seen = wheel.clicks;
     wheel_clicks_part = 0;
-    wheel.let_go = false;
 }
 
 /* the wheel read from now on, at the start and after a reinit()'s cleanup(),
@@ -7495,10 +8419,8 @@ static void wheel_start(void)
 }
 
 /* The wheel's events, and the click each makes, only away from the covers: there
-   the slides step and click by its readings (watch_wheel()), a click a slide, as
-   its events, a step each 4 clicks, would click 1 to 3 times a slide; gliding,
-   each album passing clicks (update_scroll_animation()). Menus and
-   questions opened from the covers have them (pictureflow_main()). */
+   the slides step and click by its readings (watch_wheel()), a click a step.
+   Menus and questions opened from the covers have them (pictureflow_main()). */
 static void wheel_events_on(bool on)
 {
     if (on != wheel_events)
@@ -7508,37 +8430,25 @@ static void wheel_events_on(bool on)
     }
 }
 
-/* Once a frame: what the wheel means for the covers. What they follow is its speed
-   over the last moments, for as much of a turn as it has made: a touch sends them
-   nowhere, and a short quick swipe as far as it deserves. A finger put back on the
-   wheel adds that to what they have, so that turn after turn speeds them up; held
-   still it stops them, and turning the other way turns them back. */
+/* Once a frame: what the wheel means for the covers, a cover each
+   STOCK_WHEEL_DIV clicks, as a stock iPod's */
 static void watch_wheel(bool lit)
 {
-    /* the slides it stepped: one each WHEEL_SLIDE_CLICKS this way, counted
-       again from a turn back */
+    /* the clicks it went since the last frame */
     const int clicks = wheel.clicks;
     const int moved = clicks - wheel_clicks_seen;
     wheel_clicks_seen = clicks;
     const bool covers = pf_state == pf_idle || pf_state == pf_scrolling;
     /* The touch that lights the dark screen only lights it, as its first
-       press would: its clicks aren't steps, nor its flick a glide, until the
-       finger is off or still a moment with the screen lit. The driver's
-       events are off meanwhile, in the tracks too, so it doesn't click */
+       press would: its clicks aren't steps until the finger is off or still
+       a moment with the screen lit. The driver's events are off meanwhile,
+       in the tracks too, so it doesn't click */
     if (!lit)
         wheel_waking = true;
     if (wheel_timer_set)
         wheel_events_on(!covers && !wheel_waking);
     if (wheel_waking)
     {
-        if (roll_speed && !roll_free)
-        {
-            /* dark under a finger on the wheel (Hold): they run down as
-               after a lift with nothing given, not on to the last album */
-            roll_free = true;
-            roll_aim = 0;
-            roll_carry = 0;
-        }
         wheel_clicks_taken();
         if (lit && (wheel.position < 0
                     || TIME_AFTER(*rb->current_tick, wheel.moved_at + HZ / 4)))
@@ -7549,57 +8459,18 @@ static void watch_wheel(bool lit)
         wheel_clicks_part = 0; /* the tracks and a cover turning go by its events */
     else
     {
-        int stepped = 0;
-        if ((moved > 0 && wheel_clicks_part < 0)
-            || (moved < 0 && wheel_clicks_part > 0))
-            wheel_clicks_part = 0;
-        for (wheel_clicks_part += moved;
-             wheel_clicks_part >= WHEEL_SLIDE_CLICKS;
-             wheel_clicks_part -= WHEEL_SLIDE_CLICKS, stepped = 1)
-            show_next_slide();
-        for (; wheel_clicks_part <= -WHEEL_SLIDE_CLICKS;
-             wheel_clicks_part += WHEEL_SLIDE_CLICKS, stepped = -1)
-            show_previous_slide();
-        /* a click a slide, as its events made one a step: one a frame at
-           most, each holding the frame for its sound */
-        if (stepped)
-            rb->keyclick_click(true, stepped > 0 ? BUTTON_SCROLL_FWD
-                                                 : BUTTON_SCROLL_BACK);
-    }
-
-    const int direction = wheel.travel > 0 ? 1 : -1;
-    const int energy = wheel.energy;
-
-    if (wheel.let_go)
-    {
-        wheel.let_go = false;
-        if ((!roll_speed || step != direction) && energy >= ROLL_SPEED_MIN)
-            roll_start(direction);
-        if (roll_speed)
+        /* no speed of the wheel's, no glide; the clicks short of a cover
+           kept, turned back too, and a click a frame that steps */
+        wheel_clicks_part += moved;
+        const int steps = wheel_clicks_part / STOCK_WHEEL_DIV;
+        wheel_clicks_part -= steps * STOCK_WHEEL_DIV;
+        if (steps)
         {
-            roll_aim = fmin(roll_carry + (step == direction ? energy : 0),
-                            ROLL_SPEED_TOP);
-            roll_carry = 0;
-            roll_free = true;
+            stock_scroll(steps);
+            rb->keyclick_click(true, steps > 0 ? BUTTON_SCROLL_FWD
+                                               : BUTTON_SCROLL_BACK);
         }
-        return;
     }
-
-    if (wheel.position < 0)
-        return;
-
-    if (roll_free)
-    {
-        roll_free = false;
-        roll_carry = roll_aim;
-    }
-    if (wheel.readings >= WHEEL_HELD && abs(wheel.sum) <= 1)
-        roll_carry = 0;
-    if ((!roll_speed || step != direction) && energy >= ROLL_SPEED_MIN
-        && pf_state == pf_scrolling)
-        roll_start(direction);
-    if (roll_speed)
-        roll_aim = fmin(roll_carry + (step == direction ? energy : 0), ROLL_SPEED_TOP);
 }
 
 /* the event a step of the click wheel's, with its readings taken: a finger on
@@ -7622,6 +8493,22 @@ static bool wheel_touched(void)
 static inline bool wheel_stepped(void) { return false; }
 static inline bool wheel_touched(void) { return false; }
 #endif /* HAVE_WHEEL_POSITION */
+
+#ifdef PF_STOCK
+/* a key, or the wheel turned a cover's clicks (watch_wheel()), since the
+   loop last looked: a smooth frame being drawn is given up for it */
+static bool smooth_interrupted(void)
+{
+    if (rb->button_queue_count() > 0)
+        return true;
+#ifdef HAVE_WHEEL_POSITION
+    const int clicks = wheel_clicks_part + (wheel.clicks - wheel_clicks_seen);
+    if (abs(clicks) >= STOCK_WHEEL_DIV)
+        return true;
+#endif
+    return false;
+}
+#endif
 
 #ifdef PF_SHOW_ON_COP
 /* The frame drawn last on the screen, if the COP was to show it, and the
@@ -7862,6 +8749,24 @@ static bool open_tracks_now(void)
   Main function that also contain the main plasma
   algorithm.
  */
+#if defined(ITUNESDB_HAVE_ART) && !defined(USEGSLIB)
+/* Leaving by Menu, opened with the slide (slide_in), as stock 2.0.5 leaves:
+   the covers as they are, without the title bar and the names, on the
+   screen and in its framebuffer, which the core slides off back to the list
+   (plugin_load_slide_off()) */
+static void leave_frame(void)
+{
+#ifdef PF_SHOW_ON_COP
+    show_frame_now();
+#endif
+#ifdef PF_STOCK
+    smooth_stoppable = false; /* the frame it slides off with, whole */
+#endif
+    render_all_slides();
+    mylcd_update();
+}
+#endif
+
 static int pictureflow_main(void)
 {
     int ret;
@@ -7905,6 +8810,16 @@ static int pictureflow_main(void)
             cf_marks.dark_after = current_update - last_use();
         }
         was_lit = lit;
+#ifdef ITUNESDB_HAVE_ART
+        /* dark or lit again, whatever made it so: the backlight's state,
+           which its timeout, Hold, a touch or a button each set */
+        if (effects_dark == lit)
+            dark_effects(!lit);
+        /* the music Cover Flow paused played here again, by Play, a
+           remote's or Playback Control */
+        if (!effects_rest && rb->audio_status() == AUDIO_STATUS_PLAY)
+            rest_effects(true);
+#endif
 
         const unsigned lines_moved = update_scroll_lines();
 #ifdef HAVE_WHEEL_POSITION
@@ -7915,10 +8830,10 @@ static int pictureflow_main(void)
         anim_clock_tick(animating);
         if (animating)
             used_at = *rb->current_tick;
-        /* 80 MHz while they move, a slide loads, just after a use (a step of
-           the tracks), or while a line moves on the screen: each of its steps
-           draws the covers again, about a step's time at 30 MHz. Not at rest,
-           where the iPod can then sleep at its lower clock. */
+        /* boosted while they move, a slide loads, just after a use (a step
+           of the tracks), or while a line moves on the screen: each of its
+           steps draws the covers again, about a step's time unboosted. Not at
+           rest, where the iPod can then sleep at its lower clock. */
         const bool loading = slides_pending() && !buf_ctx_locked;
         pf_boost(animating || loading
                  || TIME_BEFORE(*rb->current_tick, last_use() + HZ / 2)
@@ -7996,7 +8911,9 @@ static int pictureflow_main(void)
                 /* the covers behind it were drawn 16 times a second, which
                    held the music back from getting ahead */
                 if (!lit || (idle_shown && !(lines_moved & (1u << PF_SCROLL_TRACK))
-                             && !pf_cfg.show_fps))
+                             && !pf_cfg.show_fps
+                             && !((stock_card || skin_bar_rows)
+                                  && stock_bar_changed())))
                 {
                     idle_shown = idle_shown && lit;
                     drawn = false;
@@ -8017,7 +8934,8 @@ static int pictureflow_main(void)
                 }
                 if (!lit || (idle_shown
                     && !(lines_moved & (1u << PF_SCROLL_ALBUM | 1u << PF_SCROLL_ARTIST))
-                    && idle_slides == slides_arrived && !pf_cfg.show_fps))
+                    && idle_slides == slides_arrived && !pf_cfg.show_fps
+                    && !stock_bar_changed()))
                 {
                     idle_shown = idle_shown && lit;
                     drawn = false;
@@ -8036,6 +8954,17 @@ static int pictureflow_main(void)
 #endif
                 break;
         }
+#ifdef PF_STOCK
+        /* the smooth frame given up for a key or the wheel come meanwhile:
+           not shown, theirs at once, and drawn again once the covers rest */
+        if (drawn && smooth_given_up)
+        {
+            smooth_given_up = false;
+            drawn = false;
+            idle_shown = false;
+            instant_update = true;
+        }
+#endif
 
         /* Calculate FPS */
         if (current_update - last_update > update_interval) {
@@ -8084,6 +9013,68 @@ static int pictureflow_main(void)
         if (drawn)
         {
             draw_album_text();
+#ifdef PF_STOCK_BAR
+            /* over the covers; over an album opening and its tracks too
+               with stock 2.0.5's card, whose edge stays below it at row
+               panel.y - 1, 27 (7 rows of covers between them in Classic
+               (7G), 3 in Classic (5G); on the iPod photo 19, 3 under
+               Classic (5G)'s bar of 16), and with a skin's bar, which the
+               other card is moved below (panel_places()); not over the
+               other card under the art's bar, whose edge is at row
+               PANEL_Y - 1 */
+            if ((stock_card || skin_bar_rows || stock_middle_posed())
+                && !stock_titles_held())
+            {
+                int bar_rows;
+                if (skin_bar_rows)
+                {
+                    /* drawn again by the core for what it shows, in the
+                       screen's framebuffer, so only while this frame is
+                       drawn there, not while the COP shows it: the last
+                       drawn meanwhile, and none before the first */
+                    const int state = stock_bar_state();
+                    if ((state != skin_bar_drawn || skin_bar_stale)
+                        && buffer == LCD_BUF
+                        && rb->sb_skin_title_bar(rb->str(LANG_COVER_FLOW),
+                                                 skin_bar, skin_bar_rows)
+                           == skin_bar_rows)
+                    {
+                        skin_bar_drawn = state;
+                        skin_bar_stale = false;
+                    }
+                    stock_bar_shown = skin_bar_drawn;
+                    bar_rows = skin_bar_drawn >= 0 ? skin_bar_rows : 0;
+                    rb->memcpy(buffer, skin_bar,
+                               bar_rows * LCD_WIDTH * sizeof(pix_t));
+                }
+                else
+                {
+#ifdef PF_STOCK_BAR_ART
+                    stock_bar_shown = rb->classic5g_title_bar_state();
+                    rb->classic5g_title_bar(rb->str(LANG_COVER_FLOW), FONT_UI);
+                    /* its rows are the status line's, Now Playing's
+                       (Classic (7G)'s 20) */
+                    bar_rows = rb->ui_metric(UI_METRIC_STATUS_ROWS);
+#else
+                    /* none without the skin's: a skin without a title, or
+                       no room for its rows */
+                    stock_bar_shown = stock_bar_state();
+                    bar_rows = 0;
+#endif
+                }
+                /* as it drops in: its rows from above moved up, the ground
+                   under them, which the covers are below */
+                const int above = stock_bar_above(bar_rows);
+                if (above > 0)
+                {
+                    rb->memmove(buffer, buffer + above * LCD_WIDTH,
+                                (bar_rows - above) * LCD_WIDTH * sizeof(pix_t));
+                    for (int i = (bar_rows - above) * LCD_WIDTH;
+                         i < bar_rows * LCD_WIDTH; i++)
+                        buffer[i] = pf_back;
+                }
+            }
+#endif
 #ifdef PF_SHOW_ON_COP
             if (frame_vp)
                 rb->lcd_set_viewport(frame_vp);
@@ -8101,6 +9092,7 @@ static int pictureflow_main(void)
                 shown_later = buffer;
                 buffer = buffer == LCD_BUF ? frame_other : LCD_BUF;
                 first_frame_shown();
+                stock_frame_shown();
             }
             else
 #endif
@@ -8108,6 +9100,7 @@ static int pictureflow_main(void)
             {
                 mylcd_update();
                 first_frame_shown();
+                stock_frame_shown();
             }
         }
 #if CARD_FRAME_COUNT > 0
@@ -8170,6 +9163,14 @@ static int pictureflow_main(void)
         if (button != ACTION_NONE && button != PF_NEXT && button != PF_PREV
             && button != PF_NEXT_REPEAT && button != PF_PREV_REPEAT)
             wheel_events_on(true);
+        /* the Control Center closed, among others (ACTION_REDRAW comes from
+           Night Mode's change of theme too): by its keys, or by what it
+           closes on, a system event or a music key, the classic's earphone
+           remote's or a car's (BUTTON_MULTIMEDIA). The turns made in it,
+           which the timer counted too, aren't the covers' */
+        if (button == ACTION_REDRAW || IS_SYSEVENT(button)
+            || (button & BUTTON_MULTIMEDIA))
+            wheel_clicks_taken();
 #endif
 
         switch (button) {
@@ -8227,7 +9228,13 @@ static int pictureflow_main(void)
             else if (pf_state == pf_cover_out)
                 skip_animation_to_idle_state();
             else if (pf_state == pf_idle || pf_state == pf_scrolling)
+            {
+#if defined(ITUNESDB_HAVE_ART) && !defined(USEGSLIB)
+                if (slide_in)
+                    leave_frame();
+#endif
                 return PLUGIN_OK;
+            }
             break;
         case PF_MENU:
 #ifdef ITUNESDB_HAVE_ART
@@ -8335,22 +9342,8 @@ static int pictureflow_main(void)
             if (pf_state == pf_idle || pf_state == pf_scrolling)
             {
                 const int to = button == PF_ALBUM_FIRST ? 0 : number_of_slides - 1;
-                const int way = button == PF_ALBUM_FIRST ? -1 : 1;
-                if (to != center_index && !(seeking && target == to))
-                {
-                    roll_speed = 0;
-                    roll_settling = false;
-                    if (pf_state == pf_idle || step != way)
-                    {
-                        if (way > 0)
-                            show_next_slide();
-                        else
-                            show_previous_slide();
-                    }
-                    target = to;
-                    seeking = true;
-                    seek_cap = 65536;
-                }
+                /* the stock motion's way there: the rest pass as they go */
+                stock_scroll(to - center_index);
             }
             break;
         case PF_ALBUM_PREV:
@@ -8452,6 +9445,13 @@ static int pictureflow_main(void)
 #endif
             }
             break;
+#ifdef PF_STOCK_BAR
+        case ACTION_REDRAW:
+            /* the Control Center gone, which may have changed the theme's
+               colours: the skin's bar drawn again, in them */
+            skin_bar_stale = skin_bar_rows > 0;
+            break;
+#endif
         default:
             exit_on_usb(button);
             break;
@@ -8475,27 +9475,28 @@ static int pictureflow_main(void)
 #ifdef HAVE_TC_RAMCACHE /* the albums are found in the database in memory */
 #define COVER_FRAME 200 /* the largest, as Finder's */
 
+/* An album of songs outside Finder's folder. Its cover is Finder's, if it has
+   a song of Finder's with one; else its first song's in the database's order
+   whose picture is shown, the same each time, rather than another's which
+   would have it made again; else its first song's, which is none or why its
+   picture isn't shown. */
 struct cover_job {
     uint64_t key;       /* the album's */
-    uint64_t song;      /* the song's path's itunesdb_path_hash() */
-    int32_t track;      /* a song of it outside Finder's folder */
-    int32_t finder;     /* one of Finder's with a cover, -1 for none: in an
-                           album's first job */
-    uint32_t stamp;     /* of the song outside, its path and time */
-    int32_t album;      /* where its album's and album artist's names are */
+    int32_t track;      /* that song's number in the database */
+    int32_t finder;     /* one of Finder's with a cover, -1 for none */
+    uint32_t stamp;     /* of that song, its path and time, or of Finder's
+                           cover */
+    int32_t album;      /* where its first song's album and album artist's
+                           names are */
     int32_t artist;
+    bool shown;         /* song is one whose picture is shown */
 };
 
-/* by album, and in it by song: its songs in the same order each time, the
-   first with a picture shown giving the album its cover (prepare_covers()),
-   rather than whichever qsort left first, and the album made again for
-   another */
+/* by key, which an album has once */
 static int cmp_cover_job(const void *a, const void *b)
 {
     const struct cover_job *x = a, *y = b;
-    if (x->key != y->key)
-        return (x->key > y->key) - (x->key < y->key);
-    return (x->track > y->track) - (x->track < y->track);
+    return (x->key > y->key) - (x->key < y->key);
 }
 
 static uint32_t text_stamp(const char *s, uint32_t h)
@@ -8503,6 +9504,67 @@ static uint32_t text_stamp(const char *s, uint32_t h)
     while (*s)
         h = (h ^ (unsigned char)*s++) * 16777619u;
     return h;
+}
+
+/* the database's commit a making began with */
+static int walk_commitid;
+
+/* The making's tables go by the tracks' numbers, which a commit may give
+   out again: after one the making is cut short, to be made again at the
+   next Updating Library */
+static bool walk_renumbered(void)
+{
+    return rb->tagcache_get_commitid() != walk_commitid;
+}
+
+/* A walk of the database's tracks for a making: of the database in memory,
+   else from the disk, whose seeks are the same. False for one that failed
+   or of another commit than the making began with. */
+static bool tracks_walk(void (*f)(int idx_id, const int32_t *seek,
+                                  void *data), void *data)
+{
+    if (walk_renumbered())
+        return false;
+    const bool ok = rb->tagcache_is_in_ram()
+                    ? rb->tagcache_for_each_track(f, data)
+                    : rb->tagcache_for_each_track_on_disk(f, data);
+    return ok && !walk_renumbered();
+}
+
+/* the album and artist names a walk read last, by their seeks: read once
+   for the songs of an album, which come in a run */
+static struct {
+    int32_t album, artist;
+    char album_name[TAGCACHE_BUFSZ], artist_name[TAGCACHE_BUFSZ];
+} names_read;
+
+static void names_forget(void)
+{
+    names_read.album = names_read.artist = -1;
+}
+
+/* the album key of a walk's song, with tcs searching */
+static uint64_t walk_album_key(int idx_id, const int32_t *seek,
+                               const char *path)
+{
+    if (seek[tag_album] != names_read.album)
+    {
+        if (!rb->tagcache_retrieve(&tcs, idx_id, tag_album,
+                                   names_read.album_name,
+                                   sizeof(names_read.album_name)))
+            names_read.album_name[0] = '\0';
+        names_read.album = seek[tag_album];
+    }
+    if (seek[tag_albumartist] != names_read.artist)
+    {
+        if (!rb->tagcache_retrieve(&tcs, idx_id, tag_albumartist,
+                                   names_read.artist_name,
+                                   sizeof(names_read.artist_name)))
+            names_read.artist_name[0] = '\0';
+        names_read.artist = seek[tag_albumartist];
+    }
+    return rb->itunesdb_album_key(names_read.album_name,
+                                  names_read.artist_name, path);
 }
 
 /* the album key of the song, with tcs searching */
@@ -8517,33 +9579,119 @@ static uint64_t song_album_key(int idx_id, const char *path)
     return rb->itunesdb_album_key(album, artist, path);
 }
 
+/* The albums of a round: those whose keys are from from on, below to (0 for
+   no end), as many as there is room for. A library of more takes rounds one
+   after another, each from the last one's to, which a round's albums filling
+   the room lowers. */
 struct cover_jobs {
     struct cover_job *jobs;
     int count, room;
-    /* the jobs by where their names are, for Finder's songs of their albums */
-    int32_t *by_names;
+    uint64_t from, to;
+    /* the jobs by their keys as they're taken: each place 0 or a job's
+       number + 1, twice the room of them; then, taken, the jobs by where
+       their names are, for Finder's songs of their albums */
+    int32_t *places;
     int seen;
+    int tracks;         /* the last song's number in the database + 1 */
+    /* the songs by their paths' buckets (itunesdb_covers_begin()), counted
+       by the first round, NULL for the others */
+    uint32_t *by_hash;
+    /* each song's itunesdb_song_cover_code(), by its number, once made:
+       numbers of them */
+    const uint16_t *codes;
+    int numbers;
 };
+#define COVER_JOB_BYTES (sizeof(struct cover_job) + 2 * sizeof(int32_t))
+/* the least room of the jobs, which a round of albums or a part of the songs
+   has at a time */
+#define COVERS_JOBS_MIN 0x10000
 
-/* each song outside Finder's folder, a job of its album's */
+/* the place of the album's job among c->places, or of none */
+static int32_t *job_place(const struct cover_jobs *c, uint64_t key)
+{
+    const uint32_t n = 2 * c->room;
+    uint32_t i = ((uint64_t)(uint32_t)key * n) >> 32;
+    while (c->places[i] && c->jobs[c->places[i] - 1].key != key)
+        i = i + 1 < n ? i + 1 : 0;
+    return &c->places[i];
+}
+
+/* the room full, or the round too large for the core's: the albums of the
+   higher half of the keys left to the next round (covers_round_halve());
+   false for a round that can't be smaller */
+static bool jobs_halve(struct cover_jobs *c)
+{
+    rb->qsort(c->jobs, c->count, sizeof(*c->jobs), cmp_cover_job);
+    const int kept = covers_round_halve(c->count, c->from, &c->to,
+                                        c->count ? c->jobs[c->count / 2].key
+                                                 : 0);
+    if (kept < 0)
+        return false;
+    c->count = kept;
+    rb->memset(c->places, 0, 2 * c->room * sizeof(int32_t));
+    for (int i = 0; i < c->count; i++)
+        *job_place(c, c->jobs[i].key) = i + 1;
+    return true;
+}
+
+/* each song outside Finder's folder of an album of the round: the album's
+   first, in the database's order, taken for it */
 static void collect_song(int idx_id, const int32_t *seek, void *data)
 {
     struct cover_jobs *c = data;
     static char path[MAX_PATH];
+    c->tracks = idx_id + 1;
     if (!(++c->seen & 255))
         rb->yield();
-    if (c->count >= c->room
-        || !rb->tagcache_retrieve(&tcs, idx_id, tag_filename, path, sizeof(path))
-        || rb->itunesdb_synced_path(path))
+    if (!rb->tagcache_retrieve(&tcs, idx_id, tag_filename, path, sizeof(path)))
         return;
-    struct cover_job *job = &c->jobs[c->count++];
-    job->key = song_album_key(idx_id, path);
-    job->song = rb->itunesdb_path_hash(path);
+    if (c->by_hash)
+        c->by_hash[rb->itunesdb_path_hash(path)
+                   >> (64 - ITUNESDB_COVERS_BUCKET_BITS)]++;
+    if (rb->itunesdb_synced_path(path))
+        return;
+    const uint64_t key = walk_album_key(idx_id, seek, path);
+    if (key < c->from || (c->to && key >= c->to))
+        return;
+    int32_t *place = job_place(c, key);
+    if (*place)
+        return;
+    if (c->count >= c->room)
+    {
+        if (!jobs_halve(c) || key >= c->to)
+            return;
+        place = job_place(c, key);
+    }
+    struct cover_job *job = &c->jobs[c->count];
+    *place = ++c->count;
+    job->key = key;
     job->track = idx_id;
     job->finder = -1;
     job->stamp = text_stamp(path, 2166136261u) ^ (uint32_t)seek[tag_mtime];
     job->album = seek[tag_album];
     job->artist = seek[tag_albumartist];
+    job->shown = false;
+}
+
+/* The round's albums from the database, from the key from on, by key: how
+   many, -1 for a walk that failed. c->to says where the next round starts,
+   0 for none. */
+static int collect_albums(struct cover_jobs *c, uint64_t from)
+{
+    c->count = 0;
+    c->from = from;
+    c->to = 0;
+    c->seen = 0;
+    rb->memset(c->places, 0, 2 * c->room * sizeof(int32_t));
+    if (tcs.valid || !rb->tagcache_search(&tcs, tag_filename))
+        return -1;
+    names_forget();
+    const bool ok = tracks_walk(collect_song, c);
+    rb->tagcache_search_finish(&tcs);
+    if (!ok)
+        return -1;
+    rb->qsort(c->jobs, c->count, sizeof(*c->jobs), cmp_cover_job);
+    return c->count;
 }
 
 static int cmp_names(const struct cover_job *x, int32_t album, int32_t artist)
@@ -8575,7 +9723,7 @@ static void find_finder_song(int idx_id, const int32_t *seek, void *data)
     while (lo <= hi)
     {
         const int mid = (lo + hi) / 2;
-        struct cover_job *job = &c->jobs[c->by_names[mid]];
+        struct cover_job *job = &c->jobs[c->places[mid]];
         const int cmp = cmp_names(job, seek[tag_album], seek[tag_albumartist]);
         if (cmp == 0)
         {
@@ -8585,7 +9733,7 @@ static void find_finder_song(int idx_id, const int32_t *seek, void *data)
                                          sizeof(path))
                 && rb->itunesdb_synced_path(path)
                 /* the same album, as one without a name is its folder */
-                && song_album_key(idx_id, path) == job->key
+                && walk_album_key(idx_id, seek, path) == job->key
                 && rb->itunesdb_find_art(path, &art))
             {
                 job->finder = idx_id;
@@ -8601,54 +9749,64 @@ static void find_finder_song(int idx_id, const int32_t *seek, void *data)
     }
 }
 
-/* The songs outside Finder's folder by album, from the database in memory,
-   and how many albums they are: with none, that's all there is to do. Album
-   i's songs are jobs from (*starts)[i] up to (*starts)[i + 1], in the room
-   after them. -1 without the database in memory; *all false when there
-   wasn't room for every song; *tracks the database's songs. */
-static int collect_cover_jobs(struct cover_job *jobs, int room, bool *all,
-                              int *tracks, int32_t **starts)
+/* the round's job of the album, by key, or NULL */
+static struct cover_job *job_of(const struct cover_jobs *c, uint64_t key)
 {
-    /* each song, and for its album, if it's one's first, where it starts and
-       its place by name */
-    const int most = room * sizeof(*jobs)
-                     / (sizeof(*jobs) + 2 * sizeof(int32_t)) - 1;
-    struct cover_jobs c = { jobs, 0, most, NULL, 0 };
-    if (most <= 0 || tcs.valid || !rb->tagcache_search(&tcs, tag_filename))
-        return -1;
-    if (!rb->tagcache_for_each_track(collect_song, &c))
+    int lo = 0, hi = c->count - 1;
+    while (lo <= hi)
     {
-        rb->tagcache_search_finish(&tcs);
-        return -1;
+        const int mid = (lo + hi) / 2;
+        if (c->jobs[mid].key == key)
+            return &c->jobs[mid];
+        if (c->jobs[mid].key < key)
+            lo = mid + 1;
+        else
+            hi = mid - 1;
     }
-    *all = c.count < most;
-    *tracks = c.seen;
-    int albums = 0;
-    int32_t *start = (int32_t *)&jobs[c.count];
-    if (c.count > 0)
-    {
-        rb->qsort(jobs, c.count, sizeof(*jobs), cmp_cover_job);
-        for (int i = 0; i < c.count; i++)
-        {
-            if (i == 0 || jobs[i - 1].key != jobs[i].key)
-                start[albums++] = i;
-        }
-    }
-    start[albums] = c.count;
-    *starts = start;
-    if (albums > 0)
-    {
-        /* each album's first job by its names */
-        c.by_names = start + albums + 1;
-        for (int i = 0; i < albums; i++)
-            c.by_names[i] = start[i];
-        c.count = albums;
-        sort_jobs = &c;
-        rb->qsort(c.by_names, albums, sizeof(int32_t), cmp_by_names);
-        rb->tagcache_for_each_track(find_finder_song, &c);
-    }
+    return NULL;
+}
+
+/* each song outside Finder's folder, after the songs are made: the first of
+   its album's whose picture is shown, of an album without Finder's cover */
+static void find_shown_song(int idx_id, const int32_t *seek, void *data)
+{
+    struct cover_jobs *c = data;
+    static char path[MAX_PATH];
+    if (!(++c->seen & 255))
+        rb->yield();
+    if (!rb->tagcache_retrieve(&tcs, idx_id, tag_filename, path, sizeof(path))
+        || rb->itunesdb_synced_path(path))
+        return;
+    struct cover_job *job = job_of(c, walk_album_key(idx_id, seek, path));
+    /* a picture shown: its slot */
+    const uint16_t code = idx_id < c->numbers ? c->codes[idx_id] : 0;
+    if (!job || job->finder >= 0 || job->shown || !code
+        || (code & ITUNESDB_COVER_CODE_REASON))
+        return;
+    job->track = idx_id;
+    job->stamp = text_stamp(path, 2166136261u) ^ (uint32_t)seek[tag_mtime];
+    job->shown = true;
+}
+
+/* the round's albums' songs to take their covers of: false for walks that
+   failed */
+static bool find_cover_songs(struct cover_jobs *c)
+{
+    if (c->count <= 0)
+        return true;
+    if (tcs.valid || !rb->tagcache_search(&tcs, tag_filename))
+        return false;
+    /* each album by its names, in the room of the places, done with */
+    for (int i = 0; i < c->count; i++)
+        c->places[i] = i;
+    sort_jobs = c;
+    rb->qsort(c->places, c->count, sizeof(int32_t), cmp_by_names);
+    c->seen = 0;
+    names_forget();
+    const bool ok = tracks_walk(find_finder_song, c)
+                    && tracks_walk(find_shown_song, c);
     rb->tagcache_search_finish(&tcs);
-    return albums;
+    return ok;
 }
 
 /* the path of a song of the database */
@@ -8997,66 +10155,91 @@ static int picture_kind(const char *file, off_t pos, off_t *end)
 
 /** Each song's own picture, made on Updating Library in Finder's sizes for
     every song Finder has none of: the picture in the song first, then its
-    folder's image. Each picture is decoded once, at 240 px, the 200 px frame
-    and the slide made of it, however many songs have it: those after the
-    first are known by their bytes' sums. **/
+    folder's image. Each picture is decoded once, at ITUNESDB_LARGE_SIDE, the
+    200 px frame and the slide made of it, however many songs have it: those
+    after the first are known by their bytes' sums. **/
+
+/* what's to be made of a song (collect_song_job()), 0 for nothing */
+enum {
+    SONG_MAKE   = 0x01,
+    SONG_IMAGES = 0x02, /* known, but its folder's image may give it another */
+    SONG_INBOX  = 0x04, /* known, its picture not shown: only looked for in
+                           the computer's covers */
+    SONG_FINDER = 0x08, /* Finder has its cover: only the pane's picture made
+                           (ITUNESDB_FINDER_LARGE) */
+    SONG_OLD    = 0x10, /* shown with an old cover set aside, made of its own
+                           picture or else of that (itunesdb_old_cover()) */
+};
 
 /* a song to make, by its number in the database */
 struct song_job {
     int32_t track;
     uint32_t mtime;
-    bool images;    /* known, but its folder's image may give it another */
-    bool inbox;     /* known, its picture not shown: only looked for in the
-                       computer's covers */
-#ifdef ITUNESDB_FINDER_LARGE
-    bool finder;    /* Finder has its cover: only the pane's picture made */
-#endif
+    uint8_t what;
 };
 
+/* The songs to make: what of each of the database's songs, by its number,
+   each looked at once, before any is made, as the core asks; then made a
+   part at a time, as many as there is room for, from the song from on, next
+   the first left to the next part, -1 for none */
 struct song_jobs {
-    struct song_job *jobs;
-    int count, room;
+    uint8_t *what;
+    uint16_t *codes;    /* itunesdb_song_cover_code() of each */
+    /* each one's path's hash bucket, BUCKET_UNKNOWN until the first window
+       reads its path: the windows after skip the others' unread */
+    uint16_t *buckets;
+    int tracks;         /* the numbers what and codes have room for */
+    int count;          /* of them to make */
     int seen;
-    bool aside;     /* Finder's artwork set aside (itunesdb_covers_aside()) */
+    int window_songs;   /* of the window */
+    bool aside;         /* Finder's artwork set aside (itunesdb_covers_aside()) */
+    /* the window's stretch of paths' hashes, hi 0 for none above, and of
+       their buckets, from b_lo below b_hi */
+    uint64_t lo, hi;
+    int b_lo, b_hi;
+    struct song_job *jobs;
+    int part, room;
+    int from, next;
 };
 
-/* each song Finder has no cover of, a job if it isn't known as it is */
-static void collect_song_job(int idx_id, const int32_t *seek, void *data)
+#define BUCKET_UNKNOWN 0xffff
+
+static void song_job_add(struct song_jobs *c, int idx_id, int what)
 {
-    struct song_jobs *c = data;
-    static char path[MAX_PATH];
+    c->what[idx_id] = SONG_MAKE | what;
+    c->count++;
+}
+
+/* the song's what, of one Finder has no cover of: to make if it isn't known
+   as it is */
+static void collect_song_decide(struct song_jobs *c, int idx_id,
+                                const char *path, uint64_t hash,
+                                uint32_t mtime)
+{
     struct itunesdb_art art;
-    if (!(++c->seen & 255))
-        rb->yield();
+    bool old = false;
 #ifdef ITUNESDB_FINDER_LARGE
-    if (c->count >= c->room
-        || !rb->tagcache_retrieve(&tcs, idx_id, tag_filename, path, sizeof(path)))
-        return;
-    const uint32_t mtime = seek[tag_mtime];
-    if (rb->itunesdb_find_art(path, &art))
+    if (rb->itunesdb_find_art(path, &art)
+        && !(old = rb->itunesdb_old_cover(hash, mtime)))
     {
         /* the pane's picture of Finder's cover, if not known as it is */
-        if (rb->itunesdb_finder_large_known(rb->itunesdb_path_hash(path),
-                                            mtime, &art) != 1)
-        {
-            struct song_job *job = &c->jobs[c->count++];
-            job->track = idx_id;
-            job->mtime = mtime;
-            job->images = false;
-            job->inbox = false;
-            job->finder = true;
-        }
+        if (rb->itunesdb_finder_large_known(hash, mtime, &art) != 1)
+            song_job_add(c, idx_id, SONG_FINDER);
         return;
     }
 #else
-    if (c->count >= c->room
-        || !rb->tagcache_retrieve(&tcs, idx_id, tag_filename, path, sizeof(path))
-        || rb->itunesdb_find_art(path, &art))
+    if (rb->itunesdb_find_art(path, &art)
+        && !(old = rb->itunesdb_old_cover(hash, mtime)))
         return;
-    const uint32_t mtime = seek[tag_mtime];
 #endif
-    const uint64_t hash = rb->itunesdb_path_hash(path);
+    /* One shown with an old cover set aside, made here as the wait for the
+       computer's is over, even if known: its record has no cover of ours */
     const int known = rb->itunesdb_song_known(hash, mtime, ~0u);
+    if (old)
+    {
+        song_job_add(c, idx_id, SONG_OLD);
+        return;
+    }
     if (known == 1)
         return;
     /* None of a synced song's own picture while Finder's artwork waits for
@@ -9080,14 +10263,54 @@ static void collect_song_job(int idx_id, const int32_t *seek, void *data)
             return;
         inbox = true;
     }
-    struct song_job *job = &c->jobs[c->count++];
+    song_job_add(c, idx_id, (known == 2 ? SONG_IMAGES : 0)
+                            | (inbox ? SONG_INBOX : 0));
+}
+
+/* each song of the window, decided; its code now if it isn't to be made */
+static void collect_song_job(int idx_id, const int32_t *seek, void *data)
+{
+    struct song_jobs *c = data;
+    static char path[MAX_PATH];
+    if (!(++c->seen & 255))
+        rb->yield();
+    /* none of a song added since the room was planned: at the next making */
+    if (idx_id >= c->tracks)
+        return;
+    /* another window's */
+    const int bucket = c->buckets[idx_id];
+    if (bucket != BUCKET_UNKNOWN && (bucket < c->b_lo || bucket >= c->b_hi))
+        return;
+    if (!rb->tagcache_retrieve(&tcs, idx_id, tag_filename, path, sizeof(path)))
+        return;
+    const uint32_t mtime = seek[tag_mtime];
+    const uint64_t hash = rb->itunesdb_path_hash(path);
+    c->buckets[idx_id] = hash >> (64 - ITUNESDB_COVERS_BUCKET_BITS);
+    if (hash < c->lo || (c->hi && hash >= c->hi))
+        return;
+    c->window_songs++;
+    collect_song_decide(c, idx_id, path, hash, mtime);
+    if (!c->what[idx_id])
+        c->codes[idx_id] = rb->itunesdb_song_cover_code(hash);
+}
+
+/* the songs to make of the part from c->from on, as many as there is room
+   for */
+static void part_song_job(int idx_id, const int32_t *seek, void *data)
+{
+    struct song_jobs *c = data;
+    if (idx_id < c->from || idx_id >= c->tracks || !c->what[idx_id]
+        || c->next >= 0)
+        return;
+    if (c->part >= c->room)
+    {
+        c->next = idx_id;
+        return;
+    }
+    struct song_job *job = &c->jobs[c->part++];
     job->track = idx_id;
-    job->mtime = mtime;
-    job->images = known == 2;
-    job->inbox = inbox;
-#ifdef ITUNESDB_FINDER_LARGE
-    job->finder = false;
-#endif
+    job->mtime = seek[tag_mtime];
+    job->what = c->what[idx_id];
 }
 
 /* the stamp of the folder's image the song would have now, by its tags in the
@@ -9181,6 +10404,7 @@ static struct {
     int songs, scanned, pictures, sums, known, taken;
     long decode_ticks, sum_ticks, decode_most, take_ticks;
     int noted;
+    int windows, parts, rounds; /* of the songs, made, and of the albums */
 #ifdef ITUNESDB_FINDER_LARGE
     /* the pane's pictures of Finder's songs */
     int finder_songs, finder_pictures;
@@ -9243,8 +10467,8 @@ static int tried_picture_kind(const struct itunesdb_song_cover *song,
    the computer's cover of it, found by its size and quick key and taken with
    its sums as they say, unread, if the file's time is trusted; else its sums,
    the computer's cover of those exact sums if the time isn't, and, with
-   decode, a decode at 240 px if no song had it before. 1 made, or known; -1
-   no room left; 0 not made. */
+   decode, a decode at ITUNESDB_LARGE_SIDE if no song had it before. 1 made,
+   or known; -1 no room left; 0 not made. */
 static int song_picture(struct itunesdb_song_cover *song, const char *file,
                         off_t pos, uint32_t size, uint32_t source,
                         uint32_t file_mtime, const struct mp3_albumart *aa,
@@ -9373,24 +10597,38 @@ static void song_db_tags(int32_t track, const char *path, struct mp3entry *tags)
     tags->albumartist = got[2];
 }
 
+/* As song_picture() said of a song's picture: for one shown with an old
+   cover set aside, that cover, unless one of ours came of the picture */
+static int song_made(const struct song_job *job,
+                     struct itunesdb_song_cover *song, int made, void *buf,
+                     size_t buf_size)
+{
+    if (!(job->what & SONG_OLD) || made < 0)
+        return made;
+    const int took = rb->itunesdb_old_cover_take(song, buf, buf_size);
+    return took ? took : made;
+}
+
 /* The song's cover made, of its own picture or its folder's, or known why it
    has none: -1 for no room left on the disk, which ends the making. One whose
    picture wasn't shown is only looked for in the computer's covers, and kept
-   as it was if they haven't it. */
-static int make_song(const struct song_job *job, void *buf, size_t buf_size)
+   as it was if they haven't it. *path_hash its path's, 0 for none read. */
+static int make_song(const struct song_job *job, void *buf, size_t buf_size,
+                     uint64_t *path_hash)
 {
     static char path[MAX_PATH], image[MAX_PATH];
     static struct mp3entry db_tags;
+    *path_hash = 0;
     if (!song_path(job->track, path, sizeof(path)))
         return 0;
     struct itunesdb_song_cover song;
     rb->memset(&song, 0, sizeof(song));
-    song.path = rb->itunesdb_path_hash(path);
+    song.path = *path_hash = rb->itunesdb_path_hash(path);
     song.mtime = job->mtime;
     /* known but for its folder, whose image it would have is the one it has;
        or one whose picture wasn't shown, for the computer's covers only */
-    bool inbox_only = job->inbox;
-    if (job->images)
+    bool inbox_only = job->what & SONG_INBOX;
+    if (job->what & SONG_IMAGES)
     {
         const int known = rb->itunesdb_song_known(song.path, job->mtime,
                                                   folder_source(job->track,
@@ -9435,7 +10673,7 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
         made = song_picture(&song, path, aa.pos, aa.size, 0, job->mtime, &aa,
                             decode && type == AA_TYPE_JPG, buf, buf_size);
         if (made)
-            return made;
+            return song_made(job, &song, made, buf, buf_size);
         if (type == AA_TYPE_JPG)
             reason = tried_picture_kind(&song, path, aa.pos);
         else
@@ -9459,7 +10697,7 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
                                        buf_size)
                         : 0;
         if (made)
-            return made;
+            return song_made(job, &song, made, buf, buf_size);
         if (!reason)
             reason = tried_picture_kind(&song, image, 0);
     }
@@ -9476,11 +10714,18 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
                                            buf_size)
                             : 0;
             if (made)
-                return made;
+                return song_made(job, &song, made, buf, buf_size);
         }
         reason = ITUNESDB_COVER_PNG;
         song.source = stamp;
         song.pic_pos = song.pic_size = song.crc = song.adler = 0;
+    }
+    /* none of its own shown: the old cover it was shown with */
+    if (job->what & SONG_OLD)
+    {
+        made = rb->itunesdb_old_cover_take(&song, buf, buf_size);
+        if (made)
+            return made;
     }
     /* as it was, its entry kept: seen as it was asked */
     if (inbox_only)
@@ -9491,20 +10736,23 @@ static int make_song(const struct song_job *job, void *buf, size_t buf_size)
 #ifdef ITUNESDB_FINDER_LARGE
 /* The pane's picture of a song Finder has the cover of: its own picture,
    decoded at the pane's size if no song had it before, and kept if it is
-   Finder's cover. -1 for no room left on the disk, which ends the making. */
+   Finder's cover. -1 for no room left on the disk, which ends the making.
+   *path_hash its path's, 0 for none read. */
 static int make_finder_song(const struct song_job *job, void *buf,
-                            size_t buf_size)
+                            size_t buf_size, uint64_t *path_hash)
 {
     static char path[MAX_PATH];
     struct itunesdb_art art;
-    if (!song_path(job->track, path, sizeof(path))
-        || !rb->itunesdb_find_art(path, &art)
-        || !rb->get_metadata(&id3, -1, path))
+    *path_hash = 0;
+    if (!song_path(job->track, path, sizeof(path)))
+        return 0;
+    *path_hash = rb->itunesdb_path_hash(path);
+    if (!rb->itunesdb_find_art(path, &art) || !rb->get_metadata(&id3, -1, path))
         return 0;
     covers_time.finder_songs++;
     struct itunesdb_finder_song song;
     rb->memset(&song, 0, sizeof(song));
-    song.path = rb->itunesdb_path_hash(path);
+    song.path = *path_hash;
     song.mtime = job->mtime;
     const bool own = id3.has_embedded_albumart
         && (id3.albumart.type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_JPG;
@@ -9570,8 +10818,7 @@ static int make_finder_cover(const struct cover_job *job, void *buf,
    with them */
 static void covers_later(void)
 {
-    if (rb->itunesdb_covers_begin(0, 0, false))
-        rb->itunesdb_covers_end(COVERS_CUT);
+    rb->itunesdb_covers_later();
 }
 
 /* How many of the albums have a cover in a format that isn't shown, and what
@@ -9625,11 +10872,137 @@ static bool covers_stop(bool *held)
     return false;
 }
 
+/* a making's counts, for its progress, and the decoder's room */
+struct covers_making {
+    int songs, albums;  /* to make, and of every round */
+    int songs_done;     /* of the windows before too */
+    int albums_done;    /* of the rounds before */
+    void *decode;
+    size_t decode_size;
+    bool held;          /* USB or switching off, answered after it */
+};
+
+/* the window's songs, a part at a time: false when cut short */
+static bool make_songs(struct song_jobs *s, struct covers_making *m)
+{
+    if (!s->count)
+        return true;
+    for (s->from = 0; s->from >= 0; s->from = s->next)
+    {
+        s->part = 0;
+        s->next = -1;
+        /* a part of one song at least, else the next began where it did */
+        if (!tracks_walk(part_song_job, s) || (!s->part && s->next >= 0))
+            return false;
+        covers_time.parts++;
+        for (int i = 0; i < s->part; i++, m->songs_done++)
+        {
+            if (covers_stop(&m->held) || walk_renumbered())
+                return false;
+            rb->library_update_covers_count(m->songs_done, m->songs, true);
+            rb->library_update_covers_progress(m->songs_done,
+                                               m->songs + m->albums);
+            rb->reset_poweroff_timer();
+            const struct song_job *job = &s->jobs[i];
+            /* of the song's path, as made, 0 for none read */
+            uint64_t path_hash;
+#ifdef ITUNESDB_FINDER_LARGE
+            if (job->what & SONG_FINDER
+                ? make_finder_song(job, m->decode, m->decode_size,
+                                   &path_hash) < 0
+                : make_song(job, m->decode, m->decode_size, &path_hash) < 0)
+#else
+            if (make_song(job, m->decode, m->decode_size, &path_hash) < 0)
+#endif
+                /* the disk nearly full: the rest at a boot with room */
+                return false;
+            s->codes[job->track] =
+                path_hash ? rb->itunesdb_song_cover_code(path_hash) : 0;
+            rb->yield();
+        }
+    }
+    return true;
+}
+
+/* The songs a window of the core's at a time, as many as its memory holds:
+   each song of it decided, then those to make made. The count to make, of
+   the windows to come as of those before, for the progress. False when cut
+   short. */
+static bool make_song_windows(struct song_jobs *s, struct covers_making *m,
+                              int tracks)
+{
+    int decided = 0, to_make = 0;
+    uint64_t lo, hi;
+    int got;
+    while ((got = rb->itunesdb_covers_songs_next(&lo, &hi)) > 0)
+    {
+        s->lo = lo;
+        s->hi = hi;
+        s->b_lo = lo >> (64 - ITUNESDB_COVERS_BUCKET_BITS);
+        s->b_hi = hi ? (int)(hi >> (64 - ITUNESDB_COVERS_BUCKET_BITS))
+                     : ITUNESDB_COVERS_BUCKETS;
+        s->count = s->window_songs = 0;
+        rb->memset(s->what, 0, s->tracks);
+        bool whole = !tcs.valid && rb->tagcache_search(&tcs, tag_filename);
+        if (whole)
+        {
+            whole = tracks_walk(collect_song_job, s);
+            rb->tagcache_search_finish(&tcs);
+        }
+        if (!whole)
+            return false;
+        rb->itunesdb_covers_songs_decided();
+        covers_time.windows++;
+        decided += s->window_songs;
+        to_make += s->count;
+        m->songs = to_make;
+        if (decided > 0 && tracks > decided)
+            m->songs += (int)((int64_t)(tracks - decided) * to_make / decided);
+        if (!make_songs(s, m))
+            return false;
+    }
+    m->songs = to_make;
+    return got == 0;
+}
+
+/* the round's albums, of Finder's cover or of their songs': false when cut
+   short */
+static bool make_albums(const struct cover_jobs *c, struct covers_making *m)
+{
+    const int total = m->songs + m->albums;
+    covers_time.rounds++;
+    for (int i = 0; i < c->count; i++)
+    {
+        if (covers_stop(&m->held) || walk_renumbered())
+            return false;
+        const struct cover_job *job = &c->jobs[i];
+        if (job->finder < 0)
+        {
+            const uint16_t code = job->track < c->numbers
+                                  ? c->codes[job->track] : 0;
+            if (rb->itunesdb_cover_of_code(job->key, job->stamp, code) == 2)
+                covers_unshown++;
+            continue;
+        }
+        if (rb->itunesdb_cover_known(job->key, job->stamp))
+            continue;
+        const int done = m->albums_done + i;
+        rb->library_update_covers_count(done, m->albums, false);
+        rb->library_update_covers_progress(m->songs + done, total);
+        rb->reset_poweroff_timer();
+        if (make_finder_cover(job, m->decode, m->decode_size) < 0)
+            return false;
+        rb->yield();
+    }
+    return true;
+}
+
 /* Each song's and each album's made once, and again when what it's made of
-   changes. Menu leaves the rest to the next Updating Library. USB and
-   switching off stop it too, and are answered once Updating Library is over,
-   as for its fonts: answered here, the steps after it went on with what was
-   before USB. */
+   changes, whatever their number: the core is given every album, and every
+   song of a window is looked at before the first of it is made. Menu leaves
+   the rest to the next Updating Library. USB and switching off stop it too, and are answered
+   once Updating Library is over, as for its fonts: answered here, the steps
+   after it went on with what was before USB. */
 static void prepare_covers(void)
 {
     /* the jobs, and room for a picture and the decoder after them: on the
@@ -9641,120 +11014,104 @@ static void prepare_covers(void)
     const size_t decode_size = 0x40000;
 #endif
     ALIGN_BUFFER(pf_idx.buf, pf_idx.buf_sz, sizeof(uint64_t));
-    if (pf_idx.buf_sz < decode_size + 64 * sizeof(struct cover_job))
+    if (pf_idx.buf_sz < decode_size + COVERS_JOBS_MIN)
     {
-        /* none for this database rather than Updating Library at each boot */
-        rb->itunesdb_covers_skip();
+        covers_later();
         return;
     }
-    struct cover_job *jobs = pf_idx.buf;
-    const int room = (pf_idx.buf_sz - decode_size) / sizeof(*jobs);
-    void *decode = jobs + room;
-    bool all = true;
-    int tracks = 0;
-    int32_t *starts = NULL;
-    const int albums = collect_cover_jobs(jobs, room, &all, &tracks, &starts);
-    const bool images_changed = rb->itunesdb_covers_images_changed();
-
-    /* none known without the database in memory, rather than all gone */
-    if (albums < 0 || !rb->itunesdb_covers_begin(albums, tracks, images_changed))
+    char *const buf = pf_idx.buf;
+    char *const decode = buf + pf_idx.buf_sz - decode_size;
+    struct covers_making m = { .decode = decode, .decode_size = decode_size };
+    /* the songs by their paths' buckets, in the decoder's room until
+       begin() */
+    uint32_t *const by_hash = (uint32_t *)decode;
+    rb->memset(by_hash, 0, ITUNESDB_COVERS_BUCKETS * sizeof(uint32_t));
+    struct cover_jobs c = { .jobs = (struct cover_job *)buf,
+                            .room = (decode - buf) / COVER_JOB_BYTES,
+                            .by_hash = by_hash };
+    walk_commitid = rb->tagcache_get_commitid();
+    c.places = (int32_t *)(c.jobs + c.room);
+    /* every round's albums counted, for the core's room for them */
+    m.albums = collect_albums(&c, 0);
+    c.by_hash = NULL;
+    const int tracks = c.seen, numbers = c.tracks;
+    while (m.albums >= 0 && c.to)
     {
-        rb->itunesdb_covers_skip();
+        const int n = collect_albums(&c, c.to);
+        m.albums = n < 0 ? -1 : m.albums + n;
+    }
+    const size_t codes_size = ALIGN_UP(numbers * sizeof(uint16_t),
+                                       sizeof(uint64_t));
+    char *const buckets = buf + codes_size + ALIGN_UP(numbers, sizeof(uint64_t));
+    char *const lend = buckets + codes_size;
+    /* none of a database not ready, nor of more songs than the buffer has a
+       code, a byte and a bucket of each for: said cut short, for the next
+       Updating Library */
+    if (m.albums < 0 || lend + COVERS_JOBS_MIN > decode)
+    {
+        rb->health_note("covers: not made, %s: at the next Updating Library",
+                        m.albums < 0 ? "the database not read"
+                                     : "too many songs for Cover Flow's room");
+        covers_later();
         return;
     }
+    const size_t lend_size = decode - COVERS_JOBS_MIN - lend;
+    const int got = rb->itunesdb_covers_begin(m.albums, tracks,
+                                              rb->itunesdb_covers_images_changed(),
+                                              by_hash, lend, lend_size);
+    /* without the memory for the least of it, as begin() noted: said cut
+       short, for the next Updating Library */
+    if (got < 0)
+    {
+        covers_later();
+        return;
+    }
+    char *const jobs = got ? lend + lend_size : lend;
     rb->memset(&covers_time, 0, sizeof(covers_time));
     covers_time.started = *rb->current_tick;
-    bool whole = true, held = false;
     covers_unshown = 0;
     folder_looks_forget();
     refused_count = refused_next = 0;
 
-    /* the songs: those to make, in the room after the albums' starts, which
-       their names' order there is done with */
-    struct song_job *song_room = (struct song_job *)(starts + albums + 1);
-    struct song_jobs songs = { song_room, 0,
-                               ((char *)decode - (char *)song_room)
-                               / sizeof(struct song_job), 0,
-                               rb->itunesdb_covers_aside() };
-    if (!tcs.valid && rb->tagcache_search(&tcs, tag_filename))
-    {
-        if (!rb->tagcache_for_each_track(collect_song_job, &songs))
-            whole = false;
-        rb->tagcache_search_finish(&tcs);
-    }
-    else
-        whole = false;
-    /* with songs left out for room, those are made the next time */
-    if (songs.count >= songs.room)
-        all = false;
-    const int total = songs.count + albums;
-    for (int i = 0; whole && i < songs.count; i++)
-    {
-        if (covers_stop(&held))
-        {
-            whole = false;
-            break;
-        }
-        rb->library_update_covers_count(i, songs.count, true);
-        rb->library_update_covers_progress(i, total);
-        rb->reset_poweroff_timer();
-#ifdef ITUNESDB_FINDER_LARGE
-        if (songs.jobs[i].finder
-            ? make_finder_song(&songs.jobs[i], decode, decode_size) < 0
-            : make_song(&songs.jobs[i], decode, decode_size) < 0)
-#else
-        if (make_song(&songs.jobs[i], decode, decode_size) < 0)
-#endif
-        {
-            /* the disk nearly full: the rest at a boot with room */
-            whole = false;
-            break;
-        }
-        rb->yield();
-    }
+    struct song_jobs s = { .what = (uint8_t *)buf + codes_size,
+                           .codes = (uint16_t *)buf,
+                           .buckets = (uint16_t *)buckets, .tracks = numbers,
+                           .aside = rb->itunesdb_covers_aside(),
+                           .jobs = (struct song_job *)jobs };
+    s.room = (decode - jobs) / sizeof(struct song_job);
+    rb->memset(s.codes, 0, codes_size);
+    rb->memset(s.buckets, 0xff, codes_size);
+    bool whole = make_song_windows(&s, &m, tracks);
 
-    /* then the albums, of Finder's cover or of their songs': the first
-       song's whose picture is shown, else the first song's, which is none or
-       why its picture isn't shown */
-    for (int i = 0; whole && i < albums; i++)
+    /* then the albums, a round at a time, each collected again, as many as
+       the core has room for, a round halved while it hasn't */
+    c.jobs = (struct cover_job *)jobs;
+    c.room = MAX(MIN((int)((decode - jobs) / COVER_JOB_BYTES),
+                     rb->itunesdb_covers_round_room()), 1);
+    c.places = (int32_t *)(c.jobs + c.room);
+    c.codes = s.codes;
+    c.numbers = numbers;
+    for (uint64_t from = 0; whole; from = c.to)
     {
-        if (covers_stop(&held))
+        if (covers_stop(&m.held) || collect_albums(&c, from) < 0)
         {
             whole = false;
             break;
         }
-        const struct cover_job *first = &jobs[starts[i]];
-        if (first->finder < 0)
-        {
-            const struct cover_job *job = first;
-            for (int k = starts[i]; k < starts[i + 1]; k++)
-            {
-                if (rb->itunesdb_song_usable(jobs[k].song))
-                {
-                    job = &jobs[k];
-                    break;
-                }
-            }
-            if (rb->itunesdb_cover_of_song(job->key, job->stamp, job->song) == 2)
-                covers_unshown++;
-            continue;
-        }
-        if (rb->itunesdb_cover_known(first->key, first->stamp))
-            continue;
-        rb->library_update_covers_count(i, albums, false);
-        rb->library_update_covers_progress(songs.count + i, total);
-        rb->reset_poweroff_timer();
-        if (make_finder_cover(first, decode, decode_size) < 0)
+        while (whole && !rb->itunesdb_covers_round(c.from, c.to, c.count))
+            whole = jobs_halve(&c);
+        if (!whole || !find_cover_songs(&c))
         {
             whole = false;
             break;
         }
-        rb->yield();
+        whole = make_albums(&c, &m);
+        m.albums_done += c.count;
+        if (!c.to)
+            break;
     }
-    /* with songs left out for room, the albums not seen are kept */
     rb->library_update_covers_count(0, 0, false);
-    rb->itunesdb_covers_end(!whole ? COVERS_CUT
-                            : all ? COVERS_WHOLE : COVERS_PARTLY);
+    rb->itunesdb_covers_end(whole ? COVERS_WHOLE : COVERS_CUT);
     if (covers_time.songs || covers_time.scanned || covers_time.pictures
         || covers_time.taken)
         rb->health_note("covers: %d songs read, %d as the scan read them, "
@@ -9770,6 +11127,12 @@ static void prepare_covers(void)
                         covers_time.decode_most * 1000 / HZ,
                         (*rb->current_tick - covers_time.started) * 1000 / HZ,
                         whole ? "" : ", cut short");
+    if (covers_time.windows > 1 || covers_time.parts > 1
+        || covers_time.rounds > 1)
+        rb->health_note("covers: %d songs to make in %d windows, parts %d of "
+                        "%d at most; %d albums, rounds %d of %d at most",
+                        m.songs, covers_time.windows, covers_time.parts,
+                        s.room, m.albums, covers_time.rounds, c.room);
 #ifdef ITUNESDB_FINDER_LARGE
     if (covers_time.finder_songs)
         rb->health_note("covers: the pane's pictures of %d of Finder's songs, "
@@ -9779,7 +11142,7 @@ static void prepare_covers(void)
 #endif
     /* also after Menu, as those counted are taken for told; not before USB
        or switching off, which are waited for */
-    if (!held && covers_unshown > 0)
+    if (!m.held && covers_unshown > 0)
         show_unshown();
 }
 #endif /* HAVE_TC_RAMCACHE */
@@ -9835,9 +11198,10 @@ static enum plugin_status prepare_album_list(void)
     /* The list from the database in memory is one pass over its tracks. After
        an import that only made slides it's loaded a moment later, and without
        it the list took two searches of every track for each album. A load
-       that fails says the database isn't ready: no waiting for it then. */
+       that fails says the database isn't ready, and one kept on the disk for
+       want of memory has none to come: no waiting for those. */
     const long ramcache_until = *rb->current_tick + 15 * HZ;
-    while (rb->global_settings->tagcache_ram && !stat->ramcache && stat->ready
+    while (rb->tagcache_ram_pending()
            && TIME_BEFORE(*rb->current_tick, ramcache_until))
         rb->sleep(HZ / 10);
 #endif
@@ -9846,25 +11210,36 @@ static enum plugin_status prepare_album_list(void)
     config_set_defaults(&pf_cfg);
     pf_config_read();
 
-    pf_idx.buf = rb->plugin_get_buffer(&buf_size);
+    void *const whole_buf = rb->plugin_get_buffer(&buf_size);
+    pf_idx.buf = whole_buf;
     pf_idx.buf_sz = buf_size;
     if (!rb->dir_exists(CACHE_PREFIX) && rb->mkdir(CACHE_PREFIX) < 0)
         return PLUGIN_OK;
 
     preparing = true;
     bool listed = true;
+    int made = SUCCESS;
     if (pf_cfg.cache_version != CACHE_VERSION || load_album_index() < 0)
     {
-        const int made = create_album_index();
+        made = create_album_index();
         listed = made == 0;
-        /* none for a library without albums or without room for the list,
-           rather than tried at every boot; left by Menu, USB or switching
-           off, at the next, rather than at the next sync */
+        /* the list on the disk, of an older firmware or stale, gone when
+           none can be made, but for Menu or USB: Updating Library asks for
+           one of an older firmware while it's there (root_menu.c's
+           album_list_state()) */
         if (!listed && made != ERROR_USER_ABORT)
-            rb->itunesdb_covers_skip();
+            rb->remove(ALBUM_INDEX);
 #ifdef HAVE_TC_RAMCACHE
-        else if (!listed)
+        /* left by Menu, USB or switching off: at the next boot, rather than
+           at the next sync. Without the list the covers are made still, for
+           the lists and Now Playing. */
+        if (made == ERROR_USER_ABORT)
             covers_later();
+#else
+        if (!listed && made != ERROR_USER_ABORT)
+            /* none for a library without albums, rather than tried at
+               every boot */
+            rb->itunesdb_covers_skip();
 #endif
         if (listed && save_album_index() < 0)
         {
@@ -9882,18 +11257,104 @@ static enum plugin_status prepare_album_list(void)
             config_save(CACHE_VERSION, pf_cfg.update_albumart);
         }
     }
-    /* the old slides, and the covers in what of the buffer is left after the
-       list: not when Menu, USB or switching off has left the list, or when
-       there was no room for it */
+    /* the old slides: not when Menu, USB or switching off has left the
+       list, or when there was no room for it */
     if (listed)
         remove_old_slides();
 #ifdef HAVE_TC_RAMCACHE
-    if (listed)
+    /* in the whole buffer, the list saved or not made: the covers' albums
+       are the database's, not the list's, and a library of none has its
+       making whole */
+    if (made != ERROR_USER_ABORT)
+    {
+        pf_idx.buf = whole_buf;
+        pf_idx.buf_sz = buf_size;
         prepare_covers();
+    }
 #endif
     return PLUGIN_OK;
 }
 #endif /* ITUNESDB_HAVE_ART */
+
+#if defined(ITUNESDB_HAVE_ART) && !defined(USEGSLIB)
+/* Opened from a list beside the pane with the stock motion
+   (ITUNESDB_COVER_FLOW_SLIDE), over the screen left, which the core keeps,
+   as stock 2.0.5's frames show it: the list leaves to the left with its
+   shadow, the pane to the right, both faster as they go, and between them
+   the covers at rest, without their names and the title bar, which come
+   after (stock_enter()). The core's doors (transition_open()), in its own
+   two pictures of the screen, as the slides between the menus: the covers'
+   first frame drawn whole first, unshown. The covers in view are read
+   first, as the list and the pane still show (start_read()); one not read
+   by then is the empty slide, as stock's note. */
+#ifdef PF_STOCK
+/* As on a stock iPod classic, whose covers are there, art and all, in the
+   slide's first frame (the owner's, beside the emulator's frames, which
+   have the notes): those at rest around center_index read before it, from
+   the slide cache's buffers as ever, and so in the first frame of an open
+   without the slide too. The wait for them stops after START_READ_TICKS,
+   the rest coming after the first frame then: the disk is up, the plugin
+   just read from it, and seven covers take a fraction of that. The slide
+   then waits for the cover being read (buf_ctx_lock()), which can pass that
+   by one read. */
+#define START_READ_TICKS (HZ / 2)
+static bool start_read_all(void)
+{
+    for (int i = center_index - STOCK_REST_WALLS;
+         i <= center_index + STOCK_REST_WALLS; i++)
+        if (i >= 0 && i < number_of_slides && !slide_cached(i))
+            return false;
+    return true;
+}
+
+static long start_read_from;
+
+/* the mark, once the first frame can be drawn: given up when a cover in view
+   is still not read, after the wait or with the thread stopped without it
+   (no room, a failed read) */
+static void start_read_end(void)
+{
+    cf_marks.start_read = true;
+    cf_marks.start_read_all = start_read_all();
+    cf_marks.start_read_ticks = *rb->current_tick - start_read_from;
+}
+
+static void start_read(void)
+{
+    start_read_from = *rb->current_tick;
+    rb->queue_remove_from_head(&thread_q, EV_WAKEUP);
+    rb->queue_post(&thread_q, EV_WAKEUP, 0);
+    while (!start_read_all() && slides_pending()
+           && TIME_BEFORE(*rb->current_tick, start_read_from + START_READ_TICKS))
+        rb->sleep(1);
+    start_read_end();
+}
+#endif
+static void start_open(void)
+{
+#ifdef PF_STOCK
+    start_read();
+#endif
+    buf_ctx_lock();
+#ifdef PF_STOCK
+    start_read_end(); /* the lock's wait in the mark's time too */
+#endif
+    want_empty_slide(); /* first, as the slide thread reads it */
+    /* the middle cover too, the empty slide until it is read rather than
+       left out, here and in the frames after, which show at once */
+    is_initial_slide = false;
+#ifdef PF_SHOW_ON_COP
+    show_frame_now();
+#endif
+    render_all_slides();
+    /* the slide thread held through the doors too, as it would take the
+       CPU from their frames to read the covers out of view */
+    rb->transition_open();
+    buf_ctx_unlock();
+    first_frame_shown();
+    stock_frame_shown();
+}
+#endif
 
 enum plugin_status plugin_start(const void *parameter)
 {
@@ -9905,11 +11366,14 @@ enum plugin_status plugin_start(const void *parameter)
     bool file_id3 = (parameter && (((char *) parameter)[0] == '/'));
 #ifdef ITUNESDB_HAVE_ART
     paused_music = false;
+    effects_rest = false;
+    effects_dark = false;
     /* opened again from the history, by Menu: as it was left, the music as
        it is (ITUNESDB_COVER_FLOW_BACK, its state after it, state_left()) */
     const bool back = parameter
         && !rb->strncmp(parameter, ITUNESDB_COVER_FLOW_BACK,
                         sizeof(ITUNESDB_COVER_FLOW_BACK) - 1);
+    slide_in = parameter && !rb->strcmp(parameter, ITUNESDB_COVER_FLOW_SLIDE);
     unsigned int back_album = 0, back_artist = 0;
     bool back_tracks = false;
     const bool back_state = back && state_read(parameter, &back_album,
@@ -9958,12 +11422,29 @@ enum plugin_status plugin_start(const void *parameter)
             rb->audio_pause();
             paused_music = true;
         }
+        if (!paused_music)
+            rest_effects(true);
         open_tracks_at_start = back
                                && (back_state ? back_tracks : pf_cfg.back_to_tracks)
                                && rb->audio_status();
+#ifndef USEGSLIB
+        if (slide_in)
+        {
+            /* as stock 2.0.5's: the names and the bar come after it */
+            stock_enter();
+            start_open();
+        }
+#ifdef PF_STOCK
+        /* opened without it, as Classic (5G)'s always is: its first frame
+           with the covers in view too, as the slide's */
+        else
+            start_read();
+#endif
+#endif
 #endif
         ret = pictureflow_main();
 #ifdef ITUNESDB_HAVE_ART
+        rest_effects(false);
         /* not when an album was started here meanwhile, which plays */
         if (paused_music && (rb->audio_status() & AUDIO_STATUS_PAUSE))
             rb->audio_resume();

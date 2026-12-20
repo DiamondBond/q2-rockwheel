@@ -7,7 +7,7 @@
 %Fl(4,14-Inter-Medium.fnt)
 %Fl(5,15-Inter-SemiBold.fnt)
 %Fl(6,17-Inter-Medium-13.fnt)
-%xl(B,Battery.bmp,0,0,24)
+%xl(B,Battery.bmp,0,0,43)
 %xl(P,Playing Status.bmp,0,0,4)
 %xl(H,Hold.bmp,0,0)
 %xl(N,Night.bmp,0,0)
@@ -32,7 +32,7 @@
 %Vl(nptitle,100,4,120,15,5)%Vf(EFEFEF)
 %s%ac%Sx(Now Playing)
 %Vl(bat,296,6,19,10,-)
-%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
 %Vl(playn0,281,6,9,10,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 %Vl(moon,280,6,10,10,-)
@@ -78,8 +78,9 @@
 %xl(O,No Cover.bmp,0,0)
 %Vl(noart,16,33,145,145,-)
 %xd(O)
-# the title on one line or two, which never scroll; %?nW asks this viewport,
-# never shown, whether it takes two
+# the title on one line or two, which never scroll, an explicit song's badge
+# after the last (%iE); %?nW asks this viewport, never shown, whether it
+# takes two
 %Vl(title,176,0,128,36,2)
 # the small rating line: five small lamps, lenses in bezels, a frame of the
 # picture each by the rating and the signal colour, each a label of the same
@@ -92,7 +93,7 @@
 %xl(ld3,Small Lamp.bmp,31,0,9)
 %xl(ld4,Small Lamp.bmp,42,0,9)
 %Vl(s100,176,69,128,18,2)%Vf(EFEFEF)
-%nw(1)
+%nw(1)%iE
 %Vl(s100,176,90,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s100,176,105,128,15,3)%Vf(9C9A9C)
@@ -104,7 +105,7 @@
 %Vl(s100p,272,127,32,14,4)%Vf(EF6929)
 %ar%?kp<%kp|>
 %Vl(s101,176,59,128,18,2)%Vf(EFEFEF)
-%nw(1)
+%nw(1)%iE
 %Vl(s101,176,80,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s101,176,95,128,15,3)%Vf(9C9A9C)
@@ -118,7 +119,7 @@
 %Vl(s101,176,136,128,14,4)%Vf(9C9A9C)
 %fB
 %Vl(s110,176,59,128,18,2)%Vf(EFEFEF)
-%nw(1)
+%nw(1)%iE
 %Vl(s110,176,80,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s110,176,95,128,15,3)%Vf(9C9A9C)
@@ -134,7 +135,7 @@
 %Vl(s110q,250,138,54,12,-)
 %?if(%rr, >, 10)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 8)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 4)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 2)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s111,176,50,128,18,2)%Vf(EFEFEF)
-%nw(1)
+%nw(1)%iE
 %Vl(s111,176,71,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s111,176,86,128,15,3)%Vf(9C9A9C)
@@ -152,7 +153,7 @@
 %Vl(s111,176,146,128,14,4)%Vf(9C9A9C)
 %fB
 %Vl(e1,176,59,128,18,2)%Vf(EFEFEF)
-%nw(1)
+%nw(1)%iE
 %Vl(e1,176,80,128,15,3)%Vf(EFEFEF)
 %s%al%?id<%id|%Sx(Unknown Album)>
 %Vl(e1,176,95,128,15,3)%Vf(9C9A9C)
@@ -162,7 +163,7 @@
 %Vl(e1,176,136,128,14,4)%Vf(9C9A9C)
 %nx%al%kl%ar%?ks< %ks|>
 %Vl(b10,176,69,128,18,2)%Vf(EFEFEF)
-%nw(1)
+%nw(1)%iE
 %Vl(b10,176,90,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
 %Vl(b10,176,105,128,15,3)%Vf(9C9A9C)
@@ -170,7 +171,7 @@
 %Vl(b10,176,127,128,14,4)%Vf(9C9A9C)
 %al%pp %Sx(of) %pe
 %Vl(b11,176,59,128,18,2)%Vf(EFEFEF)
-%nw(1)
+%nw(1)%iE
 %Vl(b11,176,80,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
 %Vl(b11,176,95,128,15,3)%Vf(9C9A9C)
@@ -181,7 +182,7 @@
 %al%?ks<%ks|>
 %Vl(s200,176,60,128,36,2)%Vf(EFEFEF)
 %nw(1)
-%nw(2)
+%nw(2)%iE
 %Vl(s200,176,99,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s200,176,114,128,15,3)%Vf(9C9A9C)
@@ -194,7 +195,7 @@
 %ar%?kp<%kp|>
 %Vl(s201,176,50,128,36,2)%Vf(EFEFEF)
 %nw(1)
-%nw(2)
+%nw(2)%iE
 %Vl(s201,176,89,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s201,176,104,128,15,3)%Vf(9C9A9C)
@@ -209,7 +210,7 @@
 %fB
 %Vl(s210,176,50,128,36,2)%Vf(EFEFEF)
 %nw(1)
-%nw(2)
+%nw(2)%iE
 %Vl(s210,176,89,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s210,176,104,128,15,3)%Vf(9C9A9C)
@@ -226,7 +227,7 @@
 %?if(%rr, >, 10)<%xd(ld0,%St(dieter colour),1)|%?if(%rr, >, 9)<%?rl<%xd(ld0,%St(dieter colour),1)|%xd(ld0,%St(dieter colour),5)|%xd(ld0,1)>|%xd(ld0,1)>>%?if(%rr, >, 8)<%xd(ld1,%St(dieter colour),1)|%?if(%rr, >, 7)<%?rl<%xd(ld1,%St(dieter colour),1)|%xd(ld1,%St(dieter colour),5)|%xd(ld1,1)>|%xd(ld1,1)>>%?if(%rr, >, 6)<%xd(ld2,%St(dieter colour),1)|%?if(%rr, >, 5)<%?rl<%xd(ld2,%St(dieter colour),1)|%xd(ld2,%St(dieter colour),5)|%xd(ld2,1)>|%xd(ld2,1)>>%?if(%rr, >, 4)<%xd(ld3,%St(dieter colour),1)|%?if(%rr, >, 3)<%?rl<%xd(ld3,%St(dieter colour),1)|%xd(ld3,%St(dieter colour),5)|%xd(ld3,1)>|%xd(ld3,1)>>%?if(%rr, >, 2)<%xd(ld4,%St(dieter colour),1)|%?if(%rr, >, 1)<%?rl<%xd(ld4,%St(dieter colour),1)|%xd(ld4,%St(dieter colour),5)|%xd(ld4,1)>|%xd(ld4,1)>>
 %Vl(s211,176,41,128,36,2)%Vf(EFEFEF)
 %nw(1)
-%nw(2)
+%nw(2)%iE
 %Vl(s211,176,80,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s211,176,95,128,15,3)%Vf(9C9A9C)
@@ -245,7 +246,7 @@
 %fB
 %Vl(e2,176,50,128,36,2)%Vf(EFEFEF)
 %nw(1)
-%nw(2)
+%nw(2)%iE
 %Vl(e2,176,89,128,15,3)%Vf(EFEFEF)
 %s%al%?id<%id|%Sx(Unknown Album)>
 %Vl(e2,176,104,128,15,3)%Vf(9C9A9C)
@@ -256,7 +257,7 @@
 %nx%al%kl%ar%?ks< %ks|>
 %Vl(b20,176,60,128,36,2)%Vf(EFEFEF)
 %nw(1)
-%nw(2)
+%nw(2)%iE
 %Vl(b20,176,99,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
 %Vl(b20,176,114,128,15,3)%Vf(9C9A9C)
@@ -265,7 +266,7 @@
 %al%pp %Sx(of) %pe
 %Vl(b21,176,50,128,36,2)%Vf(EFEFEF)
 %nw(1)
-%nw(2)
+%nw(2)%iE
 %Vl(b21,176,89,128,15,3)%Vf(EFEFEF)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
 %Vl(b21,176,104,128,15,3)%Vf(9C9A9C)

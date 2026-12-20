@@ -32,6 +32,8 @@
 #include "splash.h"
 #include "backlight.h"
 #include "statusbar-skinned.h"
+#include "popup.h"
+#include "string-extra.h"
 
 struct gui_yesno
 {
@@ -45,6 +47,12 @@ struct gui_yesno
     /* timeout data */
     long end_tick;
     enum yesno_res tmo_default_res;
+#ifdef HAVE_POPUPS
+    /* as a popup, over the screen that was shown; but for one the theme
+       was off for (Now Playing's, USB's), which is cleared under it first,
+       as the question cleared it */
+    bool popup, clear;
+#endif
 };
 
 static void talk_text_message(const struct text_message * message, bool enqueue)
@@ -79,6 +87,27 @@ static int put_message(struct screen *display,
  * Draws the yesno
  *  - yn : the yesno structure
  */
+#ifdef HAVE_POPUPS
+/* the question's lines as text, as many as a popup takes */
+#define YESNO_POPUP_LINES 8
+static int popup_lines(const struct text_message *message, const char **lines)
+{
+    const int n = MIN(message->nb_lines, YESNO_POPUP_LINES);
+    for (int i = 0; i < n; i++)
+        lines[i] = P2STR((unsigned char *)message->message_lines[i]);
+    return n;
+}
+
+/* whether the question goes in a popup: not one too long for it, which is
+   asked on its screen, as before */
+static bool yesno_fits_popup(const struct text_message *message)
+{
+    const char *lines[YESNO_POPUP_LINES];
+    return message->nb_lines <= YESNO_POPUP_LINES
+           && popup_yesno_fits(lines, popup_lines(message, lines));
+}
+#endif
+
 static void gui_yesno_draw(struct gui_yesno * yn)
 {
     struct screen * display=yn->display;
@@ -91,12 +120,34 @@ static void gui_yesno_draw(struct gui_yesno * yn)
     struct viewport *last_vp = display->set_viewport_ex(ground, VP_FLAG_VP_SET_CLEAN);
 
     /* do our own clear to avoid stopping scrolling: all of the screen's
-       area, its margins too */
-    int oldmode = ground->drawmode;
-    ground->drawmode ^= DRMODE_INVERSEVID;
-    ground->drawmode |= DRMODE_SOLID;
-    display->fillrect(0, 0, ground->width, ground->height);
-    ground->drawmode = oldmode;
+       area, its margins too; not under a popup, which is drawn over the
+       screen shown */
+#ifdef HAVE_POPUPS
+    if (!yn->popup || yn->clear)
+#endif
+    {
+        int oldmode = ground->drawmode;
+        ground->drawmode ^= DRMODE_INVERSEVID;
+        ground->drawmode |= DRMODE_SOLID;
+        display->fillrect(0, 0, ground->width, ground->height);
+        ground->drawmode = oldmode;
+    }
+#ifdef HAVE_POPUPS
+    if (yn->popup)
+    {
+        const char *lines[YESNO_POPUP_LINES];
+        const int n = popup_lines(main_message, lines);
+        const int seconds = def_res == YESNO_YES || def_res == YESNO_NO
+            ? MAX((int)((yn->end_tick - current_tick) / HZ), 0) : -1;
+        popup_yesno(lines, n, seconds, def_res == YESNO_YES);
+        /* the ground cleared to the LCD with it, once */
+        if (yn->clear)
+            display->update_viewport();
+        yn->clear = false;
+        display->set_viewport(last_vp);
+        return;
+    }
+#endif
     display->set_viewport_ex(vp, VP_FLAG_VP_SET_CLEAN);
 
     if(main_message->nb_lines + 3 < vp_lines)
@@ -191,6 +242,26 @@ static void gui_yesno_draw_result(struct gui_yesno * yn, const struct text_messa
 {
     struct viewport *vp = &yn->vp;
     struct screen * display=yn->display;
+#ifdef HAVE_POPUPS
+    if (yn->popup)
+    {
+        /* in the question's panel, which it's drawn over; one longer than
+           the text holds as before, not cut */
+        static char text[256];
+        bool whole = true;
+        text[0] = '\0';
+        for (int i = 0; i < message->nb_lines && whole; i++)
+        {
+            if (i)
+                whole = strlcat(text, "\n", sizeof(text)) < sizeof(text);
+            whole = whole
+                && strlcat(text, P2STR((unsigned char *)message->message_lines[i]),
+                           sizeof(text)) < sizeof(text);
+        }
+        if (whole && popup_message(text, -1))
+            return;
+    }
+#endif
     struct viewport *last_vp = display->set_viewport_ex(&yn->ground, VP_FLAG_VP_SET_CLEAN);
 
     /* the question's lines stopped (they scroll in vp, which clearing the
@@ -257,6 +328,10 @@ enum yesno_res gui_syncyesno_run_w_tmo(int ticks, enum yesno_res tmo_default_res
         yn[i].tmo_default_res = tmo_default_res;
         yn[i].main_message=main_message;
         yn[i].display=&screens[i];
+#ifdef HAVE_POPUPS
+        yn[i].popup = i == SCREEN_MAIN && yesno_fits_popup(main_message);
+        yn[i].clear = !viewportmanager_theme_enabled(i);
+#endif
         screens[i].scroll_stop();
         sb_set_persistent_title(title, Icon_NOICON, i);
         viewportmanager_theme_enable(i, true, &(yn[i].vp));
@@ -282,6 +357,12 @@ enum yesno_res gui_syncyesno_run_w_tmo(int ticks, enum yesno_res tmo_default_res
 
     /* make sure to eat any extranous keypresses */
     action_wait_for_release();
+#ifdef HAVE_POPUPS
+    /* the theme's update that would come at the first key's wait, as its
+       title, drawn before the popup: it doesn't draw over one shown */
+    if (yn[SCREEN_MAIN].popup)
+        send_event(GUI_EVENT_ACTIONUPDATE, NULL);
+#endif
 
     /* hook into UI update events to avoid the dialog disappearing
      * in case the skin decides to do a full refresh */

@@ -18,8 +18,9 @@
 
 /* firmware/hang.c, the hang catcher's detectors, tick by tick: its phases,
  * holds and their re-arming, the two looks in a row, the UI thread alone,
- * and the drive's grace. The scheduler, the drive and the record are
- * stubbed; the file is built here as it is, with the catcher on. The UI
+ * and the drive's grace. The scheduler, the drive, the record and
+ * button_queue.c's record of the UI's thread are stubbed; the file is built
+ * here as it is, with the catcher on. The UI
  * thread is the last of the CPU's to wait for a button (7 the main thread,
  * 9 a plugin's own); a long step marks itself alive. */
 
@@ -82,14 +83,31 @@ void panic_hang(unsigned int found, unsigned long ms, unsigned int ui)
     longjmp(fired_jmp, 1);
 }
 
+/* button_queue.c's record of the UI's thread, which button_get_w_tmo()
+   sets to the waiter before it calls hang_ui_wait(true) (button_wait()) */
+static unsigned int ui_now;
+
+unsigned int button_ui_thread(void)
+{
+    return ui_now;
+}
+
 #include "../../firmware/hang.c"
+
+/* button_get_w_tmo()'s calls around its wait */
+static void button_wait(bool waiting)
+{
+    if (waiting)
+        ui_now = self;
+    hang_ui_wait(waiting);
+}
 
 /* hang.c's state as at boot */
 static void reset(void)
 {
     phase = PHASE_BOOT;
     holds = 0;
-    ui_thread = 0;
+    ui_now = 0;
     ui_waiting = false;
     ui_left = 0;
     d2_armed = 0;
@@ -120,14 +138,15 @@ static long run(long n)
 /* the UI's thread waits for a button and comes back */
 static void ui_waits(void)
 {
-    hang_ui_wait(true);
-    hang_ui_wait(false);
+    button_wait(true);
+    button_wait(false);
 }
 
 static void boot_and_start(void)
 {
     reset();
     self = 7;            /* the UI thread */
+    ui_now = 7;          /* button_queue_init()'s, on it */
     hang_start();
 }
 
@@ -192,9 +211,9 @@ int main(void)
         ui_waits();
         CHECK_EQ(run(HZ / 2), -1);
     }
-    hang_ui_wait(true);
+    button_wait(true);
     CHECK_EQ(run(120 * HZ), -1); /* a long wait for a button */
-    hang_ui_wait(false);
+    button_wait(false);
     CHECK(run((HANG_UI_AWAY_S + 1) * HZ) > 0);
 
     check_case = "run: a plugin's own thread waits: it's the UI now";
@@ -242,14 +261,14 @@ int main(void)
     boot_and_start();
     hang_run();
     self = 7;
-    hang_ui_wait(true);       /* main waits */
+    button_wait(true);        /* main waits */
     self = 9;
-    hang_ui_wait(true);       /* the plugin's thread waits too: the UI now */
+    button_wait(true);        /* the plugin's thread waits too: the UI now */
     self = 7;
-    hang_ui_wait(false);      /* main comes back: not the UI any more */
+    button_wait(false);       /* main comes back: not the UI any more */
     CHECK_EQ(run(60 * HZ), -1); /* the UI, 9, still waits */
     self = 9;
-    hang_ui_wait(false);
+    button_wait(false);
     const long left9b = current_tick;
     CHECK(run((HANG_UI_AWAY_S + 1) * HZ + 2 * HANG_CHECK_TICKS)
           > left9b + HANG_UI_AWAY_S * HZ);
@@ -286,10 +305,10 @@ int main(void)
     check_case = "run: an alive mark while waiting changes nothing";
     boot_and_start();
     hang_run();
-    hang_ui_wait(true);
+    button_wait(true);
     hang_ui_alive();
     CHECK_EQ(run(60 * HZ), -1);
-    hang_ui_wait(false);
+    button_wait(false);
     CHECK(run((HANG_UI_AWAY_S + 1) * HZ + 2 * HANG_CHECK_TICKS) > 0);
 
     check_case = "run: since run began, not before";

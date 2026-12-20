@@ -36,6 +36,7 @@
 #include "lcd.h"
 #include "rtc.h"
 #include "hang.h"
+#include "restart_mark.h"
 #if CONFIG_TUNER
 #include "fmradio.h"
 #endif
@@ -43,6 +44,7 @@
 #include "font.h"
 #include "logf.h"
 #include "dac_standby.h"
+#include "sleep32.h"
 #ifdef HAVE_IDLE_SLEEP
 #include "pcm.h"
 #include "pcm-internal.h"
@@ -124,18 +126,6 @@ static long last_event_tick = 0;
    after Turn Off After Sleep's hours of it, or after 10 minutes of it on a
    low battery (idle_sleep_step()). */
 
-/* Turn Off After Sleep at Auto: the sleep on battery may take this many
-   percent of the battery's capacity (Battery Capacity), at the sleep's
-   current, the target's SLEEP_CURRENT_UA; but no less than 2 hours, nor
-   more than 12. Thus on an iPod Video (11.8 mA) 2.5 hours on a stock 600 mAh
-   battery, 2 on a 400 mAh one, 12 on 3000 mAh; on an iPod photo (19.3 mA,
-   provisional) 2 hours on 700 mAh, 3.1 on 1200 mAh. */
-#ifndef SLEEP_CURRENT_UA
-#error "HAVE_IDLE_SLEEP needs the target's SLEEP_CURRENT_UA"
-#endif
-#define SLEEP_AUTO_PERCENT     5
-#define SLEEP_AUTO_MIN_HOURS   2
-#define SLEEP_AUTO_MAX_HOURS   12
 #define SLEEP_HOUR_TICKS       (60 * 60 * HZ)
 /* a battery below this many percent... */
 #define SLEEP_LOW_PERCENT    20
@@ -151,20 +141,24 @@ static long last_event_tick = 0;
 
 /* 24 MHz without the PLL while asleep, instead of 30 with it: 2.8 mA less,
    measured on an iPod Video. A DMA transfer meanwhile runs boosted
-   (ata-pp5020.c); PIO may run at 24 MHz, as in the bootloader. */
+   (ata-pp5020.c); PIO may run at 24 MHz, as in the bootloader. The iPod
+   classic's unboosted clock is its lowest, 54 MHz, either way. */
 #ifndef SLEEP_LOWER_CLOCK_DEFAULT
 #define SLEEP_LOWER_CLOCK_DEFAULT true
 #endif
 
 static bool sleeping;
+/* when the sleep last ended (powermgmt_waking()) */
+static long sleep_woke_tick;
 static long sleep_since;      /* the time on a power input doesn't count */
 static long sleep_event_tick; /* last_event_tick as it went to sleep */
 static long sleep_retry_tick;
 static bool sleep_clock_low;
 static bool sleep_lower_clock = SLEEP_LOWER_CLOCK_DEFAULT;
 static bool sleep_auto = true; /* by idle, and the power-off after */
-/* Turn Off After Sleep: hours, 0 for Auto, -1 for Never */
-static int sleep_poweroff_hours;
+/* Turn Off After Sleep: hours, -1 for Never; its default, 24, until the
+   settings are applied (settings_list.c) */
+static int sleep_poweroff_hours = 24;
 /* from the button tick: a held Play asks for the sleep, and held on, for the
    power-off from it */
 static volatile bool sleep_requested;
@@ -182,13 +176,7 @@ static int battery_capacity = BATTERY_CAPACITY_DEFAULT;
 /* Power history: power_history[0] is the newest sample */
 unsigned short power_history[POWER_HISTORY_LEN] = {0};
 
-#if (CONFIG_CPU == JZ4732) || (CONFIG_CPU == JZ4760B) || \
-    (CONFIG_CPU == X1000) || (CONFIG_CPU == X1600) || \
-    (CONFIG_PLATFORM & PLATFORM_HOSTED)
 static long power_stack[DEFAULT_STACK_SIZE/sizeof(long)];
-#else
-static long power_stack[DEFAULT_STACK_SIZE/2/sizeof(long)];
-#endif
 static const char power_thread_name[] = "power";
 
 /* Time estimation requires 64 bit math so don't use it in the bootloader.
@@ -204,10 +192,11 @@ int _battery_level(void) { return -1; }
 #endif
 static int percent_now; /* Cached to avoid polling too often */
 #ifdef HAVE_BATTERY_LEVEL_HOLD
-/* the level shown is percent_now (level_hold()); this one, voltage_now's,
-   the low-battery filter's at times, is what the low-battery sampling and
-   the sleep's power-off read, as before (query_force_shutdown() and
-   battery_level_safe() read voltage_now itself) */
+/* the level shown is percent_now (level_hold()); this one, voltage_now's on
+   the target's tables, the low-battery filter's at times, is what the
+   low-battery sampling reads, as before (query_force_shutdown() and
+   battery_level_safe() read voltage_now itself). The sleep's power-off on a
+   low battery reads level_measured() */
 static int percent_fast;
 #else
 #define percent_fast percent_now
@@ -340,6 +329,202 @@ int battery_current(void)
 #endif
 }
 
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+/* The level shown on battery is read from the voltage the battery has at
+ * rest, near enough, rather than under its load: level_avg, a second filter
+ * beside voltage_avg, takes each reading plus the current times the
+ * battery's resistance, the sag the load presses it down by. Without that,
+ * the level that never rises on battery keeps each load's sag for good:
+ * read under the lit screen or a heavy use, it falls 10 to 30 % ahead of
+ * the charge used. On the iPod Video the current is ISTAT's, the charger's
+ * measurement of the battery's current, either way, and the resistance is
+ * learned from the current's steps (level_r_learn()). The other iPods
+ * measure no current: the target's LEVEL_COMP_* model it from the state,
+ * the light, the boost and the sleep, at about 0.85 of the currents
+ * estimated, and the resistance comes from Battery Capacity
+ * (level_r_mohm()), low on purpose with Battery Capacity set to the
+ * battery's: a part of the sag left in rather than a level read high. Left
+ * at a small default under a large replacement, the resistance comes out
+ * 1.5 to 2 times the battery's, and the level reads up to about 5 to 7 %
+ * high in use. None on a power input, nor with battery_levels.cfg's
+ * tables, which are read on the plain filter, uncompensated
+ * (level_measured()). Only the level shown, the sleep's power-off on a low
+ * battery and the sleep at 32 kHz's margin above it read it: voltage_now,
+ * percent_fast and the power-offs by the voltage don't. */
+#if defined(IPOD_VIDEO) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+#define LEVEL_ISTAT
+#endif
+
+/* The rest voltage at 0, 10, ... 100 % of the battery's charge, for the
+ * level shown on battery on every model and Battery Capacity, the target's
+ * table being for the safety's sake only (percent_fast, the power-offs):
+ * those were read under a load (the photo's, FS#9072, 20 to 80 mV low) or
+ * have 0 % raised (the Video's, at 3600 mV), and so read a battery at rest
+ * up to 20 % off. The median at each point of 22 curves of lithium-ion
+ * cells' open-circuit voltage, from full at 4.2 V (the 4.35 V cells' cut
+ * there) to 3400 mV, about where an iPod powers off under its load;
+ * rounded to 5 mV. Numbers only, from: the ocv-capacity tables of Linux's
+ * devicetrees (Documentation/devicetree/bindings/power/supply/battery.yaml;
+ * arch/arm64/boot/dts/rockchip: rk3326-gameforce-chi,
+ * rk3566-anbernic-rg-arc, rk3566-pinenote, rk3566-pinetab2,
+ * rk3566-powkiddy-rk2023, rk3566-powkiddy-x55, rk3568-anbernic-rg-ds;
+ * sprd/sp9860g-1h10); eleven of Qualcomm's batterydata profiles of 4.2 V
+ * and 4.35 V cells, pc-temp-ocv-lut at 25 C (batterydata-*.dtsi of
+ * LineageOS's android_kernel_cyanogen_msm8916, cm-14.1); the full-cell
+ * curves of PyBaMM's parameter sets Chen2020 and Ramadass2004, the
+ * electrodes' potentials at their balance; and an iPod Video's 3000 mAh
+ * replacement as measured by ProkBox. Lithium cobalt cells and those like
+ * them, 17 of the 22, read at rest within 9 % of their charge on it, but
+ * for one 19 % high; those of a lower middle (nickel-rich ones, some
+ * replacements) 15 to 40 % low below half. */
+static const short level_table[11] =
+    { 3400, 3665, 3725, 3760, 3775, 3805, 3865, 3930, 4000, 4080, 4190 };
+
+/* level_r's start and bounds, in mOhm: as measured from the steps on an
+   iPod Video with a 2000 mAh replacement, and what a battery and the iPod's
+   path to it can be */
+#define LEVEL_R_START   450
+#define LEVEL_R_MIN     150
+#define LEVEL_R_MAX     1500
+/* a step of the current this large, in mA, between two readings half a
+   second apart, the disk idle at both, teaches the resistance; not within
+   this long on battery, while the voltage still relaxes from a charge */
+#define LEVEL_R_STEP_MA 40
+#define LEVEL_R_AFTER   (10 * 60 * HZ)
+/* without a measured current, the resistance from Battery Capacity, mOhm:
+   LEVEL_R_BASE + LEVEL_R_MAH / capacity, within LEVEL_R_LOW to
+   LEVEL_R_HIGH. The cells' own, 110 to 210 mOhm at 1300 to 3000 mAh in
+   Qualcomm's profiles, more in small and old ones, plus the iPod's path */
+#define LEVEL_R_BASE    150
+#define LEVEL_R_MAH     300000L
+#define LEVEL_R_LOW     250
+#define LEVEL_R_HIGH    700
+
+static int level_avg;  /* readings plus the compensation, x BATT_AVE_SAMPLES */
+static int level_ma;   /* the current at the last reading, mA; 0 on an input */
+static int level_comp; /* its compensation, mV */
+#ifdef LEVEL_ISTAT
+static int level_r = LEVEL_R_START; /* mOhm, learned; not kept */
+static bool level_on_battery;   /* at the last reading... */
+static long level_battery_tick; /* ...since */
+static bool level_prev;         /* the last reading teaches with the next */
+static int level_prev_mv, level_prev_ma;
+static long level_prev_tick;
+#endif
+
+/* the battery's current now, mA, on battery */
+static int level_current(void)
+{
+#ifdef LEVEL_ISTAT
+    /* as the debug screen scales it: the 64 MB board's differs */
+    return adc_read(ADC_4066_ISTAT) * 2400
+           / (1024 * (probed_ramsize == 64 ? 2 : 3));
+#elif defined(LEVEL_COMP_DARK_MA)
+#ifdef HAVE_IDLE_SLEEP
+    if (sleeping)
+        return LEVEL_COMP_SLEEP_MA;
+#endif
+    int ma = is_backlight_on(true) ? LEVEL_COMP_LIT_MA : LEVEL_COMP_DARK_MA;
+#ifdef HAVE_ADJUSTABLE_CPU_FREQ
+    if (cpu_frequency > CPUFREQ_NORMAL)
+        ma += LEVEL_COMP_BOOST_MA;
+#endif
+    return ma;
+#else
+    return 0; /* the simulator's Video: none */
+#endif
+}
+
+/* the resistance the compensation takes, mOhm */
+static int level_r_mohm(void)
+{
+#ifdef LEVEL_ISTAT
+    return level_r;
+#else
+    return MIN(MAX(LEVEL_R_BASE + LEVEL_R_MAH / battery_capacity,
+                   LEVEL_R_LOW), LEVEL_R_HIGH);
+#endif
+}
+
+#ifdef LEVEL_ISTAT
+/* r = -dV / dI between this reading and the last, both on battery with the
+   disk idle and half a second apart (fresh: the ADC keeps a reading
+   0.4 s), the current's step LEVEL_R_STEP_MA at least: the light's,
+   the boost's. An eighth of the way to each */
+static void level_r_learn(int millivolts, int ma, bool fresh)
+{
+    const long now = current_tick;
+    if (fresh && level_prev
+        && now - level_prev_tick < 2 * POWER_THREAD_STEP_TICKS
+        && now - level_battery_tick >= LEVEL_R_AFTER)
+    {
+        const int di = ma - level_prev_ma;
+        if (di >= LEVEL_R_STEP_MA || di <= -LEVEL_R_STEP_MA)
+        {
+            const int r = (level_prev_mv - millivolts) * 1000 / di;
+            if (r >= LEVEL_R_MIN && r <= LEVEL_R_MAX)
+                level_r += (r - level_r) / 8;
+        }
+    }
+    level_prev = fresh;
+    level_prev_mv = millivolts;
+    level_prev_ma = ma;
+    level_prev_tick = now;
+}
+
+#ifdef HAVE_SLEEP_32KHZ
+/* the sleep at 32 kHz ended: the tick didn't count it, and the voltage
+   relaxed meanwhile */
+static void level_r_slept(void)
+{
+    level_prev = false;
+}
+#endif
+#endif /* LEVEL_ISTAT */
+
+/* the current and its compensation for a reading, on battery or not */
+static void level_comp_read(int millivolts, bool fresh)
+{
+    if (power_input_present())
+    {
+        level_ma = level_comp = 0;
+#ifdef LEVEL_ISTAT
+        level_on_battery = level_prev = false;
+#endif
+        return;
+    }
+    level_ma = level_current();
+#ifdef LEVEL_ISTAT
+    if (!level_on_battery)
+    {
+        level_on_battery = true;
+        level_battery_tick = current_tick;
+    }
+    level_r_learn(millivolts, level_ma, fresh);
+#else
+    (void)millivolts;
+    (void)fresh;
+#endif
+    level_comp = level_ma * level_r_mohm() / 1000;
+}
+
+/* the filter's first reading, the boot's: the reading itself, as the
+   compensation stands for the boot's load, which voltage_now's offset and
+   raise stand for in the plain filter */
+static void level_comp_init(void)
+{
+    level_comp_read(voltage_read, false);
+    level_avg = (voltage_read + level_comp) * BATT_AVE_SAMPLES;
+}
+
+/* each reading the filter takes; fresh: on battery, the disk idle */
+static void level_comp_step(int millivolts, bool fresh)
+{
+    level_comp_read(millivolts, fresh);
+    level_avg += millivolts + level_comp - level_avg / BATT_AVE_SAMPLES;
+}
+#endif /* HAVE_BATTERY_LEVEL_HOLD */
+
 /* Initialize the battery voltage/current filters. This is called
  * once by the power thread before entering the main polling loop. */
 static void average_init(void)
@@ -361,6 +546,9 @@ static void average_init(void)
 #endif /* HAVE_DISK_STORAGE */
 
     voltage_avg = voltage_now * BATT_AVE_SAMPLES;
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    level_comp_init();
+#endif
 #endif /* CONFIG_BATTERY_MEASURE & VOLTAGE_MEASURE */
 
 #if CONFIG_BATTERY_MEASURE & CURRENT_MEASURE
@@ -398,6 +586,10 @@ static void average_step(bool low_battery)
         voltage_avg += millivolts - voltage_avg / BATT_AVE_SAMPLES;
         voltage_now = voltage_avg / BATT_AVE_SAMPLES;
     }
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    /* low_battery: on battery with the disk in use (power_thread_step()) */
+    level_comp_step(millivolts, !low_battery);
+#endif
 #else
     (void)low_battery;
 #endif
@@ -480,51 +672,99 @@ static int voltage_to_battery_level(int millivolts)
 
 #ifdef HAVE_BATTERY_LEVEL_HOLD
 /* The level shown (battery_level()) is the slow filter's, never the
- * low-battery one's. On battery it never rises, and falls a percent each
+ * low-battery one's: on battery the compensated one's on level_table
+ * (level_measured()). On battery it never rises, and falls a percent each
  * time the measurement has stayed below it for level_step_ticks(): the time
  * the iPod's largest draw takes a percent of the battery, of no less than
  * LEVEL_STEP_MIN_MAH above LEVEL_STEP_MIN_ABOVE %. A load's dips shorter than
  * that are hidden so; a real fall catches up (LEVEL_CATCH_GAP). Below
  * LEVEL_HONEST % as measured it follows at once, honest before the
  * power-off.
- * On a power input it is the measurement, rising too. Unplugged after a
- * finished charge it holds full (LEVEL_FULL_TICKS), which defers the
- * relaxation after the charge to the hold's end; unplugged before, it
- * follows the measurement down, which the charge current no longer raises,
- * though not under the level shown as the input came, until the filter has
- * settled (LEVEL_SETTLE samples), then as above.
- * At boot it is at once the level a clean shutdown kept
- * (battery_level_restore()), checked against the measurement once the
- * filter, begun from one reading the boot's offset raised, has settled;
- * without one the measurement's until then, so that a reading the boot's
- * load pressed down isn't held for good. */
+ * On a power input it rises a percent at most each level_rise_ticks(), so
+ * that the voltage the charge current lifts (150 mV on the Video) shows as
+ * the charge comes rather than at once, and is under 100 % until the charger
+ * has reported the end (LEVEL_DONE_TICKS); it falls there only while the
+ * measurement is more than the catch's gap below it (LEVEL_CATCH_GAP, under
+ * LEVEL_STEP_MIN_ABOVE % LEVEL_CATCH_GAP_KNEE), a use the input doesn't
+ * cover, a percent each level_step_ticks(). Unplugged after a finished
+ * charge it holds full (LEVEL_FULL_TICKS), which defers the relaxation after
+ * the charge to the hold's end; unplugged before, it follows the measurement
+ * down, which the charge current no longer raises, though not under the
+ * level shown as the input came, until the filter has settled (LEVEL_SETTLE
+ * samples), then as above.
+ * At boot it is at once the level kept (battery_level_restore()) by a clean
+ * shutdown or before a ROLO, checked against the measurement once the
+ * filter, begun from the boot's reading and its compensation, has settled;
+ * one a power-off kept on a power input, which the charge while off may have
+ * passed, only at a boot on an input with the charger charging. On a power
+ * input it rises from it as above, rather than from the measurement the
+ * charge current lifts: checked there only against a measurement more than
+ * LEVEL_KEPT_OFF % under it, as the charge only raises the measurement, and
+ * both ways once the filter has settled after the unplug. A check still
+ * pending as an input comes (a boot on battery, an unplug) goes on the same
+ * way. Without one the measurement's until then, so that a reading the
+ * boot's load pressed down isn't held for good: a plug meanwhile rises from
+ * the level shown, checked as a level kept; on an input there since the
+ * boot, under 100 %. */
 #define LEVEL_HONEST  10 /* % */
 /* the settled measurement this many % above the level kept at boot: the
    battery was charged elsewhere (Apple's firmware); below it, used there.
    The measurement's then */
 #define LEVEL_KEPT_OFF 20
-/* Full after a charge: unplugged once the charge had finished (the
-   measurement 100 % on the power input, as it is only when not charging), it
-   shows 100 % and then falls by the use battery_current() estimates (the
-   time left's figure; asleep, SLEEP_CURRENT_UA's), not by the voltage, whose
-   relaxation and the table's top would take 5 % off in minutes; never under
-   the measurement. For LEVEL_FULL_TICKS, or until the measurement stays more
-   than LEVEL_FULL_DRAIN % below the estimate for level_step_ticks(), a real
-   fast use, or is under LEVEL_HONEST %; then on as above. */
+/* Full after a charge: unplugged once the charge had finished
+   (LEVEL_DONE_TICKS), it shows 100 % and then falls by the use
+   battery_current() estimates (the time left's figure), or on the iPod
+   Video by the use ISTAT measures, battery_levels.cfg's tables or not;
+   asleep not at all: no use is counted for a sleep, whose time counts in
+   LEVEL_FULL_TICKS all the same, at 32 kHz too (level_time_passed()). Not
+   by the voltage, whose relaxation and the table's top would take 5 % off
+   in minutes; never under the measurement. For LEVEL_FULL_TICKS, or until
+   the measurement stays more than LEVEL_FULL_DRAIN % below the estimate for
+   level_step_ticks(), a real fast use, or is under LEVEL_HONEST %; then on
+   as above. */
 #define LEVEL_FULL_TICKS (60 * 60 * HZ)
 #define LEVEL_FULL_DRAIN 10 /* % */
+/* The charge finished: on the power input, not charging all along this
+   long, and the measurement 100 % (as it is only when not charging). Not a
+   moment of it: a cable pulled during a step's sleep, as the step reads the
+   input before the sleep and the charger after it, or a charger letting go
+   as the power goes, would turn a charge left at 99 % into an hour of the
+   full hold */
+#define LEVEL_DONE_TICKS (60 * HZ)
+/* On the power input the level shown rises a percent at most each time this
+   current would charge one of Battery Capacity: more than the chargers give
+   (the Video's about 280 mA from USB as measured, the classic's 330 to 340
+   that its RPROG resistor sets, as power-6g.c says), so that, for a capacity
+   set at the cell's size, it doesn't fall behind a real charge */
+#define LEVEL_RISE_MA 500
 
 int battery_level_kept = -1;
 static int level_kept = -1;   /* battery_level_restore()'s, for level_hold() */
+static struct battery_boot boot_kept; /* ...and what it found, for health.log */
 static bool level_held;       /* the hold begun: restored, settled or powered */
+static bool level_boot_shown; /* before it began, a measurement shown on
+                                 battery: since then, until an unplug */
 static bool level_below;      /* the measurement below the level shown (or
-                                 the full hold's bound)... */
+                                 the full hold's bound; on the power input,
+                                 more than the catch's gap below)... */
 static long level_below_tick; /* ...since */
 static int level_check = -1;  /* the level restored, to check once settled */
 static bool level_powered;    /* on a power input at the last step */
 static bool level_charged;    /* the charge finished then */
-static int level_at_plug;     /* shown as the input came; 0 before the hold
-                                 began, at boot */
+static bool level_idle;       /* on the input, not charging... */
+static long level_idle_tick;  /* ...since */
+static bool level_rising;     /* on the input, the measurement above the
+                                 level shown... */
+static long level_rise_tick;  /* ...since, or since its last rise */
+static int level_at_plug;     /* shown as the input came, or the level
+                                 kept at a boot on it; -1 on an input there
+                                 since the boot with none kept, or the level
+                                 kept found wrong on the input */
+static int level_input_check = -1; /* that kept level, or a check pending
+                                      as the input came, to check once
+                                      settled on the input */
+static bool level_input_kept; /* the input's hold begun from either, to
+                                 check after the unplug */
 static int level_gap_first = -1; /* the gap as it passed LEVEL_CATCH_GAP */
 static bool level_catch;      /* a real fall caught up with... */
 static int level_catch_low;   /* ...its lowest measurement, */
@@ -537,7 +777,7 @@ static long level_full_used;  /* mA x ticks used since the unplug */
 
 /* The rate limit's capacity, this many mAh at least while the measurement
    is LEVEL_STEP_MIN_ABOVE % or more: most never set Battery Capacity, whose
-   defaults (400 or 600, the photo's 700) understate the 2000 to 3000 mAh
+   defaults (400 to 850 mAh) understate the 2000 to 3000 mAh
    batteries fitted now, which would shrink the interval; a stock battery in
    ordinary playback falls slower than 1 % per LEVEL_STEP_MIN_MAH x 36 /
    CURRENT_MAX_DRAW s anyway (120 s on the Video, 108 on the photo). Under it
@@ -622,21 +862,41 @@ static bool level_catching(int measured, int gap)
     return level_catch;
 }
 
-/* the slow filter's level */
+/* the slow filter's level: on battery the compensated one's on level_table;
+   on a power input, or with battery_levels.cfg's tables, the plain one's on
+   the tables, as before (the charge's while charging) */
 static int level_measured(void)
 {
+    if (!power_input_present() && device_battery_tables.isdefault)
+        return voltage_to_percent(level_avg / BATT_AVE_SAMPLES, level_table);
     return voltage_to_battery_level(voltage_avg / BATT_AVE_SAMPLES);
 }
+
+#ifdef HAVE_SLEEP_32KHZ
+/* one reading's level, as level_measured() would read it with the
+   compensation of the last: for the wake from the sleep at 32 kHz, the
+   filter having taken none there */
+static int level_of_reading(int millivolts)
+{
+    if (!power_input_present() && device_battery_tables.isdefault)
+        return voltage_to_percent(millivolts + level_comp, level_table);
+    return voltage_to_battery_level(millivolts);
+}
+#endif
 
 /* the full hold's level, its estimate; false once it ends */
 static bool level_full_step(int measured, int *estimate)
 {
     const long now = current_tick;
-#ifdef HAVE_IDLE_SLEEP
-    const long current = sleeping ? (SLEEP_CURRENT_UA + 500) / 1000
-                                  : MAX(battery_current(), 0); /* mA */
+#ifdef LEVEL_ISTAT
+    const long awake = level_ma; /* mA, the last reading's */
 #else
-    const long current = MAX(battery_current(), 0); /* mA */
+    const long awake = MAX(battery_current(), 0); /* mA */
+#endif
+#ifdef HAVE_IDLE_SLEEP
+    const long current = sleeping ? 0 : awake; /* none asleep (above) */
+#else
+    const long current = awake;
 #endif
     level_full_used += current * (now - level_full_last);
     level_full_last = now;
@@ -655,30 +915,159 @@ static bool level_full_step(int measured, int *estimate)
     return true;
 }
 
+/* a percent of Battery Capacity at LEVEL_RISE_MA, in ticks */
+static long level_rise_ticks(void)
+{
+    return (long)battery_capacity * 36 * HZ / LEVEL_RISE_MA;
+}
+
+/* on the power input, the charge not finished: the level to show, under
+   100 % */
+static int level_charging(int measured)
+{
+    const long now = current_tick;
+    /* begun from the level kept at boot, or with a check pending, the
+       filter settled: one more than LEVEL_KEPT_OFF % over the measurement,
+       which the charge only lifts, was wrong (the battery used while off,
+       or elsewhere); the measurement's then, and on as with none kept: no
+       floor after the unplug at a measurement the charge lifted */
+    if (level_input_check >= 0 && level_samples >= LEVEL_SETTLE)
+    {
+        const int kept = level_input_check;
+        level_input_check = -1;
+        if (measured < kept - LEVEL_KEPT_OFF)
+        {
+            level_input_kept = level_rising = level_below = false;
+            level_at_plug = -1;
+            return MIN(measured, 99);
+        }
+    }
+    /* on the input since the boot, with no level kept: the measurement's
+       until the filter has settled, as on battery */
+    if (level_at_plug < 0 && level_samples < LEVEL_SETTLE)
+    {
+        level_rising = level_below = false;
+        return MIN(measured, 99);
+    }
+    int shown = MIN(percent_now, 99);
+    const int gap = shown - measured;
+    if (gap < 0 && shown < 99)
+    {
+        level_below = false;
+        if (!level_rising)
+        {
+            level_rising = true;
+            level_rise_tick = now;
+        }
+        else if (now - level_rise_tick >= level_rise_ticks())
+        {
+            shown++;
+            level_rise_tick = now;
+        }
+        return shown;
+    }
+    level_rising = false;
+    if (gap <= (measured < LEVEL_STEP_MIN_ABOVE ? LEVEL_CATCH_GAP_KNEE
+                                                : LEVEL_CATCH_GAP))
+        level_below = false;
+    else if (!level_below)
+    {
+        level_below = true;
+        level_below_tick = now;
+    }
+    else if (now - level_below_tick >= level_step_ticks(measured))
+    {
+        shown--;
+        level_below_tick = now;
+    }
+    return shown;
+}
+
+#ifdef HAVE_SLEEP_32KHZ
+/* Time the tick didn't count (the sleep at 32 kHz): the full hold's hour
+   goes on by it, up to the hold's end; its estimate counts no use for it,
+   as for any sleep. The rest goes by measurements, which none were
+   meanwhile. */
+static void level_time_passed(long ticks)
+{
+    if (!level_full)
+        return;
+    level_full_since -= MIN(ticks, LEVEL_FULL_TICKS);
+}
+#endif
+
 /* the level to show, from the measured one and the one shown */
 static int level_hold(int measured)
 {
     if (power_input_present())
     {
+        const long now = current_tick;
         if (!level_powered)
-            level_at_plug = level_held ? percent_now : 0;
+        {
+            level_at_plug = level_held || level_boot_shown ? percent_now : -1;
+            level_below = level_idle = level_rising = false;
+            /* plugged during the settle of a boot on battery: from the
+               level shown, checked as a level kept, rather than at once at
+               the measurement the charge lifts */
+            if (!level_held && level_boot_shown)
+            {
+                level_input_check = percent_now;
+                level_input_kept = true;
+            }
+            /* a check still pending (the level kept at a boot on battery,
+               or one after an unplug): on the input, then after the unplug,
+               as for a boot on it */
+            if (level_check >= 0)
+            {
+                level_input_check = level_check;
+                level_input_kept = true;
+            }
+        }
         level_held = level_powered = true;
-        level_below = level_follow = level_full = false;
+        level_follow = level_full = false;
         level_catch = false;
         level_gap_first = -1;
-        level_kept = level_check = -1;
-        /* finished: 100 % only when it no longer charges, the charge table
-           stopping at 99; still through a top-off after it, but a fall on
-           the input takes it back */
-        level_charged = measured >= 100
-                        || (level_charged && charging_state()
-                            && measured >= 98);
-        return measured;
+        level_check = -1;
+        /* a boot on the input: from the level kept
+           (battery_level_restore()), as the input came */
+        const bool kept = level_kept >= 0;
+        if (kept)
+        {
+            level_at_plug = level_input_check = level_kept;
+            level_kept = -1;
+            level_input_kept = true;
+            level_below = level_rising = false;
+        }
+        if (charging_state())
+            level_idle = false;
+        else if (!level_idle)
+        {
+            level_idle = true;
+            level_idle_tick = now;
+        }
+        /* finished: the charger's end held LEVEL_DONE_TICKS; still through
+           a top-off after it, and the step that pulls the cable, but a fall
+           on the input takes it back */
+        level_charged = (level_idle && measured >= 100
+                         && now - level_idle_tick >= LEVEL_DONE_TICKS)
+                        || (level_charged && measured >= 98);
+        if (level_charged)
+        {
+            level_below = level_rising = false;
+            return measured;
+        }
+        if (kept)
+            return MIN(level_at_plug, 99);
+        return level_charging(measured);
     }
     if (level_powered)
     {
-        level_powered = false;
+        level_powered = level_boot_shown = false;
         level_below = false;
+        level_input_check = -1;
+        /* never left for a later plug: the level kept is for the hold's
+           beginning only */
+        level_kept = -1;
         if (level_charged)
         {
             /* from the level shown: after a top-off's 99 % it holds 99,
@@ -691,7 +1080,13 @@ static int level_hold(int measured)
         {
             level_follow = true;
             level_samples = 0;
+            /* begun from the level kept at boot or with a check pending:
+               checked against the measurement once settled, as at a boot on
+               battery, a charge elsewhere being seen only now */
+            if (level_input_kept)
+                level_check = percent_now;
         }
+        level_input_kept = false;
     }
     if (level_full)
     {
@@ -725,6 +1120,7 @@ static int level_hold(int measured)
             return level_check;
         }
         level_held = level_samples >= LEVEL_SETTLE;
+        level_boot_shown = true;
         return measured;
     }
     if (level_check >= 0 && level_samples >= LEVEL_SETTLE)
@@ -848,14 +1244,79 @@ static void battery_status_update(void)
    level_hold() at its first */
 void battery_level_restore(bool crashed)
 {
-    const int kept = battery_level_kept;
+    const int found = battery_level_kept;
     battery_level_kept = -1;
-    /* none, or a crash's; not after a power input or the filter settled */
-    if (crashed || kept < 0 || kept > 100 || level_held)
+    const bool input = found >= BATTERY_LEVEL_KEPT_INPUT;
+    int kept = input ? found - BATTERY_LEVEL_KEPT_INPUT : found;
+    const bool charging = charging_state();
+    enum battery_boot_use use = BATTERY_BOOT_SHOWN;
+    if (kept < 0 || kept > 100)
+    {
+        kept = -1;
+        use = BATTERY_BOOT_NONE;
+    }
+    else if (crashed)
+        use = BATTERY_BOOT_CRASHED;
+    /* one a power-off kept on a power input (sys_shutdown_common()): at a
+       boot on an input with the charger charging, from it as the input
+       came; else the measurement's, which counts the charge while off: on
+       battery, or with the charge finished, where no charge current lifts
+       it */
+    else if (input && !power_input_present())
+        use = BATTERY_BOOT_ON_BATTERY;
+    else if (input && !charging)
+        use = BATTERY_BOOT_NOT_CHARGING;
+    /* not once the hold has begun (on battery, the filter settled; a power
+       input come after, or gone, if only as the power thread last read it),
+       but on an input there since before it began, or come while the
+       boot's measurement was shown, until the filter has settled */
+    else if (level_held && !(level_powered && power_input_present()
+                             && (level_at_plug < 0 || level_boot_shown)
+                             && level_samples < LEVEL_SETTLE))
+        use = BATTERY_BOOT_LATE;
+    boot_kept = (struct battery_boot){ current_tick, kept, input, use,
+                                       power_thread_inputs, charging };
+    if (use != BATTERY_BOOT_SHOWN)
         return;
     level_kept = kept;
     if (voltage_avg > 0)
         battery_status_update();
+}
+
+const struct battery_boot *battery_level_boot(void)
+{
+    return &boot_kept;
+}
+
+void battery_level_keep(void)
+{
+    battery_level_kept = percent_now;
+}
+
+#if BATTERY_CAPACITY_INC > 0 && !defined(LEVEL_ISTAT)
+/* Battery Capacity set while the boot's filter settles, by settings_apply()
+   after the first readings or by the user: the filter moved at once to the
+   new resistance's compensation (level_r_mohm()), at the last reading's
+   current */
+static void level_comp_capacity(void)
+{
+    if (level_samples >= LEVEL_SETTLE || level_follow)
+        return;
+    const int comp = level_ma * level_r_mohm() / 1000;
+    level_avg += (comp - level_comp) * BATT_AVE_SAMPLES;
+    level_comp = comp;
+}
+#endif
+
+bool battery_level_comp(int *level, int *stock, int *comp_mv, int *r_mohm)
+{
+    const int comp = level_avg / BATT_AVE_SAMPLES;
+    const int plain = voltage_avg / BATT_AVE_SAMPLES;
+    *level = voltage_to_percent(comp, level_table);
+    *stock = voltage_to_battery_level(plain);
+    *comp_mv = comp - plain;
+    *r_mohm = level_r_mohm();
+    return device_battery_tables.isdefault;
 }
 #endif
 
@@ -892,6 +1353,9 @@ void set_battery_capacity(int capacity)
 
     if (capacity != battery_capacity) {
         battery_capacity = capacity;
+#if defined(HAVE_BATTERY_LEVEL_HOLD) && !defined(LEVEL_ISTAT)
+        level_comp_capacity();
+#endif
         battery_status_update(); /* recalculate the battery status */
     }
 }
@@ -963,6 +1427,9 @@ void reset_battery_filter(int millivolts)
 {
     voltage_avg = millivolts * BATT_AVE_SAMPLES;
     voltage_now = millivolts;
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    level_avg = (millivolts + level_comp) * BATT_AVE_SAMPLES;
+#endif
 #if CONFIG_BATTERY_MEASURE & CURRENT_MEASURE
     /* current would probably be inaccurate too */
     current_now = _battery_current();
@@ -1072,6 +1539,9 @@ static inline bool detect_charger(unsigned int pwr)
             charger_input_state = CHARGER;
 #ifdef HAVE_IDLE_SLEEP
             reset_poweroff_timer(); /* a hand did it: wakes the sleep */
+            /* and the backlight thread lights the screen for the event: the
+               next press acts, not only wakes it (button.c) */
+            button_wake_silence(false);
 #endif
             break;
 
@@ -1093,6 +1563,7 @@ static inline bool detect_charger(unsigned int pwr)
             charger_input_state = NO_CHARGER;
 #ifdef HAVE_IDLE_SLEEP
             reset_poweroff_timer();
+            button_wake_silence(false); /* lit so too */
 #endif
             break;
 
@@ -1234,6 +1705,7 @@ static void power_thread(void)
 
             /* Do common power tasks */
             power_thread_step();
+            restart_mark_alive();
         }
 
         /* Perform target tasks */
@@ -1407,11 +1879,11 @@ void init_battery_tables(void)
             if (bl_op == eCHARGE)
             {
 #if CONFIG_CHARGING
-                memcpy(device_battery_tables.charge, &tmparr, PWRELEMS);
+                memcpy(device_battery_tables.charge, tmparr, sizeof(tmparr));
 #endif
                 break;
             }
-            memcpy(device_battery_tables.discharge, &tmparr, PWRELEMS);
+            memcpy(device_battery_tables.discharge, tmparr, sizeof(tmparr));
             break;
         } /* switch */
     } /* for */
@@ -1515,16 +1987,29 @@ void reset_poweroff_timer(void)
 }
 
 #ifndef BOOTLOADER
-static void sys_shutdown_common(void)
+static void sys_shutdown_common(bool poweroff)
 {
     /* the UI stops reading buttons for the power-off, and its flush takes
        what it takes: the hang catcher off until it's refused, at each try */
     hang_hold(HANG_HOLD_SHUTDOWN, true);
 #ifdef HAVE_BATTERY_LEVEL_HOLD
     /* the level to begin from at the next boot, which the shutdown's status
-       save writes; none on a power input, where it is called off */
-    battery_level_kept = power_input_present() ? -1 : percent_now;
+       save writes */
+    battery_level_keep();
+#ifdef HAVE_POWEROFF_WHILE_CHARGING
+    /* a power-off goes on on a power input, and the iPod stays off there:
+       the classic's PMU wakes at an input's rising edge (power-6g.c's
+       power_off()), and its charger, the LTC4066, charges in hardware. The
+       level kept is marked as the charge while off may pass it */
+    if (poweroff && power_input_present())
+        battery_level_kept += BATTERY_LEVEL_KEPT_INPUT;
+#else
+    /* none on a power input, where clean_shutdown() calls it off */
+    if (power_input_present())
+        battery_level_kept = -1;
 #endif
+#endif
+    (void)poweroff;
     /* If the main thread fails to shut down the system, we will force a
        power off after an 20 second timeout - 28 seconds if recording */
     if (shutdown_timeout == 0) {
@@ -1549,7 +2034,7 @@ void sys_poweroff(void)
 {
 #ifndef BOOTLOADER
     logf("sys_poweroff()");
-    sys_shutdown_common();
+    sys_shutdown_common(true);
     queue_broadcast(SYS_POWEROFF, 0);
 #endif
 }
@@ -1559,7 +2044,7 @@ void sys_reboot(void)
 {
 #ifndef BOOTLOADER
     logf("sys_reboot()");
-    sys_shutdown_common();
+    sys_shutdown_common(false);
     queue_broadcast(SYS_REBOOT, 0);
 #endif
 }
@@ -1631,6 +2116,353 @@ static void sleep_set_clock(bool low)
     }
 }
 
+#ifdef HAVE_SLEEP_LOG
+/* The sleeps' battery for health.log (powermgmt.h), by the power thread:
+   numbers only, as its stack has no room for text; health_log.c makes the
+   lines as it flushes, at USB, at a power-off and as the next sleep begins,
+   never in the sleep itself */
+static struct sleep_log sleep_log_now;              /* the one going on */
+static struct sleep_log sleep_logs[SLEEP_LOG_KEPT]; /* ended, oldest first */
+static int sleep_logs_n;
+/* ended ones since boot, and of those the last that powermgmt_sleep_log()
+   gave: the flush writing them yields, and a sleep may end meanwhile */
+static unsigned int sleep_logs_total, sleep_logs_given;
+static unsigned char sleep_log_cause; /* the next one's, as it's asked for */
+#define SLEEP_LOG_CAUSE(c) (sleep_log_cause = (c))
+
+static void sleep_log_battery(struct sleep_log_battery *b)
+{
+    b->mv = voltage_now;
+    b->shown = percent_now;
+    b->measured = voltage_to_battery_level(voltage_now);
+}
+
+/* as the sleep begins */
+static void sleep_log_begin(void)
+{
+    memset(&sleep_log_now, 0, sizeof(sleep_log_now));
+    sleep_log_now.cause = sleep_log_cause;
+    sleep_log_now.begun = current_tick;
+    sleep_log_now.powered = power_input_present();
+    sleep_log_battery(&sleep_log_now.start);
+    sleep_log_cause = SLEEP_BY_OTHER;
+}
+
+#ifdef HAVE_SLEEP_32KHZ
+/* its hours count its time at 32 kHz too */
+#define SLEEP_LOG_DEEP(l) ((l)->deep_ticks)
+#else
+#define SLEEP_LOG_DEEP(l) 0
+#endif
+
+/* each step of it: the voltage at each hour of a sleep on battery all
+   along; none once a power input came */
+static void sleep_log_step(long tick)
+{
+    struct sleep_log *l = &sleep_log_now;
+    if (power_input_present())
+        l->powered = true;
+    else if (!l->powered && l->hours < SLEEP_LOG_HOURS
+             && TIME_AFTER(tick + SLEEP_LOG_DEEP(l), l->begun
+                                 + (long)(l->hours + 1) * SLEEP_HOUR_TICKS))
+        l->hourly_mv[l->hours++] = voltage_now;
+}
+
+#ifdef HAVE_SLEEP_32KHZ
+_Static_assert(ARRAYLEN(sleep_log_now.deep_woke) == SLEEP32_BY_COUNT,
+               "deep_woke");
+
+/* a time at 32 kHz ended, passed its ticks the tick didn't count: what woke
+   it, and the battery as read then, which also stands for each hour it
+   passed, as the filter took no reading meanwhile */
+static void sleep_log_deep(const struct sleep32 *s, long passed)
+{
+    struct sleep_log *l = &sleep_log_now;
+    if (!l->deep_n)
+    {
+        l->deep_mv_first = s->mv_before;
+        l->deep_level_first = voltage_to_battery_level(s->mv_before);
+    }
+    if (l->deep_n < 0xffff)
+        l->deep_n++;
+    l->deep_ticks += passed;
+    for (int i = 0; i < SLEEP32_BY_COUNT; i++)
+        if ((s->woke & (1u << i)) && l->deep_woke[i] < 0xffff)
+            l->deep_woke[i]++;
+    l->deep_last = s->woke;
+    l->deep_why = SLEEP32_WHY_NONE;
+    if (s->woke & SLEEP32_BY_WHEEL)
+    {
+        l->press_query = s->press.query;
+        l->press_held = s->press.held;
+        l->press_tries = s->press.tries;
+        l->press_usec = s->press.usec;
+    }
+    l->deep_mv_last = s->mv_after;
+    l->deep_level_last = voltage_to_battery_level(s->mv_after);
+    while (!l->powered && l->hours < SLEEP_LOG_HOURS && s->mv_after >= 0
+           && TIME_AFTER(current_tick + l->deep_ticks,
+                         l->begun + (long)(l->hours + 1) * SLEEP_HOUR_TICKS))
+        l->hourly_mv[l->hours++] = s->mv_after;
+}
+#endif
+
+/* as it ends by a use: kept for the next flush, the oldest dropped */
+static void sleep_log_woken(void)
+{
+    sleep_log_now.end = SLEEP_END_USE;
+    sleep_log_now.ended = current_tick;
+    sleep_log_battery(&sleep_log_now.stop);
+#ifdef HAVE_SLEEP_32KHZ
+    /* the packet after a wake by the wheel, by now, half a second on */
+    if (sleep_log_now.press_query != SLEEP32_QUERY_NONE)
+        sleep_log_now.press_next = button_wheel_next();
+#endif
+    if (sleep_logs_n == SLEEP_LOG_KEPT)
+    {
+        memmove(&sleep_logs[0], &sleep_logs[1],
+                (SLEEP_LOG_KEPT - 1) * sizeof(sleep_logs[0]));
+        sleep_logs_n--;
+    }
+    sleep_logs[sleep_logs_n++] = sleep_log_now;
+    sleep_logs_total++;
+}
+
+int powermgmt_sleep_log(struct sleep_log *logs, int max, bool going_on)
+{
+    int n = MIN(sleep_logs_n, max);
+    memcpy(logs, sleep_logs, n * sizeof(*logs));
+    sleep_logs_given = sleep_logs_total - sleep_logs_n + n;
+    if (going_on && sleeping && n < max
+        && (shutdown_timeout || usb_inserted()))
+    {
+        struct sleep_log *l = &logs[n++];
+        *l = sleep_log_now;
+        l->end = !shutdown_timeout ? SLEEP_END_ASLEEP
+                 : l->off_why ? l->off_why : SLEEP_END_OFF;
+        l->ended = current_tick;
+        sleep_log_battery(&l->stop);
+    }
+    return n;
+}
+
+void powermgmt_sleep_log_written(void)
+{
+    /* those given still kept */
+    const int n = sleep_logs_n - (int)(sleep_logs_total - sleep_logs_given);
+    if (n <= 0)
+        return;
+    memmove(&sleep_logs[0], &sleep_logs[n],
+            (sleep_logs_n - n) * sizeof(sleep_logs[0]));
+    sleep_logs_n -= n;
+}
+#else
+#define SLEEP_LOG_CAUSE(c)
+#endif
+
+#ifdef HAVE_SLEEP_32KHZ
+/* The sleep at 32 kHz (sleep32.h): asleep with all done (the flush written,
+   the disk, the screen's controller and the codec off, no PCM) and on
+   battery, the iPod stops until a use, USB, a charger, Hold or the
+   headphones wake it, as Apple's firmware sleeps, or the PMU's alarm: for
+   the battery's measurement each SLEEP32_CHECK_SECONDS, or for Turn Off
+   After Sleep's power-off if that comes first. The sleep's hours go on by
+   the RTC's seconds there, and what the sleep at 24 MHz decides by them,
+   the power-off, is decided as it wakes. Not under SLEEP32_LOW_PERCENT, on
+   the scale of the low battery's power-off (level_measured()), which leaves
+   that power-off to the sleep at 24 MHz (the classic's 54 MHz), nor with
+   a power-off due within SLEEP32_SOON_SECONDS, nor in a held Play's hold.
+   Given up for the rest of the sleep, at 24 MHz, after a failure, or after
+   SLEEP32_QUICK_MAX wakes in a row within SLEEP32_QUICK_SECONDS that
+   weren't a use. */
+/* at 24 MHz before it and after each wake: a use's events reach the power
+   thread meanwhile, and the headphones' after their debounce (button.c) */
+#define SLEEP32_PAUSE_TICKS   (2 * HZ)
+#define SLEEP32_LOW_PERCENT   (SLEEP_LOW_PERCENT + 10)
+/* the battery measured each hour: from SLEEP32_LOW_PERCENT, an hour that
+   takes it under SLEEP_LOW_PERCENT would take a tenth of the battery,
+   several times what an hour asleep takes in the sleep logs */
+#define SLEEP32_CHECK_SECONDS (60 * 60)
+#define SLEEP32_SOON_SECONDS  60
+#define SLEEP32_QUICK_SECONDS 2
+#define SLEEP32_QUICK_MAX     3
+/* the RTC's seconds over this taken for a wrong reading */
+#define SLEEP32_SECONDS_MAX   (30L * 24 * 60 * 60)
+
+static struct sleep32 sleep32;
+static long sleep32_flush;   /* the number of the sleep's flush... */
+static bool sleep32_flushed; /* ...done (powermgmt_sleep_flushed()) */
+static long sleep32_after;   /* not before this tick */
+static int sleep32_quick;    /* quick wakes in a row */
+static bool sleep32_off;     /* given up for this sleep */
+static bool sleep32_jack;    /* the headphones at the last step */
+static int sleep32_level;    /* the battery's level as it last woke */
+static bool sleep32_wheel;   /* woken by the wheel: its use at the next step */
+
+static void sleep32_begin(bool flush)
+{
+    if (flush)
+        sleep32_flush++;
+    sleep32_flushed = !flush;
+    sleep32_after = current_tick + SLEEP32_PAUSE_TICKS;
+    sleep32_quick = 0;
+    sleep32_off = false;
+    sleep32_jack = headphones_inserted();
+    sleep32_level = 100;
+    sleep32_wheel = false;
+}
+
+/* misc.c's, from the UI thread: a flush of an earlier sleep may be done only
+   now */
+void powermgmt_sleep_flushed(long flush)
+{
+    if (flush == sleep32_flush)
+        sleep32_flushed = true;
+}
+
+/* why it wasn't entered, for the sleep's line */
+static void sleep32_note(int why)
+{
+#ifdef HAVE_SLEEP_LOG
+    sleep_log_now.deep_why = why;
+#else
+    (void)why;
+#endif
+}
+
+/* sleep32_sleep()'s last check, with interrupts off: still asleep as the
+   step found it, nothing used since (idle_sleep_step()'s wake), no
+   power-off on its way, the headphones as they were */
+static bool sleep32_still(void)
+{
+    return sleeping && !shutdown_timeout && !sleep_requested
+           && !sleep_off_requested && last_event_tick == sleep_event_tick
+           && headphones_inserted() == sleep32_jack;
+}
+
+/* woken from it, before at that tick */
+static void sleep32_woke(const struct sleep32 *s, long before)
+{
+    /* the RTC's time the tick didn't count: the sleep's hours go on by it */
+    long passed = 0;
+    if (s->rtc_read && s->rtc_after >= s->rtc_before
+        && s->rtc_after - s->rtc_before < SLEEP32_SECONDS_MAX)
+        passed = MAX((long)(s->rtc_after - s->rtc_before) * HZ
+                     - (current_tick - before), 0);
+    if (passed > 0)
+    {
+        sleep_since -= passed;
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+        level_time_passed(passed);
+#endif
+    }
+#ifdef LEVEL_ISTAT
+    level_r_slept();
+#endif
+    /* on the scale of the low battery's power-off (idle_sleep_step()) */
+    if (s->mv_after >= 0)
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+        sleep32_level = level_of_reading(s->mv_after);
+#else
+        sleep32_level = voltage_to_battery_level(s->mv_after);
+#endif
+#ifdef HAVE_SLEEP_LOG
+    sleep_log_deep(s, passed);
+#endif
+    /* the wheel's wake is its use, as the packet that woke it would have
+       been, which was lost and isn't sent again: a touch or a press wakes
+       the sleep as at 24 MHz. A button still held, as the controller
+       answers, lights the screen as its press there; else the next packet
+       lights it as there, a press's or a touch's by their rules, a lift's
+       in the lost one's place (button_wheel_woke()). Not the packet of a
+       finger still on the ring since its press before the sleep, which
+       wakes nothing there either, unless a press came in it, the tick's
+       use besides. Taken at the next step, half a second on
+       (sleep32_wheel_use()) */
+    if ((s->woke & SLEEP32_BY_WHEEL)
+        && button_wheel_next() != SLEEP32_NEXT_KEPT)
+        sleep32_wheel = true;
+    if (passed >= SLEEP32_QUICK_SECONDS * HZ)
+        sleep32_quick = 0;
+    else if (++sleep32_quick >= SLEEP32_QUICK_MAX)
+    {
+        sleep32_off = true;
+        sleep32_note(SLEEP32_WHY_QUICK);
+    }
+}
+
+/* The wheel's wake as a use, at the step after it, unless Hold is on by
+   then: switching Hold on turns the wheel's controller off, which takes its
+   lines low, and so may wake it by them before Hold's own pin has changed,
+   as it reads at the wake. Locked, nothing the wheel did there is a use:
+   it stays asleep, dark, and goes back to 32 kHz; the Hold Clicks play.
+   Its press or its next packet, if they came, have counted already */
+static void sleep32_wheel_use(void)
+{
+    if (!sleep32_wheel)
+        return;
+    sleep32_wheel = false;
+    if (!button_hold())
+        reset_poweroff_timer();
+}
+
+/* Asleep on battery, at each step of idle_sleep_step() that powers nothing
+   off: left, the ticks to its power-off by the clock, -1 for none */
+static void sleep32_step(long tick, long left)
+{
+    const bool jack = headphones_inserted();
+    if (jack != sleep32_jack)
+    {
+        /* their use comes after button.c's debounce, by the tick */
+        sleep32_jack = jack;
+        sleep32_after = tick + SLEEP32_PAUSE_TICKS;
+    }
+    if (sleep32_off || TIME_BEFORE(tick, sleep32_after))
+        return;
+    sleep32_after = tick + SLEEP32_PAUSE_TICKS; /* the next try */
+
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    const int level = MIN(level_measured(), sleep32_level);
+#else
+    const int level = MIN(percent_fast, sleep32_level);
+#endif
+    int why;
+    if (!sleep32_flushed)
+        why = SLEEP32_WHY_FLUSH;
+    else if (!sleep_clock_low)
+        why = SLEEP32_WHY_CLOCK;
+    else if (left >= 0 && left < SLEEP32_SOON_SECONDS * HZ)
+        why = SLEEP32_WHY_SOON;
+    else if (level < SLEEP32_LOW_PERCENT)
+        why = SLEEP32_WHY_BATTERY;
+    else if (sleep_held)
+        why = SLEEP32_WHY_HELD;
+    else
+    {
+        /* the alarm for the next measurement, or a second after the
+           power-off's time */
+        sleep32.alarm = left >= 0 ? MIN(left / HZ + 1, SLEEP32_CHECK_SECONDS)
+                                  : SLEEP32_CHECK_SECONDS;
+        sleep32.still = sleep32_still;
+        const long before = current_tick;
+        sleep32_sleep(&sleep32);
+        sleep32_after = current_tick + SLEEP32_PAUSE_TICKS;
+        if (sleep32.status == SLEEP32_WOKE)
+        {
+            sleep32_woke(&sleep32, before);
+            return;
+        }
+        why = sleep32.why;
+        if (sleep32.status != SLEEP32_NOT_NOW)
+        {
+            sleep32_off = true;
+            why = SLEEP32_WHY_FAILED;
+        }
+    }
+    sleep32_note(why);
+}
+#endif /* HAVE_SLEEP_32KHZ */
+
 /* in the power thread */
 static void sleep_enter(bool pause, bool flush)
 {
@@ -1640,12 +2472,25 @@ static void sleep_enter(bool pause, bool flush)
         audio_pause();
     if (is_backlight_on(true))
         backlight_off();
+#ifdef HAVE_SLEEP_LOG
+    sleep_log_begin();
+#endif
     /* what's kept in memory to the disk, as a power-off would write it, so
        that a reset in the sleep loses none of it: by the UI thread, whose
        stack is big enough (misc.c), as it does a plugged headphone's */
+#ifdef HAVE_SLEEP_32KHZ
+    /* its number, told back once written: the sleep at 32 kHz waits for it */
+    sleep32_begin(flush);
+    if (flush)
+        button_queue_post(SYS_SLEEP_FLUSH, sleep32_flush);
+#else
     if (flush)
         button_queue_post(SYS_SLEEP_FLUSH, 0);
+#endif
     sleeping = true;
+    /* the first press after it only wakes it, as on Apple's firmware: the
+       music is paused or stopped by now (button.c) */
+    button_wake_silence(true);
     /* the UI only waits, and flushes: D2 off, its count begun again at the
        wake */
     hang_hold(HANG_HOLD_ASLEEP, true);
@@ -1661,7 +2506,11 @@ static void sleep_enter(bool pause, bool flush)
 
 static void sleep_wake(void)
 {
+#ifdef HAVE_SLEEP_LOG
+    sleep_log_woken();
+#endif
     sleeping = false;
+    sleep_woke_tick = current_tick;
     hang_hold(HANG_HOLD_ASLEEP, false);
     sleep_off_requested = false;
     sleep_set_clock(false);
@@ -1698,6 +2547,11 @@ bool powermgmt_asleep(void)
     return sleeping;
 }
 
+bool powermgmt_waking(void)
+{
+    return sleeping || TIME_BEFORE(current_tick, sleep_woke_tick + HZ);
+}
+
 void set_sleep_poweroff(int hours)
 {
     sleep_poweroff_hours = hours;
@@ -1708,14 +2562,7 @@ static long sleep_poweroff_ticks(void)
 {
     if (sleep_poweroff_hours < 0)
         return -1;
-    if (sleep_poweroff_hours > 0)
-        return sleep_poweroff_hours * SLEEP_HOUR_TICKS;
-    /* mAh * percent / 100 / mA, in thousandths of an hour */
-    long mh = (long)battery_capacity * SLEEP_AUTO_PERCENT * 10000L
-              / SLEEP_CURRENT_UA;
-    mh = MAX(mh, SLEEP_AUTO_MIN_HOURS * 1000L);
-    mh = MIN(mh, SLEEP_AUTO_MAX_HOURS * 1000L);
-    return mh * (SLEEP_HOUR_TICKS / 1000);
+    return sleep_poweroff_hours * SLEEP_HOUR_TICKS;
 }
 
 void powermgmt_set_sleep_options(bool auto_sleep, bool lower_clock)
@@ -1739,7 +2586,13 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
     if (sleep_held
         && (TIME_AFTER(tick, sleep_held_last + SLEEP_HELD_QUIET_TICKS)
             || TIME_AFTER(tick, sleep_held_since + SLEEP_HELD_MAX_TICKS)))
+    {
         sleep_held = false;
+        /* a press in the hold didn't wake it: the first after it still
+           only wakes it */
+        if (sleeping)
+            button_wake_silence(true);
+    }
 
     if (shutdown_timeout)
     {
@@ -1753,7 +2606,10 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
     {
         sleep_requested = false;
         if (!sleeping)
+        {
+            SLEEP_LOG_CAUSE(SLEEP_BY_PLAY);
             sleep_enter(true, true);
+        }
         else if (audio_stat == AUDIO_STATUS_PLAY)
             audio_pause();
         sleep_event_tick = last_event_tick;
@@ -1762,6 +2618,9 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
 
     if (sleeping)
     {
+#ifdef HAVE_SLEEP_32KHZ
+        sleep32_wheel_use();
+#endif
         /* a use, or music started (a remote, the dock) */
         if (last_event_tick != sleep_event_tick
             || audio_stat == AUDIO_STATUS_PLAY)
@@ -1769,9 +2628,13 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
             sleep_wake();
             return;
         }
+#ifdef HAVE_SLEEP_LOG
+        sleep_log_step(tick);
+#endif
         /* not while PCM plays (the mixer's tail of silence after a pause, a
            plugin's sound), nor while the disk is in use: a transfer that began
-           at 30 MHz isn't boosted (ata-pp5020.c); and again after a refused
+           at 30 MHz isn't boosted (ata-pp5020.c; the Video's holds 30 MHz to
+           its end, the photo's doesn't); and again after a refused
            power-off */
         sleep_set_clock(sleep_lower_clock && !pcm_is_playing()
                         && !storage_disk_is_active());
@@ -1786,12 +2649,26 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
         }
 #endif
         if (!sleep_auto && !sleep_off_requested)
+        {
+#ifdef HAVE_SLEEP_32KHZ
+            sleep32_step(tick, -1);
+#endif
             return;
+        }
         const long slept = tick - sleep_since;
         const long most = sleep_poweroff_ticks();
-        /* voltage_now's, as the other power-off decisions, not the level
-           shown */
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+        /* the level measured for the level shown, not the level shown:
+           the battery's at rest, as near as the sleep's small current
+           leaves it, without the hold. Replayed on the Video with
+           lithium cobalt cells of 1000 to 5000 mAh, it comes under 20 %
+           with 16 to 22 % left, where voltage_now's on the Video's table
+           did with 27 to 49 %; cells with a lower middle still have 35 to
+           63 % left by either */
+        const int level = level_measured();
+#else
         const int level = percent_fast;
+#endif
         /* the low battery's 10 minutes whatever the setting, Never too; a
            held Play's at once */
         if ((sleep_off_requested
@@ -1805,8 +2682,20 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
                if it's refused, and tried again a minute later */
             sleep_retry_tick = tick + SLEEP_RETRY_TICKS;
             sleep_set_clock(false);
+#ifdef HAVE_SLEEP_LOG
+            sleep_log_now.off_why =
+                sleep_off_requested ? SLEEP_END_OFF_HELD
+                : (most >= 0 && slept >= most) ? SLEEP_END_OFF_HOURS
+                : SLEEP_END_OFF_LOW;
+#endif
             sys_poweroff();
         }
+#ifdef HAVE_SLEEP_32KHZ
+        else
+            /* a power-off asked for and refused waits at 24 MHz */
+            sleep32_step(tick, sleep_off_requested ? 0
+                               : most >= 0 ? MAX(most - slept, 0) : -1);
+#endif
         return;
     }
 
@@ -1827,6 +2716,7 @@ static void idle_sleep_step(long timeout, int audio_stat, long tick)
 #endif
        )
     {
+        SLEEP_LOG_CAUSE(SLEEP_BY_IDLE);
         sleep_enter(false, true);
     }
 }
@@ -1853,7 +2743,10 @@ static void handle_sleep_timer(void)
         {
             set_sleep_timer(0);
             if (!shutdown_timeout && !sleeping)
+            {
+                SLEEP_LOG_CAUSE(SLEEP_BY_TIMER);
                 sleep_enter(true, true);
+            }
             return;
         }
 #endif
@@ -1924,6 +2817,15 @@ void handle_auto_poweroff(void)
     }
 
 #ifdef HAVE_IDLE_SLEEP
+    /* with sound playing every press acts, after a sleep too: one a remote
+       or the dock started, or the wake. Before the step, whose sleep it
+       pauses for */
+    if (audio_stat == AUDIO_STATUS_PLAY
+#if CONFIG_TUNER
+        || (get_radio_status() & FMRADIO_PLAYING)
+#endif
+       )
+        button_wake_silence(false);
     idle_sleep_step(timeout, audio_stat, tick);
 #else
     if (timeout &&

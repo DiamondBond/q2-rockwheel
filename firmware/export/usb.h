@@ -103,10 +103,10 @@
 #define USB_FIREWIRE_HANDLING
 #endif
 
-/* RockWheel's USB row (Settings > USB): Sync, Charge Only or Ask Every
- * Time, the question at a computer's connection and the charging screen,
- * which follows an eject too (apps/gui/usb_screen.c): with the iPod's own
- * mass storage, and in the iPods' simulator, to be seen */
+/* RockWheel's USB row (Settings > Connections > USB): Sync, Charge Only or
+ * Ask Every Time, the question at a computer's connection and the charging
+ * screen, which follows an eject too (apps/gui/usb_screen.c): with the
+ * iPod's own mass storage, and in the iPods' simulator, to be seen */
 #if defined(HAVE_USB_POWER) && defined(IPOD_ARCH) && !defined(BOOTLOADER) \
     && defined(USB_IPOD_IDENTITY) && (defined(HAVE_USBSTACK) || defined(SIMULATOR))
 #define HAVE_USB_ASK
@@ -279,8 +279,19 @@ bool usb_exclusive_storage(void);
 void usb_request_exclusive_storage(void);
 /* finish exclusive storage access if enabled and mount volumes */
 void usb_release_exclusive_storage(void);
+/* A connection still waits for the disk, from its SYS_USB_CONNECTED to its
+ * SYS_USB_DISCONNECTED. False for a SYS_USB_CONNECTED read only after its
+ * connection ended (the cable out, or the computer choosing a configuration
+ * without the disk): nothing answered it in time, the computer never had the
+ * disk, and it is no session. Not by the event's number, which an event held
+ * and answered later has lost: one of an earlier connection read during a
+ * later one counts as that one's, and its session ends at once on its own
+ * SYS_USB_DISCONNECTED. From any thread. */
+bool usb_handover_wanted(void);
 #ifdef USB_IPOD_IDENTITY
 bool usb_storage_ejected(void);
+/* whether the computer read or wrote a drive's blocks in the last ticks */
+bool usb_storage_moved_within(long ticks);
 #endif
 
 #ifdef HAVE_USB_ASK
@@ -354,6 +365,20 @@ bool usb_audio_get_active(void);
    after the write's answer, not yet told to the computer, since boot: one
    each, however many writes failed (usb_storage.c) */
 unsigned int usb_storage_ends_untold(void);
+/* WRITE commands with blocks the computers sent, since boot */
+unsigned long usb_storage_writes(void);
+/* Bulk-Only Mass Storage Resets (class request 0xff) the computers sent,
+   since boot */
+unsigned int usb_storage_bot_resets(void);
+#endif
+
+#if defined(HAVE_USBSTACK) && defined(USB_ENABLE_STORAGE) \
+    && defined(USB_IPOD_IDENTITY) && !defined(BOOTLOADER)
+/* The last time the disk was handed to a computer, as it was given back
+   (usb.c): whether the computer had ejected it, and the WRITE commands it
+   sent meanwhile. Set before SYS_USB_DISCONNECTED; true once for each such
+   time, false when there is none not yet taken. From the CPU's threads. */
+bool usb_storage_session_ended(bool *ejected, unsigned long *writes);
 #endif
 
 #if defined(USB_ENABLE_STORAGE) && defined(HAVE_MULTIDRIVE)
@@ -368,17 +393,23 @@ void usb_set_skip_first_drive(bool skip);
 /* read the iPod's description, which mass storage gives a computer as
  * Apple's firmware does; false when the disk has none */
 bool usb_storage_load_ipod_xml(void);
-#if (defined(IPOD_VIDEO) || defined(IPOD_COLOR)) && !defined(SIMULATOR)
+#if (defined(IPOD_VIDEO) || defined(IPOD_COLOR) || defined(IPOD_6G)) \
+    && !defined(SIMULATOR)
 /* A text in Apple's SysCfg in the flash, by its tag as Apple names it:
  * "SrNm" the serial number, "Mod#" the model number. Its printable
  * characters up to the first other or a space, into text of size; false
  * when the flash has none. None in the simulator, which has no flash */
 bool usb_storage_ipod_syscfg_text(const char *tag, char *text, size_t size);
 #endif
-#ifdef IPOD_COLOR
-/* the USB serial number Apple's disk mode gives the iPod photo, into 17
- * chars; false when the flash holds no GUID */
+#if defined(IPOD_COLOR) || defined(IPOD_6G)
+/* the USB serial number Apple's disk mode gives the iPod photo or the
+ * classic, into 17 chars; false when the flash holds no GUID */
 bool usb_storage_ipod_serial(char *serial);
+#endif
+#if defined(IPOD_6G) && !defined(SIMULATOR)
+/* the classic's SysCfg has its GUID and serial number, which its
+ * description is made with; without, the plain drive (usb_fallback.h) */
+bool usb_storage_ipod_identity(void);
 #endif
 #endif
 

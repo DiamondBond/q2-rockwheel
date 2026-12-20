@@ -62,11 +62,24 @@ extern bool call_storage_idle_notifys(bool force);
 #if defined(USING_STORAGE_CALLBACK) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
 /* As register_storage_idle_func(), and run in a second or two rather than at
    the disk's idle where it's flash or spinning already, as for a setting
-   changed: a sleeping disk isn't woken for it. One function; each call puts
-   it off again. */
-extern void register_storage_idle_func_soon(void (*function)(void));
+   changed. A disk asleep is spun up for it some 10 s later if wanted(),
+   called on the storage thread then, says the write is still worth it; else
+   it waits for the idle. One function; each call puts it off again, but for
+   that wait. */
+extern void register_storage_idle_func_soon(void (*function)(void),
+                                            bool (*wanted)(void));
+/* Held through a flush's writes: the storage thread runs neither the soon
+   function nor the idle's meanwhile, which would write the settings before
+   the flush's changes. A flush holds from its start to its own
+   call_storage_idle_notifys(true), a power-off from its status_save(true)
+   to shutdown_hw(); counted, as system_flush() holds within a power-off's.
+   On a critical battery a power-off skips system_flush() and its forced
+   call, so what was put off may run during shutdown_hw(). */
+extern void storage_hold_soon(bool hold);
 #else
-#define register_storage_idle_func_soon(f) register_storage_idle_func(f)
+#define register_storage_idle_func_soon(f, w) \
+    ((void)(w), register_storage_idle_func(f))
+#define storage_hold_soon(hold) ((void)(hold))
 #endif
 
 #endif /* __ATACALLBACK_H__ */

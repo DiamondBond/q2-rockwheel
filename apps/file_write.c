@@ -115,12 +115,19 @@ static inline __attribute__((always_inline)) bool keep_place(const char *path)
     return false;
 }
 
+/* A write of a file failed: told, unless the file is FW_OPTIONAL */
+static void write_failed(bool quiet)
+{
+    if (!quiet)
+        library_write_failed();
+}
+
 /* .tmp, whole and closed if ok, takes the name, or is removed. A failure
-   of its own, as a rename for want of room, is library_write_failed()'s.
-   A path too long for its names has no .tmp: name_tmp is then still the
-   last file's, maybe another thread's being written, and stays. */
+   of its own, as a rename for want of room, is library_write_failed()'s,
+   unless quiet. A path too long for its names has no .tmp: name_tmp is then
+   still the last file's, maybe another thread's being written, and stays. */
 static inline __attribute__((always_inline))
-bool place(const char *path, bool keep, bool ok)
+bool place(const char *path, bool keep, bool quiet, bool ok)
 {
     fw_lock();
     if (!fw_names(path))
@@ -135,7 +142,7 @@ bool place(const char *path, bool keep, bool ok)
         ok = keep ? keep_place(path)
                   : name_free(path) && rename(name_tmp, path) == 0;
         if (!ok)
-            library_write_failed();
+            write_failed(quiet);
     }
     if (!ok)
         remove(name_tmp);
@@ -144,7 +151,7 @@ bool place(const char *path, bool keep, bool ok)
 }
 
 /* under the lock */
-static int open_tmp(const char *path)
+static int open_tmp(const char *path, bool quiet)
 {
     if (!fw_name(name_tmp, path, ".tmp"))
         return -1;
@@ -152,7 +159,7 @@ static int open_tmp(const char *path)
     errno = 0;
     const int fd = open(name_tmp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
-        library_write_failed();
+        write_failed(quiet);
     return fd;
 }
 
@@ -166,11 +173,12 @@ bool fw_open(struct fw *w, const char *path, enum fw_policy policy,
     w->size = buf ? size : 0;
     w->used = 0;
     w->keep = policy == FW_KEEP;
+    w->quiet = policy == FW_OPTIONAL;
     /* What a cut left beside an FW_KEEP file is put right at boot, before
        it is written (file_write.h); what a failed commit left, by the next
        commit (keep_place()) */
     fw_lock();
-    w->fd = open_tmp(path);
+    w->fd = open_tmp(path, w->quiet);
     fw_unlock();
     w->ok = w->fd >= 0;
     return w->ok;
@@ -181,7 +189,7 @@ static bool fw_write(struct fw *w, const void *data, size_t len)
     if (w->ok && write(w->fd, data, len) != (ssize_t)len)
     {
         w->ok = false;
-        library_write_failed();
+        write_failed(w->quiet);
     }
     return w->ok;
 }
@@ -231,7 +239,7 @@ bool fw_seek(struct fw *w, off_t offset)
     if (fw_flush(w) && lseek(w->fd, offset, SEEK_SET) != offset)
     {
         w->ok = false;
-        library_write_failed();
+        write_failed(w->quiet);
     }
     return w->ok;
 }
@@ -246,7 +254,7 @@ bool fw_end(struct fw *w)
         if (close(w->fd) < 0 && w->ok)
         {
             w->ok = false;
-            library_write_failed();
+            write_failed(w->quiet);
         }
     }
     w->fd = -1;
@@ -256,7 +264,7 @@ bool fw_end(struct fw *w)
 
 bool fw_place(const char *path, enum fw_policy policy, bool ok)
 {
-    return place(path, policy == FW_KEEP, ok);
+    return place(path, policy == FW_KEEP, policy == FW_OPTIONAL, ok);
 }
 
 bool fw_close(struct fw *w, bool ok)
@@ -267,7 +275,7 @@ bool fw_close(struct fw *w, bool ok)
         close(w->fd);
         w->fd = -1;
     }
-    return place(w->path, w->keep, fw_end(w) && ok);
+    return place(w->path, w->keep, w->quiet, fw_end(w) && ok);
 }
 
 /* The one copy there is, from (.new or .old), takes the name as a copy
@@ -379,7 +387,7 @@ void fw_recover_files(const char *dir, const char *const *files, int count,
 int whole_file_open(const char *path)
 {
     fw_lock();
-    const int fd = open_tmp(path);
+    const int fd = open_tmp(path, false);
     fw_unlock();
     return fd;
 }
@@ -391,7 +399,7 @@ bool whole_file_close(int fd, const char *path, bool ok)
     ok = close(fd) == 0 && ok;
     if (!ok)
         library_write_failed();
-    return place(path, false, ok);
+    return place(path, false, false, ok);
 }
 
 bool whole_file_write(const char *path, const void *data, size_t size)

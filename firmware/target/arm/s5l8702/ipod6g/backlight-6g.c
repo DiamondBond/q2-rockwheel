@@ -36,6 +36,21 @@ void backlight_hw_brightness(int brightness)
     pmu_write(0x28, brightness);
 }
 
+#ifdef HAVE_BACKLIGHT_HW_LIT
+/* Off, the PMU dims the light out a level at a time, T_dimstep each (0x2b,
+   set to 0x14 below: 9.8 ms), from MAX_BRIGHTNESS_SETTING at the most. The
+   LCD put to sleep under it would show white until it is out */
+#define BACKLIGHT_OUT_TICKS \
+    ((MAX_BRIGHTNESS_SETTING * 16 * 0x14 * HZ + 32767) / 32768)
+static bool lit;
+static long out_tick;
+
+bool backlight_hw_lit(void)
+{
+    return lit || TIME_BEFORE(current_tick, out_tick + BACKLIGHT_OUT_TICKS);
+}
+#endif
+
 void backlight_hw_on(void)
 {
 #ifdef HAVE_LCD_SLEEP
@@ -45,11 +60,18 @@ void backlight_hw_on(void)
     }
 #endif
     pmu_write(0x29, 1);
+#ifdef HAVE_BACKLIGHT_HW_LIT
+    lit = true;
+#endif
 }
 
 void backlight_hw_off(void)
 {
     pmu_write(0x29, 0);
+#ifdef HAVE_BACKLIGHT_HW_LIT
+    lit = false;
+    out_tick = current_tick;
+#endif
 }
 
 bool backlight_hw_init(void)

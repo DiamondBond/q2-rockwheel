@@ -268,7 +268,7 @@ void iap_handlepkt_mode3(const unsigned int len, const unsigned char *buf)
             device.battery_level = battery_level();
             /* TODO: Fix this */
             device.equalizer_index = 0;
-            device.shuffle = global_settings.playlist_shuffle;
+            device.shuffle = iap_shuffle_byte();
             device.repeat = global_settings.repeat_mode;
             tm = get_time();
             memcpy(&(device.datetime), tm, sizeof(struct tm));
@@ -479,7 +479,7 @@ void iap_handlepkt_mode3(const unsigned int len, const unsigned char *buf)
                  */
                 case 0x07:
                 {
-                    IAP_TX_PUT(global_settings.playlist_shuffle);
+                    IAP_TX_PUT(iap_shuffle_byte());
 
                     iap_send_tx();
                     break;

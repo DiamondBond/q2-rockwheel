@@ -30,6 +30,7 @@
 #include "font.h"
 #include "root_menu.h"
 #include "health_log.h"
+#include "core_alloc.h"
 #include "gui/skin_engine/skin_engine.h"
 #include "gui/skin_engine/menu_cover.h"
 #include "photos_panel.h"
@@ -94,13 +95,20 @@
 #include "disk_use.h"
 #ifdef HAVE_TAGCACHE
 #include "music_search.h"
+#include "listening_history.h"
+#include "history_screen.h"
+#include "smart_mix.h"
 #include "album_years.h"
 #include "list_covers.h"
 #include "artist_rows.h"
+#include "gui/skin_engine/menu_slideshow.h"
 #include "usb_iap2.h"
 #endif
 #include "usb_screen.h"
 #include "hang.h"
+#ifdef HAVE_CPU_OVERCLOCK
+#include "overclock.h"
+#endif
 
 struct root_items {
     int (*function)(void* param);
@@ -122,6 +130,10 @@ static int last_db_dirlevel = 0, last_db_selection = 0;
 #ifdef HAVE_TAGCACHE
 /* Music chosen in the main menu, which opens it at its own menu */
 static bool music_from_main_menu = false;
+/* Music's lists open, on the screen or under a screen of theirs, as a held
+   Select's menu: their place is the tree's then, last_db_dirlevel and
+   last_db_selection only where they were last left */
+static bool db_lists_open = false;
 #endif
 
 /* The history (the owner's rule, 2026-11-25): the screens Menu goes back
@@ -275,7 +287,7 @@ static int nav_kind_of(int screen)
    once that one has left as for Now Playing (root_menu_leave_asked()) */
 enum {
     ASK_NONE, ASK_COVER_FLOW, ASK_UP_NEXT, ASK_PLAYLIST, ASK_PLAYING, ASK_FROM,
-    ASK_TRACK, ASK_SONG, ASK_NAME, ASK_ALBUM,
+    ASK_TRACK, ASK_SONG, ASK_NAME, ASK_ALBUM, ASK_MIXES,
 };
 static struct {
     int what;
@@ -347,6 +359,11 @@ void root_menu_ask_go_to_name(int tag, const char *name)
 {
     ask(ASK_NAME, false, name);
     asked.tag = tag;
+}
+
+void root_menu_ask_smart_mixes(void)
+{
+    ask(ASK_MIXES, false, NULL);
 }
 
 void root_menu_ask_go_to_album(const char *name, int32_t artist)
@@ -489,6 +506,12 @@ static int nav_open_asked(void)
             strmemccpy(nav_fresh, asked.text, sizeof(nav_fresh));
             screen = GO_TO_PLAYLIST_SONGS;
             break;
+#ifdef HAVE_TAGCACHE
+        case ASK_MIXES:
+            smart_mix_open_at_playing();
+            screen = GO_TO_SMART_MIXES;
+            break;
+#endif
         default:
 #ifdef HAVE_TAGCACHE
             if (go_to_asked())
@@ -727,7 +750,15 @@ static int browser(void* param)
         .root = folder,
     };
 
+#ifdef HAVE_TAGCACHE
+    const bool lists_were_open = db_lists_open;
+    if ((intptr_t)param == GO_TO_DBBROWSER)
+        db_lists_open = true;
+#endif
     ret_val = rockbox_browse(&browse);
+#ifdef HAVE_TAGCACHE
+    db_lists_open = lists_were_open;
+#endif
 
     if (ret_val == GO_TO_WPS
         || ret_val == GO_TO_PREVIOUS_MUSIC
@@ -781,6 +812,11 @@ bool root_menu_play_found(int tag, const char *name, int32_t artist)
     return played;
 }
 
+bool root_menu_db_lists_open(void)
+{
+    return db_lists_open;
+}
+
 void root_menu_artists_grouping_changed(bool on)
 {
     (void)on;
@@ -827,6 +863,17 @@ static int cover_flow_screen(void *param)
 #endif
     if (nav_from_wps)
         plugin_load_keep_screen();
+#ifdef ITUNESDB_HAVE_ART
+    /* from a list beside the pane, in a theme whose Cover Flow opens there
+       with the doors (UI_METRIC_COVERFLOW_STOCK) as a stock iPod classic's
+       does: the list's screen kept, which Cover Flow opens over with them
+       (transition_open()) */
+    else if (!at && ui_metric(UI_METRIC_COVERFLOW_STOCK) && menu_cover_pane_shown())
+    {
+        at = ITUNESDB_COVER_FLOW_SLIDE;
+        plugin_load_slide_off();
+    }
+#endif
     const int ret = cover_flow(at);
     switch (ret)
     {
@@ -850,6 +897,21 @@ static int search_screen(void *param)
 {
     const int screen = music_search_screen(param);
     return screen == GO_TO_DBBROWSER ? GO_TO_PREVIOUS : screen;
+}
+
+#ifdef HAVE_LISTENING_HISTORY
+/* Listening History, whose Back from its first page goes back to Music */
+static int history_screen_item(void *param)
+{
+    (void)param;
+    return history_screen();
+}
+#endif
+
+static int smart_mixes_screen(void *param)
+{
+    (void)param;
+    return smart_mix_screen();
 }
 #endif
 
@@ -922,11 +984,15 @@ static int shuffle_choice(void)
 #endif
 /* the list for Resume Playback: playlist_resume()'s answer, without the
    load and its wait when it's in memory as a load would make it now: read
-   under the boot logo, on Updating Library or by the USB screen, whatever
-   screens were shown since (playlist_resumed()) */
+   after the boot as the main menu waits (playlist_preload_idle()) or before
+   Now Playing as the first screen (playlist_preload_now()), on Updating
+   Library after USB or by the USB screen, whatever screens were shown since
+   (playlist_resumed()). A load of a list in a shuffle's order, as after a
+   sync changed the library, has the Shuffling screen while it takes long
+   (playlist_resume_playback()) */
 static int resume_list(void)
 {
-    return playlist_resumed() ? 0 : playlist_resume();
+    return playlist_resumed() ? 0 : playlist_resume_playback();
 }
 
 bool now_playing_available(void)
@@ -987,6 +1053,14 @@ static int wpsscrn(void* param)
         /* the list emptied there, as by Up Next's Remove: the screen under
            it, the list not loaded again to find so, with its splash */
     }
+#ifdef HAVE_TAGCACHE
+    else if (tagcache_commit_holds_memory())
+    {
+        /* the music can't start while the library's commit holds the memory
+           of its buffer: the list neither loaded nor started, as it was */
+        splash(HZ*2, ID2P(LANG_UPDATING_LIBRARY));
+    }
+#endif
     else if (global_status.resume_index != -1)
     {
         DEBUGF("Resume index %d crc32 %lX offset %lX\n",
@@ -1000,6 +1074,11 @@ static int wpsscrn(void* param)
                another disk mode; not for a list loaded in part */
             if (loaded >= 0)
                 playlist_check_resume();
+#ifdef HAVE_TAGCACHE
+            /* a mix made again for a library changed since */
+            if (global_status.resume_index != -1 && playlist_amount() > 0)
+                smart_mix_resume();
+#endif
             if (global_status.resume_index == -1 || playlist_amount() <= 0)
             {
                 if (!again)
@@ -1156,6 +1235,10 @@ static int playlist_songs(void)
 
 /* Photos, where its plugin is made for the screen (root_menu.h) */
 #ifdef HAVE_PHOTOS_MENU
+/* how long the slide to its menu waits for the plugin's first screen, the
+   disk's spin-up with it; later, the menu comes without the slide */
+#define PHOTOS_SLIDE_WAIT (3 * HZ)
+
 static int photos(void *param)
 {
     (void)param;
@@ -1180,12 +1263,23 @@ static int photos(void *param)
         }
     }
 #endif
-    /* on the Video its menu keeps the collage beside it, not the song's
-       cover, which the theme shows by a screen that has no panel */
+    /* on the Video and the classic its menu has the photos' slideshow
+       beside it, not the song's cover, which the theme shows by a screen
+       that has no panel; ended by plugin_load() as the plugin returns */
     menu_set_selected_panel(MENU_PANEL_PHOTOS);
+    /* from the main menu, with photos to show, its menu slides in and back
+       as the main menu's other rows' do (the slide begun by its Select,
+       menu.c); the plugin's load and the disk's spin-up waited for under
+       the main menu as it is. With none, "No Photos" goes over the main
+       menu as it is, with no slide either way */
+    if (last_screen == GO_TO_ROOT)
+    {
+        transition_wait(PHOTOS_SLIDE_WAIT);
+        if (photos_panel_count() > 0)
+            plugin_load_slide_in();
+    }
     const int status = plugin_load(PLUGIN_APPS_DIR "/photos.rock", NULL);
     menu_set_selected_panel(MENU_PANEL_NONE);
-    photos_panel_show_end();
 #ifdef UI_MAIN_MENU_PANE
     /* the main menu's width back; drawn now only for the main menu itself,
        not under Now Playing or a plugin coming next (as tree.c) */
@@ -1270,6 +1364,10 @@ static const struct root_items items[] = {
     [GO_TO_COMPOSERS] = { music_section, (void*)LANG_COMPOSERS, NULL },
     [GO_TO_AUDIOBOOKS] = { music_section, (void*)LANG_AUDIOBOOKS, NULL },
     [GO_TO_COMPILATIONS] = { music_section, (void*)LANG_COMPILATIONS, NULL },
+#ifdef HAVE_LISTENING_HISTORY
+    [GO_TO_HISTORY] = { history_screen_item, NULL, NULL },
+#endif
+    [GO_TO_SMART_MIXES] = { smart_mixes_screen, NULL, NULL },
 #endif
 
 };
@@ -1288,11 +1386,12 @@ MENUITEM_RETURNVALUE(file_browser, ID2P(LANG_DIR_BROWSER), GO_TO_FILEBROWSER,
 MENUITEM_RETURNVALUE(db_browser, ID2P(LANG_MUSIC), GO_TO_DBBROWSER,
                         item_callback, Icon_Audio);
 /* The main menu's Shuffle: with Shuffle Albums off in Settings > Main Menu
-   Shuffle Songs, which one press plays, as on a stock iPod; on the Video the
-   short word of a language whose Shuffle Songs is cut beside the pane in a
-   theme, which its ipodvideo text of LANG_SHUFFLE_SONGS_SHORT has, or else
-   Shuffle Songs itself; the photo's is menu.c's pane_name(). Spoken in full */
-#ifdef IPOD_VIDEO
+   Shuffle Songs, which one press plays, as on a stock iPod; on the Video and
+   the classic the short word of a language whose Shuffle Songs is cut beside
+   the pane in a theme, which its ipodvideo and ipod6g texts of
+   LANG_SHUFFLE_SONGS_SHORT have, or else Shuffle Songs itself; the photo's is
+   menu.c's pane_name(). Spoken in full */
+#if defined(IPOD_VIDEO) || defined(IPOD_6G)
 static char *get_shuffle_songs_name(int selected_item, void *data,
                                     char *buffer, size_t buffer_len)
 {
@@ -1341,6 +1440,16 @@ MENUITEM_RETURNVALUE(audiobooks_item, ID2P(LANG_AUDIOBOOKS), GO_TO_AUDIOBOOKS,
                         item_callback, Icon_Audio);
 MENUITEM_RETURNVALUE(compilations_item, ID2P(LANG_COMPILATIONS),
                         GO_TO_COMPILATIONS, item_callback, Icon_Audio);
+MENUITEM_RETURNVALUE(smart_mixes_item, ID2P(LANG_SMART_MIXES),
+                        GO_TO_SMART_MIXES, item_callback, Icon_Audio);
+/* Sleep and Turn Off, if Settings > Main Menu has them: each acts at once, as
+   Settings > Turn Off does, and the main menu stays, to wake on */
+#ifdef HAVE_IDLE_SLEEP
+MENUITEM_FUNCTION(sleep_item, MENU_EXITAFTERTHISMENU, ID2P(LANG_SLEEP),
+                  sleep_from_menu, item_callback, Icon_NOICON);
+#endif
+MENUITEM_FUNCTION(turn_off_root_item, MENU_EXITAFTERTHISMENU, ID2P(LANG_TURN_OFF),
+                  turn_off, item_callback, Icon_NOICON);
 #endif
 MENUITEM_RETURNVALUE(rocks_browser, ID2P(LANG_PLUGINS), GO_TO_BROWSEPLUGINS,
                         NULL, Icon_Plugin);
@@ -1353,10 +1462,10 @@ MENUITEM_RETURNVALUE(photos_item, ID2P(LANG_PHOTOS), GO_TO_PHOTOS,
 
 /* Now Playing, with the music stopped too, as on a stock iPod: there it goes
    on with the song to resume (wpsscrn()) */
-#ifdef IPOD_VIDEO
+#if defined(IPOD_VIDEO) || defined(IPOD_6G)
 /* Beside the pane, in every theme: the short name of a language whose Now
-   Playing is cut there in one, which its ipodvideo text of
-   LANG_NOW_PLAYING_SHORT has, or else Now Playing itself; the photo's is
+   Playing is cut there in one, which its ipodvideo and ipod6g texts of
+   LANG_NOW_PLAYING_SHORT have, or else Now Playing itself; the photo's is
    menu.c's pane_name(). Spoken in full */
 static char *get_wps_item_name(int selected_item, void *data,
                                char *buffer, size_t buffer_len)
@@ -1414,6 +1523,7 @@ static struct menu_table menu_table[] = {
     { "shuffle", &shuffle_choice_item },
     { "cover_flow", &cover_flow_item },
     { "search", &search_item },
+    { "smart_mixes", &smart_mixes_item },
     { "artists", &artists_item },
     { "albums", &albums_item },
     { "compilations", &compilations_item },
@@ -1422,6 +1532,10 @@ static struct menu_table menu_table[] = {
     { "genres", &genres_item },
     { "composers", &composers_item },
     { "audiobooks", &audiobooks_item },
+#ifdef HAVE_IDLE_SLEEP
+    { "sleep", &sleep_item },
+#endif
+    { "turn_off", &turn_off_root_item },
 #endif
     { "wps", &wps_item },
     { "settings", &menu_ },
@@ -1515,10 +1629,10 @@ void root_menu_set_default(void* setting, void* defaultval)
        Music's sections after it, each there only if Settings > Main Menu has
        it (item_callback) */
 #ifdef HAVE_TAGCACHE
-    char order[] = "bookmarks, database, cover_flow, search, playlists, artists, "
+    char order[] = "bookmarks, database, cover_flow, search, smart_mixes, playlists, artists, "
                    "albums, compilations, songs, podcasts, genres, composers, "
                    "audiobooks, photos, extras, radio, settings, shuffle_songs, "
-                   "shuffle, wps";
+                   "shuffle, sleep, turn_off, wps";
 #else
     char order[] = "bookmarks, database, photos, extras, radio, settings, shuffle_songs, shuffle, wps";
 #endif
@@ -1579,6 +1693,15 @@ static bool main_menu_has(const struct menu_item_ex *item)
     if (item == &shuffle_songs_item)
         return global_settings.main_menu_show[MAIN_MENU_SHUFFLE_SONGS]
                && !global_settings.main_menu_shuffle_albums;
+#ifdef HAVE_IDLE_SLEEP
+    if (item == &sleep_item)
+        return global_settings.main_menu_sleep;
+#endif
+    if (item == &turn_off_root_item)
+        return global_settings.main_menu_turn_off;
+    if (item == &smart_mixes_item)
+        return global_settings.main_menu_smart_mixes
+               && tagtree_has_section(LANG_SMART_MIXES);
     for (unsigned i = 0; i < ARRAYLEN(main_menu_rows); i++)
     {
         if (main_menu_rows[i].item != item)
@@ -1690,6 +1813,8 @@ static int screen_section(int screen)
             return -1;
 #ifdef HAVE_TAGCACHE
         case GO_TO_SEARCH:
+        case GO_TO_HISTORY:
+        case GO_TO_SMART_MIXES:
 #endif
         case GO_TO_PLAYLISTS_SCREEN:
             return UI_SECTION_MUSIC;
@@ -1880,7 +2005,10 @@ static int root_menu_setup_screens(void)
         (new_screen == GO_TO_WPS && global_status.resume_index == -1))
         new_screen = GO_TO_ROOT;
 #ifdef HAVE_TAGCACHE
-    else if (new_screen == GO_TO_SEARCH) /* what was typed is gone */
+    else if (new_screen == GO_TO_SEARCH /* what was typed is gone */
+             || new_screen == GO_TO_HISTORY) /* and the pages opened */
+        new_screen = GO_TO_DBBROWSER;
+    else if (new_screen == GO_TO_SMART_MIXES) /* Music's, as Search */
         new_screen = GO_TO_DBBROWSER;
 #endif
     else if (new_screen == GO_TO_PLUGIN)
@@ -1967,7 +2095,10 @@ static int root_menu_setup_screens(void)
 /* The boot until the menu's loop, Updating Library's steps and the free
    space's count: their loops pass system events on, so an accessory's
    request for the saved playlist (SYS_IAP_LOAD_PLAYLIST) waits for them to
-   end, and the boot's own preload, at the end of those steps, to load it */
+   end. Updating Library after USB loads the list itself at the end of its
+   steps (playlist_preload()); the boot's load is owed to the main menu's
+   idle (playlist_preload_later()), and a request after the boot loads it
+   first. */
 static int library_busy = 1; /* the boot's */
 
 bool root_menu_playlist_ready(void)
@@ -1976,45 +2107,283 @@ bool root_menu_playlist_ready(void)
 }
 
 #ifdef HAVE_TAGCACHE
-/* the step of the import after a sync, each with a bar of its own */
-static const char *library_update_step(int phase)
+/* a step's done of total */
+static int library_update_percent(int done, int total)
 {
-    switch (phase)
+    /* in 64 bits: the check's units go past 21 million with 21,000 songs
+       new (tagcache.c, CHECK_READ_UNITS) */
+    return total > 0 ? (int)(100 * (int64_t)MIN(done, total) / total) : 0;
+}
+
+/* what the screen shows now: NULL for it drawn whole next, and once it has
+   ended */
+static const char *shown_text;
+/* while set, the words of Saving Library's stage: the library sorted again
+   for the menu language chosen (library_language_changed()) */
+static const char *sort_words;
+static int shown_percent;
+static long shown_at;
+/* the look it was drawn whole in: Night Mode's schedule can switch it
+   meanwhile (night_set()), and the bar alone would be drawn in the other's
+   colours */
+static bool shown_dark;
+
+/* Updating Library's stages, in the order they run, each with words of its
+   own, its own bar from none and its place "(k / n)" (usb_screen.c's
+   car_words_fit()):
+   - Saving Plays: Listening History's plays put to their songs before a
+     sync's import changes them (no count);
+   - Reading Library: iTunesDB and its artwork's;
+   - Preparing Playlists: Finder's playlists made again at a boot, of a
+     list an older firmware wrote;
+   - Looking for New Songs: a sync's scan, or its look at the files that
+     finds no song changed;
+   - Checking Sideloaded Songs: the check of the songs outside Finder's
+     folder, at the boot or after USB;
+   - Saving Library: the commit, or the sort (sort_words);
+   - Loading Library: the database into memory, and after a sync's scan the
+     pass over the sideloaded files gone;
+   - Updating Play Counts: Finder's counts and ratings;
+   - Scanning Synced Songs: Finder's songs given their files, those deleted
+     by hand let go;
+   - Scanning External Plays: Listening History's note of the computer's
+     plays since the last sync, with the memory it takes (no count);
+   - Preparing Covers: Cover Flow's slides;
+   - Loading Library after the slides of the boot's own work, when nothing
+     before them loaded it (STAGE_LOAD_LATE);
+   - Checking Sideloaded Songs after an import, or after the boot's own work:
+     the whole check in one bar, its commit, its load and Finder's songs in
+     it (STAGE_CHECK);
+   - Preparing Albums, Reading Song Covers: Cover Flow's album list and the
+     covers of songs Finder made none for (its plugin);
+   - Reading Album Dates (the albums' years, no count), Making List Covers
+     (the lists' rows, the artists' and the slideshow's index), Preparing
+     Smart Mixes: the covers after the album list, the song covers and the
+     years they're in the order of, so not with Cover Flow's slides, which
+     come before the check after the import;
+   - Sorting Songs, Indexing for Search (Search's letters);
+   - Updating Playlists: their indexes, the car's table, the free space, the
+     disk's use, the photos.
+   n is the stages the screen's update can take, fixed as it is first drawn
+   by what is known then without reading anything (stage_plan()): a stage
+   with nothing to do is passed over, k going on to the next one's own
+   place, and k never goes back nor past n. Updating Playlists runs
+   whatever else did, so a whole update ends at n of n. A screen of one
+   stage shows none. A step that comes once a later stage is under way, or
+   whose words were shown already, as the sort's commit inside a load, is
+   shown in the stage under way, its bar held: no words twice on a screen,
+   and no bar back. */
+enum { STAGE_PLAYS, STAGE_READ, STAGE_PLAYLISTS, STAGE_SCAN,
+       STAGE_SIDELOADED, STAGE_SAVE, STAGE_LOAD, STAGE_COUNTS, STAGE_SYNCED,
+       STAGE_HISTORY, STAGE_SLIDES, STAGE_LOAD_LATE, STAGE_CHECK,
+       STAGE_ALBUMS, STAGE_SONG_COVERS, STAGE_YEARS, STAGE_ROW_COVERS,
+       STAGE_MIXES, STAGE_SONGS, STAGE_LETTERS, STAGE_FINISH, STAGES };
+static const int stage_words[STAGES] = {
+    [STAGE_PLAYS] = LANG_SAVING_PLAYS,
+    [STAGE_READ] = LANG_READING_LIBRARY,
+    [STAGE_PLAYLISTS] = LANG_PREPARING_PLAYLISTS,
+    [STAGE_SCAN] = LANG_LOOKING_FOR_NEW_SONGS,
+    [STAGE_SIDELOADED] = LANG_CHECKING_SIDELOADED_SONGS,
+    [STAGE_SAVE] = LANG_SAVING_LIBRARY,
+    [STAGE_LOAD] = LANG_LOADING_LIBRARY,
+    [STAGE_COUNTS] = LANG_UPDATING_PLAY_COUNTS,
+    [STAGE_SYNCED] = LANG_SCANNING_SYNCED_SONGS,
+    [STAGE_HISTORY] = LANG_SCANNING_EXTERNAL_PLAYS,
+    [STAGE_SLIDES] = LANG_PREPARING_COVERS,
+    [STAGE_LOAD_LATE] = LANG_LOADING_LIBRARY,
+    [STAGE_CHECK] = LANG_CHECKING_SIDELOADED_SONGS,
+    [STAGE_ALBUMS] = LANG_PREPARING_ALBUM_LIST,
+    [STAGE_SONG_COVERS] = LANG_READING_SONG_COVERS,
+    [STAGE_YEARS] = LANG_READING_ALBUM_DATES,
+    [STAGE_ROW_COVERS] = LANG_MAKING_LIST_COVERS,
+    [STAGE_MIXES] = LANG_PREPARING_SMART_MIXES,
+    [STAGE_SONGS] = LANG_SORTING_SONGS,
+    [STAGE_LETTERS] = LANG_INDEXING_FOR_SEARCH,
+    [STAGE_FINISH] = LANG_UPDATING_PLAYLISTS,
+};
+#define STAGE_BIT(s) (1u << (s))
+#ifdef ITUNESDB_HAVE_ART
+#define STAGES_COVERS (STAGE_BIT(STAGE_ALBUMS) | STAGE_BIT(STAGE_SONG_COVERS) \
+                       | STAGE_BIT(STAGE_ROW_COVERS) | STAGE_BIT(STAGE_MIXES))
+#else
+#define STAGES_COVERS 0
+#endif
+/* the stages after the import's, any of which may come after any import */
+#define STAGES_AFTER (STAGES_COVERS | STAGE_BIT(STAGE_YEARS) \
+                      | STAGE_BIT(STAGE_SONGS) | STAGE_BIT(STAGE_LETTERS) \
+                      | STAGE_BIT(STAGE_FINISH))
+static struct library_stage
+{
+    unsigned plan;  /* the stages counted, a bit each: none until first drawn */
+    unsigned after; /* the stages after the import that may come, once known */
+    unsigned shown; /* the stages drawn */
+    int now;        /* the stage under way, -1 before the first */
+    int top;        /* its bar's furthest, in percent */
+} stage = { .now = -1 };
+#define STAGE_NONE ((struct library_stage){ .now = -1 })
+/* as the screen was drawn whole */
+static int shown_k, shown_n;
+
+static const char *stage_text(int s)
+{
+    if (s == STAGE_SAVE && sort_words)
+        return sort_words;
+    return str(stage_words[s]);
+}
+
+static int stage_count(unsigned stages)
+{
+    int n = 0;
+    for (; stages; stages &= stages - 1)
+        n++;
+    return n;
+}
+
+/* The stages counted, as the screen is first drawn, at stage first (-1 for
+   the import's first step, before it's known): after the import, those to
+   come from first on (stage.after); else those the import can take, by
+   what it began as and the settings */
+static unsigned stage_plan(int first)
+{
+    const unsigned first_bit = first >= 0 ? STAGE_BIT(first) : 0;
+    if (stage.after && first_bit)
+        return (stage.after | first_bit) & ~(first_bit - 1);
+    unsigned plays = 0, check = 0, slides = 0, late = 0;
+#ifdef HAVE_LISTENING_HISTORY
+    if (global_settings.listening_history)
+        plays = STAGE_BIT(STAGE_PLAYS) | STAGE_BIT(STAGE_HISTORY);
+#endif
+#ifdef HAVE_TC_RAMCACHE
+    /* the check after the import, or after the boot's own work, runs only
+       with the database in memory and not updated by itself (tagcache.c's
+       fp_chain_due(), tagcache_check_sync()) */
+    if (global_settings.tagcache_ram && !global_settings.tagcache_autoupdate)
+        check = STAGE_BIT(STAGE_CHECK);
+#endif
+#ifdef ITUNESDB_HAVE_ART
+    slides = STAGE_BIT(STAGE_SLIDES);
+#ifdef HAVE_TC_RAMCACHE
+    late = STAGE_BIT(STAGE_LOAD_LATE);
+#endif
+#endif
+    unsigned plan;
+    if (sort_words)
+        plan = STAGE_BIT(STAGE_SAVE) | STAGE_BIT(STAGE_LOAD);
+    else switch (tagcache_import_kind())
     {
-        case TAGCACHE_IMPORT_READING:
-            return str(LANG_READING_LIBRARY);
-        case TAGCACHE_IMPORT_SCANNING:
-        case TAGCACHE_IMPORT_CHECKING:
-            return str(LANG_CHECKING_SONGS);
-        case TAGCACHE_IMPORT_COUNTS:
-            return str(LANG_UPDATING_PLAY_COUNTS);
-        case TAGCACHE_IMPORT_COVERS:
-        case TAGCACHE_IMPORT_SLIDES:
-            return str(LANG_PREPARING_COVERS);
-        default: /* the commit, loading it into memory, and Finder's
-                    playlists made again */
-            return str(LANG_UPDATING_LIBRARY);
+        case TAGCACHE_IMPORT_SYNC:
+            plan = plays | STAGE_BIT(STAGE_READ) | STAGE_BIT(STAGE_SCAN)
+                   | STAGE_BIT(STAGE_SAVE) | STAGE_BIT(STAGE_LOAD)
+                   | STAGE_BIT(STAGE_COUNTS) | STAGE_BIT(STAGE_SYNCED)
+                   | slides | check;
+            break;
+        case TAGCACHE_IMPORT_COVERS_PASS: /* Rebuild Synced Covers */
+            plan = STAGE_BIT(STAGE_READ) | slides;
+            break;
+        case TAGCACHE_IMPORT_CHECK:
+            plan = STAGE_BIT(STAGE_SIDELOADED) | STAGE_BIT(STAGE_SAVE)
+                   | STAGE_BIT(STAGE_LOAD) | STAGE_BIT(STAGE_SYNCED);
+            break;
+        default: /* the boot's own work (tagcache_init()), then its check */
+            plan = STAGE_BIT(STAGE_READ) | STAGE_BIT(STAGE_PLAYLISTS)
+                   | STAGE_BIT(STAGE_SAVE) | STAGE_BIT(STAGE_LOAD) | slides
+                   | late | check;
+            break;
+    }
+    return plan | STAGES_AFTER | first_bit;
+}
+
+/* the check after an import, or after the boot's own work, is one stage,
+   its own steps in it */
+static bool stage_whole_check(void)
+{
+    return stage.plan & STAGE_BIT(STAGE_CHECK);
+}
+
+/* The stage of the database's step (tagcache_get_step()): of the stages
+   it can be, the first counted from the one under way on; with none of
+   them, its first, which stage_take() refuses once a stage is under way,
+   so that the step shows in it (the first drawn is counted all the same);
+   -1 for none, as Listening History's report on its own screen */
+static int stage_of_step(int step)
+{
+    static const signed char stages[][2] = {
+        [TAGCACHE_STEP_NONE] = { -1, -1 },
+        [TAGCACHE_STEP_PLAYS] = { STAGE_PLAYS, -1 },
+        [TAGCACHE_STEP_READING] = { STAGE_READ, -1 },
+        [TAGCACHE_STEP_PLAYLISTS] = { STAGE_PLAYLISTS, -1 },
+        [TAGCACHE_STEP_SCANNING] = { STAGE_SCAN, -1 },
+        [TAGCACHE_STEP_SIDELOADED] = { STAGE_SIDELOADED, STAGE_CHECK },
+        [TAGCACHE_STEP_SAVING] = { STAGE_SAVE, -1 },
+        [TAGCACHE_STEP_LOADING] = { STAGE_LOAD, STAGE_LOAD_LATE },
+        [TAGCACHE_STEP_COUNTS] = { STAGE_COUNTS, -1 },
+        [TAGCACHE_STEP_SYNCED] = { STAGE_SYNCED, -1 },
+        [TAGCACHE_STEP_HISTORY] = { STAGE_HISTORY, -1 },
+        [TAGCACHE_STEP_SLIDES] = { STAGE_SLIDES, -1 },
+        [TAGCACHE_STEP_OTHER] = { -1, -1 },
+    };
+    if (step < 0 || step >= (int)ARRAYLEN(stages))
+        return -1;
+    for (int i = 0; i < 2; i++)
+    {
+        const int s = stages[step][i];
+        if (s >= 0 && s >= stage.now && (stage.plan & STAGE_BIT(s)))
+            return s;
+    }
+    return stages[step][0];
+}
+
+/* the words of a stage drawn before s, as the boot's check after the
+   import's */
+static bool stage_words_shown(int s)
+{
+    for (int t = 0; t < STAGES; t++)
+        if (t != s && (stage.shown & STAGE_BIT(t))
+            && stage_text(t) == stage_text(s))
+            return true;
+    return false;
+}
+
+/* s the stage under way from now: if it's the one under way, or a stage
+   counted after it whose words haven't been shown. The first stage drawn is
+   counted, and the plan made with it */
+static bool stage_take(int s)
+{
+    if (s < 0)
+        return false;
+    if (s == stage.now)
+        return true;
+    if (!stage.plan)
+        stage.plan = stage_plan(s);
+    if (stage.now < 0)
+        stage.plan |= STAGE_BIT(s);
+    if (s < stage.now || !(stage.plan & STAGE_BIT(s)) || stage_words_shown(s))
+        return false;
+    stage.now = s;
+    stage.top = 0;
+    stage.shown |= STAGE_BIT(s);
+    return true;
+}
+
+/* the count to draw, n 0 for none: the stage under way's own place */
+static void stage_now(int *k, int *n)
+{
+    *k = *n = 0;
+    if (stage.now < 0)
+        return;
+    const int all = stage_count(stage.plan);
+    if (all > 1)
+    {
+        *k = stage_count(stage.plan & (STAGE_BIT(stage.now + 1) - 1));
+        *n = all;
     }
 }
 
-static int library_update_percent(int phase, int done, int total)
-{
-    if (phase == TAGCACHE_IMPORT_LOADING)
-        return 100; /* of the commit before it: it has no numbers itself */
-    return total > 0 ? 100 * MIN(done, total) / total : 0;
-}
-
-/* what the screen shows now */
-static const char *shown_text;
-/* while set, the words of every step: the library sorted again for the menu
-   language chosen is one thing to the user, whatever it makes again */
-static const char *update_words;
-static int shown_percent;
-static long shown_at;
-
-/* The bar under the boot logo, which stays where the iPod draws it, and the
-   step's words under the bar: close enough for the covers' count to fit
-   under them on the iPod photo's screen too, the same for every step */
+/* Without a theme's own screen (no USB_IPOD_IDENTITY), the bar under the
+   boot logo, which stays where the iPod draws it, and the step's words
+   under the bar: close enough for the covers' count to fit under them on
+   the iPod photo's screen too, the same for every step. Not Enough Space's
+   words come where that bar is, under the logo */
 #if LCD_HEIGHT >= 240
 #define UPDATE_BAR_GAP  18
 #define UPDATE_TEXT_GAP 8
@@ -2023,13 +2392,13 @@ static long shown_at;
 #define UPDATE_TEXT_GAP 7
 #endif
 
-/* The count under the words of a step that makes covers: by album for the
+/* The count shown on a stage that makes covers: by album for the
    import's slides, under Preparing Covers, and for the lists' covers; by
    song, then by album, for the covers of songs without the computer's.
-   Each step's own, from its start, as the bar is. Shown while it is set,
-   whatever the words (the steps after the import are all Updating
-   Library), so it's cleared as each step ends: by the step, and by the
-   screen after the import's loop and after Cover Flow's plugin. */
+   Each stage's own, from its start, as the bar is. Shown while it is set,
+   whatever the words, so it's cleared as each stage ends: by the stage,
+   and by the screen after the import's loop and after Cover Flow's
+   plugin. */
 enum { UPDATE_COUNT_NONE, UPDATE_COUNT_ALBUMS, UPDATE_COUNT_SONGS };
 static int count_kind, count_done, count_total;
 static char shown_count[64];
@@ -2042,12 +2411,13 @@ static void library_update_count(int kind, int done, int total)
     count_total = total;
 }
 
-/* The light held on while Updating Library's screen shows, at the boot,
-   after USB, as iPhone Mode is chosen or the library sorted for a language:
-   its timeout counts from the screen after it (backlight_keep_on()). Taken
-   as the screen is first drawn, let go as the screen that took it ends
-   (screen_light_end()); set aside while Not Enough Space waits for a press,
-   and under a USB session answered meanwhile (misc.c) */
+/* The light held on while Updating Library's screen shows, or the car's,
+   at the boot, after USB, as iPhone Mode is chosen or the library sorted
+   for a language: its timeout counts from the screen after it
+   (backlight_keep_on()). Taken as the screen is first drawn, let go as the
+   screen that took it ends (screen_light_end()); set aside while Not Enough
+   Space waits for a press, and under a USB session answered meanwhile
+   (misc.c) */
 static bool screen_light_held;
 
 static void screen_light_hold(void)
@@ -2076,14 +2446,56 @@ static void screen_light_end(bool held_before)
         screen_light_let_go();
 }
 
-/* the screen with this step and how far it is: drawn for a change, and every
-   second as the theme's backdrop can come back meanwhile */
+/* The screen with this stage and how far it is: drawn whole for a stage's
+   words or number, and again after a while as the theme's backdrop can come
+   back meanwhile; its bar and its count alone as they move. On the iPods it is
+   the theme's own (usb_screen.c's library_screen_show()), as its USB
+   screen is, drawn whole again after ten seconds rather than one: Classic's
+   ground and disc are worked out pixel by pixel, which the update would
+   wait for each time */
+#ifdef USB_IPOD_IDENTITY
+#define LIBRARY_SHOWN_AGAIN (10 * HZ)
+#else
+#define LIBRARY_SHOWN_AGAIN HZ
+#endif
+
+/* The Classics' arrows on the screen's disc a step on, each half second,
+   as the work comes round here, to library_playlists_go_on() or to
+   library_update_poll(): while its words are set, which are cleared as
+   every screen of library_update_screen() and library_work_shown() ends,
+   and, in its own loops, before an event is answered under it, whose
+   screens (USB's, the charging screen, a splash) would be drawn over it;
+   on the thread that drew it, as the database's passes the same polls in
+   its own work; and, in usb_screen.c (library_screen_turn()), only while
+   the screen that file drew last is Updating Library's */
+#ifdef USB_IPOD_IDENTITY
+static unsigned int shown_thread;
+#endif
+
+static void library_update_turn(void)
+{
+#ifdef USB_IPOD_IDENTITY
+    if (shown_text && thread_self() == shown_thread)
+        library_screen_turn();
+#endif
+}
+
+void library_update_poll(void)
+{
+#ifdef USB_IPOD_IDENTITY
+    static long next;
+    if (shown_text && TIME_AFTER(current_tick, next) && thread_self() == shown_thread)
+    {
+        next = current_tick + HZ / 20;
+        library_screen_turn();
+    }
+#endif
+}
+
 static void library_update_show(const char *text, int percent)
 {
-    if (update_words)
-        text = update_words;
     char count[sizeof(shown_count)] = "";
-    if (count_kind != UPDATE_COUNT_NONE && !update_words)
+    if (count_kind != UPDATE_COUNT_NONE)
     {
         const char *form = count_kind == UPDATE_COUNT_SONGS
             ? plural_str(count_total, LANG_COVERS_SONGS_OF_ONE,
@@ -2093,25 +2505,51 @@ static void library_update_show(const char *text, int percent)
                          LANG_COVERS_ALBUMS_OF_MANY);
         snprintf(count, sizeof(count), form, count_done, count_total);
     }
+    int stage_k, stage_n;
+    stage_now(&stage_k, &stage_n);
+    /* a stage on is drawn whole */
     const bool same_screen = text == shown_text
-        && TIME_BEFORE(current_tick, shown_at + HZ);
+        && stage_k == shown_k && stage_n == shown_n
+        && TIME_BEFORE(current_tick, shown_at + LIBRARY_SHOWN_AGAIN)
+        && global_settings.dark_theme == shown_dark;
     /* the count drawn as the bar moves, else four times a second: a draw for
        each of thousands of songs or slides held up the step */
     const bool count_due = strcmp(count, shown_count)
         && (percent != shown_percent || !*count || !*shown_count
             || TIME_AFTER(current_tick, count_at + HZ / 4));
     if (same_screen && percent == shown_percent && !count_due)
+    {
+        library_update_turn();
         return;
+    }
     shown_text = text;
     shown_percent = percent;
     if (!same_screen)
+    {
         shown_at = current_tick;
+        shown_dark = global_settings.dark_theme;
+        shown_k = stage_k;
+        shown_n = stage_n;
+    }
     if (!same_screen || count_due)
     {
         strmemccpy(shown_count, count, sizeof(shown_count));
         count_at = current_tick;
     }
 
+#ifdef USB_IPOD_IDENTITY
+    if (same_screen)
+    {
+        /* its many small steps were a good part of the update's time */
+        library_screen_bar(percent);
+        if (count_due)
+            library_screen_count(count);
+        library_update_turn();
+        return;
+    }
+    shown_thread = thread_self();
+    library_screen_show(text, count, percent, stage_k, stage_n);
+#else
     /* 140 px on the iPod Video's screen, 96 on the iPod photo's */
     const int bar_w = LCD_WIDTH * 7 / 16, bar_h = 6;
     lcd_set_viewport(NULL);
@@ -2155,7 +2593,7 @@ static void library_update_show(const char *text, int percent)
     else
 #endif
     {
-        lcd_set_foreground(LCD_RGBPACK(70, 70, 70));
+        lcd_set_foreground(UI_RGB(70, 70, 70));
         lcd_fillrect(x, y, bar_w, bar_h);
         lcd_set_foreground(LCD_WHITE);
         lcd_fillrect(x, y, bar_w * percent / 100, bar_h);
@@ -2172,7 +2610,7 @@ static void library_update_show(const char *text, int percent)
         lcd_set_foreground(LCD_BLACK);
         lcd_fillrect(0, count_y, LCD_WIDTH, count_h);
     }
-    lcd_set_foreground(LCD_RGBPACK(160, 160, 160));
+    lcd_set_foreground(UI_RGB(160, 160, 160));
     lcd_set_drawmode(DRMODE_FG);
     int w, h;
     if ((!same_screen || count_due) && *count)
@@ -2197,50 +2635,64 @@ static void library_update_show(const char *text, int percent)
     lcd_putsxy((LCD_WIDTH - w) / 2, text_y, text);
     lcd_set_drawmode(DRMODE_SOLID);
     lcd_update();
+#endif
     backlight_on();
     screen_light_hold();
 }
 
-/* The steps after the import that aren't the tagcache's, all under Updating
-   Library's words, each with a bar of its own: Cover Flow's album list; the
-   covers of songs Finder made none for, copied or synced, then the lists'
-   and the artists' covers; Songs; Search's letters. And work of the
-   library's on that screen out of Updating Library (library_work_shown()) */
-enum { UPDATE_STEP_ALBUMS, UPDATE_STEP_COVERS, UPDATE_STEP_SONGS,
-       UPDATE_STEP_LETTERS, UPDATE_STEP_WORK };
-/* the step library_update_forward() drew last, none at each screen's start:
-   the same step of a screen before, as Songs after USB, had its bar go on
-   from that screen's */
-static int forward_step = -1;
-
-/* A step of the update that isn't the tagcache's. Its parts may each count
-   anew, so its one bar only goes forward. */
-static void library_update_forward(int step, int done, int total)
+/* The screen at stage s, its bar at percent: or in the stage under way, its
+   bar held, if s isn't taken (stage_take()); with none under way, as for
+   work of the library's out of Updating Library (library_work_shown()),
+   under Updating Library's words and no count */
+static void stage_show(int s, int percent)
 {
-    static int percent;
-    const char *text = (const char *)str(LANG_UPDATING_LIBRARY);
-    /* a step of its own from 0 under the same words: by its own number, by
-       the screen shown from 0 just before it (the lists' covers, Search's
-       letters), or by another screen; under update_words' one line too */
-    if (shown_text != (update_words ? update_words : text)
-        || step != forward_step || shown_percent < percent)
-        percent = 0;
-    forward_step = step;
-    if (total > 0)
-        percent = MAX(percent, 100 * MIN(done, total) / total);
-    library_update_show(text, percent);
+    if (!stage_take(s) && stage.now >= 0)
+        percent = stage.top;
+    stage.top = MAX(stage.top, percent);
+    library_update_show(stage.now >= 0 ? stage_text(stage.now)
+                                       : (const char *)str(LANG_UPDATING_LIBRARY),
+                        stage.top);
 }
+
+/* The stages after the import that aren't the tagcache's, each its bar by
+   done of total: Cover Flow's album list and the covers of songs Finder
+   made none for (its plugin); Making List Covers' parts (ROWS_COVERS);
+   Smart Mixes; Songs; Search's letters; Updating Playlists' parts
+   (FINISH_PLAYLISTS). And work of the library's out of Updating Library
+   (library_work_shown()): on that screen where there's no car's screen (no
+   USB_IPOD_IDENTITY). Their parts may each count anew: a bar only goes
+   forward (stage_show()) */
+static void library_update_forward(int s, int done, int total)
+{
+    stage_show(s, library_update_percent(done, total));
+}
+
+/* A part of such a stage, in its slice of the bar, from..to percent: a
+   stage of several parts, each of which counts on its own, whose bar a part
+   doesn't fill before the next has run */
+static void library_update_part(int s, int from, int to, int done, int total)
+{
+    const int part = total > 0 ? (to - from) * MIN(done, total) / total : 0;
+    stage_show(s, from + part);
+}
+
+/* Making List Covers' parts, in the order they run, each to the end of its
+   slice: the lists' covers, the artists' rows, then the slideshow's index to
+   the bar's end. The slices are estimates by an iPod Video's health.log
+   (J68: row covers with the artists' and the slideshow's 15-55 s), not
+   measures of each library */
+enum { ROWS_COVERS = 87, ROWS_ARTISTS = 96 };
 
 #ifdef ITUNESDB_HAVE_ART
 void library_update_progress(int done, int total)
 {
-    library_update_forward(UPDATE_STEP_ALBUMS, done, total);
+    library_update_forward(STAGE_ALBUMS, done, total);
 }
 
 /* the covers of songs Finder made none for, of albums done of total */
 void library_update_covers_progress(int done, int total)
 {
-    library_update_forward(UPDATE_STEP_COVERS, done, total);
+    library_update_forward(STAGE_SONG_COVERS, done, total);
 }
 
 /* and its count, of songs or of albums, from Cover Flow's plugin */
@@ -2250,32 +2702,89 @@ void library_update_covers_count(int done, int total, bool songs)
                          done, total);
 }
 
-/* the lists' covers: the first half of the bar their albums looked up, not
-   counted; then the albums with a cover gone through as they're made */
+/* the lists' covers, their slice: its first half their albums looked up,
+   not counted; then the albums with a cover gone through as they're made */
 static void library_row_covers_progress(int done, int total)
 {
     int made, slots;
     list_covers_making(&made, &slots);
     library_update_count(UPDATE_COUNT_ALBUMS, made, slots);
-    library_update_covers_progress(done, total);
+    library_update_part(STAGE_ROW_COVERS, 0, ROWS_COVERS, done, total);
+}
+
+/* the artists' rows and the slideshow's index, each its slice after the
+   one before */
+static void library_rows_artists_progress(int done, int total)
+{
+    library_update_part(STAGE_ROW_COVERS, ROWS_COVERS, ROWS_ARTISTS, done,
+                        total);
+}
+
+static void library_rows_slideshow_progress(int done, int total)
+{
+    library_update_part(STAGE_ROW_COVERS, ROWS_ARTISTS, 100, done, total);
+}
+
+static void library_rows_mixes_progress(int done, int total)
+{
+    library_update_forward(STAGE_MIXES, done, total);
 }
 #endif
 
 void library_update_songs_progress(int done, int total)
 {
-    library_update_forward(UPDATE_STEP_SONGS, done, total);
+    library_update_forward(STAGE_SONGS, done, total);
 }
 
 /* Search's letters */
 static void library_letters_progress(int done, int total)
 {
-    library_update_forward(UPDATE_STEP_LETTERS, done, total);
+    library_update_forward(STAGE_LETTERS, done, total);
 }
+
+/* Updating Playlists' parts, each to the end of its slice: the playlists'
+   indexes, by the playlists gone through, then Smart Mixes' mosaics, by
+   those made, then the car's table, then the free space and About's disk
+   use, which have no count of their own. The slices are estimates by an
+   iPod Video's health.log (J68: playlists 2.1-13 s, the car's table 1.6 s,
+   the disk use 0.9-1.0 s; J82T8: the mosaics, all 12 made after a new
+   firmware, 3.3 s), not measures of each library */
+enum { FINISH_PLAYLISTS = 70, FINISH_MIXES = 82, FINISH_CARS = 88 };
+/* while Updating Playlists' bar shows, which the playlists' count draws */
+static bool finish_bar;
+
+static void library_finish_progress(int done, int total)
+{
+    if (finish_bar)
+        library_update_part(STAGE_FINISH, 0, FINISH_PLAYLISTS, done, total);
+}
+
+/* the mosaics made of those to make: none made, the bar as it was */
+static void library_mixes_covers_progress(int done, int total)
+{
+    if (finish_bar)
+        library_update_part(STAGE_FINISH, FINISH_PLAYLISTS, FINISH_MIXES,
+                            done, total);
+}
+
+#ifdef USB_IPOD_IDENTITY
+/* library_work_shown()'s: the car's screen's bar, which only goes forward,
+   as Updating Library's */
+static int car_percent;
+#endif
 
 /* library_work_shown()'s: and the UI going on, for the hang catcher */
 static void library_work_progress(int done, int total)
 {
-    library_update_forward(UPDATE_STEP_WORK, done, total);
+#ifdef USB_IPOD_IDENTITY
+    if (total > 0)
+    {
+        car_percent = MAX(car_percent, 100 * MIN(done, total) / total);
+        car_screen_bar(car_percent);
+    }
+#else
+    library_update_forward(-1, done, total);
+#endif
     hang_ui_alive();
 }
 
@@ -2293,15 +2802,31 @@ void library_work_shown(void (*work)(void (*progress)(int done, int total)))
     const bool light_held = screen_light_held;
     FOR_NB_SCREENS(i)
         viewportmanager_theme_enable(i, false, NULL);
+    /* none of Updating Library's screen up: drawn whole, here or as the
+       next after the car's, and none of its stages */
     shown_text = NULL;
-    forward_step = -1;
+    const struct library_stage outer_stage = stage;
+    stage = STAGE_NONE;
     library_update_count(UPDATE_COUNT_NONE, 0, 0);
-    library_update_show(str(LANG_UPDATING_LIBRARY), 0);
+#ifdef USB_IPOD_IDENTITY
+    /* the car's own screen, which every theme has */
+    car_percent = 0;
+    car_screen_show(0);
+    backlight_on();
+    screen_light_hold();
+#else
+    stage_show(-1, 0);
+#endif
     work(library_work_progress);
+    stage = outer_stage;
+    /* the presses made under it are its own, not for the screen under it:
+       dropped, their releases and the system's events kept */
+    button_clear_pressed();
     /* as Updating Library's own screen ends */
-    lcd_set_background(global_settings.bg_color);
-    lcd_set_foreground(global_settings.fg_color);
+    lcd_set_background(UI_SETTINGS_GROUND);
+    lcd_set_foreground(UI_SETTINGS_TEXT);
     lcd_clear_display();
+    shown_text = NULL;
     FOR_NB_SCREENS(i)
         viewportmanager_theme_undo(i, true);
     screen_light_end(light_held);
@@ -2317,16 +2842,43 @@ void library_update_hold(long event)
     held_event = event;
 }
 
+/* An event a step stops for, held for it: USB, a switch off or a reboot.
+   Not a USB connection already over (usb_handover_wanted()), which is no
+   session: default_event_handler() passes over it and the step goes on */
+static bool library_holds(long event)
+{
+    return (event == SYS_USB_CONNECTED && usb_handover_wanted())
+           || event == SYS_POWEROFF || event == SYS_REBOOT;
+}
+
+/* The event held, answered: true if it was a USB session. One over by now,
+   which stopped the steps after it all the same, has the library checked
+   as the main menu shows (library_update_after_usb()), as a session's work
+   after it would have */
+static bool library_answer(long event)
+{
+    if (default_event_handler(event) == SYS_USB_CONNECTED)
+        return true;
+    if (event == SYS_USB_CONNECTED)
+        library_update_after_usb();
+    return false;
+}
+
 /* the same for one come as the library's playlists were indexed: only the
    events, as get_action() would have the theme draw its bar over the screen */
 static bool library_playlists_go_on(void)
 {
     const long event = button_get(false);
-    if (event == SYS_USB_CONNECTED || event == SYS_POWEROFF
-        || event == SYS_REBOOT)
+    if (library_holds(event))
         held_event = event;
     else if (IS_SYSEVENT(event))
+    {
+        /* as in library_update_screen()'s loop: nothing of Updating
+           Library's turned over the answer's screens, it drawn whole after */
+        shown_text = NULL;
         default_event_handler(event);
+    }
+    library_update_turn();
     return !held_event;
 }
 
@@ -2348,7 +2900,7 @@ bool library_free_recount(void)
         return false;
     const long event = held_event;
     held_event = 0;
-    return default_event_handler(event) == SYS_USB_CONNECTED;
+    return library_answer(event);
 }
 
 /* The dircache built again after USB, waited for: the walks after it read it
@@ -2376,7 +2928,7 @@ static bool library_answer_held(void)
         return false;
     const long event = held_event;
     held_event = 0;
-    return default_event_handler(event) == SYS_USB_CONNECTED;
+    return library_answer(event);
 }
 
 /* About's count of the disk's use, owed after USB (disk_use.c), where the
@@ -2396,6 +2948,12 @@ static void library_use_count(void)
     library_answer_held();
 }
 
+#ifdef ITUNESDB_HAVE_ART
+/* Cover Flow's slides begun after a USB session (library_check_after_usb()):
+   the library's check after them, on their screen (library_update_screen()) */
+static bool check_after_slides;
+#endif
+
 bool library_check_after_usb(void)
 {
     /* the dircache first, behind the screen USB returned to: the check's
@@ -2407,18 +2965,28 @@ bool library_check_after_usb(void)
     /* that session's own work checks it */
     if (library_answer_held())
         return true;
+#ifdef ITUNESDB_HAVE_ART
+    /* Cover Flow's slides a making left to finish, as USB stopping the boot's
+       leaves: made first, as at a boot, and the check after them as the
+       boot's own (library_boot_check()), on the same screen */
+    if (tagcache_slides_after_usb())
+    {
+        check_after_slides = true;
+        return show_library_update();
+    }
+#endif
     if (tagcache_check_sync())
         return show_library_update();
     library_use_count();
     return false;
 }
 
-/* the bytes of text's first line in width: up to a space, or the characters
-   that fit in a line with none, as in Chinese */
-int text_line_bytes(const unsigned char *text, int width)
+/* the bytes of text's first line in width in font: up to a space, or the
+   characters that fit in a line with none, as in Chinese */
+int text_line_bytes(const unsigned char *text, int width, int font)
 {
     int w, h;
-    int fit = font_measurestring(text, -1, width, &w, &h, FONT_UI);
+    int fit = font_measurestring(text, -1, width, &w, &h, font);
     if (text[fit] == '\0')
         return fit;
     for (int i = fit; i > 0; i--)
@@ -2441,8 +3009,7 @@ static void library_press_over(void)
     do
     {
         button = button_get_w_tmo(HZ / 50);
-        if (button == SYS_USB_CONNECTED || button == SYS_POWEROFF
-            || button == SYS_REBOOT)
+        if (library_holds(button))
         {
             held_event = button;
             return;
@@ -2453,19 +3020,23 @@ static void library_press_over(void)
     while (button != BUTTON_NONE || button_status() != BUTTON_NONE);
 }
 
-/* Not Enough Space under the boot logo until a button is pressed, the theme
-   off */
+/* Not Enough Space until a button is pressed: the theme's own screen
+   (usb_screen.c's no_space_screen_show()), as Updating Library's; without
+   one (no USB_IPOD_IDENTITY) under the boot logo, the theme off */
 static void library_no_space_show(void)
 {
     const unsigned char *title = str(LANG_NOT_ENOUGH_SPACE);
     const unsigned char *text = str(LANG_FREE_UP_SPACE);
+#ifdef USB_IPOD_IDENTITY
+    no_space_screen_show(title, text);
+#else
     const int width = LCD_WIDTH - 2 * 20;
     const unsigned char *lines[4];
     int lens[4], n = 0;
     while (*text && n < 4)
     {
         lines[n] = text;
-        lens[n] = text_line_bytes(text, width);
+        lens[n] = text_line_bytes(text, width, FONT_UI);
         text += lens[n++];
         while (*text == ' ')
             text++;
@@ -2480,7 +3051,8 @@ static void library_no_space_show(void)
     int w, h;
     lcd_setfont(FONT_UI);
     lcd_getstringsize(title, &w, &h);
-    /* where Updating Library's bar is, the logo higher for more lines */
+    /* where Updating Library's screen has its bar under the logo, the
+       logo higher for more lines */
 #ifdef STOCK_BOOT_LOGO
     int y = MIN(STOCK_BOOT_LOGO_Y + BMPHEIGHT_bootlogo + UPDATE_BAR_GAP,
                 LCD_HEIGHT - 8 - (n + 1) * h - 4);
@@ -2494,7 +3066,7 @@ static void library_no_space_show(void)
     lcd_set_foreground(LCD_WHITE);
     lcd_putsxy((LCD_WIDTH - w) / 2, y, title);
     y += h + 4;
-    lcd_set_foreground(LCD_RGBPACK(160, 160, 160));
+    lcd_set_foreground(UI_RGB(160, 160, 160));
     for (int i = 0; i < n; i++, y += h)
     {
         char line[128];
@@ -2504,20 +3076,39 @@ static void library_no_space_show(void)
     }
     lcd_set_drawmode(DRMODE_SOLID);
     lcd_update();
+#endif
     /* a message waiting for a press: by the light's timeout, as any, the
        boot's hold and Updating Library's set aside until it's over */
     backlight_keep_on_aside(true);
     backlight_on();
     shown_text = NULL; /* Updating Library's screen drawn whole again */
 
+    /* at boot, init()'s boost given back for as long as the press is waited
+       for, then held again for the boot's steps; after USB there is none */
+    const bool boot_boost = button_boot_boost_held();
+    if (boot_boost)
+    {
+        cpu_boost(false);
+    }
     while (true)
     {
+#ifdef USB_IPOD_IDENTITY
+        /* its battery drawn again as it shows otherwise: the charger in or
+           out (SYS_CHARGER_*), and each second, as the charge starts or ends
+           a moment after and the level moves */
+        const long button = button_get_w_tmo(HZ);
+        no_space_screen_battery();
+#else
         const long button = button_get(true);
-        if (button == SYS_USB_CONNECTED || button == SYS_POWEROFF
-            || button == SYS_REBOOT)
+#endif
+        if (library_holds(button))
         {
             held_event = button;
             backlight_keep_on_aside(false);
+            if (boot_boost)
+            {
+                cpu_boost(true);
+            }
             return;
         }
         if (IS_SYSEVENT(button))
@@ -2533,7 +3124,13 @@ static void library_no_space_show(void)
     }
     library_press_over();
     backlight_keep_on_aside(false);
+    if (boot_boost)
+    {
+        cpu_boost(true);
+    }
 }
+
+enum album_list { ALBUM_LIST_STALE, ALBUM_LIST_OLD, ALBUM_LIST_CURRENT };
 
 #ifdef ITUNESDB_HAVE_ART
 /* After Rebuild Synced Covers, the covers the syncs since have left out, which
@@ -2554,8 +3151,7 @@ static void library_waiting_show(void)
     while (TIME_BEFORE(current_tick, until))
     {
         const long button = button_get_w_tmo(HZ / 10);
-        if (button == SYS_USB_CONNECTED || button == SYS_POWEROFF
-            || button == SYS_REBOOT)
+        if (library_holds(button))
         {
             held_event = button;
             break;
@@ -2577,56 +3173,51 @@ static void library_waiting_show(void)
     }
 }
 
-/* whether Cover Flow's album list is of the database: its magic, commit,
-   entries and albums' file size, as pictureflow.c's load_album_index() checks
-   them. Not Cover Flow's own cache version (pictureflow.cfg): after its
-   Rebuild Cache, or with no pictureflow.cfg, a list current here is made
-   again at Cover Flow's start or the next Preparing Albums, whichever comes
-   first. */
-static bool album_list_current(void)
+/* Cover Flow's album list on the disk, by its header: current, of the
+   database, as pictureflow.c's load_album_index() checks it, by its magic,
+   commit, entries and albums' file size; old, of another magic, an older
+   firmware's, made again at this boot's Updating Library though the
+   database's commit is the same (pictureflow.c removes one it can't make
+   again); else stale, or none. Not by Cover Flow's own cache version
+   (pictureflow.cfg): after its Rebuild Cache, or with no pictureflow.cfg, a
+   list current here is made again at Cover Flow's start or the next
+   Preparing Albums, whichever comes first. */
+static enum album_list album_list_state(void)
 {
     struct tagcache_stat *stat = tagcache_get_stat();
     int32_t head[4];
     int fd = open(ITUNESDB_ALBUM_INDEX, O_RDONLY);
-    bool current = fd >= 0 && read(fd, head, sizeof(head)) == sizeof(head)
-        && !memcmp(head, ITUNESDB_ALBUM_INDEX_MAGIC, 4)
-        && head[1] == tagcache_get_commitid()
-        /* the complement for a list of music alone, the usual one, as the
-           plugin would make it now */
-        && head[2] == ITUNESDB_ALBUM_INDEX_ENTRIES(stat->total_entries,
-               ITUNESDB_ALBUM_INDEX_MUSIC_ONLY(tagcache_kind_if_known));
+    const ssize_t got = fd >= 0 ? read(fd, head, sizeof(head)) : -1;
     if (fd >= 0)
         close(fd);
-    if (current)
-    {
-        char file[MAX_PATH];
-        snprintf(file, sizeof(file), "%s/database_%d.tcd", stat->db_path,
-                 tag_album);
-        fd = open(file, O_RDONLY);
-        current = fd >= 0 && ffilesize(fd) == head[3];
-        if (fd >= 0)
-            close(fd);
-    }
-    return current;
+    if (got < 4)
+        return ALBUM_LIST_STALE;
+    if (memcmp(head, ITUNESDB_ALBUM_INDEX_MAGIC, 4))
+        return ALBUM_LIST_OLD;
+    if (got != (ssize_t)sizeof(head) || head[1] != tagcache_get_commitid()
+        /* the complement for a list of music alone, the usual one, as the
+           plugin would make it now */
+        || head[2] != ITUNESDB_ALBUM_INDEX_ENTRIES(stat->total_entries,
+               ITUNESDB_ALBUM_INDEX_MUSIC_ONLY(tagcache_kind_if_known)))
+        return ALBUM_LIST_STALE;
+    char file[MAX_PATH];
+    snprintf(file, sizeof(file), "%s/database_%d.tcd", stat->db_path,
+             tag_album);
+    fd = open(file, O_RDONLY);
+    const bool current = fd >= 0 && ffilesize(fd) == head[3];
+    if (fd >= 0)
+        close(fd);
+    return current ? ALBUM_LIST_CURRENT : ALBUM_LIST_STALE;
 }
 #else
-#define album_list_current() true
-#endif
-
-#if defined(HAVE_PHOTOS_MENU) && defined(HAVE_PHOTOS_PANEL)
-/* the collages are to be made of other photos: a step of Updating Library
-   too, its bar from 0 */
-static void photos_making(void)
-{
-    library_update_show(str(LANG_UPDATING_LIBRARY), 0);
-}
+#define album_list_state() ALBUM_LIST_CURRENT
 #endif
 
 /* The steps after the database's phases, timed for health.log: one line
    at the end of the screen, of those that ran, if they took a second or
    more */
-enum { STEP_ALBUMS, STEP_YEARS, STEP_ROW_COVERS, STEP_SONGS, STEP_LETTERS,
-       STEP_PLAYLISTS, STEP_CARS, STEPS };
+enum { STEP_ALBUMS, STEP_YEARS, STEP_ROW_COVERS, STEP_MIXES, STEP_SONGS,
+       STEP_LETTERS, STEP_PLAYLISTS, STEP_CARS, STEPS };
 static long step_ticks[STEPS];
 static bool step_ran[STEPS];
 static long step_start;
@@ -2634,7 +3225,7 @@ static long step_start;
 static unsigned long step_fat[STEPS], step_fat_us[STEPS];
 static unsigned long step_fat_at, step_fat_us_at;
 static const char * const step_names[STEPS] = {
-    "albums", "years", "row covers", "songs", "letters", "playlists",
+    "albums", "years", "row covers", "mixes", "songs", "letters", "playlists",
     "newer cars"
 };
 
@@ -2682,23 +3273,112 @@ static void steps_note(void)
 }
 
 /* After a sync the database takes in the new songs before the menu shows,
- * as a stock iPod has them as soon as it starts: the boot logo stays, with
- * the step and how far that is under it, until it's done. Menu left it to
+ * as a stock iPod has them as soon as it starts: Updating Library's
+ * screen shows the step and how far that is until it's done. Menu left it to
  * finish behind the menu, where it took the memory of music started then,
  * which stopped, and the caches made here weren't. */
+/* the boot's own, set by root_menu() for it: not one within it, as after USB */
+static bool update_at_boot;
+
+/* The boot's check of the songs outside Finder's folder, refused while the
+   boot's own work was under way (root_menu()): begun on the boot's screen
+   once that work has let its phase go, with Cover Flow's slides as it ends
+   (tagcache_thread()), before the steps after it, which then go by what it
+   found; again after a step begun meanwhile that refused it. Not once USB
+   has come: the check after it runs instead, as the main menu shows
+   (library_update_after_usb()). */
+static bool boot_check_owed;
+
+/* that check begun: the phase it set, NONE for none; or, refused by a step
+   begun during the count, that step's phase, the check owed again after it.
+   The free space counted first, which its room goes by, as root_menu()
+   counts it before the check at a boot without work; a USB session answered
+   meanwhile checks the library after it instead. */
+static int library_boot_check(int *done, int *total)
+{
+    if (!boot_check_owed)
+        return TAGCACHE_IMPORT_NONE;
+    boot_check_owed = false;
+    const bool usb = library_free_recount();
+    shown_text = NULL; /* drawn whole after what that answered */
+    if (usb)
+        return TAGCACHE_IMPORT_NONE;
+    const bool begun = tagcache_check_sync();
+    const int phase = tagcache_get_import(done, total);
+    if (!begun && phase != TAGCACHE_IMPORT_NONE)
+        boot_check_owed = true;
+    return phase;
+}
+
+/* no music playing or paused, nor stopped to go on (audio_reload_held()) */
+static bool rooms_music_none(void)
+{
+    return audio_status() == 0 && !audio_reload_held();
+}
+
+/* The library's rooms planned for it, once its database changed
+   (tagcache_rooms_plan()): never with music (rooms_music_none()), nor with
+   a browser open, which leave them owed. The music's buffer, stopped, given
+   back first, which the plan counts, so that no allocation below waits for
+   the audio thread; the lists go first, their rows kept by nothing. True
+   when it made them */
+static bool library_rooms_plan(void)
+{
+    if (!rooms_music_none() || !tagcache_rooms_due())
+        return false;
+    if (audio_buffer_held() > 0)
+        audio_hard_stop();
+    /* music begun as the stop and the resizes yielded, as by an accessory */
+    if (!rooms_music_none())
+        return false;
+    struct library_rooms plan;
+    tagcache_rooms_plan(playlist_room_bytes() + tree_room_bytes(), &plan);
+    if (!tree_room_resize(plan.list_rows, plan.list_names)
+        || !rooms_music_none())
+        return false;
+    playlist_room_resize(plan.playlist);
+    tagcache_rooms_made(playlist_room_bytes(), tree_room_bytes());
+    const struct tree_cache *lists = &tree_get_context()->cache;
+    health_note("library: rooms of %d songs in the playlist, %d rows and"
+                " %d KB of names in the lists; %lu KB free",
+                playlist_get_current()->max_playlist_size, lists->max_entries,
+                lists->name_buffer_size / 1024,
+                (unsigned long)(core_available() / 1024));
+    return true;
+}
+
 static bool library_update_screen(const char *words)
 {
     /* Raised here and lowered at the very end: no return before that, or
        accessories' loads of the saved playlist are held for good
        (root_menu_playlist_ready()) */
     library_busy++;
+    const bool at_boot = update_at_boot;
+    update_at_boot = false;
+    /* or the check after the slides made after USB, begun as the boot's */
+    bool check_after = false;
+#ifdef ITUNESDB_HAVE_ART
+    if (check_after_slides)
+    {
+        check_after_slides = false;
+        boot_check_owed = check_after = true;
+    }
+#endif
     /* for this screen, not one shown within it, as after USB */
-    const char *outer = update_words;
-    update_words = words;
-    forward_step = -1;
+    const char *outer = sort_words;
+    sort_words = words;
+    const struct library_stage outer_stage = stage;
+    stage = STAGE_NONE;
+    const bool outer_finish = finish_bar;
+    finish_bar = false;
+    /* its plugins, Cover Flow's for its album list and covers, load under
+       its screen without "Loading..." over it */
+    const bool outer_quiet = plugin_load_quiet(true);
     const bool light_held = screen_light_held;
     int done, total, phase;
     bool shown = false;
+    /* a screen of the car's table's own came (iap2_library_update()) */
+    bool car_shown = false;
     /* The check after USB of the songs outside Finder's folder shows only once
        it takes long or finds a change: a connection that copied none is over
        before the screen would come */
@@ -2706,13 +3386,26 @@ static bool library_update_screen(const char *words)
     /* the database Cover Flow's albums and the songs were made for: a check
        cut short by USB after it had changed the database left them, and the
        one after found nothing more */
-    static int prepared_commitid = -1;
-    if (prepared_commitid < 0)
-        prepared_commitid = commitid; /* as the boot has them */
+    static bool prepared_known;
+    static int prepared_commitid;
+    if (!prepared_known)
+    {
+        /* as the boot found them, before the database's thread began: what
+           it commits at its start, as a scan put off for memory, is a
+           change */
+        prepared_commitid = tagcache_boot_commitid();
+        prepared_known = true;
+    }
     const long quiet_until = current_tick + HZ / 2;
     bool library_kept = true; /* only the check, or Finder's playlists */
     while ((phase = tagcache_get_import(&done, &total))
-           != TAGCACHE_IMPORT_NONE)
+           != TAGCACHE_IMPORT_NONE
+           /* the boot's check, once its own work has let its phase go, or
+              the check after the slides made after USB; not after a USB
+              session come meanwhile, which leaves the loop */
+           || ((at_boot || check_after)
+               && (phase = library_boot_check(&done, &total))
+                  != TAGCACHE_IMPORT_NONE))
     {
         if (phase != TAGCACHE_IMPORT_CHECKING
             && phase != TAGCACHE_IMPORT_PLAYLISTS)
@@ -2724,12 +3417,14 @@ static bool library_update_screen(const char *words)
             /* only the events, as USB: get_action() had the theme draw its
                status bar over the screen left */
             const long event = button_get_w_tmo(HZ / 20);
-            if (IS_SYSEVENT(event)
-                && default_event_handler(event) == SYS_USB_CONNECTED)
-                break;
+            if (IS_SYSEVENT(event))
+            {
+                shown_text = NULL; /* as below */
+                if (default_event_handler(event) == SYS_USB_CONNECTED)
+                    break;
+            }
             continue;
         }
-        int percent = library_update_percent(phase, done, total);
         if (!shown)
         {
             /* the whole screen, without the theme */
@@ -2738,14 +3433,26 @@ static bool library_update_screen(const char *words)
             shown_text = NULL;
             shown = true;
         }
+        /* the stages the import can take, as it's first drawn: whether the
+           check after it is one of them, its own steps in it */
+        if (!stage.plan)
+            stage.plan = stage_plan(-1);
+        const int step = tagcache_get_step(&done, &total,
+                                           stage_whole_check());
         /* Cover Flow's slides, by album */
-        library_update_count(phase == TAGCACHE_IMPORT_COVERS
-                             || phase == TAGCACHE_IMPORT_SLIDES
+        library_update_count(step == TAGCACHE_STEP_SLIDES
                              ? UPDATE_COUNT_ALBUMS : UPDATE_COUNT_NONE,
                              done, total);
-        library_update_show(library_update_step(phase), percent);
+        stage_show(stage_of_step(step), library_update_percent(done, total));
         reset_poweroff_timer(); /* no sleep while the library updates */
         int action = get_action(CONTEXT_STD, HZ / 4);
+        /* an event answered may draw over the screen: a USB session its
+           screens, the work at its end polling meanwhile, or a switch off
+           refused during the commit the theme and its Busy splash (misc.c's
+           clean_shutdown()). Its words cleared first, for nothing of it to
+           be drawn over those, and it drawn whole next */
+        if (IS_SYSEVENT(action))
+            shown_text = NULL;
         if (default_event_handler(action) == SYS_USB_CONNECTED)
             break;
     }
@@ -2759,15 +3466,16 @@ static bool library_update_screen(const char *words)
        database */
     const bool imported = phase == TAGCACHE_IMPORT_NONE && !no_space
         && ((shown && !library_kept
-             && !(itunesdb_import_kept_art() && album_list_current()
+             && !(itunesdb_import_kept_art()
+                  && album_list_state() == ALBUM_LIST_CURRENT
                   && tagtree_songs_prepared()))
             || tagcache_get_commitid() != prepared_commitid);
 #if defined(HAVE_PHOTOS_MENU) && defined(HAVE_PHOTOS_PANEL)
-    /* Finder may sync photos only, so this goes by their own database */
+    /* Finder may sync photos only, so this goes by their own database: the
+       list of the photos' slideshow */
     const bool photos_changed = phase == TAGCACHE_IMPORT_NONE && photos_panel_stale();
 #else
-    /* no collages without Photos, whose plugin makes them, nor without the
-       main menu's pane they are shown in */
+    /* no photos' pane without Photos, nor without the main menu's pane */
     const bool photos_changed = false;
 #endif
     /* the letters of the tags' alphabets, which Search types with */
@@ -2777,25 +3485,50 @@ static bool library_update_screen(const char *words)
     /* the covers of songs Finder made none for, copied or synced without its
        image, not made yet, or cut short by Menu or USB (or said to be, as the
        songs that waited for Finder's are made here): by Cover Flow's plugin,
-       without which nothing's made, from the database in memory, without
-       which it finds no album */
+       without which nothing's made, from the database in memory or on the
+       disk */
     const struct tagcache_stat *tc = tagcache_get_stat();
-    const bool covers_stale = phase == TAGCACHE_IMPORT_NONE
-                              && tc->ready && tc->ramcache
+    const bool covers_stale = phase == TAGCACHE_IMPORT_NONE && tc->ready
                               && file_exists(PLUGIN_DEMOS_DIR "/pictureflow.rock")
                               && (itunesdb_covers_stale()
                                   || itunesdb_covers_images_changed()
                                   || itunesdb_covers_inbox());
+    /* and its album list of an older firmware, which the database's commit,
+       the same, doesn't say is stale */
+    const bool list_old = phase == TAGCACHE_IMPORT_NONE && tc->ready
+                          && file_exists(PLUGIN_DEMOS_DIR "/pictureflow.rock")
+                          && album_list_state() == ALBUM_LIST_OLD
+                          && itunesdb_covers_room();
     /* and the covers of the lists' rows, made of Cover Flow's slides, and the
-       artists' rows, of those covers */
+       artists' rows and Smart Mixes' table, of those covers */
     const bool row_covers_stale = phase == TAGCACHE_IMPORT_NONE
-                                  && (list_covers_stale() || artist_rows_stale());
+                                  && (list_covers_stale() || artist_rows_stale()
+                                      || menu_slideshow_stale()
+                                      || smart_mixes_stale());
 #else
     const bool covers_stale = false;
+    const bool list_old = false;
     const bool row_covers_stale = false;
 #endif
-    if ((imported || covers_stale || row_covers_stale || photos_changed
-         || letters_stale) && !shown)
+    /* the stages to come, for a count first drawn after the import: the
+       lists' covers, Smart Mixes, Songs and Search's letters may go stale by
+       the albums' years, made before them; the lists' covers, and Smart
+       Mixes of them, by Cover Flow's plugin too, whose covers' end lets them
+       go (itunesdb_covers_end()) */
+    const bool years_due = !album_years_ready();
+    const bool plugin_due = imported || covers_stale || list_old;
+    stage.after = STAGE_BIT(STAGE_FINISH)
+        | (plugin_due
+           ? STAGE_BIT(STAGE_ALBUMS) | STAGE_BIT(STAGE_SONG_COVERS) : 0)
+        | (years_due ? STAGE_BIT(STAGE_YEARS) : 0)
+        | (row_covers_stale || years_due || plugin_due
+           ? STAGE_BIT(STAGE_ROW_COVERS) | STAGE_BIT(STAGE_MIXES) : 0)
+        | (imported || years_due
+           || (phase == TAGCACHE_IMPORT_NONE && tagtree_songs_stale())
+           ? STAGE_BIT(STAGE_SONGS) : 0)
+        | (letters_stale || years_due ? STAGE_BIT(STAGE_LETTERS) : 0);
+    if ((plugin_due || row_covers_stale || photos_changed || letters_stale)
+        && !shown)
     {
         FOR_NB_SCREENS(i)
             viewportmanager_theme_enable(i, false, NULL);
@@ -2805,12 +3538,23 @@ static bool library_update_screen(const char *words)
 #ifdef ITUNESDB_HAVE_ART
     /* the album list of the new database, which Cover Flow itself makes:
        it isn't left for when Cover Flow opens; and the covers after it */
-    if ((imported || covers_stale) && phase == TAGCACHE_IMPORT_NONE
+    if (plugin_due && phase == TAGCACHE_IMPORT_NONE
         && !no_space && file_exists(PLUGIN_DEMOS_DIR "/pictureflow.rock"))
     {
         if (itunesdb_covers_room())
         {
-            library_update_show(str(LANG_UPDATING_LIBRARY), 0);
+            /* Preparing Albums for a list not current, which it makes; with
+               the list current, its first call says which (stage_show()):
+               Preparing Albums for a list it makes all the same, as after
+               Cover Flow's Rebuild Cache, else Reading Song Covers. Till
+               then, on a screen with no stage drawn yet, as after USB with
+               nothing changed, Updating Library with no count rather than
+               the screen before it, still on the LCD while the plugin
+               starts: no stage taken, the plan left to that call */
+            if (album_list_state() != ALBUM_LIST_CURRENT)
+                stage_show(STAGE_ALBUMS, 0);
+            else if (stage.now < 0)
+                library_update_show(str(LANG_UPDATING_LIBRARY), 0);
             /* it clears the screen as it starts and ends: drawn whole again */
             shown_text = NULL;
             step_begin();
@@ -2831,11 +3575,30 @@ static bool library_update_screen(const char *words)
     /* the albums' years, which the lists of an artist's albums go by: before
        Songs is prepared, which is kept as they're made */
     step_begin();
-    const bool years_made = phase == TAGCACHE_IMPORT_NONE && !held_event
-                            && !album_years_ready() && album_years_make();
+    /* read back as the last Updating Library kept them, if of the library
+       as it is (album_years_load()); else made, and kept for the next boot */
+    bool years_made = false;
+    if (phase == TAGCACHE_IMPORT_NONE && !held_event && !album_years_ready())
+    {
+        /* Reading Album Dates, which has no count: its bar empty, then
+           full as they're made */
+        if (shown)
+        {
+            library_update_count(UPDATE_COUNT_NONE, 0, 0);
+            stage_show(STAGE_YEARS, 0);
+        }
+        years_made = album_years_load();
+        if (!years_made && album_years_make())
+        {
+            years_made = true;
+            album_years_save();
+        }
+    }
     if (years_made)
     {
         step_end(STEP_YEARS);
+        if (shown)
+            stage_show(STAGE_YEARS, 100);
         tagtree_albums_reordered();
         /* the lists' covers, by the albums' numbers in it */
         list_covers_load();
@@ -2858,10 +3621,24 @@ static bool library_update_screen(const char *words)
        Cover Flow's plugin above, which may have made some again */
     if (phase == TAGCACHE_IMPORT_NONE && !held_event && !no_space
         && album_years_ready() && (row_covers_stale || list_covers_stale()
-                                   || artist_rows_stale()))
+                                   || artist_rows_stale()
+                                   || menu_slideshow_stale()
+                                   || smart_mixes_stale()))
     {
+        /* stale only now, by the years just loaded: the screen taken here,
+           as by the other steps */
+        if (!shown)
+        {
+            FOR_NB_SCREENS(i)
+                viewportmanager_theme_enable(i, false, NULL);
+            shown_text = NULL;
+            shown = true;
+        }
         library_update_count(UPDATE_COUNT_NONE, 0, 0);
-        library_update_show(str(LANG_UPDATING_LIBRARY), 0);
+        /* Making List Covers for its own parts; Smart Mixes alone are a
+           stage of their own */
+        if (list_covers_stale() || artist_rows_stale() || menu_slideshow_stale())
+            stage_show(STAGE_ROW_COVERS, 0);
         step_begin();
         if (list_covers_stale())
             list_covers_make(library_row_covers_progress,
@@ -2869,11 +3646,38 @@ static bool library_update_screen(const char *words)
         library_update_count(UPDATE_COUNT_NONE, 0, 0);
         /* each artist's cover among those, their albums and songs counted */
         if (!held_event && artist_rows_stale())
-            artist_rows_make(library_update_covers_progress,
+            artist_rows_make(library_rows_artists_progress,
                              library_playlists_go_on);
+        /* and the slideshow's index of the albums' pictures, Classic's
+           and the iPod photo's themes', whatever the theme, for one with it
+           to show them at once when chosen */
+        if (!held_event && menu_slideshow_stale())
+            menu_slideshow_make(library_rows_slideshow_progress,
+                                library_playlists_go_on);
         step_end(STEP_ROW_COVERS);
+        /* and Smart Mixes' rows and the songs of each, their collages of the
+           lists' covers, for the screen to open with nothing to make */
+        if (!held_event && smart_mixes_stale())
+        {
+            library_update_count(UPDATE_COUNT_NONE, 0, 0);
+            stage_show(STAGE_MIXES, 0);
+            step_begin();
+            smart_mixes_make(library_rows_mixes_progress,
+                             library_playlists_go_on);
+            /* their pages' mosaics after the own ones' pages, below */
+            step_end(STEP_MIXES);
+        }
     }
+    /* that table read back as the last Updating Library made it, if it's
+       of the library as it is: at the boot, Smart Mixes' rows in memory
+       before it first opens */
+    if (phase == TAGCACHE_IMPORT_NONE && !held_event && album_years_ready())
+        smart_mixes_load();
 #endif
+    /* the rooms for the library as it's now in memory, its tables made:
+       before Songs, whose order file goes by the lists' room */
+    if (phase == TAGCACHE_IMPORT_NONE && !held_event)
+        library_rooms_plan();
     /* Songs' playlist in the order chosen, if no import nor a song played
        wrote it, and its orders' file: after the albums' years they go by */
     const bool songs_stale = phase == TAGCACHE_IMPORT_NONE && !held_event
@@ -2887,6 +3691,7 @@ static bool library_update_screen(const char *words)
     }
     if ((imported || songs_stale) && phase == TAGCACHE_IMPORT_NONE && !held_event)
     {
+        /* Sorting Songs drawn by it, if it has them to make */
         step_begin();
         tagtree_prepare_songs();
         step_end(STEP_SONGS);
@@ -2897,42 +3702,84 @@ static bool library_update_screen(const char *words)
         prepared_commitid = tagcache_get_commitid();
     if (letters_stale && !held_event)
     {
-        library_update_show(str(LANG_UPDATING_LIBRARY), 0);
+        stage_show(STAGE_LETTERS, 0);
         step_begin();
         music_search_letters_make(library_letters_progress);
         step_end(STEP_LETTERS);
     }
-    /* the library's playlists, as Songs is: their lists of songs, and those of
-       the live smart ones by ratings and plays as they are, ready before they
-       open, which would wait for them. Under what shows, a second at most:
-       the files of the smart ones are written after a sync, by the import,
-       or as one starts to play. */
+    /* the library's playlists, as Songs is: their lists of songs, ready
+       before they open, which would wait for them. Under what shows, a second
+       at most. The live smart ones' songs are worked out as one opens
+       (smart_prepare()), not here. */
     if (phase == TAGCACHE_IMPORT_NONE && !held_event)
     {
-        if (shown && !letters_stale)
-            library_update_show(str(LANG_UPDATING_LIBRARY), 0);
+        /* one owed since an Updating Library that skipped it, with work to
+           do: on this screen out of the boot, the boot's under its logo */
+        if (!shown && !at_boot && lp_index_owed() && lp_index_stale())
+        {
+            FOR_NB_SCREENS(i)
+                viewportmanager_theme_enable(i, false, NULL);
+            shown_text = NULL;
+            shown = true;
+        }
+        /* the last stage, Updating Playlists, by its parts
+           (FINISH_PLAYLISTS) */
+        finish_bar = shown;
+        if (finish_bar)
+            stage_show(STAGE_FINISH, 0);
         step_begin();
-        smart_update_at_boot();
+        smart_own_check();
         /* the marks of the synced ones, as this import left them */
         ip_synced_load();
         /* the iPod's own found among them moved to Unsynced, before
            their lists of songs are made */
         ip_gather_own();
-        lp_index_all(library_playlists_go_on);
+        lp_index_all(library_finish_progress, library_playlists_go_on);
+        if (finish_bar)
+            library_update_part(STAGE_FINISH, 0, FINISH_PLAYLISTS, 1, 1);
         /* noted only where it took long: it runs after every screen */
         if (current_tick - step_start >= HZ)
             step_end(STEP_PLAYLISTS);
-        /* With Car's iPhone Mode, the songs and playlists an iAP2 car is sent,
-           by the database and the playlists' indexes as they are now: read
-           from its copy, or made here and the copy written, and never as a
-           car connects; with it off, its copy, if there is one, made again
-           for a library changed since (firmware/usbstack/iap2/library.c) */
-        if (iap2_library_due() && !held_event)
+        /* Smart Mixes' pages of the iPod's own marked for them, by the file
+           of them that pass wrote: read back, or made again where it or the
+           library changed, within this stage, its bar standing at the
+           playlists' end meanwhile, the arrows turning; timed with the
+           table if made */
+        if (!held_event)
         {
             step_begin();
-            iap2_library_update(library_playlists_go_on);
+            bool mixes = smart_mixes_own_update(library_playlists_go_on);
+            /* and the pages' mosaics, as those pages and the table are now,
+               in one pass: those of the same albums and covers kept, the
+               others made, the bar going on with them; nothing if the file
+               has them all, as at a boot with nothing changed */
+            if (!held_event)
+                mixes |= smart_mixes_mosaics_update(
+                    library_mixes_covers_progress, library_playlists_go_on);
+            if (mixes)
+                step_end(STEP_MIXES);
+        }
+        /* With Car's iPhone Mode, the songs and playlists an iAP2 car is sent,
+           by the database and the playlists' indexes as they are now: read
+           from its copy, or made and the copy written, and never as a car
+           connects. Made under this screen if it came, or the boot's logo;
+           else, as after USB, under a screen of its own, never behind the
+           screen USB returned to. With it off, its copy, if there is one,
+           made again at the boot alone, for a library changed since; and
+           the memory a car's session kept after it was switched off given
+           back, should that session's end have been missed
+           (firmware/usbstack/iap2/library.c) */
+        if (iap2_library_due(at_boot) && !held_event)
+        {
+            step_begin();
+            car_shown = iap2_library_update(library_playlists_go_on, at_boot,
+                                            shown);
             step_end(STEP_CARS);
         }
+        /* the free space and the disk use, below, from here */
+        if (finish_bar)
+            library_update_part(STAGE_FINISH, FINISH_MIXES, FINISH_CARS,
+                                1, 1);
     }
     /* the free space counted again, if it wasn't before an import the boot
        began (root_menu()): once its writes are over, USB or a switch off come
@@ -2958,12 +3805,19 @@ static bool library_update_screen(const char *words)
        an eject; not with USB or a switch off waiting.
        Kept if it's still what a read would make (playlist_resumed()), as
        after a USB session whose check changed nothing: USB's screen read it
-       as the session ended. Not after an import, whatever it changed */
+       as the session ended. Not after an import, whatever it changed.
+       At boot it's owed instead, read as the main menu first waits for its
+       keys (playlist_preload_later()): the menu shows first. */
     if (imported || !playlist_resumed())
     {
         playlist_resume_forget();
         if (!held_event && usb_work_activity() == ACTIVITY_MAINMENU)
-            playlist_preload();
+        {
+            if (at_boot)
+                playlist_preload_later();
+            else
+                playlist_preload();
+        }
     }
     no_space |= library_take_no_room();
     /* an update's new songs left out for want of memory, the rest of the
@@ -2979,26 +3833,30 @@ static bool library_update_screen(const char *words)
         shown = true;
         if (!no_space)
         {
+            /* the words of the check, whose new songs it's of, alone: a
+               stage of its own, whatever drew without the screen before */
             shown_text = NULL;
-            library_update_show(library_update_step(TAGCACHE_IMPORT_CHECKING),
-                                100);
+            stage = STAGE_NONE;
+            stage.plan = STAGE_BIT(STAGE_SIDELOADED);
+            stage_show(STAGE_SIDELOADED, 100);
         }
     }
 #if defined(HAVE_PHOTOS_MENU) && defined(HAVE_PHOTOS_PANEL)
     if (shown && photos_changed && !held_event) /* else made the next time */
-    {
-        if (photos_panel_update(photos_making))
-            skin_reload_while_playing();
-    }
+        photos_panel_update();
 #endif
     /* What the main menu's pane shows by the row selected, read now, while
        the disk spins, and not as it's first drawn, which could spin up a
-       disk stopped by then: the photos' count, which an update of the
-       collage above has read already, and the name given in Finder */
+       disk stopped by then: the photos' count, read again if their database
+       is another (photos_panel_stale()), and the name given in Finder.
+       Also the files of earlier builds' collages deleted, one try a boot,
+       with no screen of their own: one that can't be deleted doesn't bring
+       Updating Library up at every boot */
     if (phase == TAGCACHE_IMPORT_NONE && !held_event)
     {
 #if defined(HAVE_PHOTOS_MENU) && defined(HAVE_PHOTOS_PANEL)
         photos_panel_count();
+        photos_panel_old_files_remove();
 #endif
         itunesdb_device_name_refresh();
     }
@@ -3016,12 +3874,16 @@ static bool library_update_screen(const char *words)
         if (phase == TAGCACHE_IMPORT_NONE && !held_event)
             library_waiting_show();
 #endif
-        lcd_set_background(global_settings.bg_color);
-        lcd_set_foreground(global_settings.fg_color);
+        lcd_set_background(UI_SETTINGS_GROUND);
+        lcd_set_foreground(UI_SETTINGS_TEXT);
         lcd_clear_display();
         FOR_NB_SCREENS(i)
             viewportmanager_theme_undo(i, true);
     }
+    /* none of its screen up, shown or not: words left set would have the
+       polls turn the arrows over the screens after it, and a step of the
+       same words within LIBRARY_SHOWN_AGAIN draw its bar alone */
+    shown_text = NULL;
     screen_light_end(light_held);
 #ifdef ITUNESDB_HAVE_ART
     /* the computer's covers and the scan's tags, the lists' covers made of
@@ -3034,11 +3896,14 @@ static bool library_update_screen(const char *words)
     {
         const long event = held_event;
         held_event = 0;
-        default_event_handler(event);
+        library_answer(event);
     }
-    update_words = outer;
+    sort_words = outer;
+    stage = outer_stage;
+    finish_bar = outer_finish;
+    plugin_load_quiet(outer_quiet);
     library_busy--;
-    return shown || imported;
+    return shown || imported || car_shown;
 }
 
 bool show_library_update(void)
@@ -3087,6 +3952,19 @@ static bool database_ram_wait(void)
 
 static bool library_update_pending = false;
 
+/* The work after USB left pending (library_update_after_usb()), due now: not
+   under music, started meanwhile, whose import would stop it. The one test
+   by which the root loop both takes it and repeats its steps for it: with
+   two, music could keep the steps turning for good */
+static bool library_update_due(void)
+{
+#ifdef HAVE_TAGCACHE
+    return library_update_pending && !(audio_status() & AUDIO_STATUS_PLAY);
+#else
+    return false; /* nothing takes it */
+#endif
+}
+
 #ifdef HAVE_TAGCACHE
 /* The menu language chosen has other alphabets first than the library was
    sorted with: sorted again for it at once, the music stopped for it, on
@@ -3119,11 +3997,48 @@ void library_language_stop_music(void)
     if (tagcache_language_resort_due() && (audio_status() & AUDIO_STATUS_PLAY))
         audio_stop();
 }
+
+/* Settings > Use Sort Fields set otherwise than the library was sorted
+   with: as for a menu language, sorted again at once, the music stopped
+   for it, on Updating Library's screen, its words "Sorting Library". True
+   if it was. One that can't be now waits for the next boot or Updating
+   Library; the setting changed back before then leaves nothing to do. */
+bool library_sort_fields_changed(void)
+{
+    if (!tagcache_sort_fields_resort_due())
+        return false;
+    /* the setting written at the disk's next idle, as the language: a boot
+       cut short before has the old one, and sorts by the one written */
+    settings_save();
+    if (audio_status() & AUDIO_STATUS_PLAY)
+        audio_stop();
+    if (!tagcache_resort_for_sort_fields())
+        return false;
+    library_update_screen(str(LANG_SORTING_LIBRARY));
+#ifdef ITUNESDB_HAVE_ART
+    menu_cover_resume_look();
+#endif
+    return true;
+}
+
+/* Before the skins of a .cfg or a reset that library_sort_fields_changed()
+   or library_language_changed() will sort the library for after them, as
+   library_language_stop_music(): the music stopped for good now, not
+   started again after them only for the sort to stop it. A .cfg's own
+   line didn't sort (settings_loading_config()) */
+void library_sort_fields_stop_music(void)
+{
+    if (tagcache_sort_fields_resort_due() && (audio_status() & AUDIO_STATUS_PLAY))
+        audio_stop();
+}
 #endif
 
 void library_update_after_usb(void)
 {
     library_update_pending = true;
+#ifdef HAVE_TAGCACHE
+    boot_check_owed = false; /* this check runs instead */
+#endif
 }
 
 /* A screen .resume.cfg gave, the root's if it's none: a damaged or hand-made
@@ -3136,6 +4051,13 @@ static int saved_screen(int screen)
 #if CONFIG_TUNER
     /* not the radio: at the boot the Radio Remote hasn't spoken yet */
     if (screen == GO_TO_FM)
+        return GO_TO_ROOT;
+#endif
+#ifdef HAVE_TAGCACHE
+    /* not Shuffle, an action load_screen() never saves: its number here is
+       another screen's from an older build, as the photo's before it lost
+       GO_TO_FM, or a hand-made file's, and would start the music at the boot */
+    if (screen == GO_TO_SHUFFLE_SONGS || screen == GO_TO_SHUFFLE_ALBUMS)
         return GO_TO_ROOT;
 #endif
     return screen >= 0 && screen < NUM_ITEMS && items[screen].function
@@ -3175,12 +4097,19 @@ void root_menu(void)
     if (tagcache_get_import(&import_done, &import_total)
         == TAGCACHE_IMPORT_NONE)
         usb_checked |= library_free_recount();
+    /* the check below refused under the boot's own work
+       (tagcache_check_sync()): begun on its screen once that work has let
+       its phase go (library_boot_check()). Not after a sync, whose import
+       checks them. */
+    else if (!usb_checked)
+        boot_check_owed = tagcache_import_kind() != TAGCACHE_IMPORT_SYNC;
     /* the songs outside Finder's folder, as after USB: the check there was
        lost to a reset or a switch off right after it, and the songs copied
        waited for the next connection. Not again after one that USB, come
        meanwhile, was followed by. */
     if (!usb_checked)
         tagcache_check_sync();
+    update_at_boot = true;
     show_library_update();
     /* which of the playlists are synced, if USB or a switch off held during
        Updating Library left it before it read them: by the list as it is */
@@ -3211,49 +4140,94 @@ void root_menu(void)
        went out under the logo, and with Keep Picture Off the panel slept
        before the first screen was drawn */
     backlight_keep_on(false);
+    /* init()'s boost, held through the waits above but Not Enough Space's
+       wait for a press (library_no_space_show()), given back as the first
+       screen waits for a button, once drawn: the language's, a setup
+       screen's, the menu's, Now Playing's, a plugin's or a charging
+       screen's. Not before: the waits poll the buttons for USB. A USB
+       session during them runs boosted as its stack has it anyway
+       (usb_core.c), and the boot goes on to here after it. */
+    button_unboost_at_wait();
     /* with no settings yet, the language is asked for first, as on a stock iPod */
     if (settings_first_start())
         language_screen();
+#ifdef HAVE_CPU_OVERCLOCK
+    /* Overclock turned Off after a fault, said once, before the first screen */
+    overclock_boot_tell();
+#endif
     next_screen = root_menu_setup_screens();
+    /* Now Playing first: the list read now, before it draws, as the boot
+       read it before it owed the load, rather than by Now Playing with its
+       "Loading..." or Shuffling screen */
+    if (next_screen == GO_TO_WPS)
+        playlist_preload_now();
     hang_run();
     library_busy--; /* the boot's steps are over */
 
+    /* the loop's turns: the boot's boost given back at the second, should
+       the first screen have returned without waiting for a button */
+    int turns = 0;
     while (true)
     {
+        if (turns < 2 && ++turns == 2)
+            button_unboost_now();
         /* the work after a USB session, should a screen have dropped its
            event (SYS_USB_AFTER) */
         usb_after_session_work();
+        /* The steps before the next screen, again while a USB session that
+           ended under a screen of theirs left its work pending, as one read
+           under Cover Flow's album step (library_update_waits()): that work
+           runs before the next screen, as when the menu read the session's
+           end. Each repeat begins by taking the flag; only another USB
+           connection sets it again */
+        do
+        {
 #ifdef HAVE_TAGCACHE
-        /* the import begins as it shows, not behind whatever was open */
-        /* not under music, started meanwhile: an import's memory stops it,
-           and the check waits for it */
-        if (library_update_pending && !(audio_status() & AUDIO_STATUS_PLAY))
-        {
-            library_update_pending = false;
-            /* not again after a USB session answered during the count, whose
-               own pass checked the library or left it pending again */
-            if (!library_free_recount())
-                library_check_after_usb();
+            /* the import begins as it shows, not behind whatever was open */
+            /* not under music, started meanwhile: an import's memory stops
+               it, and the check waits for it */
+            if (library_update_due())
+            {
+                library_update_pending = false;
+                /* not again after a USB session answered during the count,
+                   whose own pass checked the library or left it pending
+                   again */
+                if (!library_free_recount())
+                    library_check_after_usb();
 #ifdef ITUNESDB_HAVE_ART
-            menu_cover_resume_look();
+                menu_cover_resume_look();
 #endif
-        }
-        /* the albums' years, if USB during Updating Library left them
-           unmade, or the database changed since: as the menu shows, in a
-           moment, not while music plays */
-        if (!album_years_ready() && tagcache_finds_entries()
-            && !(audio_status() & AUDIO_STATUS_PLAY) && album_years_make())
-        {
-            tagtree_albums_reordered();
-            list_covers_load();
-        }
+            }
+            /* the albums' years, if USB during Updating Library left them
+               unmade, or the database changed since: as the menu shows, in
+               a moment, not while music plays */
+            if (!album_years_ready() && tagcache_finds_entries()
+                && !(audio_status() & AUDIO_STATUS_PLAY) && album_years_make())
+            {
+                tagtree_albums_reordered();
+                list_covers_load();
+            }
+            /* the library's playlists' pass, if Updating Library left it
+               owed, with no music: an iPod may not update its library again
+               for weeks */
+            if (lp_index_owed() && rooms_music_none())
+                show_library_update();
+            /* and the rooms, if owed: as the music stops, between screens.
+               Songs' orders go by the lists' room, made again now with the
+               music stopped: an iPod may not update its library again for
+               weeks */
+            if (library_rooms_plan() && tagtree_songs_stale())
+                show_library_update();
 #endif
 #ifdef HAVE_USB_ASK
-        /* a computer's charge-only screen come during the boot or Updating
-           Library, as the menu shows: its button goes to the menu */
-        if (usb_charge_screen() == SYS_USB_CONNECTED)
-            next_screen = GO_TO_ROOT;
+            /* a computer's charge-only screen come during the boot or
+               Updating Library, as the menu shows: its button goes to the
+               menu */
+            if (usb_charge_screen() == SYS_USB_CONNECTED)
+                next_screen = GO_TO_ROOT;
 #endif
+        }
+        while (library_update_due());
         switch (next_screen)
         {
             case MENU_ATTACHED_USB:
@@ -3263,12 +4237,16 @@ void root_menu(void)
                 if (last_screen != GO_TO_ROOT)
                     selected = get_selection(last_screen);
                 /* the song to resume gone over USB: its list, loaded again
-                   as Resume Playback does unless it's there as just read,
-                   for the next song still there, or for none and no Resume
-                   Playback */
+                   as Resume Playback does unless it's there as just read
+                   (resume_list(), with the Shuffling screen for a list in
+                   a shuffle's order), for the next song still there, or
+                   for none and no Resume Playback */
                 if (!audio_status() && playlist_resume_gone())
                 {
-                    if (playlist_resumed() || playlist_resume() >= 0)
+                    /* the boot's owed load first, quietly, as it was read
+                       before the menu showed */
+                    playlist_preload_now();
+                    if (resume_list() >= 0)
                         playlist_check_resume();
                 }
                 global_status.last_screen = GO_TO_ROOT; /* We've returned to ROOT */
@@ -3307,6 +4285,8 @@ void root_menu(void)
             case GO_TO_PLAYLISTS_SCREEN:
 #ifdef HAVE_TAGCACHE
             case GO_TO_SEARCH: /* Menu in Now Playing comes back to it */
+            case GO_TO_HISTORY:
+            case GO_TO_SMART_MIXES:
             case GO_TO_ARTISTS: case GO_TO_ALBUMS: case GO_TO_SONGS:
             case GO_TO_PODCASTS: case GO_TO_GENRES: case GO_TO_COMPOSERS:
             case GO_TO_AUDIOBOOKS: case GO_TO_COMPILATIONS:

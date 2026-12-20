@@ -106,6 +106,7 @@ enum skin_token_type {
     SKIN_TOKEN_TITLE_LINE,
     SKIN_TOKEN_TITLE_WRAPS,
     SKIN_TOKEN_LINE_CUT,
+    SKIN_TOKEN_LINE_TEXT_DY,
     SKIN_TOKEN_DISK_FREE,
     SKIN_TOKEN_DISK_USED,
     SKIN_TOKEN_DISK_USEDBAR,
@@ -202,6 +203,7 @@ enum skin_token_type {
     SKIN_TOKEN_IMAGE_COVER_TINT,
     SKIN_TOKEN_IMAGE_COVER_KEEP,
     SKIN_TOKEN_IMAGE_NOTE,
+    SKIN_TOKEN_IMAGE_GLASS,
     SKIN_TOKEN_IMAGE_ACCENT,
     SKIN_TOKEN_IMAGE_PRELOAD_DISPLAY,
     SKIN_TOKEN_IMAGE_DISPLAY,
@@ -227,6 +229,10 @@ enum skin_token_type {
     SKIN_TOKEN_METADATA_VERSION,
     SKIN_TOKEN_METADATA_YEAR,
     SKIN_TOKEN_METADATA_COMMENT,
+    /* an explicit song: in a line, the explicit badge after its first text
+       (line_desc.badge), no text of its own; as a condition, true whatever
+       Explicit Badge is set to */
+    SKIN_TOKEN_METADATA_EXPLICIT,
 
     /* Mode */
     SKIN_TOKEN_REPEAT_MODE,
@@ -353,6 +359,7 @@ enum skin_token_type {
     SKIN_TOKEN_RDS_NAME,
     SKIN_TOKEN_RDS_TEXT,
     SKIN_TOKEN_TUNER_VIEW, /* the radio screen's view: 1 the dial, 2 RDS */
+    SKIN_TOKEN_TUNER_TUNING, /* tuned within its timeout, or searching */
 
     /* Skin variables */
     SKIN_TOKEN_VAR_SET,
@@ -366,6 +373,10 @@ enum skin_token_type {
     /* last, so that no other token's number moves: the screen's title fits
        a viewport (%Lf) */
     SKIN_TOKEN_LIST_TITLE_FITS,
+    /* the title bar shows the time now, by Time in Title (%LK) */
+    SKIN_TOKEN_TITLE_TIME,
+    /* the Music pane's slideshow has a picture to show (%LP) */
+    SKIN_TOKEN_MENU_SLIDESHOW,
 };
 
 /*

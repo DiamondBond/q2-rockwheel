@@ -26,6 +26,7 @@
 #include "synced_covers.h"
 #include "file_write.h"
 #include "health_log.h"
+#include "ipod_description.h"
 
 #ifdef ITUNESDB_HAVE_ART
 
@@ -33,7 +34,7 @@
 #define COVERS_DB           COVERS_DIR "/ArtworkDB"
 /* The old artwork until a sync has made the new. Without its ArtworkDB,
    which goes first, it is no one's artwork and is only removed. */
-#define ASIDE_DIR           "/iPod_Control/Artwork.set-aside"
+#define ASIDE_DIR           SYNCED_COVERS_ASIDE_DIR
 #define ASIDE_DB            ASIDE_DIR "/ArtworkDB"
 #define ASIDE_FILES         64 /* more ithmb files than Finder makes */
 
@@ -42,118 +43,8 @@
 #define DESCRIPTION_FILE    DESCRIPTION_DIR "/SysInfoExtended"
 /* as it was before the format was added; never read again */
 #define DESCRIPTION_KEPT    DESCRIPTION_FILE ".original"
-/* what USB gives of the file (usb_storage.c): 62 pages of 248 bytes */
-#define DESCRIPTION_MAX     15376
-#define KEY_SPECS   "<key>ImageSpecifications</key>"
-#define KEY_COVERS  "<key>AlbumArt</key>"
-#define KEY_FORMAT  "<key>1024</key>"
-#define ID_FORMAT   "<integer>1024</integer>"
-
-/* where s is in [from, to), the only one there, or NULL */
-static const char *only(const char *from, const char *to, const char *s)
-{
-    const char *at = strstr(from, s);
-    if (!at || at + strlen(s) > to)
-        return NULL;
-    const char *next = strstr(at + 1, s);
-    return next && next + strlen(s) <= to ? NULL : at;
-}
-
-static const char *past_space(const char *p)
-{
-    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')
-        p++;
-    return p;
-}
-
-/* The list after a key: from past its <array> to its </array>, with no
-   list inside it; false for any other shape */
-static bool list_after(const char *text, const char *end, const char *key,
-                       const char **from, const char **to)
-{
-    const char *p = only(text, end, key);
-    if (!p)
-        return false;
-    p = past_space(p + strlen(key));
-    if (strncmp(p, "<array>", 7))
-        return false;
-    p += 7;
-    const char *close = strstr(p, "</array>");
-    const char *inner = strstr(p, "<array");
-    if (!close || (inner && inner < close))
-        return false;
-    *from = p;
-    *to = close;
-    return true;
-}
-
-/* The one change Finder takes: the model's own photo format 1024 (320x240),
-   as ImageSpecifications has it, byte for byte, at the end of the AlbumArt
-   list. A format the model hasn't, or another size of one it has, and
-   Finder refuses the iPod. text ends in a zero at text[len]. */
-static enum synced_covers_description
-description_look(const char *text, size_t len, const char **entry,
-                 size_t *entry_len, const char **at)
-{
-    const char *end = text + len;
-    const char *from, *to;
-    /* XML and whole; a binary list has zeros */
-    if (len < 16 || strlen(text) != len || strncmp(text, "<?xml", 5))
-        return DESCRIPTION_UNKNOWN;
-    /* nothing that can hold the look of a list's end */
-    if (strstr(text, "<!--") || strstr(text, "<![CDATA["))
-        return DESCRIPTION_UNKNOWN;
-    const char *last = end;
-    while (last > text && isspace((unsigned char)last[-1]))
-        last--;
-    if (last - text < 8 || strncmp(last - 8, "</plist>", 8))
-        return DESCRIPTION_UNKNOWN;
-    if (!list_after(text, end, KEY_COVERS, &from, &to))
-        return DESCRIPTION_UNKNOWN;
-    /* a list of formats by their keys, the last one closed right before
-       the list's end */
-    const char *tail = to;
-    while (tail > from && isspace((unsigned char)tail[-1]))
-        tail--;
-    if (strncmp(past_space(from), "<key>", 5)
-        || tail - from < 7 || strncmp(tail - 7, "</dict>", 7))
-        return DESCRIPTION_UNKNOWN;
-    const char *has = strstr(from, KEY_FORMAT);
-    const char *id = strstr(from, ID_FORMAT);
-    if ((has && has < to) || (id && id < to))
-        return DESCRIPTION_READY;
-    *at = to;
-
-    if (!list_after(text, end, KEY_SPECS, &from, &to))
-        return DESCRIPTION_UNKNOWN;
-    const char *key = only(from, to, KEY_FORMAT);
-    if (!key)
-        return DESCRIPTION_UNKNOWN;
-    const char *p = past_space(key + strlen(KEY_FORMAT));
-    if (strncmp(p, "<dict>", 6))
-        return DESCRIPTION_UNKNOWN;
-    p += 6;
-    const char *close = strstr(p, "</dict>");
-    const char *inner = strstr(p, "<dict");
-    if (!close || close > to || (inner && inner < close))
-        return DESCRIPTION_UNKNOWN;
-    /* the frames the firmware reads: 320x240 of this format */
-    id = strstr(p, ID_FORMAT);
-    const char *width = strstr(p, "<integer>320</integer>");
-    const char *height = strstr(p, "<integer>240</integer>");
-    if (!id || id > close || !width || width > close
-        || !height || height > close)
-        return DESCRIPTION_UNKNOWN;
-    /* with the space after it, up to the next entry or the list's end */
-    close = past_space(close + 7);
-    if (close > to)
-        return DESCRIPTION_UNKNOWN;
-    *entry = key;
-    *entry_len = close - key;
-    if (len + *entry_len > DESCRIPTION_MAX)
-        return DESCRIPTION_UNKNOWN;
-    return DESCRIPTION_CHANGED;
-}
+/* what USB gives of the file (usb_storage.c) */
+#define DESCRIPTION_MAX     IPOD_DESCRIPTION_MAX
 
 /* The file as it was is kept beside it, once; the new one takes its place
    once whole, the old one kept until then (FW_KEEP): nothing makes either
@@ -179,7 +70,7 @@ static bool description_write(const char *text, size_t len, const char *entry,
 /* An older firmware wrote the new description in place as
    "SysInfoExtended.new", fw_recover()'s name for one whole: one it left cut
    short isn't raised. Whole, it is XML to its "</plist>", any space after
-   it, as description_look() takes it. */
+   it, as ipod_description_look() takes it. */
 static bool description_whole(const char *new)
 {
     char block[64];
@@ -231,7 +122,13 @@ enum synced_covers_description synced_covers_describe(void)
         fd = -1;
         text[size] = '\0';
         if (whole)
-            is = description_look(text, size, &entry, &entry_len, &at);
+        {
+            const enum ipod_description_shape shape =
+                ipod_description_look(text, size, &entry, &entry_len, &at);
+            is = shape == IPOD_DESCRIPTION_LISTS ? DESCRIPTION_READY
+                 : shape == IPOD_DESCRIPTION_LACKS ? DESCRIPTION_CHANGED
+                 : DESCRIPTION_UNKNOWN;
+        }
         if (is == DESCRIPTION_CHANGED
             && !description_write(text, size, entry, entry_len, at))
             is = DESCRIPTION_UNKNOWN;
@@ -307,14 +204,30 @@ static void aside_remove(void)
 }
 
 #ifdef HAVE_SYNCED_MENU_COVERS
-bool synced_covers_waiting(void)
+bool synced_covers_aside(void)
 {
     return file_exists(ASIDE_DB);
+}
+
+bool synced_covers_waiting(void)
+{
+    return file_exists(ASIDE_DB) && itunesdb_art_none();
 }
 
 bool synced_covers_present(void)
 {
     return file_exists(COVERS_DB);
+}
+
+/* The new Artwork folder's ArtworkDB that lists no cover (itunesdb.c): to
+   every sync app, whatever iTunesDB links, the iPod has none, and each
+   writes every cover again; Finder does with none there too. */
+static bool covers_dir_empty_db(void)
+{
+    const bool written = itunesdb_art_empty_write();
+    if (!written)
+        health_note("rebuild covers: the empty ArtworkDB not written");
+    return written;
 }
 
 bool synced_covers_set_aside(void)
@@ -328,26 +241,54 @@ bool synced_covers_set_aside(void)
         if (dir_exists(ASIDE_DIR))
             return false;
     }
+    /* what each song shows now, found by the import that follows */
+    itunesdb_old_covers_begin();
+    /* the index is of the folder about to move: cut before the import, the
+       next boot's makes it of the folder set aside */
+    itunesdb_art_due();
     if (rename(COVERS_DIR, ASIDE_DIR) != 0)
         return false;
-    /* An empty Artwork folder in its place, for the computer to write the
-       covers into: Finder makes one, but iTunes for Windows may write none
-       where there's no folder. Empty, it's the computer's that has nothing
-       yet to every reader, which goes by ArtworkDB in it (the import,
-       synced_covers_present()) or by the folder set aside, and the put back
-       removes it. One not made changes nothing else. */
+    /* An Artwork folder in its place, for the computer to write the covers
+       into: Finder makes one, but iTunes for Windows may write none where
+       there's no folder. One not made is made at the next boot. */
     if (mkdir(COVERS_DIR) != 0)
         health_note("rebuild covers: the empty Artwork folder not made");
+    else
+        covers_dir_empty_db();
     /* and the songs whose covers the syncs after it don't write yet are
        waited for, not decoded here (itunesdb_song_waiting()) */
     itunesdb_covers_wait_begin();
     return true;
 }
 
+/* The Artwork folder holds no file but those of no artwork: the ArtworkDB
+   the set-aside wrote, or one that lists no image as it does, what a cut
+   left of its writing, and a Mac's leavings in a folder it was shown, "._"
+   files and .DS_Store. Anything else in it is the computer's new artwork. */
+static bool covers_dir_none(void)
+{
+    DIR *dir = opendir(COVERS_DIR);
+    if (!dir)
+        return true;
+    bool none = true;
+    struct dirent *entry;
+    while (none && (entry = readdir(dir)))
+    {
+        const char *name = (const char *)entry->d_name;
+        struct dirinfo info = dir_get_info(dir, entry);
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            continue;
+        none = !(info.attribute & ATTR_DIRECTORY)
+               && (!strcmp(name, "ArtworkDB") || !strcmp(name, "ArtworkDB.tmp")
+                   || !strncmp(name, "._", 2) || !strcmp(name, ".DS_Store"));
+    }
+    closedir(dir);
+    return none;
+}
+
 /* What a Mac leaves in a folder it was shown, "._" files and .DS_Store, in
-   the empty Artwork folder the set-aside made: removed by name, so that
-   the folder can go; anything else in it is the computer's new artwork,
-   and stays. As many as ASIDE_FILES. */
+   the Artwork folder the set-aside made: removed by name, so that the
+   folder can go. As many as ASIDE_FILES. */
 static void covers_dir_tidy(void)
 {
     for (int i = 0; i < ASIDE_FILES; i++)
@@ -381,28 +322,35 @@ bool synced_covers_put_back(void)
 {
     if (!file_exists(ASIDE_DB))
         return false;
-    /* a folder the computer made with nothing in it yet, or the empty one
-       the set-aside made, maybe with a Mac's leavings; one with files is the
-       new artwork, and stays */
+    /* a folder the computer made with nothing in it yet, or the one the
+       set-aside made, with its ArtworkDB and maybe a Mac's leavings; one
+       with other files is the new artwork, and stays. A cut between these
+       leaves the folder set aside with none of the new: the next boot
+       writes its ArtworkDB again (synced_covers_boot()). */
     if (dir_exists(COVERS_DIR))
+    {
+        if (!covers_dir_none())
+            return false;
         covers_dir_tidy();
-    if (dir_exists(COVERS_DIR) && rmdir(COVERS_DIR) != 0)
-        return false;
+        if (!itunesdb_art_none_remove() || rmdir(COVERS_DIR) != 0)
+            return false;
+    }
     /* cut before the import: the next boot makes the covers' index */
     itunesdb_art_due();
     if (rename(ASIDE_DIR, COVERS_DIR) != 0)
         return false;
+    itunesdb_art_back();
     /* nothing waits for a sync now */
     itunesdb_covers_wait_end();
     return true;
 }
-#endif /* HAVE_SYNCED_MENU_COVERS */
 
-void synced_covers_imported(bool covers)
+void synced_covers_aside_unused(void)
 {
-    if (dir_exists(ASIDE_DIR) && (covers || !file_exists(ASIDE_DB)))
+    if (dir_exists(ASIDE_DIR))
         aside_remove();
 }
+#endif /* HAVE_SYNCED_MENU_COVERS */
 
 void synced_covers_boot(void)
 {
@@ -414,6 +362,22 @@ void synced_covers_boot(void)
 #endif
     if (dir_exists(ASIDE_DIR) && !file_exists(ASIDE_DB))
         aside_remove();
+#ifdef HAVE_SYNCED_MENU_COVERS
+    /* The old artwork set aside with no ArtworkDB in its place: as a cut
+       left the set-aside or the put back, or an older firmware's set-aside,
+       which wrote none. Written now, before USB gives the disk; and, with
+       no index made since, one made of the folder set aside by this boot's
+       import, which shows the old covers until the computer's new ones
+       replace them. None written, as on a full disk, no import is asked
+       for: one at every boot couldn't write its index either. */
+    if (file_exists(ASIDE_DB) && !file_exists(COVERS_DB))
+    {
+        if (!dir_exists(COVERS_DIR) && mkdir(COVERS_DIR) != 0)
+            health_note("rebuild covers: the empty Artwork folder not made");
+        else if (covers_dir_empty_db() && !itunesdb_art_indexed())
+            itunesdb_art_due();
+    }
+#endif
 }
 
 #else /* !ITUNESDB_HAVE_ART */

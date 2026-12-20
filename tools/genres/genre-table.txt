@@ -1,0 +1,1223 @@
+# The genres Listening History shows, and the names it knows each of them by.
+#
+# tools/genretable turns this file into genre-table.dat, which the zip has in
+# /.rockbox. A tag's genre string is split into values (apps/genres.c), and
+# each value is looked up here by its key: the name with its accents and
+# capitals gone, "&", "+" and "'n'" read as "and", "Hip Hop" as "hiphop",
+# "R&B" as "rnb", and its words run together, so "Hip-Hop", "Hip Hop" and
+# "HipHop" are one name. A value not here is found by its longest ending
+# ("Swedish Indie Rock" is Indie Rock), else by a word of [words] (its
+# family's own row), else not at all.
+#
+# The file:
+#   [Rock: Rock]       a family and its own word: the names after it are of
+#                      that family, and "Rock" is the genre its family-word
+#                      row shows. The 20 families, in genre-table.dat's order
+#                      (0 Rock ... 19 Other, which has no word of its own)
+#   [not music]        podcasts, books and speech: no share of music's minutes
+#   Indie Rock         a genre shown as a row of its own, in this spelling
+#     Alt. Rock = Alternative
+#                      another name of the genre, or another spelling
+#     Twee Pop > Indie Pop
+#                      a narrower genre, counted in the genre it names
+#   [says nothing]     values that say nothing of the music ("Female Vocal");
+#                      apps/genres.c also takes "80s" and "1990s" so
+#   [words]            words for the names this table doesn't know, in
+#                      order, the last word that matches deciding:
+#                      "metal: Metal" a word (or a word's ending, if longer
+#                      than four letters), "electr*: Electronic" a word's start
+# Names are UTF-8; "#" starts a comment line; leading spaces are only for
+# reading.
+#
+# Copyright (C) 2026 Sergei Sarkisian
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This software is distributed on an "AS IS" basis, WITHOUT WARRANTY OF ANY
+# KIND, either express or implied.
+#
+# Many of the names, and how they group, come from beets' genre tree
+# (beetsplug/lastgenre/genres-tree.yaml): its first two levels are shown
+# genres here, and its deeper names count in the genre two levels down
+# their branch. That part is derived from beets, under this licence:
+#
+#   Copyright (c) 2010-2016 Adrian Sampson
+#
+#   Permission is hereby granted, free of charge, to any person obtaining a
+#   copy of this software and associated documentation files (the
+#   "Software"), to deal in the Software without restriction, including
+#   without limitation the rights to use, copy, modify, merge, publish,
+#   distribute, sublicense, and/or sell copies of the Software, and to
+#   permit persons to whom the Software is furnished to do so, subject to
+#   the following conditions:
+#
+#   The above copyright notice and this permission notice shall be included
+#   in all copies or substantial portions of the Software.
+#
+#   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+#   OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+#   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+#   IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+#   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+#   TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+#   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+#
+# The rest is ours: the families, the synonyms, the names beets lacks
+# (Apple's, Gracenote's, Discogs', ID3v1's numbered genres, regional and
+# scene genres, other languages' words), and these calls:
+#   - Alternative takes Alternative Rock: Apple's name, and two rows of them
+#     would show one genre twice;
+#   - a bare "Indie" is a genre of its own, not Indie Rock, in Rock: tagged
+#     beside other genres it goes with Alternative most, and with no Pop;
+#   - Screamo, Groove Metal and Post-Metal are rows of their own; Disco House
+#     counts in House (beets has it under Progressive House/Trance);
+#   - ID3v1's no. 133 names a punk scene with a slur: it counts in Punk;
+#   - Discogs' top genres name a family ("Funk / Soul" is R&B); ID3v1's joined
+#     names count in their more particular half ("Pop/Funk" is Funk);
+#   - Chiptune stays apart from Video Game Music.
+
+[Rock: Rock]
+Acid Punk
+Acid Rock
+Alternative
+    Alt. Rock = Alternative
+    Alternatif et Indé = Alternative
+    Alternative & Indie = Alternative
+    Alternative & Punk = Alternative
+    Alternative Rock = Alternative
+    Alternativo = Alternative
+    Modern Rock = Alternative
+    Альтернатива = Alternative
+    Альтернативная музыка = Alternative
+    Альтернативный рок = Alternative
+Anarcho Punk
+    Crust Punk > Anarcho Punk
+    D-Beat > Anarcho Punk
+AOR
+Art Punk
+Art Rock
+Beat
+    Beat Music = Beat
+Britpop
+    Post-Britpop > Britpop
+Canterbury Scene
+Chinese Rock
+Christian Punk
+Christian Rock
+Classic Rock
+Dark Cabaret
+Deathrock
+Desert Rock
+Deutschpunk
+Dream Pop
+Emo
+Experimental Rock
+Folk Punk
+    Celtic Punk > Folk Punk
+    Gypsy Punk > Folk Punk
+Folk Rock
+    Acoustic Rock = Folk Rock
+Freakbeat
+Garage Punk
+Garage Rock
+Glam Rock
+    Glam = Glam Rock
+Gothic
+Gothic Rock
+Grindcore
+    Crustgrind > Grindcore
+    Noisegrind > Grindcore
+Grunge
+Hard Rock
+    Arena Rock = Hard Rock
+Hardcore
+Hardcore Punk
+    Powerviolence > Hardcore Punk
+    Street Punk > Hardcore Punk
+    Thrashcore > Hardcore Punk
+Horror Punk
+Indie
+    Indé = Indie
+    Инди = Indie
+Indie Rock
+Instrumental Rock
+J-Rock
+Jam Band
+Krautrock
+Math Rock
+Nagoya Kei
+Neo-Psychedelia
+New Prog
+New Wave
+No Wave
+Noise Pop
+Noise Rock
+Oi!
+Paisley Underground
+Polsk Punk
+Pop Punk
+Pop Rock
+Post-Grunge
+Post-Hardcore
+Post-Punk
+Post-Punk Revival
+Post-Rock
+Power Ballad
+Power Pop
+Primus
+Progressive Rock
+    Prog = Progressive Rock
+    Prog Rock = Progressive Rock
+Psychedelic Rock
+    Psychadelic = Psychedelic Rock
+Psychobilly
+Punk
+    Negerpunk > Punk
+    Punk Rock = Punk
+    Панк = Punk
+    Панк-рок = Punk
+Raga Rock
+Riot Grrrl
+Rock
+    AlternRock = Rock
+    Rock And Roll = Rock
+    Рок = Rock
+Rock In Opposition
+Russian Rock
+    Русский рок = Russian Rock
+Sadcore
+Screamo
+Shoegaze
+Ska Punk
+    Ska-Core > Ska Punk
+Skate Punk
+Slow Rock
+Slowcore
+Southern Rock
+Sufi Rock
+Surf Rock
+Swedish Rock
+Symphonic Rock
+Trop Rock
+Visual Kei
+World Fusion
+
+[Metal: Metal]
+African Heavy Metal
+Alternative Metal
+    Alt. Metal = Alternative Metal
+    Funk Metal > Alternative Metal
+Black Metal
+    Viking Metal > Black Metal
+Blackgaze
+Christian Metal
+Death Metal
+    Death/Doom > Death Metal
+    Goregrind > Death Metal
+    Old School Death Metal > Death Metal
+    Technical Death Metal > Death Metal
+Deathcore
+Djent
+Doom Metal
+    Epic Doom Metal > Doom Metal
+    Funeral Doom > Doom Metal
+Drone Metal
+Electronicore
+Epic Metal
+Folk Metal
+    Celtic Metal > Folk Metal
+    Medieval Metal > Folk Metal
+    Pagan Metal > Folk Metal
+Glam Metal
+Gothic Metal
+Groove Metal
+Industrial Metal
+    Industrial Death Metal > Industrial Metal
+Mathcore
+Melodic Death Metal
+Metal
+    Hard'n'Heavy = Metal
+    Heavy = Metal
+    Heavy Metal = Metal
+    Метал = Metal
+Metalcore
+Neoclassical Metal
+Nu Metal
+Post-Metal
+Power Metal
+    Progressive Power Metal > Power Metal
+Progressive Metal
+    Prog Metal = Progressive Metal
+Rap Metal
+Sludge Metal
+Speed Metal
+Stoner Rock
+    Stoner Metal > Stoner Rock
+Symphonic Metal
+Thrash Metal
+    Crossover Thrash > Thrash Metal
+    Progressive Thrash Metal > Thrash Metal
+    Teutonic Thrash Metal > Thrash Metal
+Traditional Heavy Metal
+
+[Pop: Pop]
+A capella
+Adult Contemporary
+Arab Pop
+Art Pop
+Austropop
+Balkan Pop
+Ballad
+Baroque Pop
+Bubblegum Pop
+C-Pop
+Cantopop
+Chamber Pop
+Christian Pop
+Dance-Pop
+Duet
+Europop
+French Pop
+Hong Kong English Pop
+Indian Pop
+Indie Pop
+    Dunedin Sound > Indie Pop
+    Twee Pop > Indie Pop
+Instrumental Pop
+Iranian Pop
+J-Pop
+Jangle Pop
+K-Pop
+Korean Pop
+Latin Ballad
+Latin Pop
+Laïkó
+Levenslied
+Louisiana Swamp Pop
+Mandopop
+Mexican Pop
+Motorpop
+Nederpop
+Neue Deutsche Welle
+New Romantic
+New Romanticism
+Oldies
+Pinoy Pop
+Pop
+    Smart Pop > Pop
+    Top 40 = Pop
+    Vocal = Pop
+    Поп = Pop
+Pop Rap
+Popera
+Psychedelic Pop
+Russian Pop
+Schlager
+Soft Rock
+Sophisti-Pop
+Space Age Pop
+Sunshine Pop
+Surf Pop
+Taiwanese Pop
+Teen Pop
+Thai Pop
+Traditional Pop
+    Traditional Pop Music = Traditional Pop
+Turkish Pop
+Variété française
+Vispop
+Wonky Pop
+Эстрада
+
+[Electronic: Electronic]
+2-Step
+4-Beat
+4x4
+Acid
+Acid Breaks
+Acid House
+Acid Jazz
+Acid Techno
+Acid Trance
+Acousmatic Music
+Aggrotech
+Alternative Dance
+    Baggy > Alternative Dance
+Ambient
+Ambient Dub
+Ambient House
+Ambient Techno
+Asian Underground
+Balearic Beat
+Baltimore Club
+Bass
+Bassline
+Berlin School
+Big Beat
+Bitpop
+Boogie
+Bouncy House
+Bouncy Techno
+Breakbeat
+Breakbeat Hardcore
+Breakcore
+Breaks
+Breakstep
+Broken Beat
+Bubblegum Dance
+Chicago House
+Chillout
+Chillwave
+Chiptune
+Classic Trance
+Club-House
+Coldwave
+Computer Music
+Cosmic Disco
+Crunk
+Cybergrind
+D&B
+Dance
+    Club = Dance
+    EDM = Dance
+    Electronic Dance Music = Dance
+    Electronica/Dance = Dance
+    Танцевальная музыка = Dance
+Dance-Punk
+Dance-Rock
+Dark Ambient
+Dark Electro
+Darkcore
+Darkstep
+Darkwave
+Death Industrial
+Deep House
+Detroit Techno
+Digital Hardcore
+Disco
+Disco Polo
+Diva House
+DnB
+Doomcore
+Downtempo
+Dream
+Dream Trance
+Drone
+    Drone Music = Drone
+Drum & Bass
+Drumfunk
+Drumstep
+Dub
+    Dub Music = Dub
+Dub Techno
+Dubstep
+Dubstyle
+Dubtronica
+Dutch House
+EBM
+    Electronic Body Music = EBM
+    Futurepop > EBM
+Electro
+Electro Backbeat
+Electro House
+Electro-Grime
+Electro-Industrial
+Electroacoustic
+Electroacoustic Improvisation
+Electroclash
+Electronic
+    Electronic Music = Electronic
+    Electronica = Electronic
+    Elektronische Musik = Electronic
+    Электронная музыка = Electronic
+Electronic Art Music
+Electronic Rock
+Electropop
+Electropunk
+Ethereal Wave
+Ethnic Electronica
+Euro Disco
+Euro-House
+Euro-Techno
+Eurobeat
+Eurodance
+Field Recording
+Fitness & Workout
+Florida Breaks
+Folktronica
+Footwork
+Free Tekno
+Freestyle
+    Freestyle Music = Freestyle
+Freestyle House
+French House
+Funky
+Funky House
+Future Bass
+Gabber
+Game Boy Music
+Garage
+Ghetto House
+Ghettotech
+Glitch
+Goa
+Grime
+Halftime
+Happy Hardcore
+Hard Nrg
+Hard Trance
+Hardbag
+Hardstep
+Hardstyle
+Hi-Nrg
+Hip House
+House
+    Disco House > House
+IDM
+Illbient
+Indie Dance
+Indietronica
+Industrial
+Industrial Rock
+Industrial Techno
+Industro-Goth
+Intelligent Drum & Bass
+Isolationism
+Italo Dance
+Italo Disco
+Italo House
+Juke
+Jump-Up
+Jumpstyle
+Jungle
+    Darkside Jungle > Jungle
+    Old School Jungle > Jungle
+    Ragga Jungle > Jungle
+Laptronica
+Latin House
+Leftfield
+Liquid Funk
+Live Coding
+Live Electronics
+Lowercase
+Madchester
+Makina
+Minimal
+Minimal House
+Moombahton
+Neue Deutsche Härte
+Neurofunk
+New Beat
+New Rave
+Nintendocore
+Noise
+    Japanoise > Noise
+    Power Electronics > Noise
+    Power Noise > Noise
+Nortec
+Nu Jazz
+Nu Skool Breaks
+Nu-Breakz
+Nu-Disco
+Old School Hardcore
+Post-Disco
+Progressive
+Progressive Breaks
+Progressive Drum & Bass
+Progressive House
+Progressive House/Trance
+    Dream House > Progressive House/Trance
+    Space House > Progressive House/Trance
+Progressive Techno
+Psybient
+Psytrance
+    Dark Psytrance > Psytrance
+    Full On > Psytrance
+    Goa Trance > Psytrance
+    Psybreaks > Psytrance
+    Psyprog > Psytrance
+    Suomisaundi > Psytrance
+Raggacore
+Rave
+Sambass
+Schranz
+Skweee
+Sound Art
+Soundscape Composition
+Space
+Space Disco
+Space Rock
+Speed Garage
+Speedcore
+Swing House
+Synthcore
+Synthpop
+Synthpunk
+Synthwave
+    Darksynth = Synthwave
+    Dreamwave = Synthwave
+    Outrun = Synthwave
+    Retrowave = Synthwave
+Tape Music
+Tech House
+Tech Trance
+Techno
+Techno-Dnb
+Techno-Industrial
+Technopop
+Techstep
+Terror
+Terrorcore
+Toytown Techno
+Trance
+Trap
+Tribal House
+Trip-Hop
+Turbofolk
+UK Garage
+Uk Hard House
+Uk Hardcore
+Uplifting Trance
+    Orchestral Uplifting > Uplifting Trance
+Us Garage
+Vocal House
+Vocal Trance
+Witch House
+Yorkshire Bleeps And Bass
+
+[Hip-Hop: Hip-Hop]
+Alternative Hip-Hop
+Atlanta Hip-Hop
+    Snap Music > Atlanta Hip-Hop
+Austrian Hip-Hop
+Avant-Garde Hip-Hop
+Booty Bass
+Bounce
+    Bounce Music = Bounce
+Brick City Club
+Chap Hop
+Chicago Hip-Hop
+Chicano Rap
+Christian Gangsta Rap
+Christian Hip-Hop
+Christian Rap
+Conscious Hip-Hop
+Crunkcore
+Cumbia Rap
+Detroit Hip-Hop
+East Coast Hip-Hop
+Freestyle Rap
+G-Funk
+Gangsta Rap
+German Hip-Hop
+Glitch Hop
+Golden Age Hip-Hop
+Hardcore Hip-Hop
+Hip-Hop
+    Gangsta = Hip-Hop
+    Hip-Hop/Rap = Hip-Hop
+    Rap = Hip-Hop
+    Rap/Hip Hop = Hip-Hop
+    Рэп = Hip-Hop
+    Хип-хоп = Hip-Hop
+Hip-Hop Soul
+Horrorcore
+Houston Hip-Hop
+    Chopped And Screwed > Houston Hip-Hop
+Hyphy
+Industrial Hip-Hop
+Instrumental Hip-Hop
+Jazz Rap
+Jerkin'
+Lo-Fi
+    Chillhop = Lo-Fi
+    Lo-Fi Hip Hop = Lo-Fi
+Low Bap
+Lyrical Hip-Hop
+Mafioso Rap
+Merenrap
+Miami Bass
+Midwest Hip-Hop
+Motswako
+Nerdcore
+New Jack Swing
+New Jersey Hip-Hop
+New School Hip-Hop
+Old School Hip-Hop
+Political Hip-Hop
+Rap Opera
+Rap Rock
+Rapcore
+Songo-Salsa
+Southern Hip-Hop
+St. Louis Hip-Hop
+Turntablism
+Twin Cities Hip-Hop
+Underground Hip-Hop
+Urban Pasifika
+West Coast Hip-Hop
+
+[R&B: R&B]
+Blue-Eyed Soul
+Deep Funk
+Funk
+    Pop/Funk = Funk
+Go-Go
+Neo Soul
+Northern Soul
+P-Funk
+R&B
+    Contemporary R&b = R&B
+    Funk / Soul = R&B
+    R&B/Soul = R&B
+    Rhythm & Blues = R&B
+Rhythmic Soul
+Slow Jam
+Soul
+Synth Funk
+    Minneapolis Sound > Synth Funk
+
+[Jazz: Jazz]
+Asian American Jazz
+Avant-Garde Jazz
+Bebob
+Bebop
+Big Band
+Boogie-Woogie
+Brass Band
+British Dance Band
+Chamber Jazz
+Continental Jazz
+Cool Jazz
+Crossover Jazz
+Cubop
+Dixieland
+Ethno Jazz
+European Free Jazz
+Fast Fusion
+Free Funk
+Free Improvisation
+Free Jazz
+Fusion
+Gypsy Jazz
+Hard Bop
+Jazz
+Jazz Fusion
+    Jazz+Funk = Jazz Fusion
+Jazz Rock
+Jazz-Funk
+Kansas City Jazz
+Latin Jazz
+Livetronica
+M-Base
+Mainstream Jazz
+Modal Jazz
+Neo-Bop Jazz
+Neo-Swing
+Novelty Ragtime
+Orchestral Jazz
+Post-Bop
+Punk Jazz
+Ragtime
+Shibuya-Kei
+Ska Jazz
+Smooth Jazz
+Soul Jazz
+Straight-Ahead Jazz
+Stride Jazz
+Swing
+Third Stream
+Trad Jazz
+Vocal Jazz
+West Coast Gypsy Jazz
+West Coast Jazz
+Джаз
+
+[Blues: Blues]
+African Blues
+Blues
+Blues Rock
+Blues Shouter
+British Blues
+Canadian Blues
+Chicago Blues
+Classic Female Blues
+Country Blues
+Delta Blues
+Detroit Blues
+Electric Blues
+Gospel Blues
+Hill Country Blues
+Hokum Blues
+Jazz Blues
+Jump Blues
+Kansas City Blues
+Louisiana Blues
+Memphis Blues
+Piano Blues
+Piedmont Blues
+Punk Blues
+Soul Blues
+St. Louis Blues
+Swamp Blues
+Texas Blues
+West Coast Blues
+
+[Classical: Classical]
+Ballet
+Baroque
+Brass & Military
+Cantata
+Cantique
+Chamber Music
+Chorus
+Classical
+    Klassiek = Classical
+    Klassik = Classical
+    Musique classique = Classical
+    Классика = Classical
+    Классическая музыка = Classical
+Classical Crossover
+Concerto
+Concerto Grosso
+Contemporary Classical
+Gregorian Chant
+Mass
+Modern Classical
+Neoclassical
+Opera
+Oratorio
+Orchestra
+Orchestral
+Organum
+Requiem
+Sacred Music
+Sonata
+String Quartet
+Symphonic
+Symphony
+
+[Country: Country]
+Alternative Country
+Americana
+Australian Country
+    Australian Country Music = Australian Country
+Bakersfield Sound
+Bluegrass
+Blues Country
+Cajun
+Cajun Fiddle Tunes
+Christian Country
+    Christian Country Music = Christian Country
+Classic Country
+Close Harmony
+Country
+Country Pop
+Country Rap
+Country Rock
+Country Soul
+Cowboy/Western
+    Cowboy/Western Music = Cowboy/Western
+Cowpunk
+Dansband
+    Dansband Music = Dansband
+Franco-Country
+Gulf And Western
+Hellbilly
+    Hellbilly Music = Hellbilly
+Hokum
+Honky Tonk
+Instrumental Country
+Lubbock Sound
+Nashville Sound
+Neotraditional Country
+Outlaw Country
+Progressive Bluegrass
+Progressive Country
+Psychobilly/Punkabilly
+Reactionary Bluegrass
+Red Dirt
+Rockabilly
+Sertanejo
+Texas Country
+Traditional Country
+    Traditional Country Music = Traditional Country
+Truck-Driving Country
+Western Swing
+Zydeco
+
+[Folk: Folk]
+American Folk Revival
+Anti-Folk
+British Folk Revival
+Canción De Autor
+Cantautor
+Cantautora
+Cantautorato
+Celtic
+    Celtic Music = Celtic
+Chanson
+Filk
+    Filk Music = Filk
+Folk
+    Acoustic > Folk
+    Contemporary Folk = Folk
+    Folk, World, & Country = Folk
+    Folklore = Folk
+    Фолк = Folk
+Freak Folk
+Indie Folk
+Industrial Folk
+National Folk
+Neofolk
+Nueva Canción
+Polka
+Pop-Folk
+Progressive Folk
+Psychedelic Folk
+Singer/Songwriter
+    Singer-Songwriter = Singer/Songwriter
+    Singer & Songwriter = Singer/Songwriter
+Sung Poetry
+Techno-Folk
+Volksmusik
+Шансон
+
+[Reggae: Reggae]
+2 Tone
+Dancehall
+Lovers Rock
+Ragga
+Raggamuffin
+Reggae
+Reggae 110
+Reggae Bultrón
+Reggae En Español
+Reggae Fusion
+Rocksteady
+Romantic Flow
+Roots Reggae
+Ska
+Spanish Reggae
+
+[Latin: Latin]
+Axé
+Bachata
+Baithak Gana
+Bolero
+Bossa Nova
+Brazilian
+Brazilian Rock
+Brega
+Calypso
+Chicha
+Choro
+Chutney
+Chutney Soca
+Compas
+Criolla
+Cumbia
+Folklore Argentino
+Forró
+Frevo
+Funk Carioca
+Huayno
+Lambada
+Latin
+    Caribbean And Latin American = Latin
+    Latino = Latin
+    Pop Latino = Latin
+Mambo
+Maracatu
+Mariachi
+Merengue
+Méringue
+Música Popular Brasileira
+Música Sertaneja
+Other Latin
+Pagode
+Punta
+Punta Rock
+Ranchera
+Rasin
+Reggaeton
+Salsa
+Samba
+Samba Rock
+Soca
+Son
+Tango
+Tecnobrega
+Tejano
+Timba
+Tropicalia
+Twoubadou
+Zouk
+Zouk-Lambada
+
+[World: World]
+African Hip-Hop
+Afrobeat
+Anison
+Apala
+Baila
+Benga
+Bhangra
+Bhojpuri
+Bikutsi
+Bongo Flava
+Cape Jazz
+Chimurenga
+Coupé-Décalé
+Dangdut
+East Asian
+Egyptian
+Enka
+Ethnic
+Fann At-Tanbura
+Fijiri
+Filmi
+Fuji
+    Fuji Music = Fuji
+Genge
+Global
+Highlife
+Hiplife
+Isicathamiya
+Jit
+Jùjú
+Kapuka
+Kayōkyoku
+Khaliji
+Kizomba
+Kuduro
+Kwaito
+Kwela
+Lavani
+Liwa
+Luk Thung
+    Luk Krung > Luk Thung
+Makossa
+Maloya
+Manila Sound
+Marrabenta
+Mbalax
+Mbaqanga
+Mbube
+Morlam
+Morna
+Museve
+Native American
+Onkyokei
+Palm-Wine
+Pop Sunda
+Ragini
+Raï
+Sakara
+Sawt
+Sega
+Seggae
+Semba
+Shangaan Electro
+Soukous
+South And Southeast Asian
+Taarab
+Tribal
+World
+    African = World
+    Asian = World
+    World Music = World
+World Dub
+Worldbeat
+Worldwide
+Zouglou
+
+[Soundtrack: Soundtrack]
+Anime
+Musical
+Showtunes
+Soundtrack
+    Original Score = Soundtrack
+    OST = Soundtrack
+    Score = Soundtrack
+    Stage & Screen = Soundtrack
+    Саундтрек = Soundtrack
+Trailer
+Video Game Music
+    Video Game = Video Game Music
+    Game = Video Game Music
+
+[Easy Listening: Easy Listening]
+Background Music
+Beautiful Music
+Cabaret
+Easy Listening
+Elevator Music
+Furniture Music
+Lounge
+Middle Of The Road
+New Age
+    Meditative = New Age
+    Нью-эйдж = New Age
+
+[Children's: Children's Music]
+Children's Music
+    Children’s = Children's Music
+    Kids Music = Children's Music
+Kinderlieder
+
+[Comedy: Comedy]
+Comedy
+Comedy Rock
+Humor
+Humour
+Kabarett
+Parody
+    Parody Music = Parody
+Pranks
+Satire
+Stand-Up
+
+[Christian & Gospel: Christian & Gospel]
+Christian & Gospel
+    Christian = Christian & Gospel
+    Contemporary Christian = Christian & Gospel
+    Gospel = Christian & Gospel
+    Worship = Christian & Gospel
+
+[Other]
+Abstract
+Avant-Garde
+Crossover
+Cult
+Drum Solo
+Eclectic
+Experimental
+    Experimental Music = Experimental
+Holiday
+Instrumental
+Musique Concrète
+Other
+Porn Groove
+Retro
+Revival
+Sound Clip
+
+[not music]
+Audio Theatre
+Audiobook
+Audiobooks
+Non-Music
+Podcast
+Podcasts
+Speech
+Spoken Word
+
+[says nothing]
+cover
+default
+female
+female vocal
+female vocals
+general
+genre
+male
+male and female
+male vocal
+male vocals
+misc
+miscellaneous
+music
+musik
+musique
+na
+none
+other
+others
+remix
+unknown
+untagged
+various
+vocals
+другое
+музыка
+
+[words]
+metal: Metal
+heavy: Metal
+metalcore: Metal
+deathcore: Metal
+rock: Rock
+punk: Rock
+grunge: Rock
+indie: Rock
+alternative: Rock
+alternatif: Rock
+alternativo: Rock
+hardcore: Rock
+emo: Rock
+pop: Pop
+jazz: Jazz
+blues: Blues
+folk: Folk
+country: Country
+soul: R&B
+funk: R&B
+rnb: R&B
+hiphop: Hip-Hop
+rap: Hip-Hop
+trap: Hip-Hop
+house: Electronic
+techno: Electronic
+trance: Electronic
+ambient: Electronic
+downtempo: Electronic
+dance: Electronic
+dubstep: Electronic
+electro: Electronic
+synthwave: Electronic
+disco: Electronic
+breakbeat: Electronic
+reggae: Reggae
+ska: Reggae
+dancehall: Reggae
+latin: Latin
+latino: Latin
+salsa: Latin
+reggaeton: Latin
+classical: Classical
+baroque: Classical
+opera: Classical
+orchestral: Classical
+soundtrack: Soundtrack
+score: Soundtrack
+gospel: Christian & Gospel
+рок: Rock
+панк: Rock
+инди: Rock
+альтернативная: Rock
+метал: Metal
+поп: Pop
+эстрада: Pop
+джаз: Jazz
+блюз: Blues
+фолк: Folk
+шансон: Folk
+хипхоп: Hip-Hop
+рэп: Hip-Hop
+электронная: Electronic
+электроника: Electronic
+танцевальная: Electronic
+классика: Classical
+классическая: Classical
+регги: Reggae
+саундтрек: Soundtrack
+electr*: Electronic
+elektr*: Electronic
+elettr*: Electronic
+klass*: Classical
+classi*: Classical
+clasic*: Classical

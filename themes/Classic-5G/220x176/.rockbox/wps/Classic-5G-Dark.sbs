@@ -1,0 +1,77 @@
+# Made by themes/tools/make_classic5g_theme.py; not edited here.
+# The dark look's (Dark Theme), made from the light one's by Classic Dark's rule.
+# Classic (5G)'s title bar over every list, as a stock 5G's with 1.3: its gradient and line
+# in the backdrop, the title centred in Bold 14 (the list's font), play or pause at the left,
+# the lock beside it, the battery at the right; Battery Percentage in Bold 14 left of the
+# battery, the moon of Night Mode left of that. The lists take the whole width under it.
+%wd
+%Fl(2,19-RockWheel-Sans-Bold.fnt)
+%Vi(wide,0,16,220,160,1)%Vf(F2F2F6)%Vb(121214)
+%VI(wide)
+# the title; in the main menu «iPod», as stock's; with Time in Title the time in its place
+# 2 s after it, as a stock iPod times it (apps/gui/title_time.c)
+%?St(battery percentage)<%Vd(level)%?if(%bl, <, 4)<%?nN<%Vd(n0)%Vd(tn0)|%Vd(t0)>|%?if(%bl, <, 5)<%?nN<%Vd(n1)%Vd(tn1)|%Vd(t1)>|%?if(%bl, <, 10)<%?nN<%Vd(n2)%Vd(tn2)|%Vd(t2)>|%?if(%bl, <, 40)<%?nN<%Vd(n3)%Vd(tn3)|%Vd(t3)>|%?if(%bl, <, 50)<%?nN<%Vd(n4)%Vd(tn4)|%Vd(t4)>|%?if(%bl, <, 100)<%?nN<%Vd(n5)%Vd(tn5)|%Vd(t5)>|%?nN<%Vd(n6)%Vd(tn6)|%Vd(t6)>>>>>>>|%?nN<%Vd(n)%Vd(tn)|%Vd(t)>>
+%Vl(t,44,0,132,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn,60,0,100,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(t0,66,0,88,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn0,83,0,54,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(t1,67,0,86,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn1,84,0,52,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(t2,66,0,88,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn2,83,0,54,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(t3,74,0,72,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn3,91,0,38,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(t4,75,0,70,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn4,92,0,36,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(t5,74,0,72,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn5,91,0,38,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(t6,82,0,56,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(tn6,99,0,22,15,1)%Vf(F2F2F6)
+%ny(-3)%nx%ac%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%Lt>>
+%Vl(level,139,0,48,15,2)%Vf(F2F2F6)
+%ny(-2)%aR%?bl<|%bl%%>
+%xl(N,Status Night.bmp,0,0)
+%Vl(n,173,1,13,14,-)
+%xd(N)
+%Vl(n0,150,1,13,14,-)
+%xd(N)
+%Vl(n1,149,1,13,14,-)
+%xd(N)
+%Vl(n2,150,1,13,14,-)
+%xd(N)
+%Vl(n3,142,1,13,14,-)
+%xd(N)
+%Vl(n4,141,1,13,14,-)
+%xd(N)
+%Vl(n5,142,1,13,14,-)
+%xd(N)
+%Vl(n6,134,1,13,14,-)
+%xd(N)
+%xl(B,Status Battery.bmp,0,0,43)
+%xK(B)
+%V(188,2,25,13,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Bv)>|%?bl<%xd(Ba)|%xd(Ba)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bu)|%xd(Bu)>>
+%xl(P,Status Playing.bmp,0,0,2)
+# in Classic's colour, if it has one other than its blue
+%xA(P)
+# play while it plays, fast forwards or rewinds; pause while paused, the radio's too
+%V(8,1,14,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%xl(h,Status Hold.bmp,0,0)
+%V(27,1,10,14,-)
+%?mh<%xd(h)|>

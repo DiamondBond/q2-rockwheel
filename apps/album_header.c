@@ -17,14 +17,14 @@
  ****************************************************************************/
 
 /* The header of an album's songs: its cover at the left, and beside it its
- * name, in a line or two, its album artist and "2019 · 16 songs · 58 min", in
- * the fonts of the theme's Now Playing. It takes the list's first rows, three
- * or four, which none can select, and scrolls away with the songs, as iOS's
- * does; the list's title names the album once it's gone (tree.c). A
- * playlist's songs have one too (library_playlists.c): its name and "24 songs
- * · 1 h 32 min" beside a collage of the covers of its first four albums with
- * one, chosen as its index is written, in two or three rows, as the rows'
- * height takes.
+ * name, in a line or two (in a line in Classic (5G)), its album artist and
+ * "2019 · 16 songs · 58 min", in the fonts of the theme's Now Playing. It
+ * takes the list's first rows, three or four, which none can select, and
+ * scrolls away with the songs, as iOS's does; the list's title names the album
+ * once it's gone (tree.c). A playlist's songs have one too
+ * (library_playlists.c): its name and "24 songs · 1 h 32 min" beside a collage
+ * of the covers of its first four albums with one, chosen as its index is
+ * written, in two or three rows, as the rows' height takes.
  *
  * The cover is only ever one made already: Finder's frame of the first song
  * (ArtworkDB), or for an album copied outside Finder the one Updating Library
@@ -62,6 +62,7 @@
 #include "itunesdb.h"
 #include "album_years.h"
 #include "album_header.h"
+#include "album_copyright.h"
 #include "list_covers.h"
 #include "gui/cover_caution.h"
 #include "gui/skin_engine/menu_cover.h"
@@ -95,6 +96,7 @@ static struct {
     char artist[TEXT_BYTES];
     char counts[TEXT_BYTES];
     signed char name_form, artist_form; /* of the whole, for their parts */
+    bool copyright; /* an album's, which may have rows under its songs */
 } header;
 
 #ifdef ITUNESDB_HAVE_ART
@@ -132,6 +134,26 @@ static struct {
     volatile unsigned wanted;
     volatile bool to_read, reading, came;
 } cover;
+
+/* The album's copyright, for the rows under its songs: looked for by the
+   reader after the cover, in album_copyright.c's files, by the first of its
+   first songs that has one, which an album's songs share; nothing read on
+   the UI's thread. Of the album of these seeks in the database of this
+   commit, known as found or not, which opened again shows it without a
+   read; its text filled by the reader while it's the one wanted, as the
+   cover's pixels are */
+#define COPYRIGHT_SONGS 8
+static struct {
+    char text[ALBUM_COPYRIGHT_MAX];
+    int32_t songs[COPYRIGHT_SONGS];
+    int n;
+    int32_t album, albumartist;
+    int commit;
+    bool known;
+    volatile bool found;
+    volatile unsigned wanted;
+    volatile bool to_read, came;
+} copyright;
 
 /* The reader's thread, only while it reads, and its stack, 4 KB: its calls go
    2.75 KB deep at most on the Video, 2.7 KB on the iPod photo, by their
@@ -273,12 +295,9 @@ static void fit_text(char *buf, size_t size, const char *text, size_t len,
         return;
     }
     const int ellipsis_w = font_getstringsize(ellipsis, NULL, NULL, font);
-    while (n > 0 && font_getstringnsize(text, n, NULL, NULL, font) + ellipsis_w > width)
-    {
-        do
-            n--;
-        while (n > 0 && (text[n] & 0xc0) == 0x80);
-    }
+    if (n > 0)
+        n = font_fitstring((const unsigned char *)text, n, width - ellipsis_w, 0,
+                           font);
     while (n > 0 && text[n - 1] == ' ')
         n--;
     memcpy(buf, text, n);
@@ -286,9 +305,15 @@ static void fit_text(char *buf, size_t size, const char *text, size_t len,
 }
 
 /* The name in a line, or in two broken between words as a hint's lines are,
-   the second cut short if it's longer still: how many */
+   the second cut short if it's longer still: how many. In a line, cut short,
+   where the theme has it so */
 static int wrap_name(const char *name, int font, int width)
 {
+    if (ui_metric(UI_METRIC_HEADER_ONE_LINE))
+    {
+        fit_text(header.name[0], TEXT_BYTES, name, strlen(name), font, width);
+        return 1;
+    }
     const char *end = list_line_end(name, font, width);
     const char *rest = end;
     while (*rest == ' ')
@@ -424,7 +449,8 @@ struct cover_songs_of {
 };
 
 /* the album of the table of years whose cover a song's is to be, as
-   album_header_cover_song() has it: of a name's compilations, their first */
+   album_header_cover_song() has it: of a name's merged compilations, their
+   first */
 static int cover_album_of(const int32_t *tag_seek)
 {
     const int no = album_years_number(tag_seek[tag_album],
@@ -598,7 +624,7 @@ static int32_t cover_table_song(int no)
 
 int32_t album_header_cover_song(int no)
 {
-    /* a name's compilations, one album: by the first of them */
+    /* a name's merged compilations, one album: by the first of them */
     const int compilations = album_years_compilation_first(no);
     if (compilations >= 0)
         no = compilations;
@@ -765,6 +791,58 @@ static volatile bool car_held;
 #define car_cover_waits()   false
 #endif
 
+/* Where a song's copyright is kept (album_copyright_find()): the hash of
+   its path, which the database gives under the lookup's lock, whether it's
+   Finder's, and the time its file had for the database's entry, from
+   memory; false without them */
+static bool copyright_song(int32_t song, uint64_t *hash, bool *finder,
+                           long *mtime)
+{
+    struct tagcache_search *tcs = &finding.tcs;
+    bool ok = false;
+    finding_lock();
+    if (tagcache_search(tcs, tag_title))
+    {
+        ok = tagcache_retrieve(tcs, song, tag_filename, finding.path, MAX_PATH);
+        tagcache_search_finish(tcs);
+    }
+    if (ok)
+    {
+        *hash = itunesdb_path_hash(finding.path);
+        *finder = itunesdb_synced_path(finding.path);
+    }
+    mutex_unlock(&finding.lock);
+    *mtime = ok ? tagcache_get_numeric_ram(song, tag_mtime) : -1;
+    return ok && (*finder || *mtime >= 0);
+}
+
+/* the copyright asked for, by its songs, until one has it: shown if it's
+   still the one wanted */
+static void read_copyright(void)
+{
+    static char text[ALBUM_COPYRIGHT_MAX];
+    copyright.to_read = false;
+    const unsigned wanted = copyright.wanted;
+    int32_t songs[COPYRIGHT_SONGS];
+    const int n = copyright.n;
+    memcpy(songs, copyright.songs, sizeof(songs));
+    bool found = false;
+    for (int k = 0; k < n && !found && wanted == copyright.wanted; k++)
+    {
+        uint64_t hash;
+        bool finder;
+        long mtime;
+        if (copyright_song(songs[k], &hash, &finder, &mtime))
+            found = album_copyright_find(hash, finder, mtime, text, sizeof(text));
+    }
+    if (wanted != copyright.wanted)
+        return;
+    if (found)
+        memcpy(copyright.text, text, sizeof(text));
+    copyright.found = found;
+    copyright.came = true;
+}
+
 /* The reader: each cover asked for, until none is, shown if it's still the
    one wanted; then its thread ends. One it couldn't look for or read, as
    with USB coming or a disk's error, is looked for again the next time the
@@ -783,12 +861,14 @@ static volatile bool car_held;
    Last, the menus' cover from its song's own picture (menu_cover.c) */
 static void cover_reader(void)
 {
-    while (cover.to_read || car_cover_to_read() || list_covers_to_read()
-           || menu_cover_to_read() || car_cover_waits())
+    while (cover.to_read || copyright.to_read || car_cover_to_read()
+           || list_covers_to_read() || menu_cover_to_read() || car_cover_waits())
     {
         if (!cover.to_read)
         {
-            if (car_cover_to_read())
+            if (copyright.to_read)
+                read_copyright();
+            else if (car_cover_to_read())
                 car_cover_read();
             else if (list_covers_to_read())
                 list_covers_read();
@@ -903,7 +983,8 @@ static void find_cover(const struct tagtree_album *album)
 {
     const int commit = tagcache_get_commitid();
     if (cover.known && !cover.is_collage && cover.album == album->album
-        && cover.albumartist == album->albumartist && cover.commit == commit)
+        && cover.albumartist == album->albumartist && cover.no == album->no
+        && cover.commit == commit)
         return;
     cover.known = true;
     cover.is_collage = false;
@@ -932,6 +1013,41 @@ static void find_cover(const struct tagtree_album *album)
             sleep(1);
         /* in the screen's first frame */
         cover.came = false;
+    }
+}
+
+/* The album's copyright, unless it's the one looked for last: asked of the
+   reader, after the cover if that's asked too. Waited for as the cover is */
+static void find_copyright(struct tree_context *c,
+                           const struct tagtree_album *album)
+{
+    const int commit = tagcache_get_commitid();
+    if (copyright.known && copyright.album == album->album
+        && copyright.albumartist == album->albumartist
+        && copyright.commit == commit)
+        return;
+    copyright.known = true;
+    copyright.album = album->album;
+    copyright.albumartist = album->albumartist;
+    copyright.commit = commit;
+    copyright.found = false;
+    copyright.n = tagtree_list_songs(c, copyright.songs, COPYRIGHT_SONGS);
+    copyright.wanted++;
+    copyright.came = false;
+    copyright.to_read = copyright.n > 0;
+    if (!copyright.to_read)
+        return;
+    if (!album_header_reader_start())
+    {
+        copyright.to_read = copyright.known = false;
+        return;
+    }
+    if (storage_disk_is_active())
+    {
+        const long end = current_tick + COVER_WAIT;
+        while (!copyright.came && cover.reading && TIME_BEFORE(current_tick, end))
+            sleep(1);
+        copyright.came = false;
     }
 }
 
@@ -978,6 +1094,13 @@ static void find_collage(const int32_t *songs)
     }
 }
 #else
+/* no reader without the library's covers, as on the iPod 4G: a car is told
+   there is no cover (iap2's artwork.c) */
+bool album_header_reader_start_beside(void)
+{
+    return false;
+}
+
 int album_header_song_cover(int32_t song)
 {
     (void)song;
@@ -1080,11 +1203,13 @@ static bool album_texts(struct tree_context *c, const struct tagtree_album *albu
     font_set_text_form(header.name_form);
     header.lines = wrap_name(text, name_font(font), width);
 
-    /* "Various Artists" for a name's compilations of several album artists,
-       one album, as iTunes has it, its songs of several; an artist's page, of
-       one album artist's songs, names it, as before (the owner's decision,
+    /* "Various Artists" for a name's merged compilations of several album
+       artists, one album, as iTunes has it, its songs of several, and for a
+       row of compilations of several (various); an artist's page, of one
+       album artist's songs, names it, as before (the owner's decision,
        2026-12-02); none for a show whose episodes' authors differ */
-    if (album->albumartist < 0 && album_years_compilation_shared(album->no))
+    if (album->various || (album->albumartist < 0
+                           && album_years_compilation_shared(album->no)))
         strlcpy(text, str(LANG_VARIOUS_ARTISTS), sizeof(text));
     else if (album->albumartist < 0
              || !tagtree_album_text(c, tag_albumartist, text, sizeof(text)))
@@ -1119,6 +1244,7 @@ int album_header_open(struct tree_context *c, struct gui_synclist *list,
     struct tagtree_album album;
     header.rows = 0;
     header.playlist = false;
+    header.copyright = false;
     const int width = text_width(list);
     if (!tagtree_album(c, &album) || width <= 0
         || !album_texts(c, &album, list, width))
@@ -1137,6 +1263,12 @@ int album_header_open(struct tree_context *c, struct gui_synclist *list,
     }
 #ifdef ITUNESDB_HAVE_ART
     find_cover(&album);
+    /* a song's copyright under an album's songs, not a show's or a book's */
+    if (!tagtree_album_is_show(c) && !tagtree_album_is_book(c))
+        find_copyright(c, &album);
+    else
+        copyright.known = false;
+    header.copyright = !tagtree_album_is_show(c) && !tagtree_album_is_book(c);
 #endif
     return header.rows;
 }
@@ -1168,6 +1300,7 @@ int album_header_open_playlist(struct gui_synclist *list, const char *name,
 {
     header.rows = 0;
     header.playlist = true;
+    header.copyright = false;
     const int width = text_width(list);
     if (songs <= 0 || width <= 0)
         return 0;
@@ -1310,6 +1443,114 @@ void album_header_draw(struct screen *display, int y, void *data)
     display->set_drawmode(DRMODE_SOLID);
 }
 
+/* The copyright under an album's songs: in the header's counts font and the
+   second lines' grey, from the rows' text inset, in 3 lines at most broken
+   between words as a hint's are, the last cut short with "…" if there's
+   more. In a row, in its middle, for a line; in as many rows as more take,
+   FOOT_TOP from their top and from their foot at least, lines FOOT_LEADING
+   apart. Wrapped as it's shown, by the UI */
+#define FOOT_LINES   3
+#define FOOT_TOP     6
+#define FOOT_LEADING 2
+static struct {
+    int lines, rows, row;
+    signed char form;
+    char line[FOOT_LINES][TEXT_BYTES];
+} foot;
+
+int album_header_foot_rows(struct gui_synclist *list)
+{
+    foot.lines = foot.rows = 0;
+#ifdef ITUNESDB_HAVE_ART
+    if (!header.rows || !header.copyright || !copyright.known
+        || !copyright.found)
+        return 0;
+    /* on one line each, whatever breaks it in the tag */
+    char text[ALBUM_COPYRIGHT_MAX];
+    strlcpy(text, copyright.text, sizeof(text));
+    for (char *q = text; *q; q++)
+    {
+        if ((unsigned char)*q < ' ')
+            *q = ' ';
+    }
+    const int font = counts_font(list->parent[SCREEN_MAIN]->font);
+    const int pad = global_settings.list_text_padding;
+    const int width = list->parent[SCREEN_MAIN]->width - pad - TEXT_MARGIN
+                      - list_scrollbar_room(list, list->nb_items + 2);
+    if (width <= 0)
+        return 0;
+    foot.form = font_text_form((const unsigned char *)text, -1);
+    font_set_text_form(foot.form);
+    const char *p = text;
+    while (foot.lines < FOOT_LINES)
+    {
+        while (*p == ' ')
+            p++;
+        if (!*p)
+            break;
+        const char *end = list_line_end(p, font, width);
+        const char *rest = end;
+        while (*rest == ' ')
+            rest++;
+        while (end > p && end[-1] == ' ')
+            end--;
+        char *line = foot.line[foot.lines];
+        if (foot.lines == FOOT_LINES - 1 && *rest)
+        {
+            /* the last with more after it: " …" after it, cut to fit */
+            static const char more[] = " \xe2\x80\xa6"; /* U+2026 */
+            char last[TEXT_BYTES + sizeof(more)];
+            size_t n = MIN((size_t)(end - p), TEXT_BYTES - 1);
+            while (n > 0 && (p[n] & 0xc0) == 0x80)
+                n--;
+            memcpy(last, p, n);
+            memcpy(last + n, more, sizeof(more));
+            fit_text(line, TEXT_BYTES, last, strlen(last), font, width);
+        }
+        else
+            fit_text(line, TEXT_BYTES, p, end - p, font, width);
+        foot.lines++;
+        p = rest;
+    }
+    font_set_text_form(-1);
+    const int row = list->line_height[SCREEN_MAIN];
+    const int pitch = font_get(font)->height + FOOT_LEADING;
+    foot.row = row;
+    if (foot.lines == 1)
+        foot.rows = 1;
+    else if (foot.lines > 1)
+        foot.rows = (2 * FOOT_TOP + foot.lines * pitch - FOOT_LEADING + row - 1)
+                    / row;
+#else
+    (void)list;
+#endif
+    return foot.rows;
+}
+
+void album_header_draw_foot(struct screen *display, int y, void *data)
+{
+    (void)data;
+    if (!foot.lines)
+        return;
+    struct viewport *vp = *display->current_viewport;
+    const int list_font = vp->font;
+    const int font = counts_font(list_font);
+    const int h = font_get(font)->height;
+    const unsigned fg = display->get_foreground();
+    y += foot.lines == 1 ? (foot.row - h) / 2 : FOOT_TOP;
+    display->set_drawmode(DRMODE_FG);
+    display->set_foreground(LIST_VALUE_COLOUR);
+    vp->font = font;
+    font_set_text_form(foot.form);
+    for (int k = 0; k < foot.lines; k++)
+        display->putsxy(global_settings.list_text_padding,
+                        y + k * (h + FOOT_LEADING), foot.line[k]);
+    font_set_text_form(-1);
+    vp->font = list_font;
+    display->set_foreground(fg);
+    display->set_drawmode(DRMODE_SOLID);
+}
+
 bool album_header_cover_reading(void)
 {
 #ifdef ITUNESDB_HAVE_ART
@@ -1322,9 +1563,11 @@ bool album_header_cover_reading(void)
 bool album_header_cover_came(void)
 {
 #ifdef ITUNESDB_HAVE_ART
-    if (!header.rows || !cover.came)
+    if (!header.rows || !(cover.came || (header.copyright && copyright.came)))
         return false;
     cover.came = false;
+    if (header.copyright)
+        copyright.came = false;
     return true;
 #else
     return false;
@@ -1385,5 +1628,10 @@ void album_header_forget_cover(void)
     cover.reason = 0;
     cover.wanted++;
     cover.to_read = false;
+    /* and the copyright, which Finder's import writes anew */
+    copyright.known = false;
+    copyright.found = false;
+    copyright.wanted++;
+    copyright.to_read = false;
 #endif
 }

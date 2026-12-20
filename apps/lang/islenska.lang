@@ -1367,7 +1367,7 @@
 </phrase>
 <phrase>
   id: LANG_BATTERY_MENU
-  desc: in the system sub menu
+  desc: a folder of Settings, in its System section after Sleep, and the title of its screen: Battery Percentage and Battery Capacity; also About's row of the battery's level. The language's word for the iPod's battery; short, a row's name
   user: core
   <source>
     *: "Battery"
@@ -1961,7 +1961,7 @@
 </phrase>
 <phrase>
   id: LANG_BACKLIGHT
-  desc: in settings_menu
+  desc: a folder of Settings, in its Display section, the timer's value shown beside it on the row, and the title of its screen; also its first row, the timer itself, as a stock iPod's Backlight, and Cover Flow's and the clock's option. The language's word for the screen's light itself, not for how long it stays on; short, a row's name
   user: core
   <source>
     *: "Backlight"
@@ -6416,7 +6416,7 @@
 </phrase>
 <phrase>
   id: LANG_SHUFFLE_ITEM
-  desc: shuffle with its value after it, in the menu over Now Playing where a line is short
+  desc: Shuffle (LANG_SHUFFLE) in fewer letters, on Control Center's Shuffle tile, over its value, where Shuffle doesn't fit
   user: core
   <source>
     *: "Shuffle"
@@ -6781,6 +6781,76 @@
   </dest>
   <voice>
     *: "Minni heyrnarþreyta"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SURROUND
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SURROUND_FX1
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SURROUND_FX2
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SURROUND_METHOD2
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SURROUND_MIX
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
   </voice>
 </phrase>
 <phrase>
@@ -7725,7 +7795,7 @@
 </phrase>
 <phrase>
   id: LANG_CROSSFEED
-  desc: in Settings > Sound, the setting that feeds a little of each stereo channel into the other: named as a stereo setting (Stereo Crossfeed), with the language's own word for stereo; short, to fit beside its value (On, Off) on the iPod photo's rows of one line
+  desc: in Settings > Effects, the setting that feeds a little of each stereo channel into the other: named as a stereo setting (Stereo Crossfeed), with the language's own word for stereo; short, to fit beside its values (Off, Light, Medium, Strong) on the iPod photo's rows of one line
   user: core
   <source>
     *: "Stereo Crossfeed"
@@ -7737,6 +7807,62 @@
   </dest>
   <voice>
     *: "Víðóma krossblöndun"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CROSSFEED_DIRECT_GAIN
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CROSSFEED_CROSS_GAIN
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CROSSFEED_HF_ATTENUATION
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CROSSFEED_HF_CUTOFF
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
   </voice>
 </phrase>
 <phrase>
@@ -9616,13 +9742,13 @@
 </phrase>
 <phrase>
   id: LANG_STATUS_ICONS_OWN
-  desc: a value of Status Icons: the icons, the clock and the title in their own colours, where they can be read so
+  desc: a value of Status Icons, named as the Theme setting is (LANG_THEME): the icons, the clock and the title in the theme's colours, where they can be read so
   user: core
   <source>
-    *: "Own Colours"
+    *: "Theme"
   </source>
   <dest>
-    *: "Eigin litir"
+    *: "Þema"
   </dest>
   <voice>
     *: ""
@@ -9648,9 +9774,11 @@
   user: core
   <source>
     *: "Pause in Cover Flow"
+    ipodcolor: "Pause in Cover Flow"
   </source>
   <dest>
     *: "Hlé í Cover Flow"
+    ipodcolor: "Hlé í Cover Flow"
   </dest>
   <voice>
     *: ""
@@ -9658,7 +9786,7 @@
 </phrase>
 <phrase>
   id: LANG_ANGLED_COVER
-  desc: in the settings, under Display: whether Now Playing shows the cover turned away at an angle, as on an iPod classic
+  desc: a setting of Settings > Appearance > Theme, in a theme that has it: whether Now Playing shows the cover turned away at an angle, as on an iPod classic
   user: core
   <source>
     *: "Angled Cover"
@@ -9672,7 +9800,7 @@
 </phrase>
 <phrase>
   id: LANG_APPEARANCE
-  desc: a folder of Settings: all that changes the look. The theme, its dark look and colour first, then sections for the lists, the main menu and Now Playing
+  desc: a folder of Settings: all that changes the look. Theme's folder, the dark look, the time in the title and the explicit badge first, then sections for the covers, the lists and Now Playing
   user: core
   <source>
     *: "Appearance"
@@ -9756,13 +9884,13 @@
 </phrase>
 <phrase>
   id: LANG_SMART_SEARCH
-  desc: a setting of General: Search greys the letters no name goes on with, and the wheel goes past them
+  desc: deprecated
   user: core
   <source>
-    *: "Smart Search"
+    *: ""
   </source>
   <dest>
-    *: "Snjallleit"
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -9770,7 +9898,7 @@
 </phrase>
 <phrase>
   id: LANG_MUSIC_MENU
-  desc: a row of Settings, General, and the title of its screen: each section of Music turned on or off there
+  desc: a row of Settings, in its Menus section, and the title of its screen: each section of Music turned on or off there
   user: core
   <source>
     *: "Music Menu"
@@ -9844,13 +9972,15 @@
 </phrase>
 <phrase>
   id: LANG_WAKE_SCREEN
-  desc: a setting of Display: what lights the dark screen on Now Playing
+  desc: a setting of Settings > Sleep: what lights the dark screen on Now Playing. The iPod photo's (ipodcolor) shorter where the whole is cut short beside its widest value there: the language's word for waking alone, Sleep's folder around it
   user: core
   <source>
     *: "Wake Screen"
+    ipodcolor: "Wake Screen"
   </source>
   <dest>
     *: "Vekja skjá"
+    ipodcolor: "Vekja skjá"
   </dest>
   <voice>
     *: ""
@@ -9886,13 +10016,15 @@
 </phrase>
 <phrase>
   id: LANG_RETURN_TO_WPS
-  desc: a setting of Display: the menus and the lists go to Now Playing as the screen goes dark while music plays
+  desc: a setting of Settings > Sleep: the menus and the lists go to Now Playing as the screen goes dark while music plays. The iPod photo's (ipodcolor) shorter where the whole is cut short beside its widest value there
   user: core
   <source>
     *: "Return to Now Playing"
+    ipodcolor: "Back to Now Playing"
   </source>
   <dest>
     *: "Aftur í „Í spilun“"
+    ipodcolor: "Aftur í „Í spilun“"
   </dest>
   <voice>
     *: ""
@@ -10314,7 +10446,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_CROSSFEED
-  desc: the hint in the band under Settings > Sound while Crossfeed is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings > Effects while Crossfeed is selected, in three lines at most: what the user gets from it
   user: core
   <source>
     *: "Makes old stereo recordings feel less split between your ears on headphones."
@@ -10344,7 +10476,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_COVER_COLOURS
-  desc: the hint in the band under Settings > Appearance while Cover Colours is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings > Appearance > Theme while Cover Colours is selected, in three lines at most: what the user gets from it
   user: core
   <source>
     *: "Now Playing takes on the colours of each album's cover."
@@ -10358,7 +10490,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_STATUS_ICONS
-  desc: the hint in the band under Settings > Appearance while Status Icons is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings > Appearance > Theme while Status Icons is selected, in three lines at most: what the user gets from it
   user: core
   <source>
     *: "The status bar takes the cover's colours too. Own Battery keeps the charge green."
@@ -10374,7 +10506,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_ANGLED_COVER
-  desc: the hint in the band under Settings > Appearance while Angled Cover is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings > Appearance > Theme while Angled Cover is selected, in three lines at most: what the user gets from it
   user: core
   <source>
     *: "The cover on Now Playing turns slightly away, as on an iPod classic."
@@ -10388,11 +10520,11 @@
 </phrase>
 <phrase>
   id: LANG_HINT_WAKE_SCREEN
-  desc: the hint in the band under Settings > General while Wake Screen is selected, in three lines at most: what each of its values Stock, Wheel & Buttons and Select & Menu does with the screen dark, with them as translated
+  desc: the hint in the band under Settings > Sleep while Wake Screen is selected, in three lines at most: what each of its values Original, Wheel & Buttons and Select & Menu does with the screen dark, with them as translated
   user: core
   <source>
-    *: "Stock: every press acts and lights up. Wheel & Buttons: the first only lights up. Select & Menu: skip, volume in the dark."
-    ipodcolor: "Stock: a press acts and lights up. Wheel & Buttons: the first only lights up. Select & Menu: skip in the dark."
+    *: "Original: every press acts and lights up. Wheel & Buttons: the first only lights up. Select & Menu: skip, volume in the dark."
+    ipodcolor: "Original: a press acts and lights up. Wheel & Buttons: the first only lights up. Select & Menu: skip in the dark."
   </source>
   <dest>
     *: "„Upprunalegt“: virkar og kveikir. „Hjól og hnappar“: fyrsti kveikir bara. „Select og Menu“: sleppa í myrkri."
@@ -10404,7 +10536,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_RETURN_TO_WPS
-  desc: the hint in the band under Settings > General while Return to Now Playing is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings > Sleep while Return to Now Playing is selected, in three lines at most: what the user gets from it
   user: core
   <source>
     *: "As the screen goes dark during music, Now Playing comes back, so the wheel sets the volume."
@@ -10436,15 +10568,15 @@
 </phrase>
 <phrase>
   id: LANG_HINT_SMART_SEARCH
-  desc: the hint in the band under Settings > General while Smart Search is selected, in three lines at most: what the user gets from it
+  desc: deprecated
   user: core
   <source>
-    *: "Search offers only the letters that lead to a name, so you get there sooner."
-    ipodcolor: "Search offers only the letters that lead to a name, so you get there sooner."
+    *: ""
+    ipodcolor: ""
   </source>
   <dest>
-    *: "„Leita“ býður aðeins upp á stafi sem leiða að nafni, svo þú finnur það fyrr."
-    ipodcolor: "„Leita“ býður aðeins upp á stafi sem leiða að nafni, svo þú finnur það fyrr."
+    *: ""
+    ipodcolor: ""
   </dest>
   <voice>
     *: ""
@@ -12572,7 +12704,7 @@
 </phrase>
 <phrase>
   id: LANG_LIST_SCROLLBAR
-  desc: a setting of Settings > Appearance, after Covers in Lists: On, a list longer than the screen has a scrollbar at its right, as on a stock iPod; Off, none, the rows the whole width
+  desc: a setting of Settings > Appearance, in its Lists section after Artist under Album: On, a list longer than the screen has a scrollbar at its right, as on a stock iPod; Off, none, the rows the whole width
   user: core
   <source>
     *: "Scrollbar"
@@ -12600,7 +12732,7 @@
 </phrase>
 <phrase>
   id: LANG_MOVING_COVER
-  desc: a setting of Settings > Appearance, after Jump by Letter, not shown with Album Art off: On, the album cover beside the menus pans slowly from side to side while a song plays or is paused, as a long name scrolls; Off, it stays still
+  desc: a setting of Settings > Appearance > Theme, in a theme with a cover beside the menus, not shown with Album Art off: On, the album cover beside the menus pans slowly from side to side while a song plays or is paused, as a long name scrolls; Off, it stays still
   user: core
   <source>
     *: "Moving Cover"
@@ -12614,7 +12746,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_MOVING_COVER
-  desc: the hint in the band under Settings > Appearance while Moving Cover is selected, in three lines at most: what the user gets from it, and that it uses more battery
+  desc: the hint in the band under Settings > Appearance > Theme while Moving Cover is selected, in three lines at most: what the user gets from it, and that it uses more battery
   user: core
   <source>
     *: "The cover beside the menus drifts slowly from side to side while music plays. Uses more battery."
@@ -13272,15 +13404,13 @@
 </phrase>
 <phrase>
   id: LANG_HINT_SHUFFLE
-  desc: the hint in the band under Settings while Shuffle is selected, in three lines at most: Shuffle is Off, Songs or Albums for all the music played, and the main menu's Shuffle Songs sets it to Songs
+  desc: deprecated
   user: core
   <source>
-    *: "Off, Songs or Albums: how your music plays. Shuffle Songs in the main menu turns it to Songs."
-    ipodcolor: "Off, Songs or Albums: how your music plays. Shuffle Songs in the main menu turns it to Songs."
+    *: ""
   </source>
   <dest>
-    *: "Af, lög eða plötur: hvernig tónlistin spilast. „Stokka lögum“ í aðalvalmynd stillir á lög."
-    ipodcolor: "Af, lög eða plötur: hvernig tónlistin spilast. „Stokka lögum“ í aðalvalmynd stillir á lög."
+    *: ""
   </dest>
   <voice>
     *: ""
@@ -13291,7 +13421,7 @@
 </phrase>
 <phrase>
   id: LANG_THEME
-  desc: in the settings, under Appearance: the row that picks the look of the whole interface, one of a fixed list (Classic, Neo); its value shows at the row's right end
+  desc: in the settings, under Appearance: the row of the look of the whole interface, with the theme's name at its right end; the title of the folder it opens, and that folder's first row, which picks the look from a fixed list (Classic, Neo)
   user: core
   <source>
     *: "Theme"
@@ -13305,7 +13435,7 @@
 </phrase>
 <phrase>
   id: LANG_THEME_CLASSIC
-  desc: a value of Theme under Settings > Appearance: the look of an iPod classic, the one RockWheel has had; short, it shows beside the row's name
+  desc: a value of Theme under Settings > Appearance, the first: the look of a stock iPod classic with its firmware 2.0.5, the one RockWheel has at first; short, it shows beside the row's name
   user: core
   <source>
     *: "Classic"
@@ -13347,7 +13477,7 @@
 </phrase>
 <phrase>
   id: LANG_THEME_COLOUR
-  desc: a row of Settings > Appearance in a theme that is tinted: the colour of the tint, its value one of the colours' names
+  desc: a row of Settings > Appearance > Theme in a theme that is tinted: the colour of the tint, its value one of the colours' names
   user: core
   <source>
     *: "Colour"
@@ -13543,7 +13673,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_THEME_COLOUR
-  desc: the hint in the band under Settings > Appearance while Colour is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings > Appearance > Theme while Colour is selected, in three lines at most: what the user gets from it
   user: core
   <source>
     *: "Multicolour gives Music, Podcasts and Audiobooks colours of their own. Any other colour is used on every screen."
@@ -13605,15 +13735,15 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_ABOUT
-  desc: on the question's screen of Rebuild Synced Covers, wrapped in lines: one sentence, as the hint under the row has said what it is for: until the next sync with the computer (Finder or iTunes) the synced covers are not shown
+  desc: on the question's screen of Rebuild Synced Covers, wrapped in lines, as the hint under the row has said what it is for: at the next sync the computer (Finder, iTunes or another sync app) writes every cover again, and until then the old covers stay shown
   user: core
   <source>
-    *: "Covers will be hidden until the next sync."
-    ipodcolor: "Covers will be hidden until the next sync."
+    *: "Your computer will make every cover again at the next sync. Until then, the old ones stay."
+    ipodcolor: "Your computer will make every cover again at the next sync. Until then, the old ones stay."
   </source>
   <dest>
-    *: "Umslög verða falin fram að næstu samstillingu."
-    ipodcolor: "Umslög verða falin fram að næstu samstillingu."
+    *: "Tölvan býr til öll umslög aftur við næstu samstillingu. Þangað til halda þau gömlu sér."
+    ipodcolor: "Tölvan býr til öll umslög aftur við næstu samstillingu. Þangað til halda þau gömlu sér."
   </dest>
   <voice>
     *: ""
@@ -13663,13 +13793,13 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_PUT_BACK
-  desc: the question of Rebuild Synced Covers selected again before a sync: Select brings back the covers that were set aside
+  desc: the question of Rebuild Synced Covers selected again before a sync, under LANG_REBUILD_COVERS_RETURN: the old covers are still shown, and Select keeps them, cancelling the Rebuild, rather than waiting for the ones the computer makes at the next sync
   user: core
   <source>
-    *: "Put the old covers back?"
+    *: "Keep the old covers instead?"
   </source>
   <dest>
-    *: "Setja gömlu umslögin aftur?"
+    *: "Halda frekar gömlu umslögunum?"
   </dest>
   <voice>
     *: ""
@@ -13691,7 +13821,7 @@
 </phrase>
 <phrase>
   id: LANG_APPEARANCE_LISTS
-  desc: a section's name in Settings > Appearance, over the settings of the lists: Artist under Album, Covers in Lists, Scrollbar, Jump by Letter. Shown on its own bar, as a heading
+  desc: a section's name in Settings > Appearance, over the settings of the lists: Artist under Album, Scrollbar, Jump by Letter. Shown on its own bar, as a heading
   user: core
   <source>
     *: "Lists"
@@ -13831,7 +13961,7 @@
 </phrase>
 <phrase>
   id: LANG_TINTED_BACKGROUND
-  desc: a setting of Settings > Appearance, under Colour, On or Off: on, the colour chosen tints the screens' backgrounds, bars and small text too; off, they stay neutral greys and white, and the colour is on the selected row and the marks only
+  desc: a setting of Settings > Appearance > Theme, under Colour, On or Off: on, the colour chosen tints the screens' backgrounds, bars and small text too; off, they stay neutral greys and white, and the colour is on the selected row and the marks only
   user: core
   <source>
     *: "Tinted Background"
@@ -13845,7 +13975,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_TINTED_BACKGROUND
-  desc: the hint in the band under Settings > Appearance while Tinted Background is selected, in three lines at most: what the user gets from it
+  desc: the hint in the band under Settings > Appearance > Theme while Tinted Background is selected, in three lines at most: what the user gets from it
   user: core
   <source>
     *: "Backgrounds and small text take on a tint of the colour too."
@@ -14251,7 +14381,7 @@
 </phrase>
 <phrase>
   id: LANG_LASTFM
-  desc: in the settings, the last row under Playback, with On or Off: whether the iPod keeps the songs played in the log /.scrobbler.log, for the user to send to Last.fm from a computer. Last.fm is the service's name and stays as it is
+  desc: in the settings, the second row of Settings > Listening History, with On or Off: whether the iPod keeps the songs played in the log /.scrobbler.log, for the user to send to Last.fm from a computer. Last.fm is the service's name and stays as it is
   user: core
   <source>
     *: "Last.fm"
@@ -14265,7 +14395,7 @@
 </phrase>
 <phrase>
   id: LANG_SLEEP_POWEROFF
-  desc: a setting under Settings > General, also beside Battery Capacity in the Battery menu: how long the iPod sleeps on battery before it turns itself off. Its values: Auto (by the battery's capacity), the LANG_SLEEP_POWEROFF_ durations, Never. Its value is shown beside it on the row
+  desc: the last row of Settings > Sleep: how long the iPod sleeps on battery before it turns itself off. Its values: the LANG_SLEEP_POWEROFF_ durations, Never. Its value is shown beside it on the row
   user: core
   <source>
     *: "Turn Off After Sleep"
@@ -14349,15 +14479,15 @@
 </phrase>
 <phrase>
   id: LANG_HINT_SLEEP_POWEROFF
-  desc: the hint in the band under Settings > General while Turn Off After Sleep is selected, in three lines at most: what the user gets from it. Auto is LANG_AUTO's word; it goes by the battery's capacity, from 2 to 12 hours. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  desc: the hint in the band under Settings > Sleep while Turn Off After Sleep is selected, in three lines at most: what the user gets from it. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
   user: core
   <source>
-    *: "Your iPod turns off after this long asleep on battery. Auto goes by the battery's capacity: 2 to 12 hours."
-    ipodcolor: "Your iPod turns off after this long asleep on battery. Auto goes by the battery's capacity: 2 to 12 hours."
+    *: "Your iPod turns off after this long asleep on battery."
+    ipodcolor: "Your iPod turns off after this long asleep on battery."
   </source>
   <dest>
-    *: "Eftir svo langan svefn á rafhlöðu slekkur iPod á sér. „Auto“ miðar við rýmd rafhlöðunnar: 2 til 12 klst."
-    ipodcolor: "Eftir svo langan svefn á rafhlöðu slekkur iPod á sér. „Auto“ miðar við rýmd rafhlöðunnar: 2 til 12 klst."
+    *: "Eftir svo langan svefn á rafhlöðu slekkur iPod á sér."
+    ipodcolor: "Eftir svo langan svefn á rafhlöðu slekkur iPod á sér."
   </dest>
   <voice>
     *: ""
@@ -14365,15 +14495,15 @@
 </phrase>
 <phrase>
   id: LANG_HINT_BATTERY_CAPACITY
-  desc: the hint in the band under Settings > General while Battery Capacity is selected, in three lines at most: what the user gets from it. Auto is LANG_AUTO's word, the value of Turn Off After Sleep below it
+  desc: the hint in the band under Settings > Battery while Battery Capacity is selected, in three lines at most: what the user gets from it, the battery level shown going by the capacity set
   user: core
   <source>
-    *: "If your iPod has a new battery, set its capacity here: Auto goes by it to choose when to turn off."
-    ipodcolor: "If your iPod has a new battery, set its capacity here: Auto goes by it to choose when to turn off."
+    *: "If your iPod has a new battery, set its capacity here: the battery level shown goes by it."
+    ipodcolor: "If your iPod has a new battery, set its capacity here: the battery level shown goes by it."
   </source>
   <dest>
-    *: "Ef ný rafhlaða er í iPod skaltu slá inn rýmd hennar: „Auto“ fer eftir henni."
-    ipodcolor: "Ef ný rafhlaða er í iPod skaltu slá inn rýmd hennar: „Auto“ fer eftir henni."
+    *: "Ef ný rafhlaða er í iPod skaltu slá inn rýmd hennar: hleðslan sem er sýnd fer eftir henni."
+    ipodcolor: "Ef ný rafhlaða er í iPod skaltu slá inn rýmd hennar: hleðslan sem er sýnd fer eftir henni."
   </dest>
   <voice>
     *: ""
@@ -14465,15 +14595,15 @@
 </phrase>
 <phrase>
   id: LANG_MISSING_COVERS_CAUTION
-  desc: a setting in Settings > Appearance, under Covers in Lists, On or Off: whether a song whose cover can't be shown says why in the cover's place (LANG_COVER_PNG and the others) rather than the note of a song without one. Its value is shown beside it on the row
+  desc: a setting in Settings > Appearance, the last row of its Covers section, On or Off: whether a song whose cover can't be shown says why in the cover's place (LANG_COVER_PNG and the others) rather than the note of a song without one. Named as a question, why no cover, not a warning. Its value is shown beside it on the row; the iPod photo's (ipodcolor) shorter where the whole is cut short beside Off there
   user: core
   <source>
-    *: "Missing Covers Caution"
-    ipodcolor: "Missing Covers Caution"
+    *: "Why No Cover"
+    ipodcolor: "Why No Cover"
   </source>
   <dest>
-    *: "Viðvörun um vantandi umslög"
-    ipodcolor: "Viðvörun: vantar umslög"
+    *: "Af hverju ekkert umslag"
+    ipodcolor: "Af hverju ekkert umslag"
   </dest>
   <voice>
     *: ""
@@ -14481,7 +14611,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_MISSING_COVERS_CAUTION
-  desc: the hint in the band under Settings > Appearance while Missing Covers Caution is selected, in three lines at most: what it does
+  desc: the hint in the band under Settings > Appearance while Why No Cover is selected, in three lines at most: what it does
   user: core
   <source>
     *: "Says why a cover can't be shown and how to fix it."
@@ -14495,7 +14625,7 @@
 </phrase>
 <phrase>
   id: LANG_COVER_BESIDE_MENU
-  desc: a setting of Settings > Appearance on the iPod photo, in its Main Menu section: On, the main menu has a pane at its right with the cover of the song playing or of the one Resume Playback goes on with, and the menu's names have less room; Off, the main menu takes the screen's whole width with no cover beside it
+  desc: a setting of Settings > Appearance > Theme on the iPod photo: On, the main menu has a pane at its right with the cover of the song playing or of the one Resume Playback goes on with, and the menu's names have less room; Off, the main menu takes the screen's whole width with no cover beside it
   user: core
   <source>
     *: none
@@ -14582,7 +14712,7 @@
 </phrase>
 <phrase>
   id: LANG_BATTERY_PERCENTAGE
-  desc: a setting of Settings > Appearance, after the theme's rows: On, the battery's level in per cent stands left of the battery's glyph in every status line, as iOS's Battery Percentage; Off, the glyph alone, as on a stock iPod
+  desc: a setting of Settings > Battery, its first row: On, the battery's level in per cent stands left of the battery's glyph in every status line, as iOS's Battery Percentage; Off, the glyph alone, as on a stock iPod
   user: core
   <source>
     *: "Battery Percentage"
@@ -14596,7 +14726,7 @@
 </phrase>
 <phrase>
   id: LANG_BATTERY_CAPACITY_SHORT
-  desc: on the iPod photo, Battery Capacity's name in Settings > General, whose values, up to "1200 mAh", have to fit beside it in its narrower rows: LANG_BATTERY_CAPACITY where that leaves them room, else the language's own shorter word for it, such as "Capacity"; not a cut word
+  desc: on the iPod photo, Battery Capacity's name in Settings > Battery, whose values, up to "5000 mAh", have to fit beside it in its narrower rows: LANG_BATTERY_CAPACITY where that leaves them room, else the language's own shorter word for it, such as "Capacity"; not a cut word
   user: core
   <source>
     *: none
@@ -14613,7 +14743,7 @@
 </phrase>
 <phrase>
   id: LANG_SLEEP_POWEROFF_SHORT
-  desc: on the iPod photo, Turn Off After Sleep's name in Settings > General, whose values (Auto, the LANG_SLEEP_POWEROFF_ durations, Never) have to fit beside it in its narrower rows: LANG_SLEEP_POWEROFF where that leaves them room, else the language's own shorter word for it, such as "Auto Off"; not a cut word
+  desc: on the iPod photo, Turn Off After Sleep's name in Settings > Sleep, whose values (the LANG_SLEEP_POWEROFF_ durations, Never) have to fit beside it in its narrower rows: LANG_SLEEP_POWEROFF where that leaves them room, else the language's own shorter word for it, such as "Auto Off"; not a cut word
   user: core
   <source>
     *: none
@@ -14630,7 +14760,7 @@
 </phrase>
 <phrase>
   id: LANG_WHEEL_SENSITIVITY
-  desc: a setting of Settings > General: how far the click wheel turns for a row, and whether a touch's first few places are dropped; its values Low, Medium and High
+  desc: a setting of Settings, in its System section under Clicker: how far the click wheel turns for a row, and whether a touch's first few places are dropped; its values Low, Medium and High
   user: core
   <source>
     *: "Wheel Sensitivity"
@@ -14644,7 +14774,7 @@
 </phrase>
 <phrase>
   id: LANG_WHEEL_SENSITIVITY_LOW
-  desc: a value of Settings > General > Wheel Sensitivity, its default: a row each 6 of the wheel's 96 places, and the first 4 places of a touch dropped, the least twitchy
+  desc: a value of Settings > Wheel Sensitivity: a row each 6 of the wheel's 96 places, and the first 4 places of a touch dropped, the least twitchy
   user: core
   <source>
     *: "Low"
@@ -14658,7 +14788,7 @@
 </phrase>
 <phrase>
   id: LANG_WHEEL_SENSITIVITY_MEDIUM
-  desc: a value of Settings > General > Wheel Sensitivity: a row each 4 of the wheel's 96 places, and the first 4 places of a touch dropped
+  desc: a value of Settings > Wheel Sensitivity: a row each 4 of the wheel's 96 places, and the first 4 places of a touch dropped
   user: core
   <source>
     *: "Medium"
@@ -14672,7 +14802,7 @@
 </phrase>
 <phrase>
   id: LANG_WHEEL_SENSITIVITY_HIGH
-  desc: a value of Settings > General > Wheel Sensitivity: a row each 4 of the wheel's 96 places from the first, the most sensitive, as the wheel was before
+  desc: a value of Settings > Wheel Sensitivity: a row each 4 of the wheel's 96 places from the first, the most sensitive, as the wheel was before
   user: core
   <source>
     *: "High"
@@ -14703,22 +14833,25 @@
 </phrase>
 <phrase>
   id: LANG_NOW_PLAYING_SHORT
-  desc: the main menu's row for Now Playing, beside the pane on the iPod photo and the iPod Video: a short name where Now Playing is cut there in a theme, else the same as Now Playing; spoken as Now Playing
+  desc: the main menu's row for Now Playing, beside the pane on the iPod photo, the iPod Video and the iPod classic: a short name where Now Playing is cut there in a theme, else the same as Now Playing; spoken as Now Playing
   user: core
   <source>
     *: none
     ipodcolor: "Now Playing"
     ipodvideo: "Now Playing"
+    ipod6g: "Now Playing"
   </source>
   <dest>
     *: none
     ipodcolor: "Í spilun"
     ipodvideo: "Í spilun"
+    ipod6g: "Í spilun"
   </dest>
   <voice>
     *: none
     ipodcolor: ""
     ipodvideo: ""
+    ipod6g: ""
   </voice>
 </phrase>
 <phrase>
@@ -14825,7 +14958,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_WHEEL_SENSITIVITY
-  desc: the hint in the band under Settings > General while Wheel Sensitivity is selected, in three lines at most: what the user gets from it. Low and High are LANG_WHEEL_SENSITIVITY_LOW's and LANG_WHEEL_SENSITIVITY_HIGH's words; a light touch: a finger set on the wheel, which Low's first places dropped don't move a row (a press is quiet at every level, so not named here); earlier versions: RockWheel's before this setting
+  desc: the hint in the band under Settings while Wheel Sensitivity is selected, in three lines at most: what the user gets from it. Low and High are LANG_WHEEL_SENSITIVITY_LOW's and LANG_WHEEL_SENSITIVITY_HIGH's words; a light touch: a finger set on the wheel, which Low's first places dropped don't move a row (a press is quiet at every level, so not named here); earlier versions: RockWheel's before this setting
   user: core
   <source>
     *: "Low: calmer, a light touch doesn't move the list. High: as in earlier versions."
@@ -14881,7 +15014,7 @@
 </phrase>
 <phrase>
   id: LANG_PLAYING_SONGS_OF
-  desc: a splash as a play of all the songs starts, by Shuffle Songs or a song of Songs, when the library has more songs than a playlist holds (as many as the iPod set at its start, a restart raises it, and 65000 at most): the songs taken, at random, then all of them; shown once a start
+  desc: as a play of all the songs starts, when the library has more songs than a playlist holds (as many as the iPod set at its start, a restart raises it, and 65000 at most): the songs taken, at random, then all of them; the line under the bar of Shuffle Songs and of Shuffle Albums (LANG_SHUFFLING_SONGS, LANG_SHUFFLING_ALBUMS), in one line on the iPod photo's narrow screen too, and a splash shown once a start as a song of Songs plays
   user: core
   <source>
     *: "Playing %d of %d songs"
@@ -15133,7 +15266,7 @@
 </phrase>
 <phrase>
   id: LANG_KEEP_PICTURE
-  desc: a setting of Settings > General, under Wake Screen, on the iPod Video: how long the screen keeps showing its picture after the backlight goes out. Its values: Off (the picture goes with the light), 10 s to 5 min, Always (until the iPod sleeps)
+  desc: a setting of Settings > Sleep, under Wake Screen, on the iPod Video: how long the screen keeps showing its picture after the backlight goes out. Its values: Off (the picture goes with the light), 10 s to 5 min, Always (until the iPod sleeps)
   user: core
   <source>
     *: "Keep Picture"
@@ -15147,7 +15280,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_KEEP_PICTURE
-  desc: the hint in the band under Settings > General while Keep Picture is selected, in three lines at most: what the user gets from it. Off is that setting's value as translated
+  desc: the hint in the band under Settings > Sleep while Keep Picture is selected, in three lines at most: what the user gets from it. Off is that setting's value as translated
   user: core
   <source>
     *: "With the backlight off, the picture stays on the screen this long. Off saves the most battery."
@@ -15301,10 +15434,10 @@
 </phrase>
 <phrase>
   id: LANG_WAKE_STOCK
-  desc: a value of Wake Screen, the first and the default: as Apple's own firmware does, with the screen dark every press does its job at once and lights the screen; the language's own word for the original firmware's way
+  desc: a value of Wake Screen, the first and the default: as Apple's own firmware does, with the screen dark while awake every press does its job at once and lights the screen; after a sleep the first press only wakes, under every value; the language's own word for the original firmware's way
   user: core
   <source>
-    *: "Stock"
+    *: "Original"
   </source>
   <dest>
     *: "Upprunalegt"
@@ -15315,7 +15448,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_SOUND_CHECK
-  desc: the hint in the band under Settings > Sound while Sound Check is selected, in three lines at most: what its values On and Albums do, with them as translated
+  desc: the hint in the band under Settings while Sound Check is selected, in three lines at most: what its values On and Albums do, with them as translated
   user: core
   <source>
     *: "On evens out every song's loudness. Albums keeps each album's own loudness and evens out songs shuffled one by one."
@@ -15611,22 +15744,25 @@
 </phrase>
 <phrase>
   id: LANG_SHUFFLE_SONGS_SHORT
-  desc: the main menu's row for Shuffle Songs, beside the pane on the iPod photo and the iPod Video with Shuffle Albums off in Settings > Main Menu: where Shuffle Songs is cut there in a theme, the language's word for shuffle, the same as LANG_SHUFFLE_MENU, else the same as Shuffle Songs; one press shuffles the songs either way; spoken as Shuffle Songs
+  desc: the main menu's row for Shuffle Songs, beside the pane on the iPod photo, the iPod Video and the iPod classic with Shuffle Albums off in Settings > Main Menu: where Shuffle Songs is cut there in a theme, the language's word for shuffle, the same as LANG_SHUFFLE_MENU, else the same as Shuffle Songs; one press shuffles the songs either way; spoken as Shuffle Songs
   user: core
   <source>
     *: none
     ipodcolor: "Shuffle Songs"
     ipodvideo: "Shuffle Songs"
+    ipod6g: "Shuffle Songs"
   </source>
   <dest>
     *: none
     ipodcolor: "Stokka lögum"
     ipodvideo: "Stokka lögum"
+    ipod6g: "Stokka lögum"
   </dest>
   <voice>
     *: none
     ipodcolor: ""
     ipodvideo: ""
+    ipod6g: ""
   </voice>
 </phrase>
 <phrase>
@@ -15701,7 +15837,7 @@
 </phrase>
 <phrase>
   id: LANG_UNIT_MAH
-  desc: the unit after a battery's capacity in a setting's value, as Settings > General > Battery Capacity shows it (1000 mAh): milliampere-hours as the language writes their symbol; short, as the value goes beside its setting's name on the iPod photo's rows of one line. Right-to-left languages keep mAh: the value is drawn number first, and a unit in their own letters would be read before it
+  desc: the unit after a battery's capacity in a setting's value, as Settings > Battery > Battery Capacity shows it (1000 mAh): milliampere-hours as the language writes their symbol; short, as the value goes beside its setting's name on the iPod photo's rows of one line. Right-to-left languages keep mAh: the value is drawn number first, and a unit in their own letters would be read before it
   user: core
   <source>
     *: "mAh"
@@ -15799,7 +15935,7 @@
 </phrase>
 <phrase>
   id: LANG_CAR
-  desc: in Settings, the row right under General, with its value at the right: what a car, a dock or a speaker finds on the iPod's USB port. Short, as its value goes beside it
+  desc: in Settings > Connections, the row after USB, with its value at the right: what a car, a dock or a speaker finds on the iPod's USB port. Short, as its value goes beside it
   user: core
   <source>
     *: "Car"
@@ -15813,7 +15949,7 @@
 </phrase>
 <phrase>
   id: LANG_CAR_STANDARD
-  desc: a value of Car (LANG_CAR), the default: the iPod is an iPod to cars, docks and speakers (Apple's iAP, kept literal in brackets). Short, beside Car on the row
+  desc: a value of Car (LANG_CAR), the default: the iPod is an iPod to cars, docks and speakers, over Apple's iAP (kept literal in brackets). Short, beside Car on the row
   user: core
   <source>
     *: "Standard (iAP)"
@@ -15827,7 +15963,7 @@
 </phrase>
 <phrase>
   id: LANG_CAR_IPHONE
-  desc: a value of Car (LANG_CAR): the iPod answers cars that take only an iPhone, passing for one (Apple's iAP 2, kept literal in brackets, with its space). Short, beside Car on the row
+  desc: a value of Car (LANG_CAR): the iPod answers cars that take only an iPhone, passing for one, over Apple's iAP 2 (kept literal in brackets, with its space). Short, beside Car on the row
   user: core
   <source>
     *: "iPhone Mode (iAP 2)"
@@ -15855,7 +15991,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_CAR_STANDARD
-  desc: the hint under Car's list while Standard (iAP) is selected, two lines at most: what it is for. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  desc: the hint under Car's list while Standard is selected, two lines at most: what it is for. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
   user: core
   <source>
     *: "For cars, docks and speakers made for the iPod: they play your music."
@@ -15869,7 +16005,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_CAR_IPHONE
-  desc: the hint under Car's list while iPhone Mode (iAP 2) is selected, two lines at most: what it is for. Experimental: it may not work with every car yet. No percent sign
+  desc: the hint under Car's list while iPhone Mode is selected, two lines at most: what it is for. Experimental: it may not work with every car yet. No percent sign
   user: core
   <source>
     *: "For newer cars that take only an iPhone. Experimental."
@@ -16086,41 +16222,35 @@
 </phrase>
 <phrase>
   id: LANG_BRIGHTNESS_SHORTCUT
-  desc: in Settings, under Display, the row after Brightness, Off or On: with it on, Select and Menu pressed together open a strip at the foot of any screen whose wheel sets the brightness; short, as Off or On goes beside it on the same row
+  desc: deprecated
   user: core
   <source>
-    *: none
-    backlight_brightness: "Brightness Shortcut"
+    *: ""
   </source>
   <dest>
-    *: none
-    backlight_brightness: "Flýtileið birtustigs"
+    *: ""
   </dest>
   <voice>
-    *: none
-    backlight_brightness: ""
+    *: ""
   </voice>
 </phrase>
 <phrase>
   id: LANG_HINT_BRIGHTNESS_SHORTCUT
-  desc: the hint in the band under Settings while Brightness Shortcut is selected, in three lines at most: Select and Menu, the iPod buttons, keep their names
+  desc: deprecated
   user: core
   <source>
-    *: none
-    backlight_brightness: "Press Select and Menu together to set the brightness from any screen."
+    *: ""
   </source>
   <dest>
-    *: none
-    backlight_brightness: "Ýttu á Select og Menu saman til að stilla birtustigið á hvaða skjá sem er."
+    *: ""
   </dest>
   <voice>
-    *: none
-    backlight_brightness: ""
+    *: ""
   </voice>
 </phrase>
 <phrase>
   id: LANG_USB_ROW
-  desc: in Settings, the row right under General, with its value at the right: whether a computer the iPod is connected to gets its disk to sync, or the iPod only charges. Short, as its value goes beside it
+  desc: in Settings > Connections, its first row, with its value at the right: whether a computer the iPod is connected to gets its disk to sync, or the iPod only charges. Short, as its value goes beside it
   user: core
   <source>
     *: "USB"
@@ -16176,7 +16306,7 @@
 </phrase>
 <phrase>
   id: LANG_HINT_USB
-  desc: the hint in the band under Settings while USB (LANG_USB_ROW) is selected, two lines at most: the values other than Sync it has. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
+  desc: the hint in the band under Settings > Connections while USB (LANG_USB_ROW) is selected, two lines at most: the values other than Sync it has. No percent sign: tools/updatelang reads one as a format and puts English in place of the translation
   user: core
   <source>
     *: "Charge Only, or ask each time it connects to a computer."
@@ -16288,7 +16418,7 @@
 </phrase>
 <phrase>
   id: LANG_VOLUME_LIMIT_PROMPT
-  desc: Volume Limit's screen, in bold over the volume bar in two or three lines: turning the wheel moves the mark under the bar to the highest volume allowed, and the iPod's centre button sets it. Name that button Select, in Latin letters, as LANG_HINT_BRIGHTNESS_SHORTCUT does; choosing the volume is the language's own verb, so that Select isn't said twice
+  desc: Volume Limit's screen, in bold over the volume bar in two or three lines: turning the wheel moves the mark under the bar to the highest volume allowed, and the iPod's centre button sets it. Name that button Select, in Latin letters, as LANG_BRIGHTNESS_PROMPT does; choosing the volume is the language's own verb, so that Select isn't said twice
   user: core
   <source>
     *: "Choose a new maximum volume and press Select to continue."
@@ -16526,7 +16656,7 @@
 </phrase>
 <phrase>
   id: LANG_BRIGHTNESS_PROMPT
-  desc: Settings > Brightness, in bold over the brightness bar as Volume Limit's text is over its bar, in at most three lines: turning the wheel sets the brightness at once, and Select (the centre button) leaves with it set. Name the button Select in Latin letters, as LANG_HINT_BRIGHTNESS_SHORTCUT does
+  desc: Settings > Brightness, in bold over the brightness bar as Volume Limit's text is over its bar, in at most three lines: turning the wheel sets the brightness at once, and Select (the centre button) leaves with it set. Name the button Select in Latin letters, as LANG_VOLUME_LIMIT_PROMPT does
   user: core
   <source>
     *: "Choose a brightness and press Select to continue."
@@ -16554,13 +16684,15 @@
 </phrase>
 <phrase>
   id: LANG_HALF_STARS
-  desc: a setting of Settings > Appearance, in its Now Playing section, right under Rating: On, the wheel in Now Playing's rating screen rates a song by half stars (3½, 4, 4½...); Off, by whole stars, as on a stock iPod. Either way a half star given on the Mac shows as it is. Values Off and On
+  desc: a setting of Settings, in its Music section, after Playback and, with the Radio Remote attached, Radio Region: On, the wheel in Now Playing's rating screen rates a song by half stars (3½, 4, 4½...); Off, by whole stars, as on a stock iPod. Either way a half star given on the Mac shows as it is. Named for the ratings, as it reads in Settings without Now Playing around it. Values Off and On, shown beside it on the row; the iPod photo's (ipodcolor) shorter where the whole is cut short beside Off there
   user: core
   <source>
-    *: "Half Stars"
+    *: "Half-Star Ratings"
+    ipodcolor: "Half-Star Ratings"
   </source>
   <dest>
-    *: "Hálfar stjörnur"
+    *: "Einkunn með hálfum"
+    ipodcolor: "Einkunn með hálfum"
   </dest>
   <voice>
     *: ""
@@ -16596,13 +16728,13 @@
 </phrase>
 <phrase>
   id: LANG_REBUILD_COVERS_RETURN
-  desc: the first line of Rebuild Synced Covers' screen when it is selected again before a sync, above LANG_REBUILD_COVERS_PUT_BACK: the covers come back by themselves at the next sync with the computer
+  desc: the first line of Rebuild Synced Covers' screen when it is selected again before a sync, above LANG_REBUILD_COVERS_PUT_BACK: as the first sentence of LANG_REBUILD_COVERS_ABOUT, at the next sync the computer writes every cover again
   user: core
   <source>
-    *: "Covers will return at the next sync."
+    *: "Your computer will make every cover again at the next sync."
   </source>
   <dest>
-    *: "Umslögin koma aftur við næstu samstillingu."
+    *: "Tölvan býr til öll umslög aftur við næstu samstillingu."
   </dest>
   <voice>
     *: ""
@@ -16694,7 +16826,7 @@
 </phrase>
 <phrase>
   id: LANG_BACKLIGHT_ALWAYS_ON_CHARGING
-  desc: in Settings, under Display, the row right under Backlight, Off or On: on, the screen stays lit all the time while the iPod has external power (a charger, a computer, a dock, a car); off, Backlight's timer applies on power too. Short, as Off or On goes beside it on the same row
+  desc: in Settings > Backlight, the row under its timer (Backlight), Off or On: on, the screen stays lit all the time while the iPod has external power (a charger, a computer, a dock, a car); off, Backlight's timer applies on power too. Short, as Off or On goes beside it on the same row
   user: core
   <source>
     *: none
@@ -16725,7 +16857,7 @@
 </phrase>
 <phrase>
   id: LANG_DARK_ON_HOLD
-  desc: in Settings, under Display, the row under Always On When Charging, Off or On: on, switching on the iPod's Hold switch puts the screen out at once; off, as on a stock iPod, the screen stays lit under Hold until Backlight's time is up. Hold named as Apple's iPod guides name the switch in the language. Short, as Off or On goes beside it on the same row
+  desc: in Settings > Backlight, the row under Always On When Charging, Off or On: on, switching on the iPod's Hold switch puts the screen out at once; off, as on a stock iPod, the screen stays lit under Hold until Backlight's time is up. Hold named as Apple's iPod guides name the switch in the language. Short, as Off or On goes beside it on the same row
   user: core
   <source>
     *: none
@@ -16738,5 +16870,3417 @@
   <voice>
     *: none
     hold_button: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_EFFECT_LIGHT
+  desc: a value of Settings > Effects > Stereo Crossfeed and of Surround, after Off: the effect's lightest level. One word beside both rows' names, so a form that agrees with both names or stands apart from them (an adverb, a level's word); short, as it goes beside the name on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Light"
+  </source>
+  <dest>
+    *: "Lítið"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_EFFECT_MEDIUM
+  desc: a value of Settings > Effects > Stereo Crossfeed and of Surround, after Light: the effect's middle level, in the same form as LANG_EFFECT_LIGHT and LANG_EFFECT_STRONG; short, as it goes beside the name on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Medium"
+  </source>
+  <dest>
+    *: "Meðal"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_EFFECT_STRONG
+  desc: a value of Settings > Effects > Stereo Crossfeed and of Surround, after Medium: the effect's strongest level, in the same form as LANG_EFFECT_LIGHT and LANG_EFFECT_MEDIUM; short, as it goes beside the name on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Strong"
+  </source>
+  <dest>
+    *: "Mikið"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SOUND_SURROUND
+  desc: in Settings > Effects, after Stereo Crossfeed, Off or a level (Light, Medium, Strong): the part of the stereo spread across it given a slightly late copy of itself, so that music sounds wider and roomier, what is in the middle unchanged. The language's usual word for surround sound in a player's sound settings; short, to fit beside its value on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Surround"
+  </source>
+  <dest>
+    *: "Umhverfishljóð"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_SURROUND
+  desc: the hint in the band under Settings > Effects while Surround is selected, in three lines at most: what the user gets from it; the middle: what is centred in the stereo, a singer's voice, the bass
+  user: core
+  <source>
+    *: "Makes the stereo sound wider and roomier. Voices in the middle stay as they are."
+  </source>
+  <dest>
+    *: "Gerir víðómahljóðið breiðara og rúmbetra. Raddir í miðjunni haldast óbreyttar."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CROSSFEED_DELAY
+  desc: in Settings > Effects, the row under Stereo Crossfeed, On or Off: the crossfed sound reaches the other ear a little later still, as from speakers in a room. The language's word for a delay with its own name for crossfeed (LANG_CROSSFEED). ipodcolor: the iPod photo's rows of one line, where it must fit beside On or Off; where the whole name doesn't, the word for the delay alone, right under Stereo Crossfeed's row
+  user: core
+  <source>
+    *: "Crossfeed Delay"
+    ipodcolor: "Crossfeed Delay"
+  </source>
+  <dest>
+    *: "Seinkun krossblöndunar"
+    ipodcolor: "Seinkun krossblöndunar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_CROSSFEED_DELAY
+  desc: the hint in the band under Settings > Effects while Crossfeed Delay is selected, in three lines at most: each channel's sound, fed to the opposite ear, reaches it a little later, as from speakers in front of the listener in a room
+  user: core
+  <source>
+    *: "Each side reaches the other ear a little later, as from speakers in a room."
+  </source>
+  <dest>
+    *: "Hvor hlið nær hinu eyranu aðeins síðar, eins og frá hátölurum í herbergi."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SLEEP
+  desc: an item of the main menu, after Shuffle Songs, hidden until Settings > Main Menu shows it, and its row there: puts the iPod to sleep at once, as a held Play does: the screen dark, the music paused. Apple's own word for it on iPods where it has one (a stock iPod's Settings > Main Menu > Sleep); short, to fit beside the main menu's pane
+  user: core
+  <source>
+    *: "Sleep"
+  </source>
+  <dest>
+    *: "Svefn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_EFFECTS_IN_CAR
+  desc: in Settings > Connections, the last row, under Car, On or Off beside it: whether a car playing the iPod's music over USB gets the EQ, Crossfeed and Surround too, or the music without them. The language's words for sound effects and for in the car, with its word for a car (LANG_CAR); short, to fit beside On or Off. ipodcolor: the iPod photo's rows of one line, where it must fit beside On or Off as well; where the whole name doesn't, a shorter form of it
+  user: core
+  <source>
+    *: "Effects in Car"
+    ipodcolor: "Effects in Car"
+  </source>
+  <dest>
+    *: "Hljóðáhrif í bíl"
+    ipodcolor: "Hljóðáhrif í bíl"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_THEME_CLASSIC_5G
+  desc: a value of Theme under Settings > Appearance, after Classic: the look of a stock iPod 5G (iPod Video) with its firmware 1.3; 5G, the iPod's generation, kept as it is; short, it shows beside the row's name
+  user: core
+  <source>
+    *: "Classic (5G)"
+  </source>
+  <dest>
+    *: "Klassískt (5G)"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CAR_PREPARING
+  desc: on the car's own screen while iPhone Mode (LANG_CAR_IPHONE) makes the library ready for a car, under a picture of a car and over a progress bar: the iPod prepares what the car reads, as a stock iPod says while it gets a connection ready. The language's word for a car (LANG_CAR). Usually one line on the iPod Video; on the iPod photo it may take two
+  user: core
+  <source>
+    *: "Preparing Car Connection"
+  </source>
+  <dest>
+    *: "Undirbý tengingu við bílinn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_EXPLICIT_BADGE
+  desc: a setting of Settings > Appearance, after Time in Title: On, an explicit song shows a small badge with an E right after its name in the lists and Now Playing, as Music on the Mac marks one; Off, no badge. The badge shows an E in every language. Short: it shows beside its value, On or Off
+  user: core
+  <source>
+    *: "Explicit Badge"
+  </source>
+  <dest>
+    *: "E-merki"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_EXCEPT_ALBUMS
+  desc: a value of Shuffle (LANG_SHUFFLE) under Settings and in the menu over Now Playing, after Off, Songs (LANG_SONGS) and Albums (LANG_ALBUMS): a list of songs plays shuffled, but an album played as one, from Albums, an artist's albums or Cover Flow, plays in its order. Short: it shows beside the row's name
+  user: core
+  <source>
+    *: "Except Albums"
+  </source>
+  <dest>
+    *: "Nema hljómplötur"
+  </dest>
+  <voice>
+    *: "Nema hljómplötur"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_SHUFFLE_OFF
+  desc: the hint in the band under Settings, in three lines at most, while Shuffle (LANG_SHUFFLE) is Off (LANG_OFF), which Select changes in place: songs play in their list's order, an album's too
+  user: core
+  <source>
+    *: "Songs play in the order of their list."
+  </source>
+  <dest>
+    *: "Lög spilast í röð listans."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_SHUFFLE_SONGS
+  desc: the hint in the band under Settings, in three lines at most, while Shuffle (LANG_SHUFFLE) is Songs (LANG_SONGS): every list's songs, an album's too, play in random order
+  user: core
+  <source>
+    *: "Songs play in random order."
+  </source>
+  <dest>
+    *: "Lög spilast í handahófsröð."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_SHUFFLE_ALBUMS
+  desc: the hint in the band under Settings, in three lines at most, while Shuffle (LANG_SHUFFLE) is Albums (LANG_ALBUMS): albums play in random order, each album's songs in their order
+  user: core
+  <source>
+    *: "Albums play in random order, the songs of each in order."
+  </source>
+  <dest>
+    *: "Plötur spilast í handahófsröð, lög hverrar í röð."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_SHUFFLE_EXCEPT_ALBUMS
+  desc: the hint in the band under Settings, in three lines at most, while Shuffle (LANG_SHUFFLE) is Except Albums (LANG_EXCEPT_ALBUMS): a list's songs play in random order, but an album played as one, from Albums, an artist's albums or Cover Flow, plays in its order
+  user: core
+  <source>
+    *: "Songs play in random order, but an album you choose plays in order."
+  </source>
+  <dest>
+    *: "Lög spilast í handahófsröð, en plata sem þú velur í röð."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_THEME_CLASSIC_7G
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_TIME_IN_TITLE
+  desc: a setting of Settings > Appearance, after Dark Theme: On, the title bar shows the time: in the main menu, and in Classic and Classic (5G) on every screen 2 seconds after the screen's name, as a stock iPod's Time in Title; Off, the name. Short: it shows beside its value, On or Off
+  user: core
+  <source>
+    *: "Time in Title"
+  </source>
+  <dest>
+    *: "Klukka í titli"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SCROLLBAR_7G
+  desc: a value of Settings > Appearance > Scrollbar in Classic, its first: a thin grey thumb over a long list that shows as the list opens or moves and then fades away, as on a stock iPod classic. Short: it shows beside the row's name
+  user: core
+  <source>
+    *: "7G"
+  </source>
+  <dest>
+    *: "7G"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SCROLLBAR_5G
+  desc: a value of Settings > Appearance > Scrollbar in Classic, its second: a bar that stays beside a long list, as on a stock 5th-generation iPod. Short: it shows beside the row's name
+  user: core
+  <source>
+    *: "5G"
+  </source>
+  <dest>
+    *: "5G"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LISTENING_HISTORY
+  desc: the iPod's own log of the songs played, when and for how long, for statistics: the name of a submenu of Settings, last in its Music section, its title, and the screen its first row's hint names; and a row of Music, last, and the title of its statistics screen (Music > Listening History). Its first row in Settings, the switch, has its own phrase (LANG_LISTENING_HISTORY_SWITCH)
+  user: core
+  <source>
+    *: "Listening History"
+  </source>
+  <dest>
+    *: "Hlustunarferill"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CLEAR_LISTENING_HISTORY
+  desc: in the settings, the last row of Settings > Listening History, and the action of the list that asks first, Cancel or this: it deletes the iPod's log of the songs played
+  user: core
+  <source>
+    *: "Clear Listening History"
+  </source>
+  <dest>
+    *: "Hreinsa hlustunarferil"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_LISTENING_HISTORY
+  desc: the hint in the band under Settings > Listening History while its first row, Listening History (On or Off), is selected, in three lines at most: what the user gets from it
+  user: core
+  <source>
+    *: "The iPod notes every song you play, for the statistics on the Listening History screen."
+  </source>
+  <dest>
+    *: "iPod skráir hvert lag sem þú spilar, fyrir tölfræðina á skjánum Hlustunarferill."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LISTENING_HISTORY_SWITCH
+  desc: in the settings, with On or Off beside it: the first row of Settings > Listening History, whether the iPod keeps its own log of the songs played; and the row of Settings > Music Menu that shows or hides Music's Listening History row. The submenu's name (LANG_LISTENING_HISTORY) where that fits beside On and Off on every iPod; else the language's short form of it, History. Short: in the row it shows beside its value, On or Off
+  user: core
+  <source>
+    *: "Listening History"
+  </source>
+  <dest>
+    *: "Hlustunarferill"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SETTINGS_STEREO
+  desc: a folder of Settings, in its Music section after Sound Check, and the title of its screen: Stereo Crossfeed, Crossfeed Delay, Surround, Analog Effect and Balance. The language's word for effects as a player's sound settings name them, the same as in LANG_EFFECTS_IN_CAR; short, a row's name
+  user: core
+  <source>
+    *: "Effects"
+  </source>
+  <dest>
+    *: "Hljóðáhrif"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SETTINGS_SLEEP
+  desc: a folder of Settings, first in its System section, and the title of its screen: Sleep Timer, Wake Screen, Keep Picture, Return to Now Playing and Turn Off After Sleep. Sleep as a noun, the iPod's state, as a phone's settings name it, not the action of LANG_SLEEP where the language has a verb there; short, a row's name
+  user: core
+  <source>
+    *: "Sleep"
+  </source>
+  <dest>
+    *: "Svefn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_APPEARANCE_COVERS
+  desc: a section's name in Settings > Appearance, over the settings of the album covers in the lists: Covers in Lists, Artist Covers, Playlist Covers, and the row about a cover that can't be shown. Shown on its own bar, as a heading; the word for covers that the language's Covers in Lists (LANG_COVERS_IN_LISTS) has
+  user: core
+  <source>
+    *: "Covers"
+  </source>
+  <dest>
+    *: "Umslög"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SETTINGS_CONNECTIONS
+  desc: a folder of Settings, in its System section, and the title of its screen: USB, Car and Effects in Car, what a computer and a car get on the iPod's USB port. The word a phone's or a computer's settings use for connections; short, a row's name
+  user: core
+  <source>
+    *: "Connections"
+  </source>
+  <dest>
+    *: "Tengingar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_NEW
+  desc: a row in Playlists > Unsynced, under New Playlist: opens the editor that makes a smart playlist on the iPod, which chooses its songs itself by conditions; the language's word for Apple's smart playlist
+  user: core
+  <source>
+    *: "New Smart Playlist"
+  </source>
+  <dest>
+    *: "Nýr snjall lagalisti"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_RATING
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the row of the stars a song has, and the title of its list
+  user: core
+  <source>
+    *: "Rating"
+  </source>
+  <dest>
+    *: "Einkunn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_YEARS
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the row of the single years a song is of, as '2001', and the title of its list; a song of a year chosen here or of a decade chosen in Decades (LANG_SMART_DECADES) matches
+  user: core
+  <source>
+    *: "Years"
+  </source>
+  <dest>
+    *: "Ár"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_DATE_ADDED
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the row of when a song came to the iPod, and the title of its list
+  user: core
+  <source>
+    *: "Date Added"
+  </source>
+  <dest>
+    *: "Bætt við"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_PLAYS
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the row of how many times a song was played, and the title of its list
+  user: core
+  <source>
+    *: "Plays"
+  </source>
+  <dest>
+    *: "Spilanir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_LIMIT
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the row of how many songs the playlist has at most, and the title of its list
+  user: core
+  <source>
+    *: "Limit"
+  </source>
+  <dest>
+    *: "Hámark"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_SELECTED_BY
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the row under Limit, of which songs are chosen when more match than the limit: Random, Most Played and so on; and the title of its list
+  user: core
+  <source>
+    *: "Selected By"
+  </source>
+  <dest>
+    *: "Val"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_DONE
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the last row: the conditions as they are, then the playlist's name with the letter ring
+  user: core
+  <source>
+    *: "Done"
+  </source>
+  <dest>
+    *: "Lokið"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_ANY_GENRE
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end, when the condition is not set: beside Genre (LANG_ID3_GENRE), any genre; agrees with that word
+  user: core
+  <source>
+    *: "Any"
+  </source>
+  <dest>
+    *: "Allar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_ANY_ARTIST
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end, when the condition is not set: beside Artist (LANG_ID3_ARTIST), any artist; agrees with that word
+  user: core
+  <source>
+    *: "Any"
+  </source>
+  <dest>
+    *: "Allir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_ANY_YEARS
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end, when the condition is not set: beside Years (LANG_SMART_YEARS), while Decades has none either, any year; agrees with that word
+  user: core
+  <source>
+    *: "Any"
+  </source>
+  <dest>
+    *: "Öll"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_ANY_ADDED
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end, when the condition is not set: beside Date Added (LANG_SMART_DATE_ADDED), at any time; short, as 'any time'
+  user: core
+  <source>
+    *: "Any"
+  </source>
+  <dest>
+    *: "Hvenær sem er"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_ANY_RATING
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end, when the condition is not set: beside Rating (LANG_SMART_RATING), any stars or none; agrees with that word
+  user: core
+  <source>
+    *: "Any"
+  </source>
+  <dest>
+    *: "Allar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_ANY_PLAYS
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end, when the condition is not set: beside Plays (LANG_SMART_PLAYS), any number of plays; agrees with that word. Also the first row of its list
+  user: core
+  <source>
+    *: "Any"
+  </source>
+  <dest>
+    *: "Allar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_ANY_GENRE
+  desc: the first row of a condition's list of values in the smart playlist editor, On when none of the values below is chosen: of Genre
+  user: core
+  <source>
+    *: "Any Genre"
+  </source>
+  <dest>
+    *: "Allar tegundir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_ANY_ARTIST
+  desc: the first row of a condition's list of values in the smart playlist editor, On when none of the values below is chosen: of Artist
+  user: core
+  <source>
+    *: "Any Artist"
+  </source>
+  <dest>
+    *: "Allir listamenn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_ANY_YEAR
+  desc: the first row of a condition's list of values in the smart playlist editor, On when none of the values below is chosen: of Decades and of Years, On while neither has a value, and choosing it clears both
+  user: core
+  <source>
+    *: "Any Year"
+  </source>
+  <dest>
+    *: "Öll ár"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_ANY_RATING
+  desc: the first row of a condition's list of values in the smart playlist editor, On when none of the values below is chosen: of Rating
+  user: core
+  <source>
+    *: "Any Rating"
+  </source>
+  <dest>
+    *: "Allar einkunnir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_ALL_FAMILY
+  desc: a row of Genre's list in the smart playlist editor: every genre of a family, %s its own genre, as 'All Rock' for Rock, Indie Rock, Punk and the others; also the value beside Genre
+  user: core
+  <source>
+    *: "All %s"
+  </source>
+  <dest>
+    *: "Allt %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_DECADE
+  desc: a decade of years, %d its first year, as '2010s': a row of Decades' list in the smart playlist editor, and its value
+  user: core
+  <source>
+    *: "%ds"
+  </source>
+  <dest>
+    *: "Áratugur %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_LAST_DAYS_ONE
+  desc: a value of Date Added in the smart playlist editor: songs added in the last %d days, today one of them: 1 (21 in one-few-many languages); short, it fits beside the row's name
+  user: core
+  <source>
+    *: "Last %d Day"
+  </source>
+  <dest>
+    *: "Síðasti %d dagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_LAST_DAYS_FEW
+  desc: as LANG_SMART_LAST_DAYS_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "Last %d Days"
+  </source>
+  <dest>
+    *: "Síðustu %d dagar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_LAST_DAYS_MANY
+  desc: as LANG_SMART_LAST_DAYS_ONE, for any other number
+  user: core
+  <source>
+    *: "Last %d Days"
+  </source>
+  <dest>
+    *: "Síðustu %d dagar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_NO_RATING
+  desc: a row of Rating's list in the smart playlist editor: songs with no stars
+  user: core
+  <source>
+    *: "No Rating"
+  </source>
+  <dest>
+    *: "Engin einkunn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_STARS_ONE
+  desc: a row of Rating's list in the smart playlist editor: songs with %d stars: 1 (21 in one-few-many languages)
+  user: core
+  <source>
+    *: "%d Star"
+  </source>
+  <dest>
+    *: "Stjörnur: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_STARS_FEW
+  desc: as LANG_SMART_STARS_ONE, for 2-4 in one-few-many languages
+  user: core
+  <source>
+    *: "%d Stars"
+  </source>
+  <dest>
+    *: "Stjörnur: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_STARS_MANY
+  desc: as LANG_SMART_STARS_ONE, for any other number
+  user: core
+  <source>
+    *: "%d Stars"
+  </source>
+  <dest>
+    *: "Stjörnur: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_PLAYS_NEVER
+  desc: a value of Plays in the smart playlist editor: songs never played
+  user: core
+  <source>
+    *: "Never"
+  </source>
+  <dest>
+    *: "Aldrei"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_PLAYS_FEWER
+  desc: a value of Plays in the smart playlist editor: songs played fewer than %d times, never too
+  user: core
+  <source>
+    *: "Fewer than %d"
+  </source>
+  <dest>
+    *: "Færri en %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_PLAYS_OR_MORE
+  desc: a value of Plays in the smart playlist editor: songs played %d times or more
+  user: core
+  <source>
+    *: "%d or More"
+  </source>
+  <dest>
+    *: "%d eða fleiri"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_SONGS_ONE
+  desc: a value of Limit in the smart playlist editor: at most %d songs: 1 (21 in one-few-many languages)
+  user: core
+  <source>
+    *: "%d Song"
+  </source>
+  <dest>
+    *: "Lög: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_SONGS_FEW
+  desc: as LANG_SMART_SONGS_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "%d Songs"
+  </source>
+  <dest>
+    *: "Lög: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_SONGS_MANY
+  desc: as LANG_SMART_SONGS_ONE, for any other number
+  user: core
+  <source>
+    *: "%d Songs"
+  </source>
+  <dest>
+    *: "Lög: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_LIMIT_NONE
+  desc: a value of Limit in the smart playlist editor, and the first row of its list: no limit, every song that matches
+  user: core
+  <source>
+    *: "None"
+  </source>
+  <dest>
+    *: "Ekkert"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_RANDOM
+  desc: a value of Selected By in the smart playlist editor: the songs within the limit chosen at random
+  user: core
+  <source>
+    *: "Random"
+  </source>
+  <dest>
+    *: "Slembið"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_MOST_PLAYED
+  desc: a value of Selected By: those played most first
+  user: core
+  <source>
+    *: "Most Played"
+  </source>
+  <dest>
+    *: "Mest spiluð"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_LEAST_PLAYED
+  desc: a value of Selected By: those played least first
+  user: core
+  <source>
+    *: "Least Played"
+  </source>
+  <dest>
+    *: "Minnst spiluð"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_HIGHEST_RATED
+  desc: a value of Selected By: those with the most stars first
+  user: core
+  <source>
+    *: "Highest Rated"
+  </source>
+  <dest>
+    *: "Hæsta einkunn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_LOWEST_RATED
+  desc: a value of Selected By: those with the fewest stars first
+  user: core
+  <source>
+    *: "Lowest Rated"
+  </source>
+  <dest>
+    *: "Lægsta einkunn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_NEWEST
+  desc: a value of Selected By: those added to the iPod last first
+  user: core
+  <source>
+    *: "Most Recently Added"
+  </source>
+  <dest>
+    *: "Nýjast bætt við"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_OLDEST
+  desc: a value of Selected By: those added to the iPod first first
+  user: core
+  <source>
+    *: "Least Recently Added"
+  </source>
+  <dest>
+    *: "Elst bætt við"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_BY_LEAST_RECENTLY_PLAYED
+  desc: a value of Selected By: those not played for the longest first, those never played before them
+  user: core
+  <source>
+    *: "Least Recently Played"
+  </source>
+  <dest>
+    *: "Lengst síðan spilað"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_EDIT_CONDITIONS
+  desc: a row of the menu of a held Select on a smart playlist made on the iPod, over Rename: opens its conditions in the editor
+  user: core
+  <source>
+    *: "Edit Conditions"
+  </source>
+  <dest>
+    *: "Breyta skilyrðum"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MAKING_PLAYLIST
+  desc: the words of the screen shown while a smart playlist's songs are chosen, as it opens or starts to play, when that takes a while: in the place of Updating Library's, with a bar
+  user: core
+  <source>
+    *: "Making Playlist"
+  </source>
+  <dest>
+    *: "Bý til lagalista"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUES_MAX
+  desc: a message in a condition's list of values in the smart playlist editor, as one more is turned On than it takes: %d the most
+  user: core
+  <source>
+    *: "No More Than %d"
+  </source>
+  <dest>
+    *: "Ekki fleiri en %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_NAME
+  desc: the name offered for a new smart playlist made on the iPod whose conditions give no other, as with only a limit
+  user: core
+  <source>
+    *: "Smart Playlist"
+  </source>
+  <dest>
+    *: "Snjall lagalisti"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_NEW_TITLE
+  desc: the title of the editor New Smart Playlist (LANG_SMART_NEW) opens and of the letter ring naming its playlist: as LANG_SMART_NEW where that fits a title bar 132 pixels wide on the iPod photo, else shorter, such as the language's Smart Playlist (LANG_SMART_NAME)
+  user: core
+  <source>
+    *: "New Smart Playlist"
+  </source>
+  <dest>
+    *: "Nýr snjall lagalisti"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VOLUME_LIMIT_PRESS_SELECT
+  desc: Classic's Volume Limit screen, in white under the volume bar, on one line if it fits, as a stock iPod classic says "Press Play to Lock Volume Limit": turning the wheel moves the mark under the bar to the highest volume allowed, and the iPod's centre button sets it. Name that button Select, in Latin letters, as LANG_VOLUME_LIMIT_PROMPT does; the limit as LANG_VOLUME_LIMIT names it. English in title case, as stock's
+  user: core
+  <source>
+    *: "Press Select to Set Volume Limit"
+  </source>
+  <dest>
+    *: "Ýttu á Select til að stilla hámarkshljóðstyrk"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ALL_TIME
+  desc: in Music > Listening History, the iPod's statistics of what was played: the first row of its list and the title of its page, every year together, all the time the history knows. A row's name, short
+  user: core
+  <source>
+    *: "All Time"
+  </source>
+  <dest>
+    *: "Frá upphafi"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MINUTES_ONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: a time listened as a count of minutes in running text (12,840 minutes · Aurora Lane); %s is the number as LANG_DIGIT_GROUP writes it: 1 (21 in one-few-many languages). Every time there is in minutes
+  user: core
+  <source>
+    *: "%s minute"
+  </source>
+  <dest>
+    *: "%s mínúta"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MINUTES_FEW
+  desc: as LANG_HISTORY_MINUTES_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "%s minutes"
+  </source>
+  <dest>
+    *: "%s mín."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MINUTES_MANY
+  desc: as LANG_HISTORY_MINUTES_ONE, for the other counts
+  user: core
+  <source>
+    *: "%s minutes"
+  </source>
+  <dest>
+    *: "%s mín."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MINUTES_UNIT_ONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: the word alone under a page's large number of minutes (12,840 / minutes), for the count shown above it: 1 (21 in one-few-many languages). Lowercase unless the language capitalises nouns; short
+  user: core
+  <source>
+    *: "minute"
+  </source>
+  <dest>
+    *: "mínúta"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MINUTES_UNIT_FEW
+  desc: as LANG_HISTORY_MINUTES_UNIT_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "minutes"
+  </source>
+  <dest>
+    *: "mín."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MINUTES_UNIT_MANY
+  desc: as LANG_HISTORY_MINUTES_UNIT_ONE, for the other counts
+  user: core
+  <source>
+    *: "minutes"
+  </source>
+  <dest>
+    *: "mín."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_PLAYS_ONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: how many times songs were played, in running text (2,931 plays); %s is the number as LANG_DIGIT_GROUP writes it: 1 (21 in one-few-many languages)
+  user: core
+  <source>
+    *: "%s play"
+  </source>
+  <dest>
+    *: "%s spilun"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_PLAYS_FEW
+  desc: as LANG_HISTORY_PLAYS_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "%s plays"
+  </source>
+  <dest>
+    *: "Spilanir: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_PLAYS_MANY
+  desc: as LANG_HISTORY_PLAYS_ONE, for the other counts
+  user: core
+  <source>
+    *: "%s plays"
+  </source>
+  <dest>
+    *: "Spilanir: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_PLAYS_UNIT_ONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: the word alone under a large number of plays (a song played 184 times: 184 / plays), for the count shown above it: 1 (21 in one-few-many languages). Short
+  user: core
+  <source>
+    *: "play"
+  </source>
+  <dest>
+    *: "spilun"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_PLAYS_UNIT_FEW
+  desc: as LANG_HISTORY_PLAYS_UNIT_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "plays"
+  </source>
+  <dest>
+    *: "spilanir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_PLAYS_UNIT_MANY
+  desc: as LANG_HISTORY_PLAYS_UNIT_ONE, for the other counts
+  user: core
+  <source>
+    *: "plays"
+  </source>
+  <dest>
+    *: "spilanir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ARTISTS_ONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: how many artists were heard, in running text (41,702 plays · 1,146 artists); %s is the number as LANG_DIGIT_GROUP writes it: 1 (21 in one-few-many languages)
+  user: core
+  <source>
+    *: "%s artist"
+  </source>
+  <dest>
+    *: "%s flytjandi"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ARTISTS_FEW
+  desc: as LANG_HISTORY_ARTISTS_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "%s artists"
+  </source>
+  <dest>
+    *: "Flytjendur: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ARTISTS_MANY
+  desc: as LANG_HISTORY_ARTISTS_ONE, for the other counts
+  user: core
+  <source>
+    *: "%s artists"
+  </source>
+  <dest>
+    *: "Flytjendur: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_NEW_ARTISTS_ONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: how many artists were heard for the first time that year, in running text (62 new artists); %s is the number as LANG_DIGIT_GROUP writes it: 1 (21 in one-few-many languages)
+  user: core
+  <source>
+    *: "%s new artist"
+  </source>
+  <dest>
+    *: "%s nýr flytjandi"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_NEW_ARTISTS_FEW
+  desc: as LANG_HISTORY_NEW_ARTISTS_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "%s new artists"
+  </source>
+  <dest>
+    *: "Nýir flytjendur: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_NEW_ARTISTS_MANY
+  desc: as LANG_HISTORY_NEW_ARTISTS_ONE, for the other counts
+  user: core
+  <source>
+    *: "%s new artists"
+  </source>
+  <dest>
+    *: "Nýir flytjendur: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_TEN_ONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: on an artist's page of All Time, the years the artist was among the ten most listened to; %d is the years: 1 (21 in one-few-many languages). Short, one line
+  user: core
+  <source>
+    *: "In your top 10 for %d year"
+  </source>
+  <dest>
+    *: "Ár á topp 10 hjá þér: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_TEN_FEW
+  desc: as LANG_HISTORY_TOP_TEN_ONE, for 2-4 (22-24 ...) in one-few-many languages
+  user: core
+  <source>
+    *: "In your top 10 for %d years"
+  </source>
+  <dest>
+    *: "Ár á topp 10 hjá þér: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_TEN_MANY
+  desc: as LANG_HISTORY_TOP_TEN_ONE, for the other counts
+  user: core
+  <source>
+    *: "In your top 10 for %d years"
+  </source>
+  <dest>
+    *: "Ár á topp 10 hjá þér: %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ABOUT
+  desc: in Music > Listening History, the iPod's statistics of what was played: an estimated time, rounded to a hundred, for a year whose plays the iPod didn't log; %s is LANG_HISTORY_MINUTES's text (About 9,600 minutes)
+  user: core
+  <source>
+    *: "About %s"
+  </source>
+  <dest>
+    *: "Um %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_SINCE
+  desc: in Music > Listening History, the iPod's statistics of what was played: All Time's minutes and the first year the history knows; %s is LANG_HISTORY_MINUTES's text (141,843 minutes since 2011) or, under the large number, LANG_HISTORY_MINUTES_UNIT's word alone (minutes since 2011); %d is the year
+  user: core
+  <source>
+    *: "%s since %d"
+  </source>
+  <dest>
+    *: "%s frá %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_UP
+  desc: in Music > Listening History, the iPod's statistics of what was played: a year's minutes against the year before's, in the accent colour after the minutes: %d is the percentage it grew by, the second %d the year before (+13% on 2026). Short; %% is the per cent sign
+  user: core
+  <source>
+    *: "+%d%% on %d"
+  </source>
+  <dest>
+    *: "+%d%% miðað við %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_DOWN
+  desc: as LANG_HISTORY_UP, for minutes that fell: %d is the percentage it fell by, the second %d the year before (−8% on 2026), with a minus sign (U+2212)
+  user: core
+  <source>
+    *: "−%d%% on %d"
+  </source>
+  <dest>
+    *: "−%d%% miðað við %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_SHARE
+  desc: in Music > Listening History, the iPod's statistics of what was played: on a genre's page, its share of a year's minutes or of All Time's: %d is the percentage, %s the year (11% of 2027) or LANG_HISTORY_ALL_TIME. %% is the per cent sign
+  user: core
+  <source>
+    *: "%d%% of %s"
+  </source>
+  <dest>
+    *: "%d%% · %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_SHARE_UP
+  desc: as LANG_HISTORY_SHARE, with the share the year before, which was smaller: the last %d is that percentage (11% of 2027, up from 9%)
+  user: core
+  <source>
+    *: "%d%% of %s, up from %d%%"
+  </source>
+  <dest>
+    *: "%d%% · %s, áður %d%%"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_SHARE_DOWN
+  desc: as LANG_HISTORY_SHARE_UP, the share the year before larger (9% of 2027, down from 11%)
+  user: core
+  <source>
+    *: "%d%% of %s, down from %d%%"
+  </source>
+  <dest>
+    *: "%d%% · %s, áður %d%%"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ESTIMATED
+  desc: in Music > Listening History, the iPod's statistics of what was played: under the minutes of a year before the iPod logged its plays: its numbers are worked out from the songs' play counts, not counted play by play. Short, one line
+  user: core
+  <source>
+    *: "Estimated from play counts"
+  </source>
+  <dest>
+    *: "Áætlað út frá spilunum"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_HIGHLIGHTS
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of a year and of All Time, and its pages' title: the year's story in a few pages, its top song, artist, album and genre, as a year-in-review. A row's name, short
+  user: core
+  <source>
+    *: "Highlights"
+  </source>
+  <dest>
+    *: "Hápunktar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_YEARS
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of All Time and its chart's title: the minutes of each year, a bar a year. A row's name, short
+  user: core
+  <source>
+    *: "Years"
+  </source>
+  <dest>
+    *: "Ár"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_SONGS
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row and the title of its list: the songs listened to most that year (or of All Time, a genre's or an artist's), the most first. A row's name, short
+  user: core
+  <source>
+    *: "Top Songs"
+  </source>
+  <dest>
+    *: "Vinsælustu lög"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_ARTISTS
+  desc: as LANG_HISTORY_TOP_SONGS, the artists listened to most; the first of them shows beside it
+  user: core
+  <source>
+    *: "Top Artists"
+  </source>
+  <dest>
+    *: "Vinsælustu flytjendur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_ALBUMS
+  desc: as LANG_HISTORY_TOP_SONGS, the albums listened to most
+  user: core
+  <source>
+    *: "Top Albums"
+  </source>
+  <dest>
+    *: "Vinsælustu plötur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_DECADES
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of All Time and its chart's title: the minutes of the songs of each decade they came out in, a bar a decade (the 1990s). A row's name, short
+  user: core
+  <source>
+    *: "Decades"
+  </source>
+  <dest>
+    *: "Áratugir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MILESTONES
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of All Time and its list's title: the first play logged and the plays and minutes reached on a day, each with that day and the song then (10,000 minutes, 12 Mar 2027 · a song). A row's name, short
+  user: core
+  <source>
+    *: "Milestones"
+  </source>
+  <dest>
+    *: "Áfangar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MIXES
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row and the title of its list: playlists made of the history, each played at once (On Repeat, Favourites 2027, the 1990s). A row's name, short
+  user: core
+  <source>
+    *: "Mixes"
+  </source>
+  <dest>
+    *: "Blöndur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MONTHS
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of a year and its chart's title: the minutes of each month, a bar a month; the busiest month's name beside it. A row's name, short
+  user: core
+  <source>
+    *: "Months"
+  </source>
+  <dest>
+    *: "Mánuðir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_CLOCK
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of a year and its chart's title: the minutes of each hour of the day, a bar an hour; the busiest hour beside it (9 PM). A row's name, short
+  user: core
+  <source>
+    *: "Listening Clock"
+  </source>
+  <dest>
+    *: "Tími dags"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_DISCOVERIES
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of a year and its list's title: the artists heard for the first time that year; their count beside it. A row's name, short
+  user: core
+  <source>
+    *: "Discoveries"
+  </source>
+  <dest>
+    *: "Uppgötvanir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_OVER_THE_YEARS
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of a genre's and of an artist's page and its chart's title: their minutes in each year, a bar a year. A row's name, short
+  user: core
+  <source>
+    *: "Over the Years"
+  </source>
+  <dest>
+    *: "Í gegnum árin"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_BY_YEAR
+  desc: in Music > Listening History, the iPod's statistics of what was played: the last row of All Time's genres and its list's title: each year with its top genres and their shares (2027: Pop 21% · Alternative 11%). A row's name, short
+  user: core
+  <source>
+    *: "By Year"
+  </source>
+  <dest>
+    *: "Eftir árum"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_OTHER_FAMILY
+  desc: in Music > Listening History, the iPod's statistics of what was played: a row of the genres list holding the small genres of one family, each under 1% of the time, as Post-Grunge and Folk Rock in Other Rock; %s is the family's own genre name (Rock, Pop, Jazz), which stays in English or as the genre tags have it
+  user: core
+  <source>
+    *: "Other %s"
+  </source>
+  <dest>
+    *: "Annað %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_OTHER
+  desc: in Music > Listening History, the iPod's statistics of what was played: the last row of the genres list, the small genres of no family together. A row's name, short
+  user: core
+  <source>
+    *: "Other"
+  </source>
+  <dest>
+    *: "Annað"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ON_REPEAT
+  desc: in Music > Listening History, the iPod's statistics of what was played: a mix: the songs played most in the last 30 days, or (for a year) in a month. A row's name, short
+  user: core
+  <source>
+    *: "On Repeat"
+  </source>
+  <dest>
+    *: "Á endurtekningu"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_FORGOTTEN
+  desc: in Music > Listening History, the iPod's statistics of what was played: a mix: songs once played much but not for a long time. A row's name, short
+  user: core
+  <source>
+    *: "Forgotten Favourites"
+  </source>
+  <dest>
+    *: "Gleymd uppáhaldslög"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_FAVOURITES
+  desc: in Music > Listening History, the iPod's statistics of what was played: a mix: the 50 songs played most in a year; %d is the year (Favourites 2027). A row's name, short
+  user: core
+  <source>
+    *: "Favourites %d"
+  </source>
+  <dest>
+    *: "Uppáhald %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_DISCOVERIES_YEAR
+  desc: in Music > Listening History, the iPod's statistics of what was played: a mix: the songs of the artists heard for the first time in a year; %d is the year (Discoveries 2027). A row's name, short
+  user: core
+  <source>
+    *: "Discoveries %d"
+  </source>
+  <dest>
+    *: "Uppgötvanir %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_DECADE
+  desc: in Music > Listening History, the iPod's statistics of what was played: a decade, as a mix of its songs and a bar of the Decades chart; %d is its first year (The 1990s)
+  user: core
+  <source>
+    *: "The %ds"
+  </source>
+  <dest>
+    *: "Áratugurinn %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_YOUR_YEAR
+  desc: in Music > Listening History, the iPod's statistics of what was played: the title of the first page of a year's Highlights, its minutes, plays and new artists; %d is the year (Your 2027). Short, on a band
+  user: core
+  <source>
+    *: "Your %d"
+  </source>
+  <dest>
+    *: "Árið þitt %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_SONG_OF_YEAR
+  desc: in Music > Listening History, the iPod's statistics of what was played: the title of a page of a year's Highlights: the song listened to most that year, with its plays. Short, on a band
+  user: core
+  <source>
+    *: "Song of the Year"
+  </source>
+  <dest>
+    *: "Lag ársins"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ARTIST_OF_YEAR
+  desc: as LANG_HISTORY_SONG_OF_YEAR, the artist listened to most
+  user: core
+  <source>
+    *: "Artist of the Year"
+  </source>
+  <dest>
+    *: "Flytjandi ársins"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_ALBUM_OF_YEAR
+  desc: as LANG_HISTORY_SONG_OF_YEAR, the album listened to most
+  user: core
+  <source>
+    *: "Album of the Year"
+  </source>
+  <dest>
+    *: "Plata ársins"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_GENRE_OF_YEAR
+  desc: as LANG_HISTORY_SONG_OF_YEAR, the genre listened to most
+  user: core
+  <source>
+    *: "Genre of the Year"
+  </source>
+  <dest>
+    *: "Tegund ársins"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_SONG
+  desc: in Music > Listening History, the iPod's statistics of what was played: the title of a page of All Time's Highlights: the song listened to most of all. Short, on a band
+  user: core
+  <source>
+    *: "Top Song"
+  </source>
+  <dest>
+    *: "Vinsælasta lagið"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_ARTIST
+  desc: as LANG_HISTORY_TOP_SONG, the artist listened to most
+  user: core
+  <source>
+    *: "Top Artist"
+  </source>
+  <dest>
+    *: "Vinsælasti flytjandinn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_ALBUM
+  desc: as LANG_HISTORY_TOP_SONG, the album listened to most
+  user: core
+  <source>
+    *: "Top Album"
+  </source>
+  <dest>
+    *: "Vinsælasta platan"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_GENRE
+  desc: as LANG_HISTORY_TOP_SONG, the genre listened to most
+  user: core
+  <source>
+    *: "Top Genre"
+  </source>
+  <dest>
+    *: "Vinsælasta tegundin"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_DISCOVERY
+  desc: as LANG_HISTORY_SONG_OF_YEAR, the most played song of an artist heard for the first time that year
+  user: core
+  <source>
+    *: "Discovery of the Year"
+  </source>
+  <dest>
+    *: "Uppgötvun ársins"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_WHEN
+  desc: in Music > Listening History, the iPod's statistics of what was played: the title of a page of Highlights: the hour of the day and the day of the week with the most listening. Short, on a band
+  user: core
+  <source>
+    *: "When You Listen"
+  </source>
+  <dest>
+    *: "Hvenær þú hlustar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_COMEBACK
+  desc: in Music > Listening History, the iPod's statistics of what was played: the title of a page of a year's Highlights: an artist listened to much again that year after years without. Short, on a band
+  user: core
+  <source>
+    *: "Comeback"
+  </source>
+  <dest>
+    *: "Endurkoma"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MILESTONE
+  desc: in Music > Listening History, the iPod's statistics of what was played: the title of a page of Highlights: a count of plays or minutes reached, with the song that reached it (10,000 minutes). Short, on a band
+  user: core
+  <source>
+    *: "Milestone"
+  </source>
+  <dest>
+    *: "Áfangi"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_FIRST_PLAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: a milestone: the first play the iPod logged, with its day and song. Short
+  user: core
+  <source>
+    *: "First Play"
+  </source>
+  <dest>
+    *: "Fyrsta spilun"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_FAMILY_SHARE
+  desc: in Music > Listening History, the iPod's statistics of what was played: on Highlights' genre page, the share of the minutes of the genre's whole family (Pop with Indie Pop, Synthpop...): %s is the family's genre name (Pop), %d the percentage (Pop in all: 26%). %% is the per cent sign
+  user: core
+  <source>
+    *: "%s in all: %d%%"
+  </source>
+  <dest>
+    *: "%s alls: %d%%"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_BUSIEST_HOUR
+  desc: in Music > Listening History, the iPod's statistics of what was played: on Highlights' page of when one listens, the words under the large hour (9 PM): the hour of the day with the most listening. Lowercase, short
+  user: core
+  <source>
+    *: "busiest hour"
+  </source>
+  <dest>
+    *: "annasamasta stund"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_BUSIEST_DAY
+  desc: as LANG_HISTORY_BUSIEST_HOUR, a line under it: the day of the week with the most listening; %s is a weekday's name (LANG_HISTORY_SUNDAY...)
+  user: core
+  <source>
+    *: "Busiest day: %s"
+  </source>
+  <dest>
+    *: "Annasamasti dagur: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_LAST_HEARD
+  desc: in Music > Listening History, the iPod's statistics of what was played: on Highlights' comeback page, under an artist's minutes this year: the year the artist was heard last before it; %d is that year (Before this, last heard in 2019). Short, one line
+  user: core
+  <source>
+    *: "Before this, last heard in %d"
+  </source>
+  <dest>
+    *: "Áður síðast hlustað %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TOP_ARTIST_IS
+  desc: in Music > Listening History, the iPod's statistics of what was played: on the Years chart, under a year's minutes and plays: the artist listened to most that year; %s is the artist's name (Top artist: Aurora Lane)
+  user: core
+  <source>
+    *: "Top artist: %s"
+  </source>
+  <dest>
+    *: "Vinsælasti flytjandi: %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_PREPARING
+  desc: in Music > Listening History, the iPod's statistics of what was played: shown alone with a progress bar while the statistics are worked out from the plays, as the screen opens after new plays; Menu cancels it
+  user: core
+  <source>
+    *: "Preparing your report…"
+  </source>
+  <dest>
+    *: "Yfirlitið þitt er í vinnslu…"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_EMPTY
+  desc: in Music > Listening History, the iPod's statistics of what was played: shown alone while no play is known yet: the statistics fill in as songs are played on the iPod
+  user: core
+  <source>
+    *: "Songs you play will show here."
+  </source>
+  <dest>
+    *: "Lög sem þú spilar birtast hér."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_OFF
+  desc: in Music > Listening History, the iPod's statistics of what was played: shown alone when Settings > Listening History > Listening History is off and no statistics were made before: where to turn it on. The menu's names as the language's LANG_SETTINGS and LANG_LISTENING_HISTORY have them
+  user: core
+  <source>
+    *: "Listening History is off. Turn it on in Settings > Listening History."
+  </source>
+  <dest>
+    *: "Slökkt er á hlustunarferli. Kveiktu á honum í Stillingar > Hlustunarferill."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_FAILED
+  desc: in Music > Listening History, the iPod's statistics of what was played: shown alone when the statistics couldn't be worked out: too little free memory or disk space on the iPod. Plain words, nothing of how it works
+  user: core
+  <source>
+    *: "Your report couldn't be prepared: the iPod is short of memory or disk space."
+  </source>
+  <dest>
+    *: "Ekki tókst að útbúa yfirlitið: iPod vantar minni eða diskpláss."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_NOT_NOW
+  desc: in Music > Listening History, the iPod's statistics of what was played: shown alone when the statistics can't be worked out at that moment, as while the music can't be stopped or the library is being read: try again shortly
+  user: core
+  <source>
+    *: "Your report can't be prepared now. Try again in a moment."
+  </source>
+  <dest>
+    *: "Ekki er hægt að útbúa yfirlitið núna. Reyndu aftur eftir smástund."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_SUNDAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: the day of the week Sunday, in full, in LANG_HISTORY_BUSIEST_DAY (Busiest day: Sunday), capitalised as at the start of a line where the language does
+  user: core
+  <source>
+    *: "Sunday"
+  </source>
+  <dest>
+    *: "sunnudagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_MONDAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: the day of the week Monday, in full, in LANG_HISTORY_BUSIEST_DAY (Busiest day: Monday), capitalised as at the start of a line where the language does
+  user: core
+  <source>
+    *: "Monday"
+  </source>
+  <dest>
+    *: "mánudagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_TUESDAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: the day of the week Tuesday, in full, in LANG_HISTORY_BUSIEST_DAY (Busiest day: Tuesday), capitalised as at the start of a line where the language does
+  user: core
+  <source>
+    *: "Tuesday"
+  </source>
+  <dest>
+    *: "þriðjudagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_WEDNESDAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: the day of the week Wednesday, in full, in LANG_HISTORY_BUSIEST_DAY (Busiest day: Wednesday), capitalised as at the start of a line where the language does
+  user: core
+  <source>
+    *: "Wednesday"
+  </source>
+  <dest>
+    *: "miðvikudagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_THURSDAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: the day of the week Thursday, in full, in LANG_HISTORY_BUSIEST_DAY (Busiest day: Thursday), capitalised as at the start of a line where the language does
+  user: core
+  <source>
+    *: "Thursday"
+  </source>
+  <dest>
+    *: "fimmtudagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_FRIDAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: the day of the week Friday, in full, in LANG_HISTORY_BUSIEST_DAY (Busiest day: Friday), capitalised as at the start of a line where the language does
+  user: core
+  <source>
+    *: "Friday"
+  </source>
+  <dest>
+    *: "föstudagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HISTORY_SATURDAY
+  desc: in Music > Listening History, the iPod's statistics of what was played: the day of the week Saturday, in full, in LANG_HISTORY_BUSIEST_DAY (Busiest day: Saturday), capitalised as at the start of a line where the language does
+  user: core
+  <source>
+    *: "Saturday"
+  </source>
+  <dest>
+    *: "laugardagur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_MIXES
+  desc: Music > Smart Mixes, its title and its rows in Settings > Music Menu and Main Menu: the library's largest genres, genre families and decades, each played shuffled, round after round; as the language names Apple's Genius Mixes, with its word for smart (LANG_SMART_NAME)
+  user: core
+  <source>
+    *: "Smart Mixes"
+  </source>
+  <dest>
+    *: "Snjallblöndur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MAKING_MIX
+  desc: the screen while a Smart Mix's songs are worked out, as Making Playlist (LANG_MAKING_PLAYLIST)
+  user: core
+  <source>
+    *: "Making Mix"
+  </source>
+  <dest>
+    *: "Bý til blöndu"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIX_OF_DECADE
+  desc: an automatic Smart Mix of a decade's songs, %d its first year, as 1990 for the 1990s
+  user: core
+  <source>
+    *: "%ds Mix"
+  </source>
+  <dest>
+    *: "Blanda áratugarins %d"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIX_OF_GENRE
+  desc: an automatic Smart Mix of a genre's songs, %s the genre's name, as Rock
+  user: core
+  <source>
+    *: "%s Mix"
+  </source>
+  <dest>
+    *: "%s-blanda"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIX_TWO_ARTISTS
+  desc: a Smart Mix's row: its two artists with the most songs, all it has
+  user: core
+  <source>
+    *: "%s & %s"
+  </source>
+  <dest>
+    *: "%s og %s"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIX_ARTISTS_MORE
+  desc: a Smart Mix's row: its two artists with the most songs, and more besides
+  user: core
+  <source>
+    *: "%s, %s & others"
+  </source>
+  <dest>
+    *: "%s, %s og fleiri"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIXES_HOW
+  desc: Music > Smart Mixes when there are none, in the middle of the screen, wrapped into lines: what they are and how to get one, as the iPod's empty Genius Mixes page says (a genre or a decade of 50 songs or more), and the other way: the smart playlist editor's row Show in Smart Mixes (LANG_SMART_SHOW_IN_MIXES, its words as that phrase has them) for a smart playlist of 10 songs or more. In the language's word for Smart Mixes (LANG_SMART_MIXES); short, a few lines on the iPod photo's small screen
+  user: core
+  <source>
+    *: "Smart Mixes are made for you from your library. To get one, add 50 or more songs of a genre or a decade. Or turn on Show in Smart Mixes for one of your smart playlists with 10 songs or more."
+  </source>
+  <dest>
+    *: "Snjallblöndur eru gerðar fyrir þig úr safninu þínu. Til að fá blöndu skaltu bæta við 50 lögum eða fleiri af einni tegund eða einum áratug. Eða kveiktu á „Sýna í snjallblöndum“ fyrir snjalllagalista með 10 lögum eða fleiri."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIX_FORGOTTEN
+  desc: a Smart Mix's name, over its page and in Classic (5G)'s title bar: songs played 3 times or more, the last time more than 90 days ago; as the language names a mix (LANG_MIX_OF_GENRE) and favourite songs; short, as the iPod photo's title bar is narrow
+  user: core
+  <source>
+    *: "Forgotten Favourites"
+  </source>
+  <dest>
+    *: "Gleymd eftirlæti"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIX_UNPLAYED
+  desc: a Smart Mix's name, over its page and in Classic (5G)'s title bar: songs never played, on the iPod or on the computer; as the language names a mix (LANG_MIX_OF_GENRE); short, as the iPod photo's title bar is narrow
+  user: core
+  <source>
+    *: "Never Played"
+  </source>
+  <dest>
+    *: "Aldrei spilað"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HIDE
+  desc: a row of the menu of Select held on a page of Music > Smart Mixes: the page's mix leaves the pages and After an Album's Random Mix at once, with no question, until Restore Hidden Mixes (LANG_RESTORE_HIDDEN_MIXES) brings it back; the language's word for hiding, not deleting; short, as a menu row
+  user: core
+  <source>
+    *: "Hide"
+  </source>
+  <dest>
+    *: "Fela"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_RESTORE_HIDDEN_MIXES
+  desc: a row of the menu of Select held on Music > Smart Mixes while one of the mixes is hidden (LANG_HIDE): every hidden mix comes back at once; in the language's words for hidden (LANG_HIDE) and for a mix (LANG_SMART_MIXES)
+  user: core
+  <source>
+    *: "Restore Hidden Mixes"
+  </source>
+  <dest>
+    *: "Endurheimta faldar blöndur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MIXES_ALL_HIDDEN
+  desc: Music > Smart Mixes when the user hid every mix (LANG_HIDE), in the middle of the screen, wrapped into lines: how to get them back (Select held opens the menu with Restore Hidden Mixes, LANG_RESTORE_HIDDEN_MIXES); in the language's word for Smart Mixes (LANG_SMART_MIXES) and for holding Select (LANG_MINESWEEPER_HELP_SELECT); short, a few lines on the iPod photo's small screen
+  user: core
+  <source>
+    *: "You hid all Smart Mixes. To get them back, hold Select."
+  </source>
+  <dest>
+    *: "Þú faldir allar snjallblöndur. Haltu inni Select til að fá þær aftur."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_PLAYLISTS_EMPTY_HINT
+  desc: a place of Playlists with nothing in it, as Unsynced at first or an empty folder, in the middle of the screen, wrapped into lines: holding Select there opens the menu with New Playlist, New Smart Playlist and New Folder; as the language says holding Select (LANG_MIXES_ALL_HIDDEN); short, a few lines on the iPod photo's small screen
+  user: core
+  <source>
+    *: "To make a new playlist or folder, hold Select."
+  </source>
+  <dest>
+    *: "Haltu inni Select til að búa til lagalista eða möppu."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_NEW_PLAYLIST_HINT
+  desc: a short hint over Playlists the first times one of its places is opened, as LANG_SORT_BY_HINT over other lists: New Playlist (LANG_NEW_PLAYLIST) and Sort By (LANG_SORT_BY) are in the menu that holding the Select button opens; as LANG_SORT_BY_HINT says it
+  user: core
+  <source>
+    *: "New Playlist and Sort By are in the hold-Select menu"
+  </source>
+  <dest>
+    *: "Nýr lagalisti og Raða eftir eru í valmyndinni sem opnast þegar Select er haldið inni"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_START_MIX
+  desc: a song's menu (a held Select on a song of the lists, Search, Up Next or Cover Flow's songs) and Now Playing's menu: a Smart Mix of songs like it, started from it, as a stock iPod's Start Genius. In the language's word for a mix (LANG_SMART_MIXES)
+  user: core
+  <source>
+    *: "Start Mix"
+  </source>
+  <dest>
+    *: "Hefja blöndu"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_AFTER_AN_ALBUM
+  desc: Settings > Playback: what plays when an album started on its own (from its list, Cover Flow or a bookmark) has played to its end with Repeat Off; short: the row shows its name and each value whole side by side, on the iPod photo's narrow screen too (the four phrases together)
+  user: core
+  <source>
+    *: "After an Album"
+  </source>
+  <dest>
+    *: "Eftir plötu"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_AFTER_ALBUM_STOP
+  desc: After an Album's value: the music stops, as before; short: the row shows its name and each value whole side by side, on the iPod photo's narrow screen too (the four phrases together)
+  user: core
+  <source>
+    *: "Stop"
+  </source>
+  <dest>
+    *: "Stöðva"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_RANDOM_MIX
+  desc: After an Album's value: one of Smart Mixes' mixes, drawn at random, starts; in the language's word for a mix (LANG_SMART_MIXES); short: the row shows its name and each value whole side by side, on the iPod photo's narrow screen too (the four phrases together)
+  user: core
+  <source>
+    *: "Random Mix"
+  </source>
+  <dest>
+    *: "Handahófsblanda"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LAST_SONG_MIX
+  desc: After an Album's value: a mix of songs like the album's last song starts, as Start Mix (LANG_START_MIX) would make from it; "similar" songs where that is all that fits; short: the row shows its name and each value whole side by side, on the iPod photo's narrow screen too (the four phrases together)
+  user: core
+  <source>
+    *: "Last Song Mix"
+  </source>
+  <dest>
+    *: "Blanda síðasta lags"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_AFTER_ALBUM
+  desc: the hint in the band under Settings > Playback > After an Album while it is selected, in three lines at most: what the user gets from it; an album you choose as LANG_HINT_SHUFFLE_EXCEPT_ALBUMS says it, a Smart Mix as LANG_SMART_MIXES
+  user: core
+  <source>
+    *: "When an album you choose ends, a Smart Mix follows instead of silence."
+  </source>
+  <dest>
+    *: "Þegar plata sem þú velur klárast tekur snjallblanda við í stað þagnar."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SHUFFLING_SONGS
+  desc: the screen while Shuffle Songs (LANG_SHUFFLE_SONGS) puts all the songs in a random order before they play, when that takes a while: in the place of Updating Library's words, with a bar, as Making Mix (LANG_MAKING_MIX)
+  user: core
+  <source>
+    *: "Shuffling Songs"
+  </source>
+  <dest>
+    *: "Stokka lögin"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SHUFFLING_ALBUMS
+  desc: the same screen for Shuffle Albums (LANG_SHUFFLE_ALBUMS), all the music an album at a time, the albums in a random order, as Shuffling Songs (LANG_SHUFFLING_SONGS)
+  user: core
+  <source>
+    *: "Shuffling Albums"
+  </source>
+  <dest>
+    *: "Stokka plöturnar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LARGE_LYRICS
+  desc: a setting of Settings > Appearance, a row of its Now Playing section, before Album Notes (LANG_ALBUM_NOTES), On or Off: On, synced lyrics show on Now Playing in a large font, the line sung now at the top, lit word by word as it is sung, the lines to come faint under it; Off, as before, in the theme's font
+  user: core
+  <source>
+    *: "Large Lyrics"
+  </source>
+  <dest>
+    *: "Stórir söngtextar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_LARGE_LYRICS
+  desc: the hint in the band under Settings > Appearance while Large Lyrics (LANG_LARGE_LYRICS) is selected, in three lines at most: what the user gets from it
+  user: core
+  <source>
+    *: "Synced lyrics show in large text, lit word by word as they're sung."
+  </source>
+  <dest>
+    *: "Samstilltir söngtextar birtast með stóru letri og lýsast upp orð fyrir orð meðan þeir eru sungnir."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HOLD_CLICKS
+  desc: in Settings > Clicker, the row under Speaker (LANG_KEYCLICK_HARDWARE), Off or On: on, the iPod's clicker plays two short pulses as the Hold switch is switched, in one rhythm for on and another for off, felt as taps where a Taptic Engine mod takes the clicker's place. Hold named as Apple's iPod guides name the switch in the language, as in Dark on Hold (LANG_DARK_ON_HOLD), and the clicks as Clicker (LANG_KEYCLICK) names them. Short, as Off or On goes beside it on the same row
+  user: core
+  <source>
+    *: none
+    hardware_click: "Hold Clicks"
+  </source>
+  <dest>
+    *: none
+    hardware_click: "Smellir við Hold"
+  </dest>
+  <voice>
+    *: none
+    hardware_click: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SAVING_PLAYS
+  desc: Updating Library, a stage of a sync: the plays Listening History noted are kept with their songs before the sync changes the library. Shown with the stage's place, (k / n); every stage's words differ from the others'
+  user: core
+  <source>
+    *: "Saving Plays"
+  </source>
+  <dest>
+    *: "Vista spilanir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_PREPARING_PLAYLISTS
+  desc: Updating Library, a stage at a boot after RockWheel was updated: the playlists synced from the computer are made again
+  user: core
+  <source>
+    *: "Preparing Playlists"
+  </source>
+  <dest>
+    *: "Undirbý lagalista"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LOOKING_FOR_NEW_SONGS
+  desc: Updating Library, a stage of a sync: the song files are looked through for those new or changed
+  user: core
+  <source>
+    *: "Looking for New Songs"
+  </source>
+  <dest>
+    *: "Leita að nýjum lögum"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CHECKING_SIDELOADED_SONGS
+  desc: Updating Library: the stage that checks the songs copied to the iPod by hand, outside the computer's sync (sideloaded): new, changed or deleted. Translate 'sideloaded' in the language's own terms, e.g. 'copied by hand', not by transliteration
+  user: core
+  <source>
+    *: "Checking Sideloaded Songs"
+  </source>
+  <dest>
+    *: "Athuga lög afrituð handvirkt"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SAVING_LIBRARY
+  desc: Updating Library: the stage that writes the library's database
+  user: core
+  <source>
+    *: "Saving Library"
+  </source>
+  <dest>
+    *: "Vista safn"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_LOADING_LIBRARY
+  desc: Updating Library: the stage that loads the library's database into memory; other words than LANG_READING_LIBRARY's
+  user: core
+  <source>
+    *: "Loading Library"
+  </source>
+  <dest>
+    *: "Hleð safni"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SCANNING_SYNCED_SONGS
+  desc: Updating Library: the stage that finds the files of the songs synced from the computer, and lets go of those deleted by hand
+  user: core
+  <source>
+    *: "Scanning Synced Songs"
+  </source>
+  <dest>
+    *: "Skanna samstillt lög"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SCANNING_EXTERNAL_PLAYS
+  desc: Updating Library, a stage of a sync: Listening History notes the plays made on the computer, not on the iPod, since the last sync
+  user: core
+  <source>
+    *: "Scanning External Plays"
+  </source>
+  <dest>
+    *: "Skanna spilanir í tölvu"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_PREPARING_ALBUM_LIST
+  desc: Updating Library: the stage that makes Cover Flow's list of albums
+  user: core
+  <source>
+    *: "Preparing Albums"
+  </source>
+  <dest>
+    *: "Undirbý hljómplötur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_READING_SONG_COVERS
+  desc: Updating Library: the stage that reads, from their files, the covers of songs the computer sent none for
+  user: core
+  <source>
+    *: "Reading Song Covers"
+  </source>
+  <dest>
+    *: "Les umslög laga"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_READING_ALBUM_DATES
+  desc: Updating Library: the stage that finds each album's year, which an artist's albums are listed by
+  user: core
+  <source>
+    *: "Reading Album Dates"
+  </source>
+  <dest>
+    *: "Les dagsetningar platna"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_MAKING_LIST_COVERS
+  desc: Updating Library: the stage that makes the small covers on the rows of the lists
+  user: core
+  <source>
+    *: "Making List Covers"
+  </source>
+  <dest>
+    *: "Bý til umslög lista"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_PREPARING_SMART_MIXES
+  desc: Updating Library: the stage that prepares Smart Mixes (LANG_SMART_MIXES)
+  user: core
+  <source>
+    *: "Preparing Smart Mixes"
+  </source>
+  <dest>
+    *: "Undirbý snjallblöndur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SORTING_SONGS
+  desc: Updating Library: the stage that puts the list of all songs in the order chosen
+  user: core
+  <source>
+    *: "Sorting Songs"
+  </source>
+  <dest>
+    *: "Raða lögum"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_INDEXING_FOR_SEARCH
+  desc: Updating Library: the stage that prepares Search (LANG_SEARCH) for the library
+  user: core
+  <source>
+    *: "Indexing for Search"
+  </source>
+  <dest>
+    *: "Skrái fyrir leit"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_UPDATING_PLAYLISTS
+  desc: Updating Library: its last stage, which updates the playlists' songs, then the car's list and the free space
+  user: core
+  <source>
+    *: "Updating Playlists"
+  </source>
+  <dest>
+    *: "Uppfæri lagalista"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_SHOW_IN_MIXES
+  desc: The smart playlist editor (New Smart Playlist, Edit Conditions): the row, On or Off, switched in place, that gives the smart playlist a page of its own in Music > Smart Mixes (LANG_SMART_MIXES's word). Short: it goes whole beside On or Off on the iPod photo's Classic (5G) list
+  user: core
+  <source>
+    *: "Show in Smart Mixes"
+  </source>
+  <dest>
+    *: "Sýna í snjallblöndum"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_MIXES_FULL
+  desc: The smart playlist editor: a splash as Show in Smart Mixes (LANG_SMART_SHOW_IN_MIXES) is turned on for a ninth smart playlist, for which Smart Mixes has no room; the row stays Off. 8 is fixed
+  user: core
+  <source>
+    *: "Smart Mixes already has 8 playlists"
+  </source>
+  <dest>
+    *: "Snjallblöndur eru þegar með 8 lagalista"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_CENTER
+  desc: The Control Center, which Select and Menu pressed together open over any screen: its title, and the end of LANG_ADD_TO_CONTROL_CENTER and LANG_REMOVE_FROM_CONTROL_CENTER. As the iPhone's Control Center is named in the language; short, a screen's title
+  user: core
+  <source>
+    *: "Control Center"
+  </source>
+  <dest>
+    *: "Stjórnstöð"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_CENTER_EMPTY
+  desc: deprecated
+  user: core
+  <source>
+    *: ""
+  </source>
+  <dest>
+    *: ""
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ADD_TO_CONTROL_CENTER
+  desc: The menu held Select opens on a row of Settings: puts that setting at the end of the Control Center's second page (LANG_CONTROL_CENTER's name). A command, as LANG_ADD_TO_ON_THE_GO; whole on one row of a menu
+  user: core
+  <source>
+    *: "Add to Control Center"
+  </source>
+  <dest>
+    *: "Bæta í Stjórnstöð"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_REMOVE_FROM_CONTROL_CENTER
+  desc: The same menu on a row of Settings that is on the Control Center's second page already: takes it off there, the setting itself as it is. A command, as LANG_ADD_TO_CONTROL_CENTER; whole on one row of a menu
+  user: core
+  <source>
+    *: "Remove from Control Center"
+  </source>
+  <dest>
+    *: "Fjarlægja úr Stjórnstöð"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_CENTER_FULL
+  desc: Settings, held Select on a setting while the Control Center's second page has 16 settings already, the most it takes: said in a splash, and the setting isn't added. 16 is fixed; the Control Center as LANG_CONTROL_CENTER names it. As LANG_SMART_MIXES_FULL says Smart Mixes is full
+  user: core
+  <source>
+    *: "Control Center already has 16 settings"
+  </source>
+  <dest>
+    *: "Stjórnstöð er þegar með 16 stillingar"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_THIS_PLAYLIST
+  desc: Playlists, the menu held Select opens on a playlist: a section's name, shown on its own bar as a heading, over the playlist's own rows (Add to On-The-Go, Rename, Delete...), under New Playlist, New Folder, New Smart Playlist and Sort By, which are of the list of playlists. The playlist as LANG_NEW_PLAYLIST names it
+  user: core
+  <source>
+    *: "This Playlist"
+  </source>
+  <dest>
+    *: "Þessi lagalisti"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_THIS_FOLDER
+  desc: Playlists, the menu held Select opens on a folder made on the iPod: the same heading as LANG_THIS_PLAYLIST, over that folder's own rows, Rename and Delete. The folder as LANG_NEW_FOLDER names it
+  user: core
+  <source>
+    *: "This Folder"
+  </source>
+  <dest>
+    *: "Þessi mappa"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_DECADES
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: the row of the decades a song is of, as '2010s', and the title of its list; a song of a decade chosen here or of a year chosen in Years (LANG_SMART_YEARS) matches
+  user: core
+  <source>
+    *: "Decades"
+  </source>
+  <dest>
+    *: "Áratugir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_ANY_DECADES
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end, when the condition is not set: beside Decades (LANG_SMART_DECADES), while Years has none either, any year; agrees with that word
+  user: core
+  <source>
+    *: "Any"
+  </source>
+  <dest>
+    *: "Allir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_NONE_DECADES
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end: beside Decades (LANG_SMART_DECADES) while it has no decade chosen and Years has a year, so that the playlist has those years alone: no decade; agrees with that word, as LANG_SMART_VALUE_ANY_DECADES does
+  user: core
+  <source>
+    *: "None"
+  </source>
+  <dest>
+    *: "Engir"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SMART_VALUE_NONE_YEARS
+  desc: in the smart playlist editor (Playlists > Unsynced > New Smart Playlist, or Edit Conditions), the screen laid out as Settings: a row's value at its right end: beside Years (LANG_SMART_YEARS) while it has no year chosen and Decades has a decade, so that the playlist has those decades alone: no year; agrees with that word, as LANG_SMART_VALUE_ANY_YEARS does
+  user: core
+  <source>
+    *: "None"
+  </source>
+  <dest>
+    *: "Engin"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ANALOG_EFFECT
+  desc: In Settings > Effects, after Surround, Off or a kind (Cassette Tape, Reel Tape, Worn Tape, Vinyl): the sound of music played back from a tape or a record. Short, to fit beside its value on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Analog Effect"
+  </source>
+  <dest>
+    *: "Hliðræn áhrif"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CASSETTE_TAPE
+  desc: A value of Settings > Effects > Analog Effect, after Off: the sound of a compact cassette. Short, beside the name on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Cassette Tape"
+  </source>
+  <dest>
+    *: "Kassetta"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_REEL_TAPE
+  desc: A value of Settings > Effects > Analog Effect, after Cassette Tape: the sound of a reel-to-reel tape recorder, cleaner than a cassette. Short, beside the name on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Reel Tape"
+  </source>
+  <dest>
+    *: "Spólusegulband"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_WORN_TAPE
+  desc: A value of Settings > Effects > Analog Effect, after Reel Tape: the sound of an old, worn cassette: dull highs, a saturated sound and loud hiss. Worn: an adjective for a tape worn by use; short, beside the name on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Worn Tape"
+  </source>
+  <dest>
+    *: "Slitið band"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_VINYL
+  desc: A value of Settings > Effects > Analog Effect, after Worn Tape: the sound of a good vinyl record on a good turntable: soft surface noise and ticks, a narrower stereo. The language's usual word for a vinyl record; short, beside the name on the iPod photo's rows of one line
+  user: core
+  <source>
+    *: "Vinyl"
+  </source>
+  <dest>
+    *: "Vínylplata"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_ANALOG_EFFECT
+  desc: The hint in the band under Settings > Effects while Analog Effect is selected, in three lines at most: what the user gets from it; the wobble: the pitch's slight unsteadiness of a tape or a record
+  user: core
+  <source>
+    *: "Makes music sound as if played from tape or vinyl: warmer and softer, with a little noise and wobble."
+  </source>
+  <dest>
+    *: "Tónlistin hljómar eins og af segulbandi eða vínylplötu: hlýrri og mýkri, með smá suði og flökti."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_POPUP_YES_HINT
+  desc: A yes/no question as a popup: the small hint under its Yes key, the button that answers Yes: the centre button by the name the other phrases give it (LANG_BRICK_CONTINUE). The time left may follow it, as " (10)". Short: under a key 106 px wide on the Video, 76 px on the iPod photo
+  user: core
+  <source>
+    *: "Select"
+  </source>
+  <dest>
+    *: "Select"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_POPUP_NO_HINT
+  desc: The same question's hint under its No key: any other button answers No. Short, as LANG_POPUP_YES_HINT: a longer one takes two lines under its key
+  user: core
+  <source>
+    *: "Other button"
+  </source>
+  <dest>
+    *: "Annar hnappur"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_CENTER_ADD
+  desc: The last row of the Control Center's second page, always there: opens a list of Settings' rows, in Settings' own folders, where Select puts one on that page or takes it off. Without its dots, the title of that list. A command that opens a list; the dots as the language writes an ellipsis, a setting as LANG_CONTROL_CENTER_FULL says it
+  user: core
+  <source>
+    *: "Add Setting…"
+  </source>
+  <dest>
+    *: "Bæta við stillingu…"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_CENTER_THIS_FOLDER
+  desc: In LANG_CONTROL_CENTER_ADD's list, opened into one of Settings' folders: its first row, which puts that folder itself on the Control Center's second page, as a row that opens it, or takes it off; a check mark at its end while it is there. Short, on one row
+  user: core
+  <source>
+    *: "This Folder"
+  </source>
+  <dest>
+    *: "Þessi mappa"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_CENTER_HOLDS
+  desc: Settings, held Select on a folder that can't go onto the Control Center's second page, because a setting in it can't (the theme, Large Lyrics, the brightness): said in a splash. %s is that setting's name as Settings shows it, as Theme
+  user: core
+  <source>
+    *: "Can't be added: %s is in this folder"
+  </source>
+  <dest>
+    *: "Ekki hægt að bæta við: %s er í þessari möppu"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CONTROL_CENTER_KEPT_OUT
+  desc: Settings, held Select on the theme, Large Lyrics or the brightness, which can't go onto the Control Center's second page: said in a splash. The Control Center as LANG_ADD_TO_CONTROL_CENTER names it
+  user: core
+  <source>
+    *: "Can't be added to Control Center"
+  </source>
+  <dest>
+    *: "Ekki hægt að bæta í Stjórnstöð"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_ALBUM_NOTES
+  desc: a setting of Settings > Appearance, the last row of its Now Playing section, after Large Lyrics (LANG_LARGE_LYRICS), On or Off: On, Now Playing's Select cycle has one more page right after the lyrics, which the wheel scrolls: the song's Comments, the field of its Get Info in Music or iTunes that Finder syncs, or for a song copied outside Finder an info.txt (else album.txt) in its folder; a song without either has no such page. Often notes about the album. Off, no such page, as before
+  user: core
+  <source>
+    *: "Album Notes"
+  </source>
+  <dest>
+    *: "Athugasemdir plötu"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_ALBUM_NOTES
+  desc: the hint in the band under Settings > Appearance while Album Notes (LANG_ALBUM_NOTES) is selected, in three lines at most: what the user gets from it and where its text comes from. Comments: the field of a song's Get Info in Music or iTunes, as those apps name it in the language, quoted as the language quotes such names; info.txt is a file name, not translated
+  user: core
+  <source>
+    *: "After the lyrics, Select shows the song's Comments, or an info.txt beside it."
+  </source>
+  <dest>
+    *: "Á eftir söngtextanum sýnir Select „Athugasemdir“ lagsins eða info.txt-skrá við hliðina."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_COVER_FLOW_EFFECTS_REST
+  desc: a setting of Settings > Playback, its last row, right after Pause in Cover Flow (LANG_COVER_FLOW_PAUSE), On or Off: On, while Cover Flow is open, Analog Effect (LANG_ANALOG_EFFECT) and the EQ (LANG_EQUALIZER) are left out for that time, which leaves the iPod's processor to the covers, so that they glide smoothly as the music plays; they are back as Cover Flow closes. Pause: a break from the effects, not the music's pause. Short: a row's name beside its value On or Off; on the Color (ipodcolor) shorter where it must be, without in Cover Flow if need be, as the row is right under Pause in Cover Flow
+  user: core
+  <source>
+    *: "Pause Effects in Cover Flow"
+    ipodcolor: "No Effects in Cover Flow"
+  </source>
+  <dest>
+    *: "Áhrifahlé í Cover Flow"
+    ipodcolor: "Áhrifahlé í Cover Flow"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_COVER_FLOW_EFFECTS_REST
+  desc: the hint in the band under Settings > Playback while Pause Effects in Cover Flow (LANG_COVER_FLOW_EFFECTS_REST) is selected, in three lines at most: what the user gets from it. Analog Effect and EQ by their names in the settings (LANG_ANALOG_EFFECT, LANG_EQUALIZER); rest: are left out for that time
+  user: core
+  <source>
+    *: "Analog Effect and the EQ rest while Cover Flow is open, so the covers glide smoothly."
+    ipodcolor: "Analog Effect and the EQ rest while Cover Flow is open, so the covers glide smoothly."
+  </source>
+  <dest>
+    *: "Hliðræn áhrif og tónjafnari gera hlé meðan Cover Flow er opið, svo umslögin renna mjúklega."
+    ipodcolor: "Hliðræn áhrif og tónjafnari gera hlé meðan Cover Flow er opið, svo umslögin renna mjúklega."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_USE_SORT_FIELDS
+  desc: a setting of Settings, in its Music section, right after Half-Star Ratings (LANG_HALF_STARS): On, Music's lists (artists, albums, songs, composers, their Quick Scroll letters, Cover Flow) sort each name by its sort tag (Sort Artist, Sort Album, Sort Title and the like), as on a stock iPod, so that an artist whose Sort Artist is written last name first is filed under the last name; Off, by the names as shown. Fields: those tags. Values Off and On, shown beside it on the row, on the iPod photo's narrower row too; a change sorts the library again at once
+  user: core
+  <source>
+    *: "Use Sort Fields"
+  </source>
+  <dest>
+    *: "Nota röðunarmerki"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_USE_SORT_FIELDS
+  desc: the hint in the band under Settings' own list while Use Sort Fields (LANG_USE_SORT_FIELDS) is selected, in three lines at most, on the iPod photo's narrower band too: what On and Off do, by their values' words (LANG_ON, LANG_OFF). Sort tags: the songs' Sort Artist, Sort Album, Sort Title and the like, named as tags, not by who set them; file an artist under the last name: an artist whose Sort Artist is written last name first is listed under that name's letter. No particular artist named
+  user: core
+  <source>
+    *: "On sorts by the songs' sort tags, which can file an artist under the last name. Off sorts by the names you see."
+  </source>
+  <dest>
+    *: "„Á“ raðar eftir röðunarmerkjum, flytjandi getur lent undir eftirnafni. „AF“ raðar eftir nöfnunum sem sjást."
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_SORTING_LIBRARY
+  desc: under the boot logo, the one line of Updating Library's screen while the library is sorted again after Use Sort Fields (LANG_USE_SORT_FIELDS) was changed, in place of the Saving Library step's name (the steps after it keep theirs), as Sorting for New Language (LANG_SORTING_FOR_LANGUAGE) after a menu language; one line of 24 px bold text, at most about 300 px wide
+  user: core
+  <source>
+    *: "Sorting Library"
+  </source>
+  <dest>
+    *: "Raða safni"
+  </dest>
+  <voice>
+    *: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_BATTERY_CAPACITY_4G
+  desc: on the iPod 4G, Battery Capacity's name in Settings > Battery, whose values, up to "5000 mAh", have to fit beside it in its narrow rows, in about 76 px of its 12 px font, some 13 letters: LANG_BATTERY_CAPACITY where that leaves them room, else the language's own shorter word for it, such as "Capacity", as LANG_BATTERY_CAPACITY_SHORT is on the iPod photo; not a cut word
+  user: core
+  <source>
+    *: none
+    ipod4g: "Capacity"
+  </source>
+  <dest>
+    *: none
+    ipod4g: "Rafhlaða stærð"
+  </dest>
+  <voice>
+    *: none
+    ipod4g: "Battery Capacity"
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_OVERCLOCK
+  desc: the next-to-last row of Settings, between Reset Settings and Turn Off, on the iPod Video only, its name in red: an experimental setting that runs the processor faster than it is rated for while the screen is on, the language's usual word for overclocking. Values Off and On, shown beside it on the row
+  user: core
+  <source>
+    *: none
+    ipodvideo: "Overclock"
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Yfirklukkun"
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_HINT_OVERCLOCK
+  desc: the hint in red in the band under Settings while Overclock (LANG_OVERCLOCK) is selected, in three lines at most: it is experimental; while the screen is on, the processor runs faster than it is rated for; the iPod may freeze or restart; it uses more battery. No speed figure
+  user: core
+  <source>
+    *: none
+    ipodvideo: "Experimental: the processor runs faster than rated while the screen is on. The iPod may freeze or restart. Uses more battery."
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Tilraun: meðan skjárinn logar keyrir örgjörvinn hraðar en ætlað er. Getur frosið eða endurræst sig. Eyðir meiru."
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_OVERCLOCK_WARNING
+  desc: the page in red as Overclock (LANG_OVERCLOCK) is switched On, under its title, before its check: what may happen. Files on it: on the iPod; a fault: a freeze, a restart or an error a check finds, after which Overclock switches itself Off. LANG_OVERCLOCK_WARNING_KEYS follows it
+  user: core
+  <source>
+    *: none
+    ipodvideo: "Overclock is experimental. The iPod may freeze or restart, and in rare cases files on it can be damaged. It uses more battery while the screen is on, and turns itself off after a fault."
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Yfirklukkun er á tilraunastigi. iPod getur frosið eða endurræst sig og í sjaldgæfum tilvikum geta skrár á honum skemmst. Hún eyðir meira rafmagni meðan kveikt er á skjánum og slekkur á sér sjálf eftir villu."
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_OVERCLOCK_WARNING_KEYS
+  desc: under Overclock's warning (LANG_OVERCLOCK_WARNING): what the buttons do. Select and Menu are the iPod's buttons, named as elsewhere; the check takes about 30 seconds
+  user: core
+  <source>
+    *: none
+    ipodvideo: "Select stops the music and checks the processor for about 30 seconds. Menu cancels."
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Select stöðvar tónlistina og prófar örgjörvann í um 30 sekúndur. Menu hættir við."
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_OVERCLOCK_CHECKING
+  desc: the words of the screen of Overclock's check, as Sorting Library (LANG_SORTING_LIBRARY) on Updating Library's screen, while the processor is checked for about 30 seconds after Overclock was switched On; one line of 24 px bold text, at most about 300 px wide, or two
+  user: core
+  <source>
+    *: none
+    ipodvideo: "Checking Processor"
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Prófa örgjörva"
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_OVERCLOCK_PASSED
+  desc: under the bar of Overclock's check (LANG_OVERCLOCK_CHECKING) as it ends without an error, for a second and a half, Overclock then On; one line of the small text under the bar
+  user: core
+  <source>
+    *: none
+    ipodvideo: "No fault found"
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Engin villa fannst"
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_OVERCLOCK_FAILED
+  desc: the words of Overclock's check screen once it found an error, in place of LANG_OVERCLOCK_CHECKING, before the iPod restarts; alone on a page after the restart if the iPod froze in the check instead. Overclock stays Off; one or two lines of 24 px bold text
+  user: core
+  <source>
+    *: none
+    ipodvideo: "Fault found. Overclock stays off."
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Villa fannst. Yfirklukkun er áfram af."
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_OVERCLOCK_TURNED_OFF
+  desc: alone on a page under the title Overclock, once, at the boot after a fault (a freeze, a restart, an error) while Overclock was On: it was switched Off. Any button but the wheel goes on
+  user: core
+  <source>
+    *: none
+    ipodvideo: "Overclock was turned off after a fault."
+  </source>
+  <dest>
+    *: none
+    ipodvideo: "Slökkt var á yfirklukkun eftir villu."
+  </dest>
+  <voice>
+    *: none
+    ipodvideo: ""
+  </voice>
+</phrase>
+<phrase>
+  id: LANG_CREATE_HERE
+  desc: in the browser of Unsynced's folders that New Playlist, New Smart Playlist and New Folder open (LANG_NEW_PLAYLIST, LANG_SMART_NEW, LANG_NEW_FOLDER), titled by the folder shown, the row that makes the new one in this folder: the first row at Unsynced's top, the second below it, under the row '..' that goes up; next come the name, or a smart playlist's conditions and then its name; worded as Move Here (LANG_MOVE_HERE) is; short, as a menu row
+  user: core
+  <source>
+    *: "Create Here"
+  </source>
+  <dest>
+    *: "Búa til hér"
+  </dest>
+  <voice>
+    *: ""
   </voice>
 </phrase>

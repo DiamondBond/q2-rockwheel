@@ -49,6 +49,10 @@ menus/time_menu.c
 misc.c
 health_log.c
 crash_log.c
+#ifdef HAVE_CPU_OVERCLOCK
+overclock.c
+turbo_load.c
+#endif
 hang_text.c
 #if (CONFIG_STORAGE & STORAGE_ATA) && (CONFIG_PLATFORM & PLATFORM_NATIVE) && defined(HAVE_ATA_POWER_OFF)
 drive_info.c
@@ -56,10 +60,14 @@ drive_info.c
 #if (CONFIG_PLATFORM & PLATFORM_NATIVE)
 free_space.c
 #endif
+#if defined(IPOD_6G) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+bootloader_info.c
+#endif
 disk_use.c
 open_plugin.c
 onplay.c
 playlist.c
+after_album.c
 playlist_catalog.c
 playlist_viewer.c
 on_the_go.c
@@ -80,11 +88,22 @@ tree.c
 tagtree.c
 #if CONFIG_RTC
 scrobbler.c
+#ifdef HAVE_LCD_COLOR
+listening_history.c
+#endif
+history_build.c
+history_years.c
+history_sort.c
+history_disk.c
+history_cache.c
+history_screen.c
 #endif
 album_header.c
+album_copyright.c
 list_covers.c
 artist_rows.c
 music_search.c
+genres.c
 #endif
 filetree.c
 #ifdef IPOD_ACCESSORY_PROTOCOL
@@ -105,14 +124,18 @@ gui/icon.c
 gui/list.c
 gui/transition.c
 gui/brightness_strip.c
+gui/control_center.c
 gui/line.c
+gui/glass.c
 gui/cover_caution.c
 gui/ui_theme.c
 gui/bitmap/list.c
 gui/bitmap/list-skinned.c
 gui/option_select.c
 gui/volume_limit.c
+#ifdef HAVE_LCD_COLOR
 gui/about_screen.c
+#endif
 #ifdef HAVE_PITCHCONTROL
 gui/pitchscreen.c
 #endif
@@ -128,11 +151,15 @@ gui/wps.c
 gui/lyrics.c
 gui/scrollbar.c
 gui/splash.c
+#if defined(HAVE_LCD_COLOR) && (LCD_DEPTH == 16)
+gui/popup.c
+#endif
 gui/statusbar.c
 gui/statusbar-skinned.c
 #if defined(SHANLING_Q2) && !defined(SIMULATOR)
 hosted/shanling/nowplaying.c
 #endif
+gui/title_time.c
 #if (CONFIG_PLATFORM&PLATFORM_ANDROID)
 hosted/android/yesno.c
 hosted/android/notification.c
@@ -145,6 +172,8 @@ gui/skin_engine/skin_backdrops.c
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
 gui/skin_engine/cover_palette.c
 gui/skin_engine/menu_cover.c
+gui/skin_engine/menu_slideshow.c
+gui/skin_engine/pane_clock.c
 #endif
 gui/skin_engine/skin_display.c
 gui/skin_engine/skin_engine.c
@@ -225,6 +254,7 @@ gui/usb_screen.c
 #endif
 #ifdef USB_IPOD_IDENTITY
 gui/classic_power.c
+gui/classic5g_power.c
 #endif
 #ifdef HAVE_TAGCACHE
 tagcache.c
@@ -234,6 +264,9 @@ covers_table.c
 cover_noise.c
 synced_covers.c
 smart_playlists.c
+smart_editor.c
+smart_mix.c
+song_mix.c
 library_playlists.c
 ipod_playlists.c
 album_years.c

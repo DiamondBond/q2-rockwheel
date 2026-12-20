@@ -1,0 +1,325 @@
+# Made by themes/tools/make_classic7g_theme.py; not edited here.
+# Classic (7G)'s Now Playing: Classic's (themes/iClassic-Square, CC BY-SA 3.0, after
+# Humberto Santana's iClassic Square), its texts, views and pictures, with this theme's title
+# bar and a stock iPod classic's bar: x 54-265, its body on rows 207-220, its reflection under
+# it; the times in Inter Bold 18 beside it. The cover turned as stock's, its reflection to the
+# screen's foot under the times and the bar; no large cover's view
+#
+%T(0,0,216,18,menu)
+%T(0,0,216,18,&quickscreen)
+%T(0,200,58,25,prev)
+%T(0,200,58,25,&rwd)
+%T(160,56,160,56,browse)
+%T(160,56,160,56,&contextmenu)
+%T(160,132,65,15,playlist)
+%T(262,200,58,25,next)
+%T(262,200,58,25,&ffwd)
+%T(240,0,45,18,play)
+%T(240,0,45,18,&stop)
+%T(58,206,204,23,progressbar)
+%T(264,20,56,18,quickscreen)
+%wd
+%X(Now Playing.bmp)
+%Fl(2,14-Inter-Bold.fnt,512)
+%Fl(3,17-Inter-Bold.fnt)
+%Fl(4,14-Inter-Bold.fnt)
+%Fl(5,18-Inter-Bold.fnt)
+%Fl(6,12-Inter-SemiBold.fnt,32)
+%Fl(7,17-Inter-Bold.fnt)
+%Fl(8,71-Nimbus-Clock.fnt)
+#%Fl(4,12-Adobe-Helvetica-Bold.fnt,12)
+# begin: made by themes/tools/make_classic_np.py, not edited here
+# the details' viewports by the track and the settings, and the modes; the
+# speed view leaves a book's speed out, so that it doesn't move as it is set;
+# the rating view keeps the small stars, as stock's; with Rating's Rated their
+# row is kept, set or not, as stock's, so the details stay as a star is set
+%?if(%mw, <, 3)<%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>>|%?St(now playing rating)<%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>|%?mw<||%?C<|%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>>|%?St(now playing rating)<%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>>||%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%Vd(s11)%?kp<%Vd(s11p)|%Vd(s11n)>|%Vd(s01)%?kp<%Vd(s01p)|%Vd(s01n)>>|%?St(now playing rating)<%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%Vd(s10)%?kp<%Vd(s10p)|%Vd(s10n)>|%Vd(s00)%?kp<%Vd(s00p)|%Vd(s00n)>>>|%Vd(e)|%?St(now playing format)<%?ks<%Vd(b11)|%Vd(b01)>|%?ks<%Vd(b10)|%Vd(b00)>>>|%?kk<%?St(now playing format)<%?St(now playing rating)<%Vd(s11)%Vd(s11n)|%Vd(s11)%Vd(s11n)|%Vd(s01)%Vd(s01n)>|%?St(now playing rating)<%Vd(s10)%Vd(s10n)|%Vd(s10)%Vd(s10n)|%Vd(s00)%Vd(s00n)>>|%Vd(e)|%?St(now playing format)<%Vd(b01)|%Vd(b00)>>>>
+%?if(%mw, <, 3)<%Vd(mode1)%Vd(mode2)|%?mw<||%?C<|%Vd(mode1)%Vd(mode2)>||%Vd(mode1)%Vd(mode2)|%Vd(mode1)%Vd(mode2)>>
+# end: made by themes/tools/make_classic_np.py
+# display modes, cycled with the centre button:
+# normal | scrubber | album art | lyrics | rating | speed; no album art here, as stock has
+# none: there is no second, large cover
+%?mw<%Vd(info)%?mv(2.0)<%Vd(volume)|%Vd(pb)>|%Vd(info)%Vd(scrub)%?kk<|%Vd(hints)|%Vd(hints)>|%Vd(info)%Vd(pb)|%Vd(lyrics)|%Vd(info)%Vd(rating)|%Vd(info)%Vd(speed)>
+# without a cover, the backdrop again where its reflection, or the turned one, was
+%?C<|%?mw<%Vd(spill)|%Vd(spill)|%Vd(spill)||%Vd(spill)|%Vd(spill)>>
+# under the bar, for a track whose file has chapters, in the normal view and the scrubber;
+# a podcast's or an audiobook's scrubber has the hints at the line's ends, and a shorter line
+%?kn<%?mw<%?mv(2.0)<|%Vd(chapter)>|%?kk<%Vd(chapter)|%Vd(chapterscrub)|%Vd(chapterscrub)>||||>|>
+# the title bar, as the lists'
+%?St(battery percentage)<%?nN<%?mh<%Vd(tkpnw)%Vd(lkpnw)|%Vd(tpnw)>%Vd(moonpw)|%?mh<%Vd(tkpw)%Vd(lkpw)|%Vd(tpw)>>%Vd(levelw)%?if(%mp, =, 8)<%Vd(radiopw)|%Vd(playpw)>|%?nN<%?mh<%Vd(tknw)%Vd(lknw)|%Vd(tnw)>%Vd(moonw)|%?mh<%Vd(tkw)%Vd(lkw)|%Vd(tw)>>%?if(%mp, =, 8)<%Vd(radiow)|%Vd(playw)>>%Vd(batw)
+%xl(B,Status Battery.bmp,0,0,43)
+%xK(B)
+%xl(P,Status Playing.bmp,0,0,2)
+%xA(P)
+%xl(h,Status Hold.bmp,0,0)
+%xl(N,Status Night.bmp,0,0)
+%xl(rtb,Status Radio.bmp,0,0)
+%Vl(tw,6,1,259,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(tnw,6,1,244,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(tpw,6,1,227,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(tpnw,6,1,212,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(tkw,6,1,244,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(tknw,6,1,231,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(tkpw,6,1,212,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(tkpnw,6,1,199,17,3)%Vf(000000)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%mw, =, 4)<%s%?it<%it|%fn>|%s%Sx(Now Playing)>>
+%Vl(batw,289,3,26,13,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(levelw,252,2,34,14,2)%Vf(000000)
+%aR%?bl<|%bl%%>
+%Vl(playw,269,1,16,16,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%Vl(playpw,237,1,16,16,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%Vl(radiow,264,3,20,14,-)
+%xd(rtb)
+%Vl(radiopw,232,3,20,14,-)
+%xd(rtb)
+%Vl(lkw,254,3,9,13,-)
+%xd(h)
+%Vl(lknw,241,3,9,13,-)
+%xd(h)
+%Vl(lkpw,222,3,9,13,-)
+%xd(h)
+%Vl(lkpnw,209,3,9,13,-)
+%xd(h)
+%Vl(moonw,254,2,13,14,-)
+%xd(N)
+%Vl(moonpw,222,2,13,14,-)
+%xd(N)
+#%?C<%Vd(aa)|>
+#%xl(w,FrameTop.bmp,0,0)
+#%xl(x,FrameLeft.bmp,0,13)
+#%xl(y,FrameRight.bmp,140,13)
+#%xl(z,FrameBottom.bmp,0,136)
+%Cl(0,0,136,136,c,c)
+# with its reflection under it to the screen's foot, fading as stock's, angled if the setting
+# says
+%Cr(80,130,74)
+#%Vl(aa,7,39,144,142,-)
+# 12 px round the cover's place, as far as a turned one goes; before the cover's viewport,
+# which draws over it
+%Vl(spill,0,21,157,148,-)
+%Vl(info,9,33,136,136,-)
+%Cd
+# begin: made by themes/tools/make_classic_np.py, not edited here
+# the details; the set stars of the Ratings picture, as stock's; right to left
+# (%Sr) their mirror at the column's other end, set from the right, in the same
+# viewport, as wide as the column
+%xl(R,Ratings.bmp,0,0,11)
+%xC(R)
+%xl(q,Ratings RTL.bmp,83,0,11)
+%xC(q)
+%Vl(s00,160,71,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(s00,160,93,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
+%Vl(s00,160,111,148,18,7)%Vf(393C39)
+%t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
+%Vl(s00n,160,129,148,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s00p,160,129,105,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s00p,271,129,37,18,7)%Vf(2969D6)
+%ar%?kp<%kp|>
+%Vl(s01,160,61,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(s01,160,83,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
+%Vl(s01,160,101,148,18,7)%Vf(393C39)
+%t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
+%Vl(s01n,160,119,148,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s01p,160,119,105,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s01p,271,119,37,18,7)%Vf(2969D6)
+%ar%?kp<%kp|>
+%Vl(s01,160,137,148,18,4)
+%fB
+%Vl(s10,160,62,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(s10,160,84,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
+%Vl(s10,160,102,148,18,7)%Vf(393C39)
+%t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
+%Vl(s10,159,125,149,13,-)
+%?Sr<%?rr<%xd(qa)|%xd(qb)|%xd(qc)|%xd(qd)|%xd(qe)|%xd(qf)|%xd(qg)|%xd(qh)|%xd(qi)|%xd(qj)|%xd(qk)>|%?rr<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)|%xd(Rf)|%xd(Rg)|%xd(Rh)|%xd(Ri)|%xd(Rj)|%xd(Rk)>>
+%Vl(s10n,160,138,148,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s10p,160,138,105,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s10p,271,138,37,18,7)%Vf(2969D6)
+%ar%?kp<%kp|>
+%Vl(s11,160,52,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(s11,160,74,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
+%Vl(s11,160,92,148,18,7)%Vf(393C39)
+%t(16)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%s%?id<%id|%Sx(Unknown Album)>
+%Vl(s11,159,115,149,13,-)
+%?Sr<%?rr<%xd(qa)|%xd(qb)|%xd(qc)|%xd(qd)|%xd(qe)|%xd(qf)|%xd(qg)|%xd(qh)|%xd(qi)|%xd(qj)|%xd(qk)>|%?rr<%xd(Ra)|%xd(Rb)|%xd(Rc)|%xd(Rd)|%xd(Re)|%xd(Rf)|%xd(Rg)|%xd(Rh)|%xd(Ri)|%xd(Rj)|%xd(Rk)>>
+%Vl(s11n,160,128,148,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s11p,160,128,105,18,7)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(s11p,271,128,37,18,7)%Vf(2969D6)
+%ar%?kp<%kp|>
+%Vl(s11,160,146,148,18,4)
+%fB
+%Vl(e,160,62,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(e,160,84,148,18,3)%Vf(393C39)
+%t(8)%al%?id<%id|%Sx(Unknown Album)>;%t(8)%s%al%?id<%id|%Sx(Unknown Album)>;%t(8)%al%?id<%id|%Sx(Unknown Album)>
+%Vl(e,160,104,148,18,2)%Vf(393C39)
+%al%kd
+%Vl(e,159,122,149,14,2)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(e,160,140,148,16,2)%Vf(393C39)
+%nx%al%kl%ar%?ks< %ks|>
+%Vl(b00,160,71,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(b00,160,93,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
+%Vl(b00,160,113,148,18,2)%Vf(393C39)
+%t(16)%al%?kc<%kc|%id>;%t(8)%al%s%?kc<%kc|%id>
+%Vl(b00,159,131,149,14,2)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(b01,160,61,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(b01,160,83,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
+%Vl(b01,160,103,148,18,2)%Vf(393C39)
+%t(16)%al%?kc<%kc|%id>;%t(8)%al%s%?kc<%kc|%id>
+%Vl(b01,159,121,149,14,2)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(b01,160,137,148,18,4)
+%fB
+%Vl(b10,160,62,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(b10,160,84,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
+%Vl(b10,160,104,148,18,2)%Vf(393C39)
+%t(16)%al%?kc<%kc|%id>;%t(8)%al%s%?kc<%kc|%id>
+%Vl(b10,159,122,149,14,2)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(b10,160,140,148,16,2)%Vf(393C39)
+%al%?ks<%ks|>
+%Vl(b11,160,52,148,21,1)%Vf(000000)
+%t(8)%s%al%?it<%it|%fn>%iE;%t(16)%nx%al%?it<%it|%fn>%iE
+%Vl(b11,160,74,148,18,3)%Vf(393C39)
+%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>;%t(8)%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
+%Vl(b11,160,94,148,18,2)%Vf(393C39)
+%t(16)%al%?kc<%kc|%id>;%t(8)%al%s%?kc<%kc|%id>
+%Vl(b11,159,112,149,14,2)%Vf(393C39)
+%s%al%pp %Sx(of) %pe
+%Vl(b11,160,130,148,16,2)%Vf(393C39)
+%al%?ks<%ks|>
+%Vl(b11,160,146,148,18,4)
+%fB
+# never shown, it only gives %fB the font of the bitrate
+%Vl(bitrate,0,0,1,1,6)
+# repeat and shuffle under the title bar's right end, as stock's; shuffle left of
+# repeat when both show
+%xl(r,Repeat Icon.bmp,0,0,4)
+%xl(S,Shuffle Icon.bmp,0,0)
+%Vl(mode1,292,24,23,16,-)
+%?mm<%?ps<%xd(S)|>|%xd(ra)|%xd(rb)|%t(1.0)%xd(rc);%t(1.0)%xd(ra)|%xd(rd)>
+%Vl(mode2,274,24,18,16,-)
+%?mm<|%?ps<%xd(S)|>|%?ps<%xd(S)|>|%?ps<%xd(S)|>|%?ps<%xd(S)|>>
+# end: made by themes/tools/make_classic_np.py
+# The bar with its times, in the row's whole width: what is played in the middle of
+# the room before the bar and what is left in the middle of the room after it, their
+# digits (rows 3 to 10 of the text's 14) level with the middle of the bar's body.
+# The bar is 8 px shorter at each end for a track of an hour or more and 14 px
+# for one of ten, for times with hours.
+%xl(track,Bar Track.bmp,0,0)
+%Vl(pb,0,207,320,25,5)%Vf(000000)
+%pb(54,0,212,25,Bar Fill.bmp,backdrop,track,times,0,inset,8,14)
+# the fill in Classic's Colour, the volume's and the speed's too, which are this picture
+%xA(Bar Fill.bmp)
+%Vl(volume,47,207,226,25,-)
+%pv(7,0,212,25,Bar Fill.bmp,backdrop,track)
+%xl(V,Volume Right.bmp,0,0)
+%xl(lk,Volume Lock.bmp,0,0)
+# the right speaker, or at a volume limit under the most a lock in its place
+%Vl(volume,277,203,21,21,-)
+%nL(V,lk)
+%xl(v,Volume Left.bmp,0,0)
+%Vl(volume,30,204,13,19,-)
+%xd(v)
+# under the bar: the volume, and the limit, if one is set
+%Vl(volume,54,226,212,13,2)%Vf(000000)
+%ac%nv
+# scrubber: the bar's track without its fill, as stock's, and a slider, the
+# wheel moves it
+%xl(K,Scrub Knob.bmp,0,0)
+%xA(K)
+%Vl(scrub,0,207,320,25,5)%Vf(000000)
+%pb(54,0,212,25,Bar Track.bmp,backdrop,track,slider,K,slidercentre,times,0,inset,8,14)
+# the chapter a song or an episode is in, "Chapter 2 · Objects and stories", and for a
+# book, whose third line has the name, "Chapter 5 of 12": at the height of the volume
+# view's label, and as that is, after the bars, over the last rows of their reflection
+%Vl(chapter,12,226,296,13,2)%Vf(767676)
+%t(16)%ac%?kk<%kn%?kc< · %kc|>|%kn%?kc< · %kc|>|%kn %Sx(of) %kt>;%t(8)%s%ac%?kk<%kn%?kc< · %kc|>|%kn%?kc< · %kc|>|%kn %Sx(of) %kt>
+%Vl(chapterscrub,48,226,224,13,2)%Vf(767676)
+%t(16)%ac%?kk<|%kn%?kc< · %kc|>|%kn %Sx(of) %kt>;%t(8)%s%ac%?kk<|%kn%?kc< · %kc|>|%kn %Sx(of) %kt>
+# what Previous and Next do in the scrubber of a podcast or an audiobook, 15 seconds back
+# and 30 on: under the two times, at the height of the chapter line
+%xl(Z,Scrub Hints.bmp,0,0,2)
+%Vl(hints,16,226,26,13,-)
+%xd(Za)
+%Vl(hints,278,226,26,13,-)
+%xd(Zb)
+# rating: stock's stars in the bar's place, over its reflection's, a frame for
+# each rating by halves (%rr); the wheel sets them; right to left (%Sr) their
+# mirror, set from the right
+%xl(T,Stars.bmp,52,0,11)
+%xC(T)
+%xA(T)
+%xl(t,Stars RTL.bmp,52,0,11)
+%xC(t)
+%xA(t)
+%Vl(rating,54,199,212,27,-)
+%?Sr<%?rr<%xd(ta)|%xd(tb)|%xd(tc)|%xd(td)|%xd(te)|%xd(tf)|%xd(tg)|%xd(th)|%xd(ti)|%xd(tj)|%xd(tk)>|%?rr<%xd(Ta)|%xd(Tb)|%xd(Tc)|%xd(Td)|%xd(Te)|%xd(Tf)|%xd(Tg)|%xd(Th)|%xd(Ti)|%xd(Tj)|%xd(Tk)>>
+# lyrics view: the WPS code draws the lyrics into this viewport
+%Vl(lyrics,8,25,304,215,5)%Vf(000000)
+# the lyrics view's header, which the WPS code draws over the lyrics' first lines and scrolls with
+# them: its rows, the cover, the album, the artist and the stars; and the thumb beside them, which
+# fades once the wheel moves them. Never shown here
+%Vl(lyricshead,8,25,304,72,-)
+%Vl(lyricscover,8,33,55,55,-)
+%Vl(lyricsalbum,78,30,230,18,7)%Vf(000000)
+%Vl(lyricsartist,78,47,230,18,3)%Vf(000000)
+%Vl(lyricsstars,78,65,66,13,-)
+%Vl(lyricsbar,312,25,7,215,-)
+# the idle clock, which the WPS code draws over all of the screen a minute after the light goes
+# out while music plays on battery: the time, the play sign, and the battery, its charge and
+# the room left drawn at its level. Never shown here
+%Vl(idleclock,0,53,320,71,8)%Vf(000000)%Vb(FFFFFF)
+%xl(idleplay,Idle Play.bmp,88,151)
+%xl(idlebattery,Idle Battery.bmp,160,150)
+%xl(idlecharge,Idle Charge.bmp,164,154)
+%xl(idleroom,Idle Room.bmp,164,154)
+# the speed view, music's Pitch or a podcast's or an audiobook's speed, as the
+# volume's: the bar in its place (%kb), the value the wheel has it at; a
+# tortoise for slower in the left speaker's place and a hare for faster in the
+# right one's; under the bar a mark at Normal (its picture's y under the
+# bar's top) and the value (%kv) where the volume's level is
+%xl(slower,Pitch Slower.bmp,0,0)
+%xl(faster,Pitch Faster.bmp,0,0)
+%xl(normal,Pitch Normal.bmp,0,14)
+%Vl(speed,47,207,226,25,-)
+%kb(7,0,212,25,Bar Fill.bmp,backdrop,track,mark,normal)
+%Vl(speed,26,207,17,12,-)
+%xd(slower)
+%Vl(speed,277,205,19,16,-)
+%xd(faster)
+%Vl(speed,54,226,212,13,2)%Vf(000000)
+%ac%kv

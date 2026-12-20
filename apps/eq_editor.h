@@ -32,5 +32,9 @@ int eq_editor(bool sought);
    the EQ's settings are applied (eq_apply(), settings_apply()): what the
    editor left waiting for the music queued then goes */
 void eq_makeup_now(int tenth_db);
+/* Surround's, Crossfeed Delay's and Tape's makeup set directly
+   (dsp_makeup_apply()): the ones the editor left waiting are older and don't
+   go on the volume */
+void eq_makeups_dsp_drop(void);
 
 #endif /* _EQ_EDITOR_H_ */

@@ -40,6 +40,7 @@
 #include "timefuncs.h"
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
+#include "library_playlists.h"
 #endif
 #include "usb.h"
 #include "usb_drv.h"
@@ -48,6 +49,7 @@
 
 #include "../usb_iap.h"
 #include "debug.h"
+#include "iap-index.h"
 #include "iap-usb.h"
 #include "libiap/constants.h"
 #include "libiap/iap.h"
@@ -89,15 +91,15 @@ static char resolved_buf[MAX_PATH];
 
 #define SHARED_SIZE 8192
 /* One region for what one request needs, in turn: a filtered list's names
- * already given (tagcache_search_set_uniqbuf()), an album's songs being
- * sorted, or the playlists' catalogue. The catalogue is kept across
- * requests until another use takes the region. */
+ * already given (tagcache_search_set_uniqbits()), an album's songs sorted,
+ * a long list's passes (pass), or the playlists' catalogue. The album's
+ * songs, the passes' marks and the catalogue are kept across requests until
+ * another use takes the region. */
 struct album_song {
     uint32_t idx; /* its entry in the database */
     uint32_t key; /* disc << 16 | track */
 };
 static union {
-    uint32_t          uniq[SHARED_SIZE / sizeof(uint32_t)];
     struct album_song album[SHARED_SIZE / sizeof(struct album_song)];
     uint8_t           bytes[SHARED_SIZE];
 } shared;
@@ -105,6 +107,7 @@ enum shared_use {
     SHARED_NONE,
     SHARED_UNIQ,
     SHARED_ALBUM,
+    SHARED_PASS,
     SHARED_CATALOG,
 };
 static enum shared_use shared_use;
@@ -157,7 +160,8 @@ void iap_platform_get_random(struct IAPContext* iap_ctx, void* ptr, size_t size)
 
 IAPBool iap_platform_get_ipod_serial_num(struct IAPContext* iap_ctx, struct IAPSpan* serial) {
     (void)iap_ctx;
-#if defined(IPOD_COLOR) && defined(USB_IPOD_IDENTITY) && !defined(BOOTLOADER)
+#if (defined(IPOD_COLOR) || defined(IPOD_6G)) && defined(USB_IPOD_IDENTITY) \
+    && !defined(BOOTLOADER)
     char serial_buf[17];
     if(usb_storage_ipod_serial(serial_buf)) {
         return iap_span_append(serial, serial_buf, strlen(serial_buf) + 1);
@@ -191,11 +195,14 @@ IAPBool iap_platform_get_play_status(struct IAPContext* iap_ctx, struct IAPPlatf
 
     const int disp_idx   = playlist_get_display_index() - 1;
     status->track_index  = disp_idx >= 0 ? (uint32_t)disp_idx : 0;
-    status->track_caps   = IAPIPodStateTrackCapBits_HasReleaseDate;
     struct mp3entry* id3 = audio_current_track();
     if(id3 != NULL) {
         status->track_total_ms = id3->length;
         status->track_pos_ms   = id3->elapsed;
+        /* a release date only for a track with a year, as on the dock */
+        if(id3->year > 0) {
+            status->track_caps |= IAPIPodStateTrackCapBits_HasReleaseDate;
+        }
     }
     if(plt->aa_slot >= 0 && playback_current_aa_hid(plt->aa_slot) >= 0) {
         status->track_caps |= IAPIPodStateTrackCapBits_HasAlbumArts;
@@ -214,6 +221,22 @@ enum {
 };
 
 #ifdef HAVE_TAGCACHE
+/* A walk's bits keep the names it has given, a bit for each 8 bytes of the
+ * tag's file (tagcache_search_set_uniqbits()): the whole region's, those of
+ * the file's first NAMES_SPAN bytes; a pass's, in its first half, those of
+ * a window (tagcache_search_pass()). A pass marks PASS_SONGS songs in the
+ * second half, a bit each (fewer in the test, for more passes). */
+#define NAMES_SPAN ((int32_t)SHARED_SIZE * 64)
+#ifndef PASS_SONGS
+#define PASS_SONGS ((int32_t)SHARED_SIZE / 2 * 8)
+#endif
+
+/* how a list's walk gives its names */
+enum walk_names {
+    NAMES_ONCE, /* each once, those within NAMES_SPAN */
+    NAMES_EACH, /* one for each song */
+};
+
 /* The list being walked. A search holds off the database's commits
  * (tagcache_hold()'s contract: "a second or two at most"), so none is held
  * while the worker waits for the next request, but for the records of one
@@ -227,6 +250,10 @@ static struct {
     bool                          open;
     bool                          keep; /* a stream's, kept to its next record */
     bool                          by_file;
+    enum walk_names               names;
+    bool                          bits; /* the region's, for NAMES_ONCE */
+    bool                          past; /* a name past them met */
+    int32_t                       song; /* NAMES_EACH: the last name's */
     int                           tag;
     int                           kind;
     struct IAPDBSelection         sel;
@@ -241,9 +268,72 @@ static void cursor_close(void) {
         cur.open = false;
     }
     cur.keep = false;
+    cur.bits = false;
     if(shared_use == SHARED_UNIQ) {
         shared_use = SHARED_NONE;
     }
+}
+
+/* the database a kept list was read from: its commit; the changes that
+ * make lists again without one, a song's Delete among them
+ * (tagcache_states_generation()); and whether it was in memory, as the
+ * lists are of the kinds and names' marks it has there, which its load
+ * brings without either of the others */
+struct db_stamp {
+    int  commitid;
+    long states;
+    bool in_ram;
+};
+
+/* The count of the list last counted, which each Retrieve asks for before
+ * its records: kept for the same list of the same database, so that the
+ * count neither walks the list again nor closes the cursor a stream keeps.
+ * Let go at ResetDBSelection, at the session's ends and when a record it
+ * counted isn't found. */
+static struct {
+    bool                  valid;
+    int                   tag;
+    int                   kind;
+    struct IAPDBSelection sel;
+    struct db_stamp       stamp;
+    uint32_t              count;
+} kept;
+
+/* a list's songs of one album, by disc and track number, as album_songs()
+ * sorted them into the region: kept for its next requests while the region
+ * has them, of the selection's filters and kind and of the same database.
+ * over: more songs than the region holds, listed by db_query(). */
+static struct {
+    bool                  valid;
+    bool                  over;
+    struct IAPDBSelection sel;
+    struct db_stamp       stamp;
+    int                   n;
+} album_list;
+
+/* A list with names past NAMES_SPAN, read in passes (pass_mark()): its
+ * records are the songs that give a name first, in the database's order;
+ * those of the entries first..first + PASS_SONGS marked a bit each in the
+ * region's second half, the others counted. Known so for the same list of
+ * the same database; the marks kept while the region has them
+ * (SHARED_PASS). */
+static struct {
+    bool                  valid;
+    int                   tag;
+    int                   kind;
+    struct IAPDBSelection sel;
+    struct db_stamp       stamp;
+    int32_t               first;
+    int32_t               then;   /* the first record's song past the marks */
+    uint32_t              before; /* the records before first */
+    uint32_t              n;      /* those marked */
+    uint32_t              count;  /* all */
+} pass;
+
+static void lists_forget(void) {
+    kept.valid       = false;
+    album_list.valid = false;
+    pass.valid       = false;
 }
 
 /* the songs a list is of: -1 in a selection is music, as Music's lists */
@@ -256,12 +346,45 @@ static bool same_filters(const struct IAPDBSelection* a, const struct IAPDBSelec
            a->genre_seek == b->genre_seek && a->composer_seek == b->composer_seek;
 }
 
+static struct db_stamp db_stamp_now(void) {
+#ifdef HAVE_TC_RAMCACHE
+    const bool in_ram = tagcache_is_in_ram();
+#else
+    const bool in_ram = false;
+#endif
+    return (struct db_stamp){tagcache_get_commitid(), tagcache_states_generation(), in_ram};
+}
+
+/* the database still as it was then, and readable */
+static bool db_stamp_holds(const struct db_stamp* stamp) {
+    const struct db_stamp now = db_stamp_now();
+    return stamp->commitid == now.commitid && stamp->states == now.states && stamp->in_ram == now.in_ram &&
+           tagcache_is_usable();
+}
+
+static bool kept_count(const struct IAPDBSelection* sel, int tag, int kind, uint32_t* out_count) {
+    if(!kept.valid || kept.tag != tag || kept.kind != kind || !same_filters(&kept.sel, sel) || !db_stamp_holds(&kept.stamp)) {
+        return false;
+    }
+    *out_count = kept.count;
+    return true;
+}
+
+static void keep_count(const struct IAPDBSelection* sel, int tag, int kind, const struct db_stamp* stamp, uint32_t count) {
+    kept.valid = db_stamp_holds(stamp);
+    kept.tag   = tag;
+    kept.kind  = kind;
+    kept.sel   = *sel;
+    kept.stamp = *stamp;
+    kept.count = count;
+}
+
 /* A list's search: tag's names, or tag_title's songs, under the selection's
  * filters but tag's own, of kind's songs. Music without a filter walks the
  * tag's own file, in its sorted order, passing over what isn't music
- * (walk_next()); a filter or another kind walks the database's songs, each
- * name once. */
-static bool walk_open(const struct IAPDBSelection* sel, int tag, int kind) {
+ * (walk_next()); a filter or another kind walks the database's songs, its
+ * names given as names says. */
+static bool walk_open_as(const struct IAPDBSelection* sel, int tag, int kind, enum walk_names names) {
     cursor_close();
     if(!tagcache_search(&cur.tcs, tag)) {
         return false;
@@ -271,11 +394,12 @@ static bool walk_open(const struct IAPDBSelection* sel, int tag, int kind) {
                           (tag != tag_genre && sel->genre_seek >= 0) || (tag != tag_composer && sel->composer_seek >= 0);
     /* a song's kind is told from memory only */
     cur.by_file = !filtered && k == 0 && (tag != tag_title || cur.tcs.ramsearch);
+    if(!cur.by_file && tag != tag_title && tag != tag_filename && names == NAMES_ONCE) {
+        shared_use = SHARED_UNIQ;
+        cur.bits   = true;
+        tagcache_search_set_uniqbits(&cur.tcs, shared.bytes, SHARED_SIZE, 0);
+    }
     if(!cur.by_file) {
-        if(tag != tag_title && tag != tag_filename) {
-            shared_use = SHARED_UNIQ;
-            tagcache_search_set_uniqbuf(&cur.tcs, shared.uniq, sizeof(shared.uniq));
-        }
         if(tag != tag_artist && sel->artist_seek >= 0) {
             tagcache_search_add_filter(&cur.tcs, tag_artist, sel->artist_seek);
         }
@@ -296,24 +420,40 @@ static bool walk_open(const struct IAPDBSelection* sel, int tag, int kind) {
         cur.kind_clause.str          = NULL;
         tagcache_search_add_clause(&cur.tcs, &cur.kind_clause);
     }
-    cur.open     = true;
-    cur.keep     = false;
-    cur.tag      = tag;
-    cur.kind     = kind;
+    cur.open      = true;
+    cur.keep      = false;
+    cur.names     = names;
+    cur.past      = false;
+    cur.song      = -1;
+    cur.tag       = tag;
+    cur.kind      = kind;
     cur.sel       = *sel;
     cur.next_idx  = 0;
     cur.open_tick = current_tick;
     return true;
 }
 
-/* the open list's next record into buf: false at its end */
-static bool walk_next(char* buf, size_t size) {
+static bool walk_open(const struct IAPDBSelection* sel, int tag, int kind) {
+    return walk_open_as(sel, tag, kind, NAMES_ONCE);
+}
+
+/* a whole library's walk in memory takes some tens of ms: the other
+ * threads run meanwhile, the search held */
+static void walk_yield(void) {
     static unsigned int steps;
+    if((++steps & 255) == 0) {
+        yield();
+    }
+}
+
+/* the open list's next record into buf: false at its end, or at a name past
+ * the bits (past), which may have been given before */
+static bool walk_next(char* buf, size_t size) {
     while(tagcache_get_next(&cur.tcs, buf, size)) {
-        /* a whole library's walk in memory takes some tens of ms: the
-         * other threads run meanwhile, the search held */
-        if((++steps & 255) == 0) {
-            yield();
+        walk_yield();
+        if(cur.bits && cur.tcs.result_seek >= NAMES_SPAN) {
+            cur.past = true;
+            return false;
         }
         if(cur.by_file) {
             if(cur.tag == tag_title) {
@@ -335,6 +475,159 @@ static bool walk_next(char* buf, size_t size) {
     return false;
 }
 
+static bool pass_known(const struct IAPDBSelection* sel, int tag, int kind) {
+    return pass.valid && pass.tag == tag && pass.kind == kind && same_filters(&pass.sel, sel) && db_stamp_holds(&pass.stamp);
+}
+
+/* Searches held one after another since *since: let go a while once they
+ * have been for CURSOR_MAX_AGE, as db_query()'s cursor, for a commit that
+ * waits for the holds */
+static void walks_let_go(long* since) {
+    if(TIME_AFTER(current_tick, *since + CURSOR_MAX_AGE)) {
+        sleep(HZ / 50);
+        *since = current_tick;
+    }
+}
+
+/* The list's records counted, and those of the songs from first marked: a
+ * walk for each window of its names (tagcache_search_pass()), from the
+ * file's start on to the next past it that the list has. */
+static int pass_mark(const struct IAPDBSelection* sel, int tag, int kind, int32_t first, const struct db_stamp* stamp, long* since) {
+    uint8_t* const marks = shared.bytes + SHARED_SIZE / 2;
+    cursor_close();
+    pass.valid = false;
+    shared_use = SHARED_PASS;
+    memset(marks, 0, SHARED_SIZE / 2);
+    struct tagcache_pass p = {.first = first, .then = INT32_MAX, .more = true, .next = 0};
+    while(p.more) {
+        walks_let_go(since);
+        if(tagcache_search_would_wait() || !walk_open_as(sel, tag, kind, NAMES_EACH)) {
+            cursor_close();
+            return tagcache_search_would_wait() ? DB_BUSY : DB_NONE;
+        }
+        tagcache_search_pass(&cur.tcs, shared.bytes, SHARED_SIZE / 2, p.next, marks, PASS_SONGS / 8, UNTAGGED, name_buf,
+                             sizeof(name_buf), &p);
+        cursor_close();
+    }
+    if(!db_stamp_holds(stamp)) {
+        return tagcache_is_usable() ? DB_BUSY : DB_NONE; /* the database changed between walks */
+    }
+    pass.valid  = true;
+    pass.tag    = tag;
+    pass.kind   = kind;
+    pass.sel    = *sel;
+    pass.stamp  = *stamp;
+    pass.first  = first;
+    pass.then   = p.then;
+    pass.before = p.before;
+    pass.n      = p.marked;
+    pass.count  = p.before + p.marked + p.after;
+    return DB_OK;
+}
+
+/* the song of the marks' k-th record */
+static int32_t pass_song(uint32_t k) {
+    const uint8_t* const marks = shared.bytes + SHARED_SIZE / 2;
+    for(int32_t i = 0; i < PASS_SONGS / 8; i++) {
+        uint32_t bits = marks[i];
+        uint32_t c    = 0;
+        for(uint32_t b = bits; b != 0; b &= b - 1) {
+            c += 1;
+        }
+        if(k >= c) {
+            k -= c;
+            continue;
+        }
+        for(int32_t bit = 0;; bit++, bits >>= 1) {
+            if((bits & 1) && k-- == 0) {
+                return pass.first + i * 8 + bit;
+            }
+        }
+    }
+    return -1;
+}
+
+/* db_query() of a list read in passes (pass): its record target's song
+ * found in the marks, marked again from the list's start or on from them
+ * as it needs, and the name it gives read by a walk of each song's, which
+ * a stream keeps as the cursor its next record goes on from */
+static int pass_query(const struct IAPDBSelection* sel, int tag, int kind, int32_t target, uint32_t* out_count, char* out_name,
+                      size_t out_name_size, int32_t* out_seek, bool stream, const struct db_stamp* stamp, long since) {
+    if(!pass_known(sel, tag, kind)) {
+        const int r = pass_mark(sel, tag, kind, 0, stamp, &since);
+        if(r != DB_OK) {
+            return r;
+        }
+    }
+    if(out_count != NULL) {
+        *out_count = pass.count;
+        keep_count(sel, tag, kind, stamp, pass.count);
+    }
+    if(target < 0) {
+        return DB_OK; /* a stream's cursor kept */
+    }
+    if((uint32_t)target >= pass.count) {
+        cursor_close();
+        return DB_NONE;
+    }
+    if(shared_use != SHARED_PASS || (uint32_t)target < pass.before) {
+        const int r = pass_mark(sel, tag, kind, 0, stamp, &since);
+        if(r != DB_OK) {
+            return r;
+        }
+    }
+    while((uint32_t)target >= pass.before + pass.n) {
+        const int r = pass_mark(sel, tag, kind, pass.then, stamp, &since);
+        if(r != DB_OK) {
+            return r;
+        }
+    }
+    const int32_t song  = pass_song((uint32_t)target - pass.before);
+    bool          reuse = cur.open && cur.keep && cur.names == NAMES_EACH && cur.tag == tag && cur.kind == kind &&
+                 same_filters(&cur.sel, sel) && cur.song < song;
+    if(reuse && TIME_AFTER(current_tick, cur.open_tick + CURSOR_MAX_AGE)) {
+        cursor_close(); /* as db_query()'s */
+        sleep(HZ / 50);
+        reuse = false;
+    }
+    if(!reuse) {
+        walks_let_go(&since);
+        if(tagcache_search_would_wait() || !walk_open_as(sel, tag, kind, NAMES_EACH)) {
+            cursor_close();
+            return tagcache_search_would_wait() ? DB_BUSY : DB_NONE;
+        }
+    }
+    cur.used_tick = current_tick;
+    while(tagcache_get_next(&cur.tcs, name_buf, sizeof(name_buf))) {
+        walk_yield();
+        const int32_t s = tagcache_search_song(&cur.tcs);
+        if(s < song) {
+            continue;
+        }
+        if(s > song) {
+            break;
+        }
+        if(out_name != NULL && out_name_size > 0) {
+            strlcpy(out_name, name_buf, out_name_size);
+        }
+        if(out_seek != NULL) {
+            *out_seek = cur.tcs.result_seek;
+        }
+        cur.song     = song;
+        cur.next_idx = (uint32_t)target + 1;
+        if(stream) {
+            cur.keep = true;
+        } else {
+            cursor_close();
+        }
+        return DB_OK;
+    }
+    cursor_close();
+    pass.valid = false; /* changed since it was marked */
+    kept.valid = false;
+    return DB_NONE;
+}
+
 /* The list's records counted, into out_count, or its record number target
  * found: its name and seek. A stream's search is kept as the cursor its
  * next record goes on from. */
@@ -347,8 +640,22 @@ static int db_query(const struct IAPDBSelection* sel, int tag, int kind, int32_t
         cursor_close();
         return DB_NONE;
     }
-    bool reuse = out_count == NULL && target >= 0 && cur.open && cur.keep && cur.tag == tag && cur.kind == kind &&
-                 same_filters(&cur.sel, sel) && (uint32_t)target >= cur.next_idx;
+    const bool counting = out_count != NULL && target < 0;
+    if(counting) {
+        if(tagcache_search_would_wait()) {
+            cursor_close();
+            return DB_BUSY;
+        }
+        if(kept_count(sel, tag, kind, out_count)) {
+            return DB_OK;
+        }
+    }
+    const struct db_stamp stamp = db_stamp_now();
+    if(pass_known(sel, tag, kind)) {
+        return pass_query(sel, tag, kind, target, out_count, out_name, out_name_size, out_seek, stream, &stamp, current_tick);
+    }
+    bool reuse = out_count == NULL && target >= 0 && cur.open && cur.keep && cur.names == NAMES_ONCE && cur.tag == tag &&
+                 cur.kind == kind && same_filters(&cur.sel, sel) && (uint32_t)target >= cur.next_idx;
     if(reuse && TIME_AFTER(current_tick, cur.open_tick + CURSOR_MAX_AGE)) {
         /* held long enough: let go a while, for a commit or a power-off
          * that waits for the holds (it looks each tick), then opened again
@@ -391,7 +698,17 @@ static int db_query(const struct IAPDBSelection* sel, int tag, int kind, int32_t
         }
         count = i + 1;
     }
+    const bool past = cur.past;
     cursor_close();
+    if(past) {
+        return pass_query(sel, tag, kind, target, out_count, out_name, out_name_size, out_seek, stream, &stamp, cur.open_tick);
+    }
+    uint32_t counted;
+    if(counting) {
+        keep_count(sel, tag, kind, &stamp, count);
+    } else if(!found && kept_count(sel, tag, kind, &counted)) {
+        kept.valid = false; /* shorter than it was counted */
+    }
     if(out_count != NULL) {
         *out_count = count;
         return target < 0 || found ? DB_OK : DB_NONE;
@@ -412,9 +729,18 @@ static uint32_t album_number(long n) {
     return n < 0 ? 0 : n > 0xffff ? 0xffff : (uint32_t)n;
 }
 
+static void keep_album(const struct IAPDBSelection* sel, const struct db_stamp* stamp, bool over, int n) {
+    album_list.valid = db_stamp_holds(stamp);
+    album_list.over  = over;
+    album_list.sel   = *sel;
+    album_list.stamp = *stamp;
+    album_list.n     = n;
+}
+
 /* An album's songs as the iPod lists them, by disc and track number, into
- * the region; the search left open for their names and files. DB_OVER for
- * more than it holds: that list is then the database's order. */
+ * the region, or as they are there already; the search left open for their
+ * names and files. DB_OVER for more than it holds: that list is then the
+ * database's order. */
 static int album_songs(const struct IAPDBSelection* sel, int* out_n) {
     *out_n = 0;
     if(!tagcache_is_usable()) {
@@ -425,6 +751,29 @@ static int album_songs(const struct IAPDBSelection* sel, int* out_n) {
         cursor_close();
         return DB_BUSY;
     }
+    const struct db_stamp stamp = db_stamp_now();
+    const bool known = album_list.valid && db_stamp_holds(&album_list.stamp) && album_list.sel.kind == sel->kind &&
+                       same_filters(&album_list.sel, sel) && (album_list.over || shared_use == SHARED_ALBUM);
+    if(known && album_list.over) {
+        cursor_close();
+        return DB_OVER;
+    }
+    if(known) {
+        cursor_close();
+        if(!tagcache_search(&cur.tcs, tag_title)) {
+            return tagcache_search_would_wait() ? DB_BUSY : DB_NONE;
+        }
+        cur.open      = true;
+        cur.by_file   = false;
+        cur.tag       = tag_title;
+        cur.kind      = sel->kind;
+        cur.sel       = *sel;
+        cur.next_idx  = 0;
+        cur.open_tick = current_tick;
+        *out_n        = album_list.n;
+        return DB_OK;
+    }
+    album_list.valid = false;
     if(!walk_open(sel, tag_title, sel->kind)) {
         return tagcache_search_would_wait() ? DB_BUSY : DB_NONE;
     }
@@ -434,6 +783,7 @@ static int album_songs(const struct IAPDBSelection* sel, int* out_n) {
         if(n == (int)ARRAYLEN(shared.album)) {
             cursor_close();
             shared_use = SHARED_NONE;
+            keep_album(sel, &stamp, true, 0);
             return DB_OVER;
         }
         shared.album[n].idx = cur.tcs.idx_id;
@@ -442,6 +792,7 @@ static int album_songs(const struct IAPDBSelection* sel, int* out_n) {
         n += 1;
     }
     qsort(shared.album, n, sizeof(shared.album[0]), cmp_album_song);
+    keep_album(sel, &stamp, false, n);
     *out_n = n;
     return DB_OK;
 }
@@ -465,6 +816,9 @@ static int db_songs(const struct IAPDBSelection* sel, int32_t target, uint32_t* 
             if(target >= 0) {
                 ret = target < n && tagcache_retrieve(&cur.tcs, shared.album[target].idx, tag_title, out_name, out_name_size) ? DB_OK
                                                                                                                               : DB_NONE;
+                if(ret == DB_NONE) {
+                    album_list.valid = false; /* a song deleted since */
+                }
             }
             cursor_close();
             return ret;
@@ -509,6 +863,25 @@ static struct {
 } catalog;
 
 #define CAT_M3U8 0x01
+
+/* The count of the playlist's songs last counted, kept as the database's
+ * lists' is (kept): for the same playlist while no file has changed, nor
+ * the database, which an index ahead of its file reads */
+static struct {
+    bool         valid;
+    uint32_t     pl_idx;
+    unsigned int changes;
+    int          commitid;
+    uint32_t     count;
+} plcount;
+
+static int plcount_commitid(void) {
+#ifdef HAVE_TAGCACHE
+    return tagcache_get_commitid();
+#else
+    return 0;
+#endif
+}
 
 static uint16_t* catalog_offsets(void) {
     return (uint16_t*)(shared.bytes + SHARED_SIZE);
@@ -586,16 +959,11 @@ static bool catalog_read(void) {
     catalog.changes = file_change_count();
 
     const char* root = get_playlist_catalog_dir();
-    /* the top level's playlists, then each folder's, one DIR open at a
-     * time */
+    /* the top level's playlists, then each folder's as a second reading of
+     * the top level comes to it, that folder open beside it */
     catalog_scan(root, NULL);
-    for(int target_sub = 0;; target_sub++) {
-        DIR* dir = opendir(root);
-        if(dir == NULL) {
-            break;
-        }
-        int            sub_idx = 0;
-        bool           has_sub = false;
+    DIR* dir = opendir(root);
+    if(dir != NULL) {
         struct dirent* entry;
         while((entry = readdir(dir)) != NULL) {
             if(is_dotdir_name(entry->d_name) || is_macos_name(entry->d_name)) {
@@ -605,18 +973,11 @@ static bool catalog_read(void) {
             if(!(info.attribute & ATTR_DIRECTORY)) {
                 continue;
             }
-            if(sub_idx++ == target_sub) {
-                strlcpy(name_buf, entry->d_name, sizeof(name_buf));
-                snprintf(path_buf, sizeof(path_buf), "%s/%s", root, entry->d_name);
-                has_sub = true;
-                break;
-            }
+            strlcpy(name_buf, entry->d_name, sizeof(name_buf));
+            snprintf(path_buf, sizeof(path_buf), "%s/%s", root, entry->d_name);
+            catalog_scan(path_buf, name_buf);
         }
         closedir(dir);
-        if(!has_sub) {
-            break;
-        }
-        catalog_scan(path_buf, name_buf);
     }
     /* sorted by name: the places only, as the names stay where they are */
     if(catalog.count > 1) {
@@ -671,6 +1032,7 @@ static bool catalog_path(uint32_t i, char* path, size_t size, char* dir, size_t 
 
 static void catalog_forget(void) {
     catalog.valid = false;
+    plcount.valid = false;
 }
 
 /* ---- a playlist's songs -------------------------------------------- */
@@ -699,19 +1061,75 @@ static void title_from_path(const char* path, char* title, size_t title_size) {
 }
 
 /* The file being read for a stream of a playlist's songs, as the database's
- * cursor is, let go by the same rules */
+ * cursor is, let go by the same rules. For one of the iPod's own smart ones
+ * whose file is still to be written from its index, as after a sync moved
+ * its songs, that index instead, its songs found in the database as it is
+ * (lp_ahead_open()): the file would give their paths from before the sync
+ * until the iPod plays, queues or edits it. */
 static struct {
     int      fd;
     uint32_t pl_idx;
     uint32_t next_song; /* the number of the next song line */
     long     used_tick;
+#ifdef HAVE_TAGCACHE
+    bool            ahead; /* its index open, not its file */
+    struct lp_ahead ah;
+#endif
 } plcur = {.fd = -1};
+
+static bool plcur_ahead(void) {
+#ifdef HAVE_TAGCACHE
+    return plcur.ahead;
+#else
+    return false;
+#endif
+}
+
+static bool plcur_is_open(void) {
+    return plcur.fd >= 0 || plcur_ahead();
+}
+
+/* the open index still read, of the database as it is: one whose read
+ * failed, or of a commit before, is opened again, which may find the file
+ * has its songs now */
+static bool plcur_current(void) {
+#ifdef HAVE_TAGCACHE
+    return !plcur.ahead || (plcur.ah.fd >= 0 && plcur.ah.commitid == tagcache_get_commitid());
+#else
+    return true;
+#endif
+}
 
 static void plcur_close(void) {
     if(plcur.fd >= 0) {
         close(plcur.fd);
         plcur.fd = -1;
     }
+#ifdef HAVE_TAGCACHE
+    if(plcur.ahead) {
+        lp_ahead_close(&plcur.ah);
+        plcur.ahead = false;
+    }
+#endif
+}
+
+/* the catalogue's playlist pl_idx, whose file is path, open for its songs
+ * from the first: its index if it is ahead of its file, else its file */
+static bool plcur_open(uint32_t pl_idx, const char* path) {
+    plcur_close();
+#ifdef HAVE_TAGCACHE
+    plcur.ahead = lp_ahead_open(&plcur.ah, path);
+    if(!plcur.ahead)
+#endif
+    {
+        plcur.fd = open(path, O_RDONLY);
+        if(plcur.fd < 0) {
+            return false;
+        }
+    }
+    plcur.pl_idx    = pl_idx;
+    plcur.next_song = 0;
+    return true;
 }
 
 /* the next song line of the open file, its BOM and spaces passed over */
@@ -731,6 +1149,54 @@ static char* plcur_next_line(void) {
     return NULL;
 }
 
+#ifdef HAVE_TAGCACHE
+/* the open index's song i's title, as its song's line in the file would
+ * have it once written; none for a song deleted since */
+static void ahead_title(uint32_t i, char* title, size_t title_size) {
+    if(title_size == 0) {
+        return;
+    }
+    title[0]       = '\0';
+    const long idx = lp_ahead_song(&plcur.ah, i);
+    if(idx < 0) {
+        return;
+    }
+    if(tagcache_get_string(idx, tag_title, title, title_size) && title[0] != '\0') {
+        return;
+    }
+    if(lp_ahead_path(&plcur.ah, i, resolved_buf, sizeof(resolved_buf))) {
+        title_from_path(resolved_buf, title, title_size);
+    }
+}
+
+/* playlist_songs() of the open index: as many songs as it has, the target
+ * found without the songs before it read */
+static bool ahead_songs(int32_t target, uint32_t* out_count, char* out_title, size_t out_title_size, bool stream) {
+    const bool found = target >= 0 && (uint32_t)target < plcur.ah.count;
+    if(found) {
+        ahead_title((uint32_t)target, out_title, out_title_size);
+        plcur.next_song = (uint32_t)target + 1;
+    }
+    if(out_count != NULL) {
+        *out_count = plcur.ah.count;
+        plcur_close();
+        return target < 0 || found;
+    }
+    if(!stream || !found) {
+        plcur_close();
+    }
+    return found;
+}
+#endif
+
+static void plcount_keep(uint32_t pl_idx, unsigned int changes, int commitid, uint32_t count) {
+    plcount.valid    = changes == file_change_count() && commitid == plcount_commitid();
+    plcount.pl_idx   = pl_idx;
+    plcount.changes  = changes;
+    plcount.commitid = commitid;
+    plcount.count    = count;
+}
+
 /* A playlist's songs counted, or its song number target's title */
 static bool playlist_songs(uint32_t pl_idx, int32_t target, uint32_t* out_count, char* out_title, size_t out_title_size, bool stream) {
     if(out_count != NULL) {
@@ -740,17 +1206,30 @@ static bool playlist_songs(uint32_t pl_idx, int32_t target, uint32_t* out_count,
     if(!catalog_path(pl_idx, path_buf, sizeof(path_buf), dir, sizeof(dir))) {
         return false;
     }
-    const bool reuse = out_count == NULL && target >= 0 && plcur.fd >= 0 && plcur.pl_idx == pl_idx && (uint32_t)target >= plcur.next_song;
-    if(!reuse) {
-        plcur_close();
-        plcur.fd = open(path_buf, O_RDONLY);
-        if(plcur.fd < 0) {
-            return false;
-        }
-        plcur.pl_idx    = pl_idx;
-        plcur.next_song = 0;
+    const bool counting = out_count != NULL && target < 0;
+    if(counting && plcount.valid && plcount.pl_idx == pl_idx && plcount.changes == file_change_count() &&
+       plcount.commitid == plcount_commitid()) {
+        *out_count = plcount.count;
+        return true;
+    }
+    const unsigned int changes  = file_change_count();
+    const int          commitid = plcount_commitid();
+    const bool reuse = out_count == NULL && target >= 0 && plcur_is_open() && plcur_current() && plcur.pl_idx == pl_idx && (uint32_t)target >= plcur.next_song;
+    if(!reuse && !plcur_open(pl_idx, path_buf)) {
+        return false;
     }
     plcur.used_tick = current_tick;
+#ifdef HAVE_TAGCACHE
+    if(plcur.ahead) {
+        const bool ok = ahead_songs(target, out_count, out_title, out_title_size, stream);
+        if(counting && ok) {
+            plcount_keep(pl_idx, changes, commitid, *out_count);
+        } else if(!ok) {
+            plcount.valid = false;
+        }
+        return ok;
+    }
+#endif
 
     char* line;
     while((line = plcur_next_line()) != NULL) {
@@ -773,6 +1252,11 @@ static bool playlist_songs(uint32_t pl_idx, int32_t target, uint32_t* out_count,
         *out_count = plcur.next_song;
     }
     plcur_close();
+    if(counting) {
+        plcount_keep(pl_idx, changes, commitid, *out_count);
+    } else if(out_count == NULL) {
+        plcount.valid = false; /* fewer songs than it was counted with */
+    }
     return out_count != NULL && (target < 0 || (uint32_t)target < *out_count);
 }
 
@@ -884,6 +1368,17 @@ static bool job_live(void) {
     return iap_session_live(job_gen);
 }
 
+/* Stopped, and the music can't start now: a database commit holds the
+ * memory its buffer needs (tagcache_commit_holds_memory()). What would start
+ * it is answered failed, the queue left as it is. */
+static bool start_held_off(void) {
+#ifdef HAVE_TAGCACHE
+    return audio_status() == 0 && tagcache_commit_holds_memory();
+#else
+    return false;
+#endif
+}
+
 static void job_answer(const struct job* j, bool ok) {
     if(!j->answer) {
         return;
@@ -928,7 +1423,7 @@ static bool start_at(int start) {
  * that has gone meanwhile, as that pass yields, changes nothing. The queue
  * is then replaced, its inserts stopped if the car goes during them; there
  * is no copy of the old queue to put back then. */
-static bool queue_new(const char* (*add)(void* data), bool (*rewind)(void* data), void (*finish)(void), void* data, int start) {
+static bool queue_new(const char* (*add)(void* data), bool (*rewind)(void* data), void (*finish)(void), void* data, uint32_t start) {
     int songs = 0;
     while(add(data) != NULL) {
         songs += 1;
@@ -964,7 +1459,7 @@ static bool queue_new(const char* (*add)(void* data), bool (*rewind)(void* data)
         return false;
     }
     playlist_sync(NULL);
-    return start_at(start < inserted ? start : 0);
+    return start_at(iap_new_queue_start(start, inserted));
 }
 
 #ifdef HAVE_TAGCACHE
@@ -1017,10 +1512,10 @@ static const char* db_add_next(void* data) {
  * from the one chosen, as many as DB_LIST_MAX_ALL */
 static bool play_db_list(const struct IAPDBSelection* sel, uint32_t start_idx) {
     struct db_add d = {.n = -1, .i = 0, .skip = 0, .max = DB_LIST_MAX, .sel = sel};
-    int           start;
+    uint32_t      start;
     bool          ok = false;
     if(sel->album_seek >= 0 && album_songs(sel, &d.n) == DB_OK) {
-        start = (int)start_idx;
+        start = start_idx;
     } else {
         d.n                 = -1;
         const bool filtered = has_active_tag_filters(sel);
@@ -1030,7 +1525,7 @@ static bool play_db_list(const struct IAPDBSelection* sel, uint32_t start_idx) {
         }
         d.skip = filtered ? 0 : start_idx;
         d.max  = filtered ? DB_LIST_MAX : DB_LIST_MAX_ALL;
-        start  = filtered ? (int)start_idx : 0;
+        start  = filtered ? start_idx : 0;
     }
     ok = queue_new(db_add_next, db_add_rewind, cursor_close, &d, start);
     return ok;
@@ -1044,12 +1539,28 @@ struct pl_add {
 static bool pl_add_rewind(void* data) {
     (void)data;
     plcur.next_song = 0;
+#ifdef HAVE_TAGCACHE
+    if(plcur.ahead) {
+        return plcur.ah.fd >= 0;
+    }
+#endif
     return lseek(plcur.fd, 0, SEEK_SET) == 0;
 }
 
 static const char* pl_add_next(void* data) {
     struct pl_add* d = data;
-    char*          line;
+#ifdef HAVE_TAGCACHE
+    if(plcur.ahead) {
+        /* a song deleted since passed over (ahead_place()) */
+        while(plcur.next_song < plcur.ah.count) {
+            if(lp_ahead_path(&plcur.ah, plcur.next_song++, resolved_buf, sizeof(resolved_buf))) {
+                return resolved_buf;
+            }
+        }
+        return NULL;
+    }
+#endif
+    char* line;
     while((line = plcur_next_line()) != NULL) {
         if(playlist_resolve_path(resolved_buf, sizeof(resolved_buf), line, d->dir) >= 0) {
             return resolved_buf;
@@ -1058,22 +1569,37 @@ static const char* pl_add_next(void* data) {
     return NULL;
 }
 
+#ifdef HAVE_TAGCACHE
+/* the queue's place of the open index's song start, as the songs deleted
+ * since that come before it aren't queued */
+static uint32_t ahead_place(uint32_t start) {
+    uint32_t place = start;
+    for(uint32_t i = 0; i < start && i < plcur.ah.count; i++) {
+        if(!lp_ahead_path(&plcur.ah, i, resolved_buf, sizeof(resolved_buf))) {
+            place -= 1;
+        }
+    }
+    return place;
+}
+#endif
+
 /* the catalogue's playlist pl_idx queued from its file and played from its
  * song start, the file's own order: not the file played itself, whose load
- * shows a splash on a long one and takes memory from playback */
-static bool play_playlist_file(struct Platform* plt, uint32_t pl_idx, int start) {
+ * shows a splash on a long one and takes memory from playback. From its
+ * index, in the order its file will have, if that is ahead of it
+ * (plcur_open()). */
+static bool play_playlist_file(struct Platform* plt, uint32_t pl_idx, uint32_t start) {
     static struct pl_add d;
     plcur_close();
-    if(!catalog_path(pl_idx, path_buf, sizeof(path_buf), d.dir, sizeof(d.dir))) {
+    if(!catalog_path(pl_idx, path_buf, sizeof(path_buf), d.dir, sizeof(d.dir)) || !plcur_open(pl_idx, path_buf)) {
         return false;
     }
-    plcur.fd = open(path_buf, O_RDONLY);
-    if(plcur.fd < 0) {
-        return false;
+#ifdef HAVE_TAGCACHE
+    if(plcur.ahead) {
+        start = ahead_place(start);
     }
-    plcur.pl_idx    = pl_idx;
-    plcur.next_song = 0;
-    const bool ok   = queue_new(pl_add_next, pl_add_rewind, plcur_close, &d, start);
+#endif
+    const bool ok = queue_new(pl_add_next, pl_add_rewind, plcur_close, &d, start);
     if(ok) {
         plt->last_playlist_idx = pl_idx;
     }
@@ -1082,7 +1608,7 @@ static bool play_playlist_file(struct Platform* plt, uint32_t pl_idx, int start)
 
 static bool play_selection(struct Platform* plt, const struct IAPDBSelection* sel, uint32_t track_index) {
     if(sel->has_playlist && catalog_count() > 0) {
-        return play_playlist_file(plt, sel->playlist_idx, track_index == 0xFFFFFFFFu ? 0 : (int)track_index);
+        return play_playlist_file(plt, sel->playlist_idx, track_index == 0xFFFFFFFFu ? 0 : track_index);
     }
 #ifdef HAVE_TAGCACHE
     if(tagcache_is_usable() && (has_active_tag_filters(sel) || track_index != 0xFFFFFFFFu || sel->has_track || playlist_amount() == 0)) {
@@ -1103,7 +1629,7 @@ static bool play_selection(struct Platform* plt, const struct IAPDBSelection* se
     if(amount <= 0 || !job_live()) {
         return false;
     }
-    if(track_index != 0xFFFFFFFFu && (int)track_index < amount) {
+    if(iap_index_in_queue(track_index, amount)) {
         playlist_start(((int)track_index + playlist_get_first_index(NULL)) % amount, 0, 0);
     } else if(audio_status() == 0) {
         playlist_start(0, 0, 0);
@@ -1113,7 +1639,7 @@ static bool play_selection(struct Platform* plt, const struct IAPDBSelection* se
 
 static bool set_track(uint32_t index) {
     const int amount = playlist_amount();
-    if(amount <= 0 || index >= (uint32_t)amount || !job_live()) {
+    if(!iap_index_in_queue(index, amount) || !job_live()) {
         return false;
     }
     if(audio_status() == 0) {
@@ -1281,6 +1807,10 @@ void iap_platform_run_job(void) {
         const struct job j  = jobs[n];
         bool             ok = true;
         job_gen             = j.gen;
+        if(j.kind != JOB_REORDER && j.kind != JOB_NONE && start_held_off()) {
+            job_answer(&j, false);
+            continue;
+        }
         switch(j.kind) {
         case JOB_PLAY:
             ok = play_selection(job_plt, &j.sel, j.track);
@@ -1295,7 +1825,10 @@ void iap_platform_run_job(void) {
             ok = skip_playlist_catalog(job_plt, j.arg);
             break;
         case JOB_REORDER:
-            playlist_reorder(j.arg);
+            /* not a list in that order already, Except Albums restored on
+             * one it shuffled by songs, say, nor a show's or a book's own
+             * but to sort it, as the iPod's own Shuffle row */
+            playlist_reorder_asked(j.arg, false);
             break;
         case JOB_NONE:
             break;
@@ -1424,11 +1957,16 @@ IAPBool iap_platform_set_shuffle_setting(struct IAPContext* iap_ctx, uint8_t sta
     const int mode = status == IAPIPodStateShuffleSettingState_Albums   ? SHUFFLE_ALBUMS
                      : status == IAPIPodStateShuffleSettingState_Tracks ? SHUFFLE_SONGS
                                                                         : SHUFFLE_OFF;
-    if(status <= IAPIPodStateShuffleSettingState_Albums && mode != global_settings.playlist_shuffle) {
+    /* as repeat's, a mode set already as the accessory knows it: Tracks
+     * with Except Albums set, which it is told is Tracks, keeps that */
+    if(status <= IAPIPodStateShuffleSettingState_Albums
+       && status != _iap_convert_shuffle_state(global_settings.playlist_shuffle)) {
         if(!restore_on_exit) {
             plt->saved_shuffle = -1; /* a lasting change replaces the user's */
         } else {
-            if(plt->saved_shuffle < 0) {
+            /* the user's: one chosen on the iPod since the last such
+             * change is the one to put back */
+            if(plt->saved_shuffle < 0 || global_settings.playlist_shuffle != plt->acc_shuffle) {
                 plt->saved_shuffle = global_settings.playlist_shuffle;
             }
             plt->acc_shuffle = mode;
@@ -1436,6 +1974,14 @@ IAPBool iap_platform_set_shuffle_setting(struct IAPContext* iap_ctx, uint8_t sta
         apply_shuffle(plt, mode, !restore_on_exit);
     }
     return iap_true;
+}
+
+/* the next mode, shuffle_advance_mode()'s, set as an accessory sets it: each
+ * step changes the mode it is told, Except Albums, told as Tracks, going to
+ * Off */
+IAPBool iap_platform_advance_shuffle_setting(struct IAPContext* iap_ctx) {
+    const int mode = shuffle_advance_mode(global_settings.playlist_shuffle);
+    return iap_platform_set_shuffle_setting(iap_ctx, _iap_convert_shuffle_state(mode), iap_false);
 }
 
 IAPBool iap_platform_get_repeat_setting(struct IAPContext* iap_ctx, uint8_t* status) {
@@ -1477,7 +2023,7 @@ IAPBool iap_platform_set_repeat_setting(struct IAPContext* iap_ctx, uint8_t stat
     if(!restore_on_exit) {
         plt->saved_repeat_mode = -1; /* a lasting change replaces the user's */
     } else {
-        if(plt->saved_repeat_mode < 0) {
+        if(plt->saved_repeat_mode < 0 || global_settings.repeat_mode != plt->acc_repeat_mode) {
             plt->saved_repeat_mode = global_settings.repeat_mode;
         }
         plt->acc_repeat_mode = table[status];
@@ -1551,7 +2097,7 @@ static IAPBool append_tag(struct IAPSpan* span, const char* tag) {
 IAPBool iap_platform_get_indexed_track_info(struct IAPContext* iap_ctx, uint32_t index, struct IAPPlatformTrackInfo* info) {
     struct Platform* plt    = iap_ctx->platform;
     const int        amount = playlist_amount();
-    check_act(amount > 0 && index < (uint32_t)amount, return iap_false);
+    check_act(iap_index_in_queue(index, amount), return iap_false);
 
     get_trackinfo(index, &shared_id3);
 
@@ -1559,8 +2105,9 @@ IAPBool iap_platform_get_indexed_track_info(struct IAPContext* iap_ctx, uint32_t
         *info->total_ms = shared_id3.length;
     }
     if(info->caps != NULL) {
-        *info->caps = IAPIPodStateTrackCapBits_HasReleaseDate;
-        if(audio_status() != 0 && (int)index == playlist_get_display_index() - 1 && plt->aa_slot >= 0 && playback_current_aa_hid(plt->aa_slot) >= 0) {
+        *info->caps = shared_id3.year > 0 ? IAPIPodStateTrackCapBits_HasReleaseDate : 0;
+        if(audio_status() != 0 && iap_index_is(index, playlist_get_display_index() - 1) && plt->aa_slot >= 0 &&
+           playback_current_aa_hid(plt->aa_slot) >= 0) {
             *info->caps |= IAPIPodStateTrackCapBits_HasAlbumArts;
         }
     }
@@ -1591,7 +2138,7 @@ IAPBool iap_platform_set_playing_track(struct IAPContext* iap_ctx, uint32_t inde
     struct Platform* plt    = iap_ctx->platform;
     const int        amount = playlist_amount();
     iap_trace_logf("set_playing_track: idx=%lu amount=%d", (unsigned long)index, amount);
-    if(amount <= 0 || index >= (uint32_t)amount) {
+    if(!iap_index_in_queue(index, amount)) {
         return iap_false;
     }
     const struct job j = {.kind = JOB_SET_TRACK, .track = index};
@@ -1602,7 +2149,7 @@ IAPBool iap_platform_set_playing_track(struct IAPContext* iap_ctx, uint32_t inde
 IAPBool iap_platform_open_artwork(struct IAPContext* iap_ctx, uint32_t index, struct IAPPlatformArtwork* artwork) {
     struct Platform* plt = iap_ctx->platform;
     /* only aa for currently playing track is available */
-    check_act((int)index == playlist_get_display_index() - 1, return iap_false);
+    check_act(iap_index_is(index, playlist_get_display_index() - 1), return iap_false);
     const int hid = playback_current_aa_hid(plt->aa_slot);
     check_act(hid >= 0, return iap_false, "%d %d", plt->aa_slot, hid);
     struct bitmap* bmp;
@@ -1787,6 +2334,7 @@ IAPBool iap_platform_db_reset(struct IAPContext* iap_ctx, uint8_t selection_hier
     db_selection_reset(plt);
 #ifdef HAVE_TAGCACHE
     cursor_close();
+    lists_forget();
 #endif
     plcur_close();
     catalog_forget();
@@ -1923,6 +2471,10 @@ IAPBool iap_platform_db_select(struct IAPContext* iap_ctx, uint8_t type, uint32_
             }
             return iap_true;
         }
+        int32_t target;
+        if(!iap_record_target(index, &target)) {
+            return iap_false;
+        }
         if(type < 16 && !(plt->db_browsed_mask & (1u << type))) {
             if(type == IAPDatabaseType_Artist) {
                 sel->genre_seek = -1;
@@ -1939,14 +2491,14 @@ IAPBool iap_platform_db_select(struct IAPContext* iap_ctx, uint8_t type, uint32_
             }
         }
         int32_t seek = -1;
-        int     r    = db_category(plt, type, (int32_t)index, NULL, NULL, 0, &seek, false);
+        int     r    = db_category(plt, type, target, NULL, NULL, 0, &seek, false);
         if(r == DB_NONE && has_active_tag_filters(sel)) {
             sel->artist_seek   = -1;
             sel->album_seek    = -1;
             sel->genre_seek    = -1;
             sel->composer_seek = -1;
             sel->kind          = -1;
-            r                  = db_category(plt, type, (int32_t)index, NULL, NULL, 0, &seek, false);
+            r                  = db_category(plt, type, target, NULL, NULL, 0, &seek, false);
         }
         if(r != DB_OK) {
             return iap_false;
@@ -2034,6 +2586,10 @@ IAPBool iap_platform_db_get_record(struct IAPContext* iap_ctx, uint8_t type, uin
         return iap_false;
     }
     buf[0] = '\0';
+    int32_t target;
+    if(!iap_record_target(index, &target)) {
+        return iap_false;
+    }
     if(type < 16) {
         plt->db_browsed_mask |= (uint16_t)(1u << type);
         plt->db_listed_mask |= (uint16_t)(1u << type);
@@ -2058,22 +2614,22 @@ IAPBool iap_platform_db_get_record(struct IAPContext* iap_ctx, uint8_t type, uin
     case IAPDatabaseType_Audiobook:
     case IAPDatabaseType_Podcast:
 #ifdef HAVE_TAGCACHE
-        return db_category(plt, type, (int32_t)index, NULL, buf, buf_size, NULL, true) == DB_OK ? iap_true : iap_false;
+        return db_category(plt, type, target, NULL, buf, buf_size, NULL, true) == DB_OK ? iap_true : iap_false;
 #else
         return iap_false;
 #endif
     case IAPDatabaseType_Track: {
         if(plt->sel.has_playlist && catalog_count() > 0) {
-            return playlist_songs(plt->sel.playlist_idx, (int32_t)index, NULL, buf, buf_size, true) ? iap_true : iap_false;
+            return playlist_songs(plt->sel.playlist_idx, target, NULL, buf, buf_size, true) ? iap_true : iap_false;
         }
 #ifdef HAVE_TAGCACHE
         if(tagcache_is_usable() || has_active_tag_filters(&plt->sel)) {
-            return db_songs(&plt->sel, (int32_t)index, NULL, buf, buf_size, true) == DB_OK ? iap_true : iap_false;
+            return db_songs(&plt->sel, target, NULL, buf, buf_size, true) == DB_OK ? iap_true : iap_false;
         }
 #endif
         /* without the database, the queue's */
         const int amount = playlist_amount();
-        if(amount > 0 && index < (uint32_t)amount) {
+        if(iap_index_in_queue(index, amount)) {
             get_trackinfo(index, &shared_id3);
             if(shared_id3.title != NULL && shared_id3.title[0] != '\0') {
                 strlcpy(buf, shared_id3.title, buf_size);
@@ -2166,10 +2722,9 @@ void iap_usb_resume_request(void) {
  * the list it would load, its songs gone since checked
  * (playlist_check_resume()), and the song to resume found again by its name's
  * CRC (playlist_resume_track()). Loaded quietly only, as the boot and
- * Updating Library preload it: a list too long for that load's 5 s isn't
- * resumed from the car (noted in the accessory log), as the shown load reads
- * the keys and passes system events on, a car's next Play among them, into
- * a load of the list it is loading. The car gone meanwhile, nothing starts. */
+ * Updating Library preload it, with nothing drawn and no keys read: a list
+ * too long for that load's 5 s isn't resumed from the car (noted in the
+ * accessory log). The car gone meanwhile, nothing starts. */
 void iap_usb_resume_ui(void) {
     if(!resume_wanted || resume_running) {
         return; /* given up, done, or this one's own, nested */
@@ -2179,7 +2734,9 @@ void iap_usb_resume_ui(void) {
     const unsigned gen = resume_gen;
     bool           ok  = true;
     const int      st  = audio_status();
-    if(!(st & AUDIO_STATUS_PLAY)) {
+    if(start_held_off()) {
+        ok = false;
+    } else if(!(st & AUDIO_STATUS_PLAY)) {
         const bool loaded = playlist_resumed() || playlist_preload();
         if(loaded) {
             playlist_check_resume();
@@ -2227,6 +2784,7 @@ void iap_platform_session_open(struct Platform* plt) {
     db_selection_reset(plt);
 #ifdef HAVE_TAGCACHE
     cursor_close();
+    lists_forget();
 #endif
     plcur_close();
     catalog_forget();
@@ -2241,6 +2799,7 @@ void iap_platform_session_open(struct Platform* plt) {
 void iap_platform_session_close(struct Platform* plt) {
 #ifdef HAVE_TAGCACHE
     cursor_close();
+    lists_forget();
 #endif
     plcur_close();
     catalog_forget();
@@ -2308,7 +2867,7 @@ void iap_platform_tick(struct IAPContext* iap_ctx) {
         cursor_close(); /* the accessory stopped reading its stream */
     }
 #endif
-    if(plcur.fd >= 0 && TIME_AFTER(current_tick, plcur.used_tick + CURSOR_IDLE)) {
+    if(plcur_is_open() && TIME_AFTER(current_tick, plcur.used_tick + CURSOR_IDLE)) {
         plcur_close();
     }
     iap_platform_after_event(iap_ctx);
@@ -2348,18 +2907,14 @@ void iap_platform_tick(struct IAPContext* iap_ctx) {
      * Once per connection: at a bus reset's new session, such as at engine
      * start, only if the reset's end of the session paused the music, not
      * if the driver did. */
-    if(iap_ctx->enabled_notifications_4 != 0) {
-        const bool first   = !plt->autoplay_done;
-        plt->autoplay_done = true;
-        if(first || iap_worker_take_detach_pause()) {
-            const int st = audio_status();
-            if(!(st & AUDIO_STATUS_PLAY)) {
-                acclog_note("iap: resumed as the accessory's session began");
-                resume_request(plt, NULL);
-            } else if(st & AUDIO_STATUS_PAUSE) {
-                acclog_note("iap: unpaused as the accessory's session began");
-                button_queue_try_post(BUTTON_MULTIMEDIA_PLAYPAUSE, 0);
-            }
+    if(iap_ctx->enabled_notifications_4 != 0 && iap_worker_autoplay_due()) {
+        const int st = audio_status();
+        if(!(st & AUDIO_STATUS_PLAY)) {
+            acclog_note("iap: resumed as the accessory's session began");
+            resume_request(plt, NULL);
+        } else if(st & AUDIO_STATUS_PAUSE) {
+            acclog_note("iap: unpaused as the accessory's session began");
+            button_queue_try_post(BUTTON_MULTIMEDIA_PLAYPAUSE, 0);
         }
     }
 }
@@ -2380,6 +2935,7 @@ uint8_t _iap_convert_volume(int rb_volume) {
     return normalize_8(rb_volume, sound_min(SOUND_VOLUME), sound_max(SOUND_VOLUME));
 }
 
+/* Except Albums, which shuffles, as Tracks */
 uint8_t _iap_convert_shuffle_state(int rb_state) {
     return rb_state == SHUFFLE_ALBUMS ? IAPIPodStateShuffleSettingState_Albums
            : rb_state ? IAPIPodStateShuffleSettingState_Tracks

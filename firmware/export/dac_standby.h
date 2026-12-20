@@ -21,10 +21,11 @@
 #include <stdbool.h>
 #include "config.h"
 
-/* The codec's PLL, DAC, mixers and outputs off while no PCM plays, its bias
-   and VMID kept so that the outputs stay where they were. The codec is the
-   I2S clock master: with its PLL off nothing clocks the FIFO, so every start
-   of PCM wakes it first, and only the mixer starts PCM. */
+/* The codec's clock (the WM8758's PLL, the WM8975's master clock into its
+   core), DAC, mixers and outputs off while no PCM plays, its bias and VMID
+   kept so that the outputs stay where they were. The codec is the I2S clock
+   master: with its clock off nothing clocks the FIFO, so every start of PCM
+   wakes it first, and only the mixer starts PCM. */
 
 enum dac_standby_mode
 {

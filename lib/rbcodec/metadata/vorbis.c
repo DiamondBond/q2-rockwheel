@@ -155,6 +155,76 @@ ssize_t ogg_file_read(struct ogg_file* file, void* buffer, size_t buffer_size)
 }
 
 
+/* pages walked at most: 16 MB of the 4 KB pages taggers write */
+#define OGG_READ_MAX_PAGES 4096
+
+/* Read the first size bytes of total bytes of an Ogg stream's packet from
+ * file position pos on, as read_vorbis_tags() records embedded lyrics: pos
+ * in the body of a page that the packet is the first one of, the headers of
+ * the pages the packet goes on to left out. The page is found by the sizes
+ * of the pages from the file's start. Returns size, or -1 where a page
+ * isn't one, or the file or the packet ends before total bytes.
+ */
+ssize_t ogg_read_packet_at(int fd, off_t pos, void *buf, size_t size,
+                           size_t total)
+{
+    struct ogg_file file;
+    unsigned char b[255];
+    off_t page = 0;
+    off_t body_start;
+    int pages = 0;
+
+    while (true)
+    {
+        long body = 0;
+        int count, i;
+
+        if (++pages > OGG_READ_MAX_PAGES
+            || lseek(fd, page, SEEK_SET) != page
+            || read(fd, b, 27) != 27 || memcmp(b, "OggS", 4))
+        {
+            return -1;
+        }
+        count = b[26];
+        if (read(fd, b, count) != count)
+        {
+            return -1;
+        }
+        for (i = 0; i < count; i++)
+        {
+            body += b[i];
+        }
+        body_start = page + 27 + count;
+        if (pos < body_start) /* in a header */
+        {
+            return -1;
+        }
+        if (pos < body_start + body)
+        {
+            break;
+        }
+        page = body_start + body;
+    }
+
+    /* the page's first packet, as the tags' reader saw it */
+    memset(&file, 0, sizeof(file));
+    file.fd = fd;
+    if (lseek(fd, page, SEEK_SET) != page || !file_read_page_header(&file)
+        || pos - body_start >= file.packet_remaining
+        || ogg_file_read(&file, NULL, pos - body_start) != pos - body_start)
+    {
+        return -1;
+    }
+    if (size > total || ogg_file_read(&file, buf, size) != (ssize_t)size
+        || (total > size
+            && ogg_file_read(&file, NULL, total - size)
+               != (ssize_t)(total - size)))
+    {
+        return -1;
+    }
+    return size;
+}
+
 /* Read an int32 from file. Returns false if a read error occurred.
  */
 static bool file_read_int32(struct ogg_file* file, int32_t* value)
@@ -368,6 +438,7 @@ long read_vorbis_tags(int fd, struct mp3entry *id3,
     int32_t len;
     long comment_size = 0;
     int buf_remaining = sizeof(id3->id3v2buf) + sizeof(id3->id3v1buf);
+    int lyrics_rank = LYRICS_TAG_NONE; /* of the lyrics kept */
     int i;
     
     if (!ogg_file_init(&file, fd, id3->codectype, tag_remaining))
@@ -389,7 +460,10 @@ long read_vorbis_tags(int fd, struct mp3entry *id3,
     
     comment_size += 4 + len + 4;
 
-    for (i = 0; i < comment_count && file.packet_remaining > 0; i++)
+    /* an Ogg page can end where a comment does, the next one on the next
+       page: the packet ends only where packet_ended says */
+    for (i = 0; i < comment_count
+                && (file.packet_remaining > 0 || !file.packet_ended); i++)
     {
         char name[TAG_NAME_LENGTH];
         int32_t read_len;
@@ -408,10 +482,102 @@ long read_vorbis_tags(int fd, struct mp3entry *id3,
         }
 
         len -= read_len;
+
+        /* Lyrics are read from the file when shown, an Ogg track's across
+           the pages they lie in (ogg_read_packet_at()): where they start,
+           and their head now, to tell synced from plain */
+        const int lyrics = lyrics_tag(name);
+        if (lyrics != LYRICS_TAG_NONE)
+        {
+            const int32_t head = MIN(len, (int32_t)sizeof(id3->path) - 1);
+            ssize_t rest = 0;
+            off_t pos;
+
+            /* at a page's end the value starts on the next, after its
+               header */
+            if (len > 0 && file.packet_remaining == 0 && !file.packet_ended
+                && ogg_file_read(&file, NULL, 0) < 0)
+            {
+                return 0;
+            }
+            pos = lseek(fd, 0, SEEK_CUR);
+            if (file_read_string(&file, id3->path, sizeof(id3->path), -1,
+                                 head) < 0)
+            {
+                return 0;
+            }
+            if (len > head)
+            {
+                rest = ogg_file_read(&file, NULL, len - head);
+                if (rest < 0)
+                {
+                    return 0;
+                }
+            }
+
+            /* synced, else LYRICS, else UNSYNCED; ties to the first; and
+               only a value as long as it says, not one past its packet */
+            const int rank = lyrics_tag_rank(lyrics, id3->path);
+            if (len > 0 && pos >= 0 && head + rest == len
+                && rank > lyrics_rank)
+            {
+                lyrics_rank = rank;
+                id3->has_embedded_lyrics = true;
+                id3->embedded_lyrics.pos = pos;
+                id3->embedded_lyrics.size = len;
+                id3->embedded_lyrics.encoding = CHAR_ENC_UTF_8;
+            }
+            continue;
+        }
+
+        /* the first COMMENT or DESCRIPTION, the comment, whole, read when
+           Album Notes shows it as the lyrics are: where its value starts,
+           at a page's end on the next one; in id3->comment too, as before */
+        off_t comment_pos = -1;
+        if (len > 0 && id3->embedded_comment.size == 0
+            && (!strcasecmp(name, "COMMENT")
+                || !strcasecmp(name, "DESCRIPTION")))
+        {
+            if (file.packet_remaining == 0 && !file.packet_ended
+                && ogg_file_read(&file, NULL, 0) < 0)
+            {
+                return 0;
+            }
+            comment_pos = lseek(fd, 0, SEEK_CUR);
+        }
+
 #ifdef HAVE_ALBUMART
         int before_block_pos = lseek(fd, 0, SEEK_CUR);
 #endif
-        read_len = file_read_string(&file, id3->path, sizeof(id3->path), -1, len);
+        if (comment_pos >= 0)
+        {
+            /* its start for id3->comment, as below, and the rest passed
+               over: only a value as long as it says, not one past its
+               packet, is placed */
+            const int32_t head = MIN(len, (int32_t)sizeof(id3->path) - 1);
+            ssize_t rest = 0;
+            read_len = file_read_string(&file, id3->path, sizeof(id3->path),
+                                        -1, head);
+            if (read_len >= 0 && len > head)
+            {
+                rest = ogg_file_read(&file, NULL, len - head);
+                if (rest < 0)
+                {
+                    return 0;
+                }
+            }
+            if (read_len >= 0 && read_len + rest == len)
+            {
+                id3->embedded_comment.pos = comment_pos;
+                id3->embedded_comment.size = len;
+                id3->embedded_comment.encoding = CHAR_ENC_UTF_8;
+            }
+        }
+        else
+        {
+            read_len = file_read_string(&file, id3->path, sizeof(id3->path),
+                                        -1, len);
+        }
 
         if (read_len < 0)
         {

@@ -39,6 +39,11 @@
 #include "icons.h"
 #include "option_select.h"
 #include "string-extra.h"
+#include "title_time.h"
+#include "menu.h"
+#include "ui_theme.h"
+#include "transition.h"
+#include "popup.h"
 #ifdef HAVE_TOUCHSCREEN
 #include "sound.h"
 #include "misc.h"
@@ -52,12 +57,16 @@ static const char* sbs_title[NB_SCREENS];
 static char sbs_persistent_title[NB_SCREENS][80];
 static enum themable_icons sbs_icon[NB_SCREENS];
 static bool sbs_loaded[NB_SCREENS] = { false };
+static bool sbs_title_speaker[NB_SCREENS];
 
 void sb_set_info_vp(enum screen_type screen, OFFSETTYPE(char*) label);
 
 bool sb_set_title_text(const char* title, enum themable_icons icon, enum screen_type screen)
 {
+    if (screen == SCREEN_MAIN)
+        title_time_title(title, icon);
     sbs_title[screen] = title;
+    sbs_title_speaker[screen] = false;
     /* Icon_NOICON == -1 which the skin engine wants at position 1, so + 2 */
     sbs_icon[screen] = icon + 2;
     return sbs_has_title[screen];
@@ -93,6 +102,16 @@ const char* sb_get_persistent_title(enum screen_type screen)
 enum themable_icons sb_get_icon(enum screen_type screen)
 {
     return sbs_has_title[screen] ? sbs_icon[screen] : Icon_NOICON + 2;
+}
+
+void sb_set_title_speaker(enum screen_type screen, bool on)
+{
+    sbs_title_speaker[screen] = on;
+}
+
+bool sb_title_speaker(enum screen_type screen)
+{
+    return sbs_has_title[screen] && sbs_title_speaker[screen];
 }
 
 void sb_process(enum screen_type screen, struct wps_data *data, bool preprocess)
@@ -163,6 +182,20 @@ struct viewport *sb_skin_peek_info_vp(enum screen_type screen)
     return &vp->vp;
 }
 
+static OFFSETTYPE(char*) kept_infovp_label, kept_oldinfovp_label;
+
+void sb_skin_keep_info_vp(void)
+{
+    kept_infovp_label = infovp_label[SCREEN_MAIN];
+    kept_oldinfovp_label = oldinfovp_label[SCREEN_MAIN];
+}
+
+void sb_skin_restore_info_vp(void)
+{
+    infovp_label[SCREEN_MAIN] = kept_infovp_label;
+    oldinfovp_label[SCREEN_MAIN] = kept_oldinfovp_label;
+}
+
 struct viewport *sb_skin_get_info_vp(enum screen_type screen)
 {
     if (sbs_loaded[screen] == false)
@@ -205,6 +238,91 @@ int sb_skin_bar_icons(enum screen_type screen, int top, int width)
     return first;
 }
 
+#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT != VERTICAL_STRIDE
+void skin_render(struct gui_wps *gwps, unsigned refresh_mode);
+
+static bool title_bar_drawing;
+
+bool sb_skin_title_bar_drawing(void)
+{
+    return title_bar_drawing;
+}
+
+int sb_skin_title_bar(const char *title, fb_data *out, int max_rows)
+{
+    if (!sbs_loaded[SCREEN_MAIN] || !sbs_has_title[SCREEN_MAIN])
+        return 0;
+    const int rows = ui_theme_status_rows();
+    if (rows <= 0 || rows >= LCD_HEIGHT)
+        return 0;
+    if (!out)
+        return rows;
+    struct gui_wps *gwps = skin_get_gwps(CUSTOM_STATUSBAR, SCREEN_MAIN);
+    fb_data *keep = transition_spare();
+    if (rows > max_rows || !keep || !gwps->data->wps_loaded)
+        return 0;
+
+    /* no other thread's update shows what is drawn here meanwhile */
+    lcd_own_updates(true);
+    struct viewport *last = lcd_set_viewport(NULL);
+    for (int y = 0; y < LCD_HEIGHT; y++)
+        memcpy(keep + y * LCD_WIDTH, FBADDR(0, y), LCD_WIDTH * sizeof(fb_data));
+    fb_data *const backdrop = lcd_get_backdrop();
+    const bool was_wide = menu_wide();
+    const char *const was_title = sbs_title[SCREEN_MAIN];
+    const enum themable_icons was_icon = sbs_icon[SCREEN_MAIN];
+    const OFFSETTYPE(char*) was_info = infovp_label[SCREEN_MAIN];
+
+    /* in its wide form, the title's own, without an icon, as set by
+       sb_set_title_text(), and never the title's time in its place, as a
+       stock iPod's Cover Flow keeps its name: the time's token reads false
+       meanwhile (sb_skin_title_bar_drawing()), the time's state
+       (title_time.c) left the screen's under it */
+    menu_set_wide_later(true);
+    sbs_title[SCREEN_MAIN] = title;
+    sbs_icon[SCREEN_MAIN] = Icon_NOICON + 2;
+    title_bar_drawing = true;
+    /* once for its views as it shows them now, the lists' too; then on the
+       bar's ground, as the theme's around the lists (viewport.c's
+       toggle_theme()), the backdrop's where it has one: what the skin
+       leaves undrawn in the bar */
+    skin_render(gwps, SKIN_REFRESH_ALL);
+    struct viewport *info = sb_skin_peek_info_vp(SCREEN_MAIN);
+    if (info)
+    {
+        struct viewport ground = *info;
+        ground.x = 0;
+        ground.y = 0;
+        ground.width = LCD_WIDTH;
+        ground.height = rows;
+        skin_backdrop_show(skin_shown_backdrop(gwps->data));
+        lcd_set_viewport(&ground);
+        lcd_clear_viewport();
+        lcd_set_viewport(NULL);
+    }
+    skin_render(gwps, SKIN_REFRESH_ALL);
+    title_bar_drawing = false;
+    for (int y = 0; y < rows; y++)
+        memcpy(out + y * LCD_WIDTH, FBADDR(0, y), LCD_WIDTH * sizeof(fb_data));
+    /* nothing of it to scroll on over the plugin's screen */
+    lcd_scroll_stop();
+
+    sbs_title[SCREEN_MAIN] = was_title;
+    sbs_icon[SCREEN_MAIN] = was_icon;
+    infovp_label[SCREEN_MAIN] = was_info;
+    menu_set_wide_later(was_wide);
+    if (backdrop)
+        lcd_set_backdrop(backdrop);
+    else
+        skin_backdrop_show(-1);
+    for (int y = 0; y < LCD_HEIGHT; y++)
+        memcpy(FBADDR(0, y), keep + y * LCD_WIDTH, LCD_WIDTH * sizeof(fb_data));
+    lcd_set_viewport(last);
+    lcd_own_updates(false);
+    return rows;
+}
+#endif
+
 #if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && LCD_REMOTE_DEPTH > 1)
 int sb_get_backdrop(enum screen_type screen)
 {
@@ -229,6 +347,13 @@ void sb_skin_update(enum screen_type screen, bool force)
     int i = screen;
     if (!data->wps_loaded)
         return;
+#ifdef HAVE_POPUPS
+    /* not over a popup past the list, on the theme's pane or its status
+       line, while it's on the screen untouched: a popup drawn again in
+       place, as a question waits, is drawn only inside (gui/popup.c) */
+    if (screen == SCREEN_MAIN && popup_over_theme())
+        return;
+#endif
     if (TIME_AFTER(current_tick, next_update[i]) || force ||
         force_waiting[i])
     {

@@ -30,7 +30,6 @@
 #include "misc.h"
 #include "plugin.h"
 #include "viewport.h"
-#include "photos_panel.h"
 
 #include "skin_buffer.h"
 #include "skin_debug.h"
@@ -425,6 +424,19 @@ static int parse_image_note(struct skin_element *element,
     return 0;
 }
 
+static int parse_image_glass(struct skin_element *element,
+                             struct wps_token *token,
+                             struct wps_data *wps_data)
+{
+    (void)token;
+    struct gui_img *img = skin_find_item(get_param_text(element, 0),
+                                         SKIN_FIND_IMAGE, wps_data);
+    if (!img)
+        return WPS_ERROR_INVALID_PARAM;
+    img->glass = true;
+    return 0;
+}
+
 static int parse_image_accent(struct skin_element *element,
                               struct wps_token *token,
                               struct wps_data *wps_data)
@@ -533,7 +545,7 @@ static int parse_image_load(struct skin_element *element,
     img->cover_tint = false;
     img->cover_keep = false;
     img->note = false;
-    img->photos_panel = false;
+    img->glass = false;
     img->accent = false;
 
     if (token->type == SKIN_TOKEN_IMAGE_DISPLAY)
@@ -1018,7 +1030,6 @@ static int parse_timeout_tag(struct skin_element *element,
                              struct wps_token *token,
                              struct wps_data *wps_data)
 {
-    (void)wps_data;
     int val = 0;
     int params_count = element->params_count;
     if (params_count == 0)
@@ -1030,6 +1041,7 @@ static int parse_timeout_tag(struct skin_element *element,
             case SKIN_TOKEN_BUTTON_VOLUME:
             case SKIN_TOKEN_TRACK_STARTING:
             case SKIN_TOKEN_TRACK_ENDING:
+            case SKIN_TOKEN_TUNER_TUNING:
                 val = 10;
                 break;
             default:
@@ -1058,6 +1070,9 @@ static int parse_timeout_tag(struct skin_element *element,
         }
     }
     token->value.i = val * TIMEOUT_UNIT;
+    if (token->type == SKIN_TOKEN_BUTTON_VOLUME)
+        wps_data->volume_view_ticks = MAX(wps_data->volume_view_ticks,
+                                          token->value.i);
     return 0;
 }
 
@@ -1124,6 +1139,7 @@ static int parse_progressbar_tag(struct skin_element* element,
     pb->slider = PTRTOSKINOFFSET(skin_buffer, NULL);
     pb->slider_centre = false;
     pb->fill_under = false;
+    pb->fill_same = FILL_SAME_UNKNOWN;
     pb->backdrop = PTRTOSKINOFFSET(skin_buffer, NULL);
     pb->mark = PTRTOSKINOFFSET(skin_buffer, NULL);
     pb->setting = NULL;
@@ -1434,7 +1450,7 @@ static int parse_progressbar_tag(struct skin_element* element,
             img->cover_tint = false;
             img->cover_keep = false;
             img->note = false;
-            img->photos_panel = false;
+            img->glass = false;
             img->accent = false;
             struct skin_token_list *item = new_skin_token_list_item(NULL, img);
             if (!item)
@@ -1650,10 +1666,24 @@ static int parse_albumart_reflect(struct skin_element *element,
     aa->reflect = true;
     if (element->params_count >= 2)
     {
-        /* no further than the space under a cover goes */
-        aa->reflect_rows = MIN(MAX(get_param(element, 0)->data.number, 0),
-                               SKIN_REFLECTION_ROWS);
+        /* no further than the space under a cover goes, or the room of one
+           that fades as a stock iPod classic's */
+        const int most = element->params_count >= 3 ? SKIN_REFLECTION_ROWS_MAX
+                                                    : SKIN_REFLECTION_ROWS;
+        aa->reflect_rows = MIN(MAX(get_param(element, 0)->data.number, 0), most);
         aa->reflect_alpha = MIN(MAX(get_param(element, 1)->data.number, 0), 255);
+    }
+    if (element->params_count >= 3)
+    {
+        aa->reflect_fade = MIN(MAX(get_param(element, 2)->data.number, 1),
+                               SKIN_REFLECTION_ROWS_MAX);
+#if LCD_DEPTH == 16
+        struct skin_reflection_strip *strip = skin_buffer_alloc(sizeof(*strip));
+        if (!strip)
+            return WPS_ERROR_INVALID_PARAM;
+        memset(strip, 0, sizeof(*strip));
+        aa->strip = PTRTOSKINOFFSET(skin_buffer, strip);
+#endif
     }
     return 0;
 }
@@ -1684,6 +1714,8 @@ static int parse_albumart_load(struct skin_element* element,
     aa->reflect = false;
     aa->reflect_rows = SKIN_REFLECTION_ROWS;
     aa->reflect_alpha = SKIN_REFLECTION_ALPHA;
+    aa->reflect_fade = 0;
+    aa->strip = PTRTOSKINOFFSET(skin_buffer, NULL);
 
     /* if we got here, we parsed everything ok .. ! */
     if (aa->width < 0)
@@ -1700,13 +1732,17 @@ static int parse_albumart_load(struct skin_element* element,
     dimensions.width = aa->width;
     dimensions.height = aa->height;
 
-    albumart_slot = playback_claim_aa_slot(&dimensions);
+    /* the statusbar skin's is the main menu pane's, which playback doesn't
+       buffer: the pane makes its cover when it shows (menu_cover_ready()) */
+    const bool pane = curr_skin == CUSTOM_STATUSBAR && curr_screen == SCREEN_MAIN;
+    albumart_slot = playback_claim_aa_slot(&dimensions, pane);
+    wps_data->aa_pane = pane;
 
     if (second)
     {
         /* a third %Cl replaces the second */
         if (wps_data->playback_aa_slot2 >= 0)
-            playback_release_aa_slot(wps_data->playback_aa_slot2);
+            playback_release_aa_slot(wps_data->playback_aa_slot2, pane);
         wps_data->albumart2 = PTRTOSKINOFFSET(skin_buffer, aa);
         wps_data->playback_aa_slot2 = albumart_slot;
     }
@@ -2267,17 +2303,19 @@ static void skin_data_reset(struct wps_data *wps_data)
     wps_data->albumart = INVALID_OFFSET;
     if (wps_data->playback_aa_slot >= 0)
     {
-        playback_release_aa_slot(wps_data->playback_aa_slot);
+        playback_release_aa_slot(wps_data->playback_aa_slot, wps_data->aa_pane);
         wps_data->playback_aa_slot = -1;
     }
     wps_data->albumart2 = INVALID_OFFSET;
     if (wps_data->playback_aa_slot2 >= 0)
     {
-        playback_release_aa_slot(wps_data->playback_aa_slot2);
+        playback_release_aa_slot(wps_data->playback_aa_slot2, wps_data->aa_pane);
         wps_data->playback_aa_slot2 = -1;
     }
+    wps_data->aa_pane = false;
 #endif
 
+    wps_data->volume_view_ticks = 0;
     wps_data->peak_meter_enabled = false;
     wps_data->rating_lamp = false;
     wps_data->wps_sb_tag = false;
@@ -2390,7 +2428,6 @@ static bool load_skin_bitmaps(struct wps_data *wps_data, char *bmpdir)
                 handle = load_skin_bmp(wps_data, img, bmpdir);
                 img->buflib_handle = handle;
                 img->loaded = img->buflib_handle > 0;
-                img->photos_panel = img->loaded && !strcmp(path, PHOTOS_PANEL_FILE);
 
                 if (img->loaded)
                 {
@@ -2413,8 +2450,12 @@ static bool load_skin_bitmaps(struct wps_data *wps_data, char *bmpdir)
                         imglist = SKINOFFSETTOPTR(skin_buffer, imglist->next);
                     }
                 }
-                /* made on the iPod once there are photos, and only shown then */
-                else if (strcmp(path, PHOTOS_PANEL_FILE))
+                /* An earlier build's collage of the photos, which the
+                   firmware no longer makes and deletes (photos_panel.c):
+                   missing, it fails no skin and draws nothing. Kept for
+                   users' own copies of older skins; no shipped theme names
+                   it. */
+                else if (strcmp(path, "/.rockbox/photos_panel.bmp"))
                     retval = false;
             }
         }
@@ -2734,6 +2775,7 @@ static int skin_element_callback(struct skin_element* element, void* data)
                 case SKIN_TOKEN_BUTTON_VOLUME:
                 case SKIN_TOKEN_TRACK_STARTING:
                 case SKIN_TOKEN_TRACK_ENDING:
+                case SKIN_TOKEN_TUNER_TUNING:
                     function = parse_timeout_tag;
                     break;
                 case SKIN_TOKEN_LIST_ITEM_TEXT:
@@ -2812,6 +2854,10 @@ static int skin_element_callback(struct skin_element* element, void* data)
                 case SKIN_TOKEN_TITLE_LINE:
                     token->value.i = get_param(element, 0)->data.number;
                     break;
+                /* signed, which value.i isn't */
+                case SKIN_TOKEN_LINE_TEXT_DY:
+                    token->value.l = get_param(element, 0)->data.number;
+                    break;
                 /* %nv(1): the level alone, without the volume's name;
                    %nv(2): beside it */
                 case SKIN_TOKEN_VOLUME_PERCENT:
@@ -2830,6 +2876,9 @@ static int skin_element_callback(struct skin_element* element, void* data)
                     break;
                 case SKIN_TOKEN_IMAGE_NOTE:
                     function = parse_image_note;
+                    break;
+                case SKIN_TOKEN_IMAGE_GLASS:
+                    function = parse_image_glass;
                     break;
                 case SKIN_TOKEN_IMAGE_ACCENT:
                     function = parse_image_accent;

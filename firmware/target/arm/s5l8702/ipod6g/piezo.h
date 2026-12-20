@@ -25,6 +25,9 @@ void piezo_stop(void);
 void piezo_clear(void);
 bool piezo_busy(void);
 void piezo_button_beep(bool beep, bool force);
+#ifdef HAVE_HOLD_CLICKS
+void piezo_pulse(unsigned int usec);
+#endif
 
 #ifdef BOOTLOADER
 #include <inttypes.h>

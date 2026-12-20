@@ -32,7 +32,10 @@
    A stop that keeps the track's place, as a pause ended by power-off, USB or
    the audio buffer giving way to other memory, doesn't end the play: it
    waits, kept over a power-off in SUSPEND_FILE, and the same file played on
-   from about that place goes on with it, so that a listening is one line. */
+   from about that place goes on with it, so that a listening is one line.
+
+   Listening History's records are made at the same points, by the same
+   measure, Last.fm on or not (listening_history.c). */
 
 #include <stdio.h>
 #include <string.h>
@@ -53,6 +56,7 @@
 #include "tagcache.h"
 #include "itunesdb.h"
 #include "scrobbler.h"
+#include "listening_history.h"
 #include "debug.h"
 
 #define SCROBBLER_FILE      "/.scrobbler.log"
@@ -147,6 +151,10 @@ static volatile unsigned long play_floor;
 static unsigned long play_started;
 static bool play_logged;
 static bool stop_under_way;         /* the finish to come is a stop's */
+/* the same measure for Listening History, Last.fm on or not, with its own
+   floor: the place its record of a stopped play says it stopped at */
+static volatile unsigned long hist_heard;
+static volatile unsigned long hist_floor;
 
 /* The play a stop left waiting, under log_mtx: its file by hash (0 for none),
    where it stopped, what of it sounded, when it began, whether its L is in
@@ -166,11 +174,14 @@ static void begin_play(void)
     play_heard = 0;
     play_pos = POS_NONE;
     play_floor = 0;
+    hist_heard = 0;
+    hist_floor = 0;
     pcm_play_unlock();
     /* by the setting alone: the memory, switched on with music, comes as
        the track starts again for it, and is looked for at the play's end */
     play_started = global_settings.scrobbler ? scrobbler_time() : 0;
     play_logged = false;
+    history_begin();
 }
 
 /* Only steps that the music goes on by count: a seek's jump, either way, and
@@ -188,6 +199,9 @@ void scrobbler_position(unsigned long elapsed)
         const unsigned long from = MAX(last, play_floor);
         if (elapsed > from)
             play_heard += elapsed - from;
+        const unsigned long hist_from = MAX(last, hist_floor);
+        if (elapsed > hist_from)
+            hist_heard += elapsed - hist_from;
     }
     play_pos = elapsed;
 }
@@ -384,6 +398,18 @@ static bool note_play(const struct mp3entry *id3, unsigned long length,
     return len > 0 || suspend;
 }
 
+bool scrobbler_goes_on(uint64_t hash, unsigned long place,
+                       unsigned long started, const struct mp3entry *id3,
+                       unsigned long now)
+{
+    const unsigned long at = id3 ? id3->elapsed : 0;
+    return now && at > 0
+           && started <= now && now - started <= RESUME_MAX_AGE_S
+           && at + RESUME_BEFORE_MS >= place
+           && at <= place + RESUME_AFTER_MS
+           && itunesdb_path_hash(id3->path) == hash;
+}
+
 /* A track begins: a play that waited goes on if it is of this file and
    from about where it stopped, as after a power-off, USB or the audio
    buffer starting the track again, and began at most RESUME_MAX_AGE_S ago
@@ -392,20 +418,22 @@ static bool note_play(const struct mp3entry *id3, unsigned long length,
 void scrobbler_track_change(const struct mp3entry *id3)
 {
     begin_play();
+    unsigned long floor;
+    if (history_track_change(id3, &floor))
+    {
+        pcm_play_lock();
+        hist_floor = floor;
+        pcm_play_unlock();
+    }
     if (!mutexes_ready || !susp.hash)
         return;
     bool registered = false;
     mutex_lock(&log_mtx);
     if (susp.hash && log_handle > 0)
     {
-        const unsigned long at = id3 ? id3->elapsed : 0;
         /* play_started is now, by begin_play() */
-        if (play_started && at > 0
-            && susp.started <= play_started
-            && play_started - susp.started <= RESUME_MAX_AGE_S
-            && at + RESUME_BEFORE_MS >= susp.place
-            && at <= susp.place + RESUME_AFTER_MS
-            && itunesdb_path_hash(id3->path) == susp.hash)
+        if (scrobbler_goes_on(susp.hash, susp.place, susp.started, id3,
+                              play_started))
         {
             pcm_play_lock();
             play_heard = susp.heard;
@@ -414,7 +442,7 @@ void scrobbler_track_change(const struct mp3entry *id3)
             play_started = susp.started;
             play_logged = susp.logged;
             DEBUGF("scrobbler: the waiting play goes on from %lu ms, %lu "
-                   "heard\n", at, susp.heard);
+                   "heard\n", id3->elapsed, susp.heard);
             susp.hash = 0;
             susp.len = 0;
             susp.dirty = true;
@@ -436,6 +464,7 @@ void scrobbler_track_finish(const struct mp3entry *id3, unsigned int flags)
 {
     pcm_play_lock();
     const unsigned long heard = play_heard;
+    const unsigned long history_heard = hist_heard;
     pcm_play_unlock();
     const unsigned long started = play_started;
     const bool logged = play_logged;
@@ -445,6 +474,7 @@ void scrobbler_track_finish(const struct mp3entry *id3, unsigned int flags)
     const bool suspend = stop_under_way
                          && !(flags & (TEF_AUTO_SKIP | TEF_REWIND));
     stop_under_way = false;
+    history_track_finish(id3, flags, history_heard, suspend);
 
     /* A seek to 0:00 ends the play, and the track begins again, as a play of
        its own: the finish event comes before the seek is taken */
@@ -491,6 +521,8 @@ void scrobbler_stopping(void)
    idle, as no music would stutter. */
 void scrobbler_pause(bool pause)
 {
+    if (!pause && hist_heard == 0)
+        history_sounds();
     if (pause)
     {
         write_at_idle();
@@ -643,6 +675,7 @@ static void scrobbler_idle(void)
 void scrobbler_stopped(void)
 {
     stop_under_way = false;
+    history_stopped();
     write_at_idle();
 }
 

@@ -447,6 +447,7 @@ static inline int32_t get_compression_gain(struct sample_format *format,
  */
 void dsp_set_compressor(const struct compressor_settings *settings)
 {
+    dsp_changing(NULL);
     /* enable/disable the compressor depending upon settings */
     struct dsp_config *dsp = dsp_get_config(CODEC_IDX_AUDIO);
     bool enable = compressor_update(dsp, settings);

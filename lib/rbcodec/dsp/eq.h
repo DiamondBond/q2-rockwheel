@@ -47,5 +47,13 @@ void dsp_eq_enable(bool enable);
 void dsp_eq_set_light(bool light);
 /* the same for the EQ editor's compare, which the UI's animations leave alone */
 void dsp_eq_set_bypass(bool bypass);
+/* and for the rest while Cover Flow is open (dsp_effects_rest()) */
+void dsp_eq_set_rest(bool rest);
+/* At rest and faded into it, the bands left out: as the processing last
+   wrote it, read on the CPU while that may run on the COP (codec_cop.c).
+   As the rest is asked the DSP comes home (dsp_changing()), and from there
+   the fade only goes towards it, so a stale value keeps the bands counted
+   until the DSP is next back on the CPU, never less */
+bool dsp_eq_rested(void);
 
 #endif /* _EQ_H */

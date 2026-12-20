@@ -54,6 +54,12 @@ struct chapters {
 int chapters_measure(int fd, const struct mp3entry *id3, size_t *size);
 bool chapters_read(int fd, const struct mp3entry *id3, struct chapters *c,
                    int slots, size_t size);
+/* Both in one pass, into CHAPTERS_SIZE bytes at c: the slots and size as
+   chapters_measure() gives them, and *read as chapters_read() would return
+   at that size, or -1 for chapters_read() to read them again into it, as
+   when their names don't all fit beside CHAPTERS_MAX slots */
+int chapters_read_once(int fd, const struct mp3entry *id3, struct chapters *c,
+                       size_t *size, int *read);
 
 /* The playing track's, by its id3: 0 chapters without them, and for a song
    shorter than ten minutes whatever its file has */

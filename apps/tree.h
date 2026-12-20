@@ -49,6 +49,9 @@ struct entry {
                                            first row, Move Here */
 #define BROWSE_PICK_PLAYLIST    0x0800  /* a playlist of the catalogue made on the
                                            iPod picked, or a new one */
+#define BROWSE_PICK_PLACE       0x1000  /* a folder of Unsynced picked for
+                                           something new, by its Create Here;
+                                           ".." above it below the top */
 
 /* A playlist of the catalogue without songs, as one just made on the iPod,
    in its entry's attributes: no chevron, and nothing to open. The volume's
@@ -124,6 +127,11 @@ struct entry* tree_get_entries(struct tree_context *t);
 struct entry* tree_get_entry_at(struct tree_context *t, int index);
 
 void tree_mem_init(void) INIT_ATTR;
+/* The lists' room: its bytes; and made for rows and names_size, as the
+   library's rooms are planned again (tagcache_rooms_plan()), no list kept,
+   or as much as there is memory for. False in a browser, nothing changed */
+size_t tree_room_bytes(void);
+bool tree_room_resize(int rows, int names_size);
 void tree_init(void) INIT_ATTR;
 char* get_current_file(char* buffer, size_t buffer_len);
 void set_dirfilter(int l_dirfilter);
@@ -141,12 +149,28 @@ void tree_sort_chosen(int value);
 /* Playlists' callback_show_item: at the catalogue's top the playlists and
    folders synced from the computer, and in Unsynced those that aren't */
 bool tree_catalog_show_item(char *name, int attr, struct tree_context *c);
+/* New Playlist, New Folder and New Smart Playlist in the menu of a held
+   Select, at any place of Playlists: whether the list open is one; once
+   they've shown, the hint of where they are no more; and one chosen, made
+   where it goes, the list to be loaded again: 1 made, 0 not, also as USB
+   leaves the browser, -1 for the main menu, by Menu held in the browser or
+   USB as the name or the conditions are asked */
+enum { CATALOG_NEW_PLAYLIST, CATALOG_NEW_SMART, CATALOG_NEW_FOLDER };
+bool tree_catalog_makes(void);
+void tree_catalog_new_shown(void);
+int tree_catalog_new(int kind);
 /* the playlist the catalogue, as Playlists shows it, gave back last was
    picked by Play, to be played at once rather than shown */
 bool tree_picked_to_play(void);
 /* Music's lists, as they open next, on the song playing if the list is the
    one the music is from: back from Now Playing by Menu; false: not after all */
 void tree_select_playing(bool select);
+#ifdef HAVE_TAGCACHE
+/* Music's lists the screen under the Control Center, which they opened as
+   they asked for a key: their place is the tree's own then, and changes
+   to it wait until they have their key (tagtree_shown_cut()) */
+bool tree_db_lists_shown(void);
+#endif
 int rockbox_browse(struct browse_context *browse);
 int create_playlist(void);
 void resume_directory(const char *dir);
@@ -172,7 +196,11 @@ struct tree_context* tree_get_context(void);
 void tree_flush(void);
 void tree_restore(void);
 
+/* album: the list is an album played as one, as the bookmark had it, which
+   Except Albums plays in order (playlist_mark_album()); spread: its songs'
+   shuffle spread each artist out (playlist_shuffle_ex()) */
 bool bookmark_play(char* resume_file, int index, unsigned long elapsed,
-                   unsigned long offset, int seed, char *filename);
+                   unsigned long offset, int seed, char *filename, bool album,
+                   bool spread);
 
 #endif

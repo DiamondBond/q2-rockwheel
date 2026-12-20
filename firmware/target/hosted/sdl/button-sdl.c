@@ -137,6 +137,9 @@ static void scrollwheel_event(int x, int y)
 #ifdef HAVE_BUTTON_LIGHT
     buttonlight_on();
 #endif
+#ifdef HAVE_IDLE_SLEEP
+    button_wake_silence(false); /* as the wheel's driver (button.c) */
+#endif
     reset_poweroff_timer();
     if (new_btn && !button_queue_full())
         button_queue_post(new_btn, 1<<24);
@@ -899,6 +902,9 @@ static void script_wheel(int steps, int stage, bool now)
             script_wait_ui();
 #ifdef HAVE_BACKLIGHT
         backlight_on();
+#endif
+#ifdef HAVE_IDLE_SLEEP
+        button_wake_silence(false);
 #endif
         reset_poweroff_timer();
         button_queue_post(b | (i ? BUTTON_REPEAT : 0),

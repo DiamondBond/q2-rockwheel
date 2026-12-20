@@ -56,6 +56,9 @@ void radio_set_current_frequency(int freq);
 /* to a frequency of the region's grid: shown at once, the tuner's own set
    when the wheel rests (the driver's), and kept for the next start */
 void radio_tune(int freq);
+/* tuned, by any step, a favourite or the search, within the last so many
+   ticks, or searching now (%tu) */
+bool radio_tuned_within(long ticks);
 int snap_freq_to_grid(int freq);
 
 int radio_current_preset(void);

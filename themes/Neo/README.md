@@ -35,11 +35,15 @@ Neo is calm and airy:
   and ends in an ellipsis if it is wider still. Beside the main menu's pane
   the line holds only the clock and the glyphs.
 - The main menu's list sits beside a pane that starts after a hairline on
-  column 159. The pane is filled by the cover of the song playing, or, with
-  nothing playing, of the song it would resume. Without a cover it shows a
-  note, and under it the number of songs or the song's title. Beside Settings
-  it shows the disk's use as a ring in the colour, with the free space and the
-  disk's size; beside Photos, a collage of the photos.
+  column 159 and shows by the row selected, as Classic's: beside Music
+  the albums' pictures one after another, panning and fading into each other;
+  beside Extras the time in large digits with the date; beside Shuffle Songs
+  the shuffle sign with the iPod's name and the number of songs; beside
+  Settings the disk's use as a ring in the colour, with the free space and the
+  disk's size; beside Photos the photos as Music's pictures; beside the others the
+  song playing, its cover of 96 px in a soft shadow (none in the dark version)
+  with its title, artist and album, or without a cover the note; with nothing
+  playing the note and the number of songs.
 - Now Playing has a square 136 px cover at the left with a reflection under it;
   without a cover, its note on a tile has one too. Beside it, as one block
   centred on the cover's height: the title on one line or two, never scrolled;
@@ -53,7 +57,9 @@ Neo is calm and airy:
   shuffle stand under the right end of the status line.
 - The centre button steps through the other views where they apply: the
   scrubber, which has a knob, the speed of a podcast or an audiobook, the
-  rating (five large stars), a large cover and the lyrics.
+  rating (five large stars), a large cover and the lyrics. A podcast's or an
+  audiobook's scrubber shows under the bar what Previous and Next do there:
+  two turning arrows, 15 seconds back and 30 on.
 
 The dark version, Neo-Dark, has dark neutral grey surfaces, or a dark tint of
 the colour with Tinted Background, and light warm text.
@@ -62,47 +68,47 @@ the colour with Tinted Background, and light warm text.
 
 These settings change how Neo looks:
 
-- **Colour** (Settings > Appearance): Multicolour, the default, then Red,
-  Yellow, Green, Teal, Blue, Purple, Pink, Orange, Desert, Olive, Glacier,
-  Deep Blue and Burgundy. Any one colour is used on every screen. Multicolour
-  gives each section its own:
+- **Colour** (Settings > Appearance > Theme): Multicolour, the default, then
+  Red, Yellow, Green, Teal, Blue, Purple, Pink, Orange, Desert, Olive,
+  Glacier, Deep Blue and Burgundy. Any one colour is used on every screen.
+  Multicolour gives each section its own:
   - music, red-pink: Music's lists, Cover Flow,
     Search, Playlists, and Now Playing with a song;
   - podcasts, purple: Podcasts' lists, and Now Playing with an episode;
   - audiobooks, orange: Audiobooks' lists, and Now Playing with a book;
   - the rest, blue: the main menu, Settings, Extras, Photos and the other
     screens.
-- **Tinted Background** (Settings > Appearance): off, the default, keeps the
-  surfaces and small text in neutral greys, with the colour on the selection
-  and the marks. On, the ground, panes, bands, fields, tiles, hairlines and
-  the bar's track take a tint of the colour, and small text and section names
-  a deeper tint.
+- **Tinted Background** (Settings > Appearance > Theme): off, the default,
+  keeps the surfaces and small text in neutral greys, with the colour on the
+  selection and the marks. On, the ground, panes, bands, fields, tiles,
+  hairlines and the bar's track take a tint of the colour, and small text and
+  section names a deeper tint.
 - **Dark Theme** (Settings > Appearance): the dark version. It changes while
   music plays.
-- **Cover Colours** (Appearance > Now Playing): Now Playing in colours from
+- **Cover Colours** (Appearance > Theme): Now Playing in colours from
   the cover.
   - Off: the chosen colour.
-  - Text and Stars: Now Playing's text and stars in the cover's hue; the
-    surfaces stay in the chosen colour.
+  - Text and Stars: Now Playing's text and stars in the cover's hue, and its
+    status line's glyphs in its clock's; the surfaces stay in the chosen
+    colour.
   - Whole Screen: Now Playing's surfaces, the status line's too, in the
     cover's hue.
   - Fill: Now Playing filled flat with the cover's own colour, the status line
     a shade of it.
   - A grey or nearly grey cover leaves Text and Stars and Whole Screen as Off.
-- **Angled Cover** (Appearance > Now Playing): Now Playing's cover is turned
+- **Angled Cover** (Appearance > Theme): Now Playing's cover is turned
   in perspective above its reflection, and so is the note shown without a
   cover. Off, it faces the front.
 - **Rating** (Always, Only Rated, Never) and **Format and Bitrate**
   (Appearance > Now Playing): whether Now Playing shows the stars, and the
   format and bitrate, under the song's place in its list.
-- **Moving Cover** (Appearance > Main Menu): the pane's cover pans slowly from
-  side to side.
 - **Night Mode** (Settings > Night Mode): the moon in the status line while it
   is on. With its Dark Theme option on, the default, it also switches to the
   dark version.
 
-Status Icons doesn't show in Neo, whose status glyphs keep their grey. The
-other Colour row, with Graphite, is Classic's own. The menus hide them
+Status Icons doesn't show in Neo, whose status glyphs are its clock's grey,
+and take the clock's tint only in Now Playing under Cover Colours. The other
+Colour row, with Graphite, is Classic's own. The menus hide them
 (`apps/menus/display_menu.c`).
 
 ## On the iPod photo
@@ -117,15 +123,15 @@ screen: the selection 2 px from the screen's edges, the names and the
 chevrons 4 px inside it, the status line 4 px from the edges, and the
 scrollbar's capsule 2 px wide at the edge, the rows a pixel narrower while it
 shows. The glyphs are the same pictures at their own
-sizes; only the bars are made for this width, by `make_theme_glyphs.py`. The pane
+sizes; only the bars are made for this width, by `make_theme_glyphs.py`, and
+the charging screen's battery, 111x52, in the firmware. The pane
 is beside the main menu alone, 110 px from column 110 to the screen's right,
-and shows by the row selected, as on the Video: beside Settings the disk's
+and shows by the row selected: beside Settings the disk's
 use as a ring of 64 px with the free space and the disk's size; beside
-Photos a collage of four rows of three photos, their thumbnails' middle 34
-columns, with their count; beside the others the music, the cover of the
+Photos the photos one after another, as on the Video; beside the others the music, the cover of the
 song playing or to resume at 176 px, its middle 110 columns, or without one
 the note and its caption. Every other list, Music's menu too, takes the screen's width, and
-so does the main menu with Settings > Appearance > Cover Beside Menu off
+so does the main menu with Settings > Appearance > Theme > Cover Beside Menu off
 (`%LW`). The theme's fonts and metrics for this screen are in
 `apps/gui/ui_theme.c`, under `UI_220X176`.
 
@@ -179,19 +185,37 @@ book) and a conditional that picks one.
 
 ### The glyphs
 
-The glyphs are drawn in the design mockups, which are not in this repository,
-and exported as PNG files with a `manifest.json`. `make_theme_glyphs.py`
-reads that folder and writes:
+The glyphs are exported as PNG files with a `manifest.json`. The first ones
+were drawn in the design mockups, which are not in this repository;
+`neo_icons.py` draws the owner's set of 2026-12-05 from its geometry (the
+status line's marks, the modes, the volume's and the speed's ends, the list
+marks, a podcast's skips and the large signs, flat since 2026-12-06) into a new export,
+keeping the old export's other glyphs, the stars among them. `make_theme_glyphs.py` reads that folder and
+writes:
 
 - `Neo/<Name>.bmp` and `Neo-Dark/<Name>.bmp`: the skins' glyphs, 32-bit with
   alpha, each in its look's colour (`SKIN` in the script gives each glyph's
-  colour role, `LOOKS` the colours), and the bars' capsules;
+  colour role, `LOOKS` the colours), and the bars' capsules; the pane's
+  note and No Photos' mark as large signs (below);
 - `apps/gui/neo_glyphs.h`: the marks the lists and Search draw, such as the
   chevron and the speaker;
-- `apps/gui/neo_usb_glyphs.h`: the screen shown while connected over USB,
-  which is compiled in because no file can be read then;
+- `apps/gui/neo_usb_glyphs.h`: the status line's battery of the screen shown
+  while connected over USB, which is compiled in because no file can be read
+  then, and the size of its signs' place;
+- `apps/gui/neo_glass.h`: the large signs the firmware draws, as masks: the
+  USB connector, Updating Library's sync, the car, Not Enough Space's drive,
+  the charging screen's batteries and a cover's "?";
 - `themes/tools/neo_glyph_sizes.txt`: each glyph's width, height and number
   of frames, for `make_neo_theme.py`.
+
+The large signs are flat, in the two colours of Settings' storage ring
+(`apps/gui/glass.c`): the paint, the selected row's colour, in the user's
+colour and in the cover's where Neo takes it; and the ring's track, that
+paint at 5/16 over the ground, for the parts behind (a platter, a lamp, a
+battery's shell). Each is one 4-bit mask drawn in the paint, its parts in
+the track's colour at 5/16. Their bands and strokes are 70 % of the set of
+2026-12-05's, each sign as large as it was. In a skin's `.bmp` the alpha is
+the mask and `%xG` draws it; its colours are not read.
 
 The export's format:
 
@@ -203,6 +227,9 @@ The export's format:
   `neo/light/` and `neo/dark/`, and beside it a mask, `<Name> Mask`. Neo uses
   only the mask: the skins draw it in the theme's two note colours (`%xN`),
   which take the tint.
+- A `glass` glyph, a large sign, is one black PNG with its mask times 17 in
+  its alpha. An `ink` gives the box of the pixels its shape covers at least
+  half, by which the firmware centres it.
 - The PNGs are 8-bit RGBA, not interlaced.
 - The stars are each frame of `Ratings` or `Stars` over the outlines in
   `Ratings Ground` or `Stars Ground`. The small stars' outline is drawn in a
@@ -246,7 +273,7 @@ All are Inter, made by `themes/tools/make_fonts.sh` and
 | `15-Inter-SemiBold` | SemiBold, 12 px | the status line's clock and title |
 | `15-Inter-Medium` | Medium, 12 px | second lines, numbers before names, values, the counts in an album's header; Now Playing's artist and album lines; the pane's captions |
 | `14-Inter-Medium` | Medium, 11 px | Now Playing's small text: the place in the list, the format, the times, the volume, the speed |
-| `53-Inter-Letters` | Bold, 52 px | Quick Scroll's letter |
+| `53-Inter-Letters` | Bold, 52 px | Quick Scroll's letter, the time beside Extras |
 
 The skins load theirs with `%Fl`: `Neo.sbs` loads `15-Inter-Medium` and
 `15-Inter-SemiBold`; `Neo.wps` loads `18-Inter-SemiBold`,
@@ -265,6 +292,16 @@ That writes the four skins again. After a change to the glyph export, first
 run, with the folder that holds `manifest.json` and `neo/`:
 
     python3 themes/tools/make_theme_glyphs.py <export>
+
+and, to draw the owner's set into an export again (this needs numpy and
+Pillow), before it:
+
+    python3 themes/tools/neo_icons.py <export> <new export>
+
+The large sign of the Video's pane's Shuffle Songs (`Shuffle Pane.bmp`) and
+the song's cover's shadow (`Cover Shadow *.bmp`) are made by
+`make_pane_art.py`, which needs numpy and Pillow; `make_neo_theme.py` takes
+their places from it, and those of the time and date beside Extras.
 
 Run them with `python3`: they are not executable files. They write UTF-8
 whatever the locale. On the committed tree, `make_neo_theme.py` reproduces the
@@ -306,8 +343,9 @@ changed there, that Neo's skins use. What they draw is in
 | `%nW(label)` | True when the title takes both lines in the viewport of that label. |
 | `%nx` | On a line that doesn't scroll, a text too wide ends at a whole letter with an ellipsis. With a left and a right text, the right one stays whole and the left one is cut before it, as the time left beside the speed. |
 | `%pa` | True when shuffle is by albums. |
-| `%xC(label)` | The image, loaded before, is a picture of stars in the theme's colours: the set stars with the text, in the cover's colour under Cover Colours, and the outline of a star not set in the theme's colour for it. |
+| `%xC(label)` | The image, loaded before, is in the theme's greys, which take the cover's colours under Cover Colours as the text's do: a picture of stars, the set stars with the text and the outline of a star not set in the theme's colour for it, a status line's glyph, with its clock, or a podcast's skips, with the times. |
 | `%xN(label)` | The image, loaded before, is a missing cover's note: only its alpha is drawn, in the theme's two colours for a note. |
+| `%xG(label)` | The image, loaded before, is a large sign: only its alpha is drawn, in the paint of the firmware's large signs (`apps/gui/glass.c`), over the viewport's ground and only when the viewport is drawn whole. |
 | `%pv` (changed) | The volume bar; it is now redrawn alone as the volume changes. |
 | `%pb(…,slidercentre)` (new option) | The knob is centred on the end of the fill. The option is parsed in `apps/gui/skin_engine/skin_parser.c`. |
 
@@ -316,12 +354,19 @@ The skins also rely on these names, which the firmware looks for:
 - the viewport labels `lyrics`, `speed` and `bitrate`: `apps/gui/wps.c` draws
   Now Playing's lyrics and speed controls into the first two, and the third
   gives `%fB` its font;
-- `/.rockbox/photos_panel.bmp`: the Photos collage, which the firmware fills
-  (`apps/photos_panel.h`);
 - the settings `now playing rating` and `now playing format`, read with
   `%St`;
-- the main menu's pane cover, a 240 px cover loaded with `%Cl` and panned by
-  Moving Cover (`apps/gui/skin_engine/menu_cover.c`).
+- the main menu's pane, Classic's on the Video (`UI_METRIC_PANE_PLAIN_COVER`,
+  `.pane_slideshow` in its entry): `%?LP` and the viewport labelled
+  `slideshow`, into which `apps/gui/skin_engine/menu_slideshow.c` draws Music's
+  and Photos' pictures, beside Photos' own menu too where it has the pane, on
+  the Video and the classic (`%?LP` has two options: the slideshow, and the
+  theme's own pane, beside Photos with the icon and count); the viewport
+  labelled `panetime`, the time beside Extras, which the firmware's
+  `apps/gui/skin_engine/pane_clock.c` has drawn again as the minute turns and
+  in a full redraw, and left alone in a part update between; the song's cover
+  of 96 px loaded with `%Cl`; on the iPod photo a 176 px cover
+  (`apps/gui/skin_engine/menu_cover.c`).
 
 ### The colours are names
 

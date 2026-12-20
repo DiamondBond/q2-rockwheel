@@ -117,19 +117,15 @@ MENUITEM_SETTING(hp_lo_select, &global_settings.hp_lo_select,NULL);
 MENUITEM_SETTING(power_mode, &global_settings.power_mode, NULL);
 #endif
 
-    /* Crossfeed Submenu */
+    /* Stereo Crossfeed and Surround, by levels, Crossfeed Delay, and Analog
+       Effect (tape_kind), by kinds, in Settings > Effects (main_menu.c) */
     MENUITEM_SETTING_SHARED(crossfeed, &global_settings.crossfeed, lowlatency_callback);
-    MENUITEM_SETTING(crossfeed_direct_gain,
-                     &global_settings.crossfeed_direct_gain, lowlatency_callback);
-    MENUITEM_SETTING(crossfeed_cross_gain,
-                     &global_settings.crossfeed_cross_gain, lowlatency_callback);
-    MENUITEM_SETTING(crossfeed_hf_attenuation,
-                     &global_settings.crossfeed_hf_attenuation, lowlatency_callback);
-    MENUITEM_SETTING(crossfeed_hf_cutoff,
-                     &global_settings.crossfeed_hf_cutoff, lowlatency_callback);
-    MAKE_MENU(crossfeed_menu,ID2P(LANG_CROSSFEED), NULL, Icon_NOICON,
-              &crossfeed, &crossfeed_direct_gain, &crossfeed_cross_gain,
-              &crossfeed_hf_attenuation, &crossfeed_hf_cutoff);
+    MENUITEM_SETTING_SHARED(crossfeed_delay, &global_settings.crossfeed_delay,
+                            lowlatency_callback);
+    MENUITEM_SETTING_SHARED(surround, &global_settings.surround_level,
+                            lowlatency_callback);
+    MENUITEM_SETTING_SHARED(tape, &global_settings.tape_kind,
+                            lowlatency_callback);
 
 #ifdef HAVE_PITCHCONTROL
 static int timestretch_callback(int action,
@@ -161,20 +157,6 @@ static int timestretch_callback(int action,
                      &global_settings.pbe_precut, lowlatency_callback);
     MAKE_MENU(pbe_menu,ID2P(LANG_PBE), NULL, Icon_NOICON,
               &pbe,&pbe_precut);
-    MENUITEM_SETTING(surround_enabled,
-                     &global_settings.surround_enabled, lowlatency_callback);
-    MENUITEM_SETTING(surround_balance,
-                     &global_settings.surround_balance, lowlatency_callback);
-    MENUITEM_SETTING(surround_fx1,
-                     &global_settings.surround_fx1, lowlatency_callback);
-    MENUITEM_SETTING(surround_fx2,
-                     &global_settings.surround_fx2, lowlatency_callback);
-    MENUITEM_SETTING(surround_method2,
-                     &global_settings.surround_method2, lowlatency_callback);
-    MENUITEM_SETTING(surround_mix,
-                     &global_settings.surround_mix, lowlatency_callback);
-    MAKE_MENU(surround_menu,ID2P(LANG_SURROUND), NULL, Icon_NOICON,
-              &surround_enabled,&surround_balance,&surround_fx1,&surround_fx2,&surround_method2,&surround_mix);
 
     /* compressor submenu */
     MENUITEM_SETTING(compressor_threshold,
@@ -240,8 +222,8 @@ MAKE_MENU(sound_settings, ID2P(LANG_SOUND_SETTINGS), NULL, Icon_Audio,
 #ifdef AUDIOHW_HAVE_POWER_MODE
           ,&power_mode
 #endif
-          ,&crossfeed_menu, &equalizer_menu, &dithering_enabled
-          ,&surround_menu, &pbe_menu, &afr_enabled
+          ,&crossfeed, &equalizer_menu, &dithering_enabled
+          ,&surround, &pbe_menu, &afr_enabled
 #ifdef HAVE_PITCHCONTROL
           ,&timestretch_enabled
 #endif

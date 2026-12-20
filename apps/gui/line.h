@@ -60,6 +60,8 @@ enum line_styles {
     _STYLE_MODE_MASK = 0xFF,
 };
 
+struct scroll_pace;
+
 struct line_desc {
     /* height of the line (in pixels). -1 to inherit the height
      * from the font. The text will be centered if the height is larger,
@@ -116,6 +118,26 @@ struct line_desc {
     int16_t end_width;
     void (*draw_end)(struct screen *display, int y, const struct line_desc *line);
     const void *end_data;
+    /* An explicit song's name: the screen's explicit badge after the line's
+       first text, a gap after its ink, clear of a list's scrollbar, its line
+       (line_set_bar) or its box (line_set_bar_edge), and a list row's of the
+       screen's edge where the theme has no UI_METRIC_ROW_RIGHT; with
+       Explicit Badge on (global_settings.explicit_badge) in a theme with
+       UI_METRIC_EXPLICIT_BADGE. A text too wide for its room with the
+       badge ends in "…" before it; scrolling, it has the badge at the same
+       place and scrolls short of it. Left to right only */
+    bool badge;
+    /* A line that scrolls, on the main screen, at a pace of its own rather
+       than Scroll Speed's and Scroll Delay's (lcd_scroll_set_pace()); NULL
+       for theirs */
+    const struct scroll_pace *pace;
+    /* The theme's speaker after the line's first text, as after the name
+       of the mix playing in Classic (5G)'s title on its Smart Mixes page
+       (sb_set_title_speaker()): line_speaker_room() columns, its rows'
+       middle on the capitals'; a skin's text centred alone keeps its place
+       with it and moves left only as far as it needs (write_line()). Left
+       to right only */
+    bool speaker;
 };
 
 /* default initializer, can be used for static initialitation also.
@@ -186,7 +208,7 @@ void vput_line(struct screen *display,
 /* The marks of the catalogue's playlists and folders before their names, in a
    column of their own: one for every playlist, whatever made it, one for
    every folder, and one for Finder's smart playlists, as Music marks them */
-#define LINE_MARK_MENU_COUNT 11
+#define LINE_MARK_MENU_COUNT 12
 enum line_mark { LINE_MARK_NONE, LINE_MARK_PLAYLIST, LINE_MARK_FOLDER,
                  LINE_MARK_SMART,
                  /* a theme's own, in the same column: a plus before a row
@@ -239,6 +261,10 @@ struct line_bar {
     unsigned sel_ground, sel_ink;
 };
 void line_set_bar(const struct line_bar *bar);
+/* The first column, of the screen, of a list's scrollbar beside its rows at
+   their right end, as Classic's: the rows put after it keep an explicit
+   badge as clear of it as of a scrollbar line's thumb. -1 for none */
+void line_set_bar_edge(int x);
 /* the bar's rows from y, of the screen, in the viewport set */
 void line_draw_bar(struct screen *display, const struct line_bar *bar,
                    int y, int height);
@@ -252,12 +278,13 @@ const char *line_fit(const char *text, int font, int width, char *buf,
 /* The second line of a row of two, as an album's year and artist under its
    name: in font, in value_colour (a value's grey, LIST_VALUE_COLOUR, or a
    setting's, menu_value_colour()), as the selection's text on
-   it, from x of the part put at y, its cell top_dy pixels below the part's top,
-   and cut short with "…" before the speaker and the chevron. Its start up to
-   a SUBLINE_ACCENT_END, which isn't drawn, is in the speaker's blue instead,
-   as a show's new episodes: who makes a line of a tag's text takes the mark
-   out of it. The part's background is drawn already, by a put_line() of no
-   text */
+   it, from x of the part put at y, its cell top_dy pixels below the part's top
+   (above it for a negative one, in the name's part, whose scrolling draws
+   those rows again), and cut short with "…" before the speaker and the
+   chevron. Its start up to a SUBLINE_ACCENT_END, which isn't drawn, is in
+   the speaker's blue instead, as a show's new episodes: who makes a line of
+   a tag's text takes the mark out of it. The part's background is drawn
+   already, by a put_line() of no text */
 #define SUBLINE_ACCENT_END '\x1f'
 void line_draw_subline(struct screen *display, int font, int x, int y,
                        int top_dy, const struct line_desc *line,
@@ -281,15 +308,37 @@ void line_fill_rounded(struct screen *display, int x, int y, int w, int h,
    with what is under them, so not to be drawn twice over itself */
 void line_fill_rounded_over(struct screen *display, int x, int y, int w, int h,
                             int r, unsigned colour);
+/* how much of a pixel of a corner rounded to radius r is inside the
+   rounding, in sixteenths: column and edge from the corner's outer side and
+   edge, 0 to r - 1 */
+int line_corner_cover(int r, int column, int edge);
 /* The column of a text's first glyph in that font where its ink starts: for
    two texts in two fonts to start at the same pixel */
 int line_ink_left(int font, const char *text);
+/* The room the explicit badge takes after a text in vp's font on the main
+   screen, its gap before it too; 0 where none is drawn: Explicit Badge
+   off, right to left, or a font it doesn't go with */
+int line_badge_room(struct screen *display, const struct viewport *vp);
 /* The corners of a picture w by h at x, y painted over in the ground's
    colour, to a rounding of radius r; nothing for 0 */
 void line_round_corners(struct screen *display, int x, int y, int w, int h, int r);
 /* Only the top two, of a picture w wide at x, y: one whose reflection under
    it goes on from its foot */
 void line_round_top_corners(struct screen *display, int x, int y, int w, int r);
+/* the theme's speaker of the song playing, its top left at x, y, in the
+   foreground over what is there: for a screen of its own (smart_mix.c's
+   Classic (7G) page) */
+void line_draw_speaker_at(int x, int y);
+/* The speaker after a text (line_desc.speaker): the room it takes after the
+   text in vp's font on the main screen, its gap before it too, 0 where none
+   is drawn (right to left, a font without grey levels); and, for a screen
+   of its own (smart_mix.c's pages), the same after text drawn in font with
+   its cell's top left at x, y of the viewport set, in the foreground. The
+   blue of Classic's and Classic (5G)'s speaker on a list */
+int line_speaker_room(struct screen *display, const struct viewport *vp);
+int line_speaker_after_room(int font);
+void line_draw_speaker_after(int font, const char *text, int x, int y);
+unsigned line_speaker_colour(void);
 /* A missing cover's note, a mask of w by h as a font's glyphs have alpha, at
    x, y: in the theme's colours for it, from its top row to its foot */
 void line_draw_note(const unsigned char *alpha, int w, int h, int x, int y);

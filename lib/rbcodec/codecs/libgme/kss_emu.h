@@ -39,6 +39,7 @@ enum { mem_size = 0x10000 };
 // KSS file header
 enum { header_size = 0x20 };
 enum { header_base_size = 0x10 };
+enum { rom_bank_size = page_size };
 enum { header_ext_size = header_size - header_base_size };
 
 struct header_t
@@ -118,6 +119,7 @@ struct Kss_Emu {
 	Kss_Cpu cpu;
 	struct Multi_Buffer stereo_buf; // NULL if using custom buffer
 	struct Rom_Data rom;
+	byte rom_tail [rom_tail_size( rom_bank_size )];
 	
 	byte unmapped_read  [0x100];
 	byte unmapped_write [page_size];

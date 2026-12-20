@@ -145,6 +145,21 @@ bool LCDFN(scroll_now)(struct scrollinfo *s)
             ended = true;
         }
     }
+    else if (s->pace)
+    {
+        /* at its own pace: the gap the pace's, in whole spaces */
+        const int space = MAX(font_getstringsize(" ", NULL, NULL, s->vp->font), 1);
+        const int spaces = MIN(MAX((s->pace->gap + space / 2) / space, 1), 8);
+        s->backward = false;
+        snprintf(line_buf, sizeof(line_buf)-1, "%s%.*s%s",
+            s->linebuffer, spaces, "        ", s->linebuffer);
+        s->line = line_buf;
+        width += space * spaces;
+        if (s->offset >= width) {
+            s->offset = 0;
+            ended = true;
+        }
+    }
     else
     {
         s->backward = false; /* bugfix we only account for forward scrolling here */
@@ -195,7 +210,10 @@ bool LCDFN(scroll_now)(struct scrollinfo *s)
     return ended;
 }
 
-static void LCDFN(scroll_worker)(void)
+/* The lines whose time came: all of them (all), at the engine's pace, or
+   only those at a pace of their own (lcd_scroll_set_pace()), whose steps and
+   stops are theirs; the others then as they were */
+static void LCDFN(scroll_worker)(bool all)
 {
     int index;
     struct scroll_screen_info *si = &LCDFN(scroll_info);
@@ -211,6 +229,10 @@ static void LCDFN(scroll_worker)(void)
     for ( index = 0; index < si->lines; index++ )
     {
         struct scrollinfo *s = &si->scroll[index];
+        const struct scroll_pace *pace = s->pace;
+
+        if (!pace && !all)
+            continue;
 
         /* check pause */
         if (TIME_BEFORE(current_tick, s->start_tick)) {
@@ -219,7 +241,9 @@ static void LCDFN(scroll_worker)(void)
 
         s->start_tick = current_tick;
 
-        if (s->backward)
+        if (pace)
+            s->offset += pace->step;
+        else if (s->backward)
             s->offset -= si->step;
         else
             s->offset += si->step;
@@ -237,8 +261,10 @@ static void LCDFN(scroll_worker)(void)
             /* re-calculate stringsize in case the font changed */
             s->line_stringsize = font_getstringsize(s->linebuffer, NULL, NULL, s->vp->font);
 #endif
-            s->start_tick += si->delay + si->ticks;
+            s->start_tick += pace ? pace->delay : si->delay + si->ticks;
         }
+        else if (pace)
+            s->start_tick += pace->ticks;
 
 #ifdef SIMULATOR /* Bugfix sim won't update screen unless called from active thread */
         LCDFN(set_viewport)(oldvp);
@@ -247,4 +273,24 @@ static void LCDFN(scroll_worker)(void)
 #endif
     }
 }
+
+#if defined(MAIN_LCD) && !defined(HAVE_REMOTE_LCD)
+/* when the first line at a pace of its own is due, if one is: for the
+   scroll thread of a player without a remote LCD (scroll_engine.c); with
+   one, such a line steps when the thread wakes for the others */
+static bool lcd_scroll_paced_due(long *due)
+{
+    bool any = false;
+    for (int i = 0; i < lcd_scroll_info.lines; i++)
+    {
+        const struct scrollinfo *s = &lcd_scroll_info.scroll[i];
+        if (s->pace && (!any || TIME_BEFORE(s->start_tick, *due)))
+        {
+            *due = s->start_tick;
+            any = true;
+        }
+    }
+    return any;
+}
+#endif
 #endif /*!BOOTLOADER*/

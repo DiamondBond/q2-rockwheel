@@ -1,0 +1,754 @@
+# The genre splitter's and lookup's cases (apps/genres.c), for check-genres:
+# genres.py's real-world cases and synthetic ones, each with the genres the
+# research's genres.py and genre_b.py give it, with stage 2's table.
+#
+# "= " and a tag's genre string ("\0" a 0, "\t" a tab, "\n" a new line,
+# "\\" a backslash), then a line for each of its genres: the value, its
+# shown genre, its family, how it was found, and "id3" if the value is ID3v1's
+# name for a number in the string, each after a tab; "-" for none.
+#
+# Made with the research's genres.py and genre_b.py, which the tree hasn't: a
+# change to the table or to apps/genres.c that changes a line here changes it
+# by hand, and says why.
+
+= Rock
+Rock	Rock	Rock	name	-
+
+= Hip-Hop/Rap
+Hip-Hop/Rap	Hip-Hop	Hip-Hop	name	-
+
+= Hip Hop/Rap
+Hip Hop/Rap	Hip-Hop	Hip-Hop	name	-
+
+= R&B/Soul
+R&B/Soul	R&B	R&B	name	-
+
+= Drum & Bass
+Drum & Bass	Drum & Bass	Electronic	name	-
+
+= Drum 'n' Bass
+Drum 'n' Bass	Drum & Bass	Electronic	name	-
+
+= Funk / Soul
+Funk / Soul	R&B	R&B	name	-
+
+= Folk, World, & Country
+Folk, World, & Country	Folk	Folk	name	-
+
+= Singer/Songwriter
+Singer/Songwriter	Singer/Songwriter	Folk	name	-
+
+= Alternative & Punk
+Alternative & Punk	Alternative	Rock	name	-
+
+= Electronica/Dance
+Electronica/Dance	Dance	Electronic	name	-
+
+= Rock / Pop / Indie / Alternative
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+Indie	Indie	Rock	name	-
+Alternative	Alternative	Rock	name	-
+
+= Rock/Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Electronic; House
+Electronic	Electronic	Electronic	name	-
+House	House	Electronic	name	-
+
+= Electronic\0House\0Techno
+Electronic	Electronic	Electronic	name	-
+House	House	Electronic	name	-
+Techno	Techno	Electronic	name	-
+
+= Alternative Rock, Indie Rock
+Alternative Rock	Alternative	Rock	name	-
+Indie Rock	Indie Rock	Rock	name	-
+
+= Ambient\\Drone
+Ambient	Ambient	Electronic	name	-
+Drone	Drone	Electronic	name	-
+
+= Deathcore / Metalcore | Pop Rock
+Deathcore	Deathcore	Metal	name	-
+Metalcore	Metalcore	Metal	name	-
+Pop Rock	Pop Rock	Rock	name	-
+
+= (17)
+Rock	Rock	Rock	name	id3
+
+= 17
+Rock	Rock	Rock	name	id3
+
+= (17)Rock
+Rock	Rock	Rock	name	-
+
+= (13)(17)
+Pop	Pop	Pop	name	id3
+Rock	Rock	Rock	name	id3
+
+= (RX)
+
+= Pop/Funk
+Pop/Funk	Funk	R&B	name	-
+
+= Jazz+Funk
+Jazz+Funk	Jazz Fusion	Jazz	name	-
+
+= Hip Hop
+Hip Hop	Hip-Hop	Hip-Hop	name	-
+
+= HipHop
+HipHop	Hip-Hop	Hip-Hop	name	-
+
+= hip-hop
+hip-hop	Hip-Hop	Hip-Hop	name	-
+
+= RnB
+RnB	R&B	R&B	name	-
+
+= R'n'B
+R'n'B	R&B	R&B	name	-
+
+= Rhythm & Blues
+Rhythm & Blues	R&B	R&B	name	-
+
+= Rock 'n' Roll
+Rock 'n' Roll	Rock	Rock	name	-
+
+= Rock & Roll
+Rock & Roll	Rock	Rock	name	-
+
+= Synth-Pop
+Synth-Pop	Synthpop	Electronic	name	-
+
+= Synthpop
+Synthpop	Synthpop	Electronic	name	-
+
+= K-Pop
+K-Pop	K-Pop	Pop	name	-
+
+= JRock
+JRock	J-Rock	Rock	name	-
+
+= Lo-Fi Hip Hop
+Lo-Fi Hip Hop	Lo-Fi	Hip-Hop	name	-
+
+= Melodic Techno
+Melodic Techno	Techno	Electronic	ending	-
+
+= Prog Rock
+Prog Rock	Progressive Rock	Rock	name	-
+
+= Neo-Soul
+Neo-Soul	Neo Soul	R&B	name	-
+
+= Original Score
+Original Score	Soundtrack	Soundtrack	name	-
+
+= Stage & Screen
+Stage & Screen	Soundtrack	Soundtrack	name	-
+
+= Podcast
+Podcast	Podcast	not music	name	-
+
+= Audiobook
+Audiobook	Audiobook	not music	name	-
+
+= Other
+Other	-	-	says nothing	-
+
+= <Untagged>
+<Untagged>	-	-	says nothing	-
+
+= 
+
+= Music
+Music	-	-	says nothing	-
+
+= Pop / Electronic / Female Vocal
+Pop	Pop	Pop	name	-
+Electronic	Electronic	Electronic	name	-
+Female Vocal	-	-	says nothing	-
+
+= AB/CD
+AB/CD	-	-	none	-
+
+= Русский рок
+Русский рок	Russian Rock	Rock	name	-
+
+= Шансон
+Шансон	Шансон	Folk	name	-
+
+= Рэп / Хип-хоп
+Рэп	Hip-Hop	Hip-Hop	name	-
+Хип-хоп	Hip-Hop	Hip-Hop	name	-
+
+= Электронная музыка
+Электронная музыка	Electronic	Electronic	name	-
+
+= Elektronische Musik
+Elektronische Musik	Electronic	Electronic	name	-
+
+= Musique classique
+Musique classique	Classical	Classical	name	-
+
+= Hard'n'Heavy
+Hard'n'Heavy	Metal	Metal	name	-
+
+= 80s/Retrowave/Chillwave/Synthpop
+80s	-	-	says nothing	-
+Retrowave	Synthwave	Electronic	name	-
+Chillwave	Chillwave	Electronic	name	-
+Synthpop	Synthpop	Electronic	name	-
+
+= Christian Rock
+Christian Rock	Christian Rock	Rock	name	-
+
+= Indie
+Indie	Indie	Rock	name	-
+
+= Swedish Indie Rock
+Swedish Indie Rock	Indie Rock	Rock	ending	-
+
+= Acid/Ambient/Downtempo
+Acid	Acid	Electronic	name	-
+Ambient	Ambient	Electronic	name	-
+Downtempo	Downtempo	Electronic	name	-
+
+= Heavy/ Power Metal
+Heavy	Metal	Metal	name	-
+Power Metal	Power Metal	Metal	name	-
+
+= Hip-Hop/Alternative
+Hip-Hop	Hip-Hop	Hip-Hop	name	-
+Alternative	Alternative	Rock	name	-
+
+= Pop, Rock
+Pop	Pop	Pop	name	-
+Rock	Rock	Rock	name	-
+
+= 1990s
+1990s	-	-	says nothing	-
+
+= (17); (18)
+Rock	Rock	Rock	name	id3
+Techno	Techno	Electronic	name	id3
+
+= (17) (18)
+Rock	Rock	Rock	name	id3
+
+= (1234)
+(1234)	-	-	none	-
+
+= (17)\nRock
+(17) Rock	Rock	Rock	ending	-
+
+= (RX)(17)
+Rock	Rock	Rock	name	id3
+
+= (17)(RX)
+Rock	Rock	Rock	name	id3
+
+= (CR)
+
+= 255
+255	-	-	none	-
+
+= 191
+Psybient	Psybient	Electronic	name	id3
+
+= 192
+192	-	-	none	-
+
+= 007
+Hip-Hop	Hip-Hop	Hip-Hop	name	id3
+
+= (007)
+Hip-Hop	Hip-Hop	Hip-Hop	name	id3
+
+=  17 
+Rock	Rock	Rock	name	id3
+
+= (17)Rock/Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= (17)(13)Pop
+Pop	Pop	Pop	name	-
+
+= 17;13
+Rock	Rock	Rock	name	id3
+Pop	Pop	Pop	name	id3
+
+= (17)17
+Rock	Rock	Rock	name	id3
+
+= (17)Pop/Funk
+Pop/Funk	Funk	R&B	name	-
+
+= (0)
+Blues	Blues	Blues	name	id3
+
+= (17)(
+Rock	Rock	Rock	name	id3
+
+= ((17)
+((17)	-	-	none	-
+
+= (17)  Synthpop  
+Synthpop	Synthpop	Electronic	name	-
+
+= (62)
+Pop/Funk	Funk	R&B	name	id3
+
+= 62
+Pop/Funk	Funk	R&B	name	id3
+
+= (13)Rock; (17)
+Rock	Rock	Rock	name	-
+
+= (17)Rock; (18)
+Rock	Rock	Rock	name	-
+Techno	Techno	Electronic	name	id3
+
+= Rock; (18)
+Rock	Rock	Rock	name	-
+Techno	Techno	Electronic	name	id3
+
+= (17);(18)
+Rock	Rock	Rock	name	id3
+Techno	Techno	Electronic	name	id3
+
+= (17)\0(18)
+Rock	Rock	Rock	name	id3
+Techno	Techno	Electronic	name	id3
+
+= (4)(21)Eurodisco
+Eurodisco	Euro Disco	Electronic	name	-
+
+= (17)(18); Pop
+Rock	Rock	Rock	name	id3
+Techno	Techno	Electronic	name	id3
+Pop	Pop	Pop	name	-
+
+= (RX); (18)
+Techno	Techno	Electronic	name	id3
+
+= (17)Rock; (18)Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock\0\0Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock;;Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock | Pop | Jazz
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+Jazz	Jazz	Jazz	name	-
+
+= Rock\\Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock,Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock/Pop/Jazz
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+Jazz	Jazz	Jazz	name	-
+
+= Rock/XYZ
+Rock/XYZ	Rock	Rock	family word	-
+
+= Rock, 
+Rock,	Rock	Rock	name	-
+
+= ,Rock
+,Rock	Rock	Rock	name	-
+
+= /
+/	-	-	says nothing	-
+
+= ;
+;	-	-	says nothing	-
+
+=    
+
+= Rock ,Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock /Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock/ Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock\t/\tPop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock / Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock　Pop
+Rock Pop	Pop	Pop	ending	-
+
+= Rock / Pop
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Pop—Rock
+Pop—Rock	Pop Rock	Rock	name	-
+
+= Rock Pop
+Rock Pop	Pop	Pop	ending	-
+
+= Hip-Hop/Rap, Pop
+Hip-Hop/Rap	Hip-Hop	Hip-Hop	name	-
+Pop	Pop	Pop	name	-
+
+= R&B/Soul; Jazz
+R&B/Soul	R&B	R&B	name	-
+Jazz	Jazz	Jazz	name	-
+
+= Folk, World, & Country / Rock
+Folk	Folk	Folk	name	-
+World	World	World	name	-
+& Country	Country	Country	ending	-
+Rock	Rock	Rock	name	-
+
+= Electro\0House
+Electro House	Electro House	Electronic	name	-
+
+= Female Vocal / Rock
+Female Vocal	-	-	says nothing	-
+Rock	Rock	Rock	name	-
+
+= Unknown
+Unknown	-	-	says nothing	-
+
+= Musique
+Musique	-	-	says nothing	-
+
+= 80s
+80s	-	-	says nothing	-
+
+= 80's
+80's	-	-	says nothing	-
+
+= 2010s Pop
+2010s Pop	Pop	Pop	ending	-
+
+= 1980s / Synthpop
+1980s	-	-	says nothing	-
+Synthpop	Synthpop	Electronic	name	-
+
+= 190s
+190s	-	-	none	-
+
+= 00s
+00s	-	-	says nothing	-
+
+= Remix
+Remix	-	-	says nothing	-
+
+= Cover; Pop
+Cover	-	-	says nothing	-
+Pop	Pop	Pop	name	-
+
+= Electronic Music
+Electronic Music	Electronic	Electronic	name	-
+
+= World Music
+World Music	World	World	name	-
+
+= Kids Music
+Kids Music	Children's Music	Children's	name	-
+
+= Country Music
+Country Music	Country	Country	family word	-
+
+= Musica Latina
+Musica Latina	-	-	none	-
+
+= Musik
+Musik	-	-	says nothing	-
+
+= Русская музыка
+Русская музыка	-	-	none	-
+
+= Swedish Electronic Music
+Swedish Electronic Music	Electronic	Electronic	family word	-
+
+= Music Music
+Music Music	-	-	says nothing	-
+
+= Rock'n'Roll
+Rock'n'Roll	Rock	Rock	name	-
+
+= Rock 'n Roll
+Rock 'n Roll	Rock	Rock	name	-
+
+= Rock n' Roll
+Rock n' Roll	Rock	Rock	name	-
+
+= Rock n Roll
+Rock n Roll	Rock	Rock	name	-
+
+= Drum + Bass
+Drum + Bass	Drum & Bass	Electronic	name	-
+
+= Drum+Bass
+Drum+Bass	Drum & Bass	Electronic	name	-
+
+= R & B
+R & B	R&B	R&B	name	-
+
+= R n B
+R n B	R&B	R&B	name	-
+
+= R and B
+R and B	R&B	R&B	name	-
+
+= Hip - Hop
+Hip - Hop	Hip-Hop	Hip-Hop	name	-
+
+= hip.hop
+hip.hop	Hip-Hop	Hip-Hop	name	-
+
+= Hiphopper
+Hiphopper	-	-	none	-
+
+= Trip-Hop
+Trip-Hop	Trip-Hop	Electronic	name	-
+
+= Rhythm and Blues
+Rhythm and Blues	R&B	R&B	name	-
+
+= Rock`n`Roll
+Rock`n`Roll	Rock	Rock	name	-
+
+= Rock’n’Roll
+Rock’n’Roll	Rock	Rock	name	-
+
+= Rock´n´Roll
+Rock´n´Roll	Rock	Rock	name	-
+
+= R&B&Soul
+R&B&Soul	Soul	R&B	ending	-
+
+= Randb
+Randb	R&B	R&B	name	-
+
+= Électronique
+Électronique	Electronic	Electronic	family word	-
+
+= Alternatif
+Alternatif	Rock	Rock	family word	-
+
+= ROCK
+ROCK	Rock	Rock	name	-
+
+= ＲＯＣＫ
+ＲＯＣＫ	Rock	Rock	name	-
+
+= Ｒock & Ｒoll
+Ｒock & Ｒoll	Rock	Rock	name	-
+
+= ﬁlm score
+ﬁlm score	Soundtrack	Soundtrack	ending	-
+
+= Música Popular Brasileira
+Música Popular Brasileira	Música Popular Brasileira	Latin	name	-
+
+= Ñu Metal
+Ñu Metal	Nu Metal	Metal	name	-
+
+= Neue Deutsche Härte
+Neue Deutsche Härte	Neue Deutsche Härte	Electronic	name	-
+
+= Œuvre
+Œuvre	-	-	none	-
+
+= Ålesund Pop
+Ålesund Pop	Pop	Pop	ending	-
+
+= Straße Punk
+Straße Punk	Punk	Rock	ending	-
+
+= İstanbul Rock
+İstanbul Rock	Rock	Rock	ending	-
+
+= Ёлка-поп
+Ёлка-поп	Pop	Pop	ending	-
+
+= Хип-хоп
+Хип-хоп	Hip-Hop	Hip-Hop	name	-
+
+= РУССКИЙ РОК
+РУССКИЙ РОК	Russian Rock	Rock	name	-
+
+= Melodic Deep House
+Melodic Deep House	Deep House	Electronic	ending	-
+
+= SID-Metal
+SID-Metal	Metal	Metal	ending	-
+
+= Deathmetal
+Deathmetal	Death Metal	Metal	name	-
+
+= Elektronisch
+Elektronisch	Electronic	Electronic	family word	-
+
+= Clasica
+Clasica	Classical	Classical	family word	-
+
+= Klassik
+Klassik	Classical	Classical	name	-
+
+= Classique
+Classique	Classical	Classical	name	-
+
+= Electroacoustic
+Electroacoustic	Electroacoustic	Electronic	name	-
+
+= Heavy Psych
+Heavy Psych	Metal	Metal	family word	-
+
+= Space Trap
+Space Trap	Trap	Electronic	ending	-
+
+= Gothic Country
+Gothic Country	Country	Country	ending	-
+
+= Dark Pop Metal
+Dark Pop Metal	Metal	Metal	ending	-
+
+= Jazzrock
+Jazzrock	Jazz Rock	Jazz	name	-
+
+= Folk Metal Opera
+Folk Metal Opera	Opera	Classical	ending	-
+
+= Инди
+Инди	Indie	Rock	name	-
+
+= Indé
+Indé	Indie	Rock	name	-
+
+= Alternative
+Alternative	Alternative	Rock	name	-
+
+= Alt. Rock
+Alt. Rock	Alternative	Rock	name	-
+
+= Alternative Rock
+Alternative Rock	Alternative	Rock	name	-
+
+= Indie Rock
+Indie Rock	Indie Rock	Rock	name	-
+
+= Screamo
+Screamo	Screamo	Rock	name	-
+
+= Groove Metal
+Groove Metal	Groove Metal	Metal	name	-
+
+= Post-Metal
+Post-Metal	Post-Metal	Metal	name	-
+
+= Disco House
+Disco House	House	Electronic	name	-
+
+= Progressive House
+Progressive House	Progressive House	Electronic	name	-
+
+= Chiptune
+Chiptune	Chiptune	Electronic	name	-
+
+= Video Game Music
+Video Game Music	Video Game Music	Soundtrack	name	-
+
+= Spoken Word
+Spoken Word	Spoken Word	not music	name	-
+
+= "Rock"
+Rock	Rock	Rock	name	-
+
+= 'Pop'
+Pop	Pop	Pop	name	-
+
+=   "  Jazz  "  
+Jazz	Jazz	Jazz	name	-
+
+= "Rock", "Pop"
+Rock	Rock	Rock	name	-
+Pop	Pop	Pop	name	-
+
+= Rock  \t  Pop
+Rock Pop	Pop	Pop	ending	-
+
+= \tBlues\t
+Blues	Blues	Blues	name	-
+
+= Ροκ
+Ροκ	-	-	none	-
+
+= ΡΟΚ
+ΡΟΚ	-	-	none	-
+
+= Ελληνική Μουσική
+Ελληνική Μουσική	-	-	none	-
+
+= Ռոք
+Ռոք	-	-	none	-
+
+= روك
+روك	-	-	none	-
+
+= ロック
+ロック	-	-	none	-
+
+= J-ロック
+J-ロック	-	-	none	-
+
+= ポップス
+ポップス	-	-	none	-
+
+= 摇滚
+摇滚	-	-	none	-
+
+= 록
+록	-	-	none	-
+
+= Rock 🎸
+Rock 🎸	Rock	Rock	name	-
+
+= 🎸Pop
+🎸Pop	Pop	Pop	name	-
+
+= Rock️
+Rock️	Rock	Rock	name	-
+
+= Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; Rock; 
+Rock	Rock	Rock	name	-
+
+= xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx	-	-	none	-
+
+= Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock / Indie Rock
+Indie Rock	Indie Rock	Rock	name	-

@@ -39,8 +39,10 @@
 #include "settings.h"
 #include "tagcache.h"
 #include "itunesdb.h"
+#include "listening_history.h"
 #include "tagtree.h"
 #include "iap-usb.h"
+#include "usb.h"
 #include "sortkey.h"
 #include "root_menu.h"
 #include "timefuncs.h"
@@ -73,6 +75,7 @@
 #include "artist_rows.h"
 #include "hang.h"
 #include "disk_use.h"
+#include "smart_playlists.h"
 
 #define str_or_empty(x) (x ? x : "(NULL)")
 
@@ -276,6 +279,7 @@ static int tagtree_free_slot(int first, char *buf, size_t size)
 
 static int tagtree_play_folder(struct tree_context* c);
 static bool row_protected(struct tree_context *c, int row);
+static bool list_in_order(int32_t idx, const uint32_t *list);
 
 /* on the screen of an import, which shows how far it is */
 static bool list_on_boot_screen;
@@ -297,11 +301,11 @@ static int kept_artists;
 /* the rows of the list made are albums with their years */
 static bool entries_years;
 /* each in two lines, its name over its year and its album artist, with its
-   cover (struct tagentry's album): as Artists in Albums and Covers in Lists
+   cover (struct tagentry's album): as Artist under Album and Covers in Lists
    have them */
 static bool entries_two_lines;
 /* and the albums of a name of several album artists are each a row of its
-   own, as Artists in Albums has them in Albums */
+   own, as Artist under Album has them in Albums */
 static bool entries_split;
 /* the rows go by Quick Scroll's letters (sortkey_initial()), as they're in
    that order: of each row's place in the file of the list's tag, a song's of its
@@ -340,9 +344,10 @@ static int entries_shows;
 enum { LIST_SORT_NONE, LIST_SORT_ALBUMS, LIST_SORT_SONGS, LIST_SORT_SHOWS,
        LIST_SORT_PERSONS, LIST_SORT_ALL_SONGS };
 static int entries_sort;
-/* The row selected as the list was put in another order (Sort By): the same
-   album, song or show selected again as it's loaded in it (tagtree_load()),
-   by its seek and its album's number, or its seek alone */
+/* The row selected as the list was put in another order (Sort By), or
+   loaded again in a setting's change (tagtree_keep_row()): the same album,
+   song or show selected again as it's loaded (tagtree_load()), by its seek
+   and its album's number, or its seek alone */
 static struct {
     bool on;
     int dirlevel, table, extra;
@@ -364,6 +369,13 @@ static struct book_parts {
     int parts, current;
     bool finished;
     long length;
+    /* the part whose start book_value() found last, from the parts' first,
+       and that start: rows are drawn in order */
+    int known;
+    long known_start;
+#ifdef HAVE_TC_RAMCACHE
+    unsigned long known_entries;    /* tagcache_entries_generation() then */
+#endif
 } entries_parts;
 static bool kept_books;
 static struct book_parts kept_parts;
@@ -394,9 +406,11 @@ struct tagentry {
         /* an album's, in a list with years: its year, and in a list of two
            lines its number in the table of years (album_years.h), whose
            cover and album artist the row shows; -1 for none. A show's has
-           its sums' number in the year's place (struct show_sums) */
+           its sums' number in the year's place (struct show_sums). In 32
+           bits, as the union's other members (ROW_YEAR_MAX, ROW_NO_MAX) */
         struct {
-            int16_t year, no;
+            signed int year : 14;
+            signed int no : 18;
         } album;
         /* and then, in a list of one line, or a song's number, as the text
            before the row's name, which the list doesn't make again at each
@@ -407,6 +421,9 @@ struct tagentry {
 };
 /* the year of a row that isn't an album, the songs without one: last */
 #define YEAR_LAST (-1)
+/* the most a row's year and album number hold */
+#define ROW_YEAR_MAX ((1 << 13) - 1)
+#define ROW_NO_MAX   ((1 << 17) - 1)
 
 /* A bar over a list's songs, from the one it's over: "Disc 2" over an album's
    second disc, "2009 · The Fame" or "2019 · Singles" in All Songs. Not one of
@@ -441,6 +458,9 @@ static bool artists_covered(int tag);
 static bool podcasts_shows(const struct search_instruction *si, int table,
                            int level);
 static bool album_is_compilation(int no);
+static bool album_is_merged(int no);
+static bool music_only(const struct search_instruction *si);
+static bool album_has_music(int no);
 static int32_t playing_entry(unsigned long *elapsed);
 
 #define SEARCHSTR_SIZE 256
@@ -482,12 +502,26 @@ enum variables {
     menu_playlists,
     menu_coverflow,
     menu_search,
+    menu_history,
+    menu_smart_mixes,
 };
 
-/* Capacity 10 000 entries (for example 10k different artists) */
+/* A filtered list's names each once (list_once_begin()): bits of a tag's
+   file of up to UNIQBITS_SPAN bytes, a bit for each 8, or the room of the
+   passes over its songs for a larger one's or a number's values */
 #define UNIQBUF_SIZE (64*1024)
+#define UNIQBITS_SPAN ((int32_t)UNIQBUF_SIZE * 64)
 #define TAGTREE_SORT_MAX 5000
-static uint32_t uniqbuf[UNIQBUF_SIZE / sizeof(uint32_t)];
+static union {
+    uint8_t bits[UNIQBUF_SIZE];
+    struct {
+        struct tagcache_search tcs; /* a window's */
+        char buf[TAGCACHE_BUFSZ];   /* its names' */
+        /* the songs' marks, then the names' bits */
+        uint8_t room[UNIQBUF_SIZE - sizeof(struct tagcache_search)
+                     - TAGCACHE_BUFSZ];
+    } passes;
+} uniqbuf;
 
 #define MAX_TAGS 5
 #define MAX_MENU_ID_SIZE 32
@@ -685,6 +719,15 @@ static bool root_item_shown(const struct menu_entry *item)
         return recent_row();
     if (lang == LANG_COMPILATIONS)
         return compilations_row();
+    /* Settings > Music Menu's row, on the iPods that keep the history */
+    if (lang == LANG_LISTENING_HISTORY)
+#ifdef HAVE_LISTENING_HISTORY
+        return global_settings.music_menu_history;
+#else
+        return false;
+#endif
+    if (lang == LANG_SMART_MIXES)
+        return global_settings.music_menu_smart_mixes;
     for (int i = 0; i < MUSIC_SECTIONS; i++)
     {
         if (tagtree_section_lang[i] == lang)
@@ -1084,6 +1127,7 @@ static int kept_list(struct tree_context *c)
     entries_artists_solo = kept_artists & 1;
     entries_books = kept_books;
     entries_parts = kept_parts;
+    entries_parts.known = entries_parts.known_start = 0;
     return kept_count;
 }
 
@@ -1177,6 +1221,7 @@ static int get_tag(int *tag)
         TAG_MATCH("entryage", tag_virt_entryage) \
         TAG_MATCH("commitid", tag_commitid) \
         TAG_MATCH("%include", var_include) \
+        TAG_MATCH("%history", menu_history) \
         TAG_MATCH("playcount", tag_playcount) \
         TAG_MATCH("autoscore", tag_virt_autoscore) \
         TAG_MATCH("dateadded", tag_dateadded) \
@@ -1190,6 +1235,7 @@ static int get_tag(int *tag)
         TAG_MATCH("lastelapsed", tag_lastelapsed) \
         TAG_MATCH("%menu_start", var_menu_start) \
         TAG_MATCH("%byfirstletter", menu_byfirstletter) \
+        TAG_MATCH("%smartmixes", menu_smart_mixes) \
         TAG_MATCH("canonicalartist", tag_virt_canonicalartist) \
     /* END OF TAG_TABLE MACRO */
 
@@ -1665,9 +1711,11 @@ static bool parse_search(struct menu_entry *entry, const char *str)
     }
 
     /* the playlist catalogue, as Playlists in the Music menu of a stock iPod,
-       Cover Flow, as the first item of an iPod Classic's, and Search */
+       Cover Flow, as the first item of an iPod Classic's, Search, Listening
+       History and Smart Mixes */
     if (entry->type == menu_playlists || entry->type == menu_coverflow
-        || entry->type == menu_search)
+        || entry->type == menu_search || entry->type == menu_history
+        || entry->type == menu_smart_mixes)
         return true;
 
     if (entry->type != menu_next && entry->type != menu_shuffle_songs)
@@ -1779,37 +1827,38 @@ static int compare_with_albums(const void *p1, const void *p2)
 /* the entry of the book's part playing now, -1 for none: from its track
    change to its finish, which a rewind to its start isn't */
 static int book_playing = -1;
+static long book_numbering; /* tagcache_numbering() book_playing is of */
 
 static void note_book_playing(const struct mp3entry *id3)
 {
     /* by its path where it has no entry yet: the first track's change comes
        before its load, which gives it one */
-    const long playing = id3->tagcache_idx > 0 ? id3->tagcache_idx - 1
-                         : tagcache_find_entry(id3->path);
+    const long playing = !id3 ? -1 : id3->tagcache_idx > 0
+                         ? id3->tagcache_idx - 1 : tagcache_find_entry(id3->path);
     book_playing = tagcache_track_kind(playing) == 2 ? playing : -1;
+    book_numbering = tagcache_numbering();
 }
 
-static void tagtree_buffer_event(unsigned short id, void *ev_data)
+/* book_playing, of the part playing again after a commit numbered the
+   entries anew */
+static int book_now(void)
 {
-    (void)id;
+    if (book_playing >= 0 && book_numbering != tagcache_numbering())
+        note_book_playing(audio_current_track());
+    return book_playing;
+}
+
+/* the buffer event's search, of the entries as numbered then: false if the
+   file has no entry */
+static bool buffer_event_once(struct mp3entry *id3, long numbering,
+                              bool runtimedb, bool autoresume)
+{
     struct tagcache_search tcs;
-    struct mp3entry *id3 = ((struct track_event *)ev_data)->id3;
-
-    bool runtimedb = global_settings.runtimedb;
-    bool autoresume = itunesdb_resumes(id3->path);
-
-    /* Its number in the database, which the speaker in the lists and the
-       rating go by, all the same; the data only if it's gathered */
-
-    logf("be:%s", id3->path);
-
-    while (! tagcache_is_fully_initialized())
-        yield();
 
     if (!tagcache_find_index(&tcs, id3->path))
     {
         logf("tc stat: not found: %s", id3->path);
-        return;
+        return false;
     }
 
     if (runtimedb)
@@ -1827,13 +1876,16 @@ static void tagtree_buffer_event(unsigned short id, void *ev_data)
     /* A book has one place: as a part is loaded to play, the others lose
        theirs, but for the one playing now, whose stored place is the book's
        until it stops. A part loaded behind the playing one lost its own at
-       that one's load, and starts at 0:00. */
-    if (tagcache_track_kind(tcs.idx_id) == 2)
+       that one's load, and starts at 0:00. The memory's entries by the
+       search's numbering, just before each use. */
+    if (numbering == tagcache_numbering() && tagcache_track_kind(tcs.idx_id) == 2)
     {
         /* resumed before the database was in memory, its start noted none */
         if (book_playing < 0)
             note_book_playing(audio_current_track());
-        tagcache_book_one_place(tcs.idx_id, book_playing);
+        const int playing = book_now();
+        if (numbering == tagcache_numbering())
+            tagcache_book_one_place(tcs.idx_id, playing);
     }
 
     if (autoresume)
@@ -1858,9 +1910,38 @@ static void tagtree_buffer_event(unsigned short id, void *ev_data)
     }
 
     /* Store our tagcache index pointer. */
-    id3->tagcache_idx = tcs.idx_id+1;
+    if (numbering == tagcache_numbering())
+        id3->tagcache_idx = tcs.idx_id+1;
 
     tagcache_search_finish(&tcs);
+    return true;
+}
+
+static void tagtree_buffer_event(unsigned short id, void *ev_data)
+{
+    (void)id;
+    struct mp3entry *id3 = ((struct track_event *)ev_data)->id3;
+
+    bool runtimedb = global_settings.runtimedb;
+    bool autoresume = itunesdb_resumes(id3->path);
+
+    /* Its number in the database, which the speaker in the lists and the
+       rating go by, all the same; the data only if it's gathered */
+
+    logf("be:%s", id3->path);
+
+    while (! tagcache_is_fully_initialized())
+        yield();
+
+    /* again if a commit numbered the entries anew during the search's reads,
+       which its files were opened before */
+    long numbering;
+    do
+    {
+        numbering = tagcache_numbering();
+        if (!buffer_event_once(id3, numbering, runtimedb, autoresume))
+            return;
+    } while (numbering != tagcache_numbering());
 }
 
 /* Its numbers again as it plays: a song come back to while it was still in
@@ -1873,12 +1954,14 @@ static void tagtree_track_change_event(unsigned short id, void *ev_data)
     struct tagcache_numbers n;
     note_book_playing(id3);
     /* A part that starts with no place has a nominal one, the book's: one
-       reached by playing out, or chosen, had none until it stopped */
+       reached by playing out, or chosen, had none until it stopped. Its
+       number taken again after each step that may wait */
     if (book_playing >= 0 && itunesdb_resumes(id3->path)
-        && tagcache_track_place(book_playing) <= 0)
+        && book_now() >= 0 && tagcache_track_place(book_playing) <= 0)
     {
         tagcache_update_numeric(book_playing, tag_lastelapsed, 1);
-        tagcache_book_one_place(book_playing, -1);
+        if (book_now() >= 0)
+            tagcache_book_one_place(book_playing, -1);
     }
     if (!id3->tagcache_idx || !global_settings.runtimedb
         || !tagcache_get_numbers(id3->tagcache_idx - 1, &n))
@@ -1899,14 +1982,15 @@ static void tagtree_track_finish_event(unsigned short id, void *ev_data)
     struct track_event *te = (struct track_event *)ev_data;
     struct mp3entry *id3 = te->id3;
 
-    long tagcache_idx = id3->tagcache_idx;
-    if (!tagcache_idx)
+    /* Its number read again where it's used after a step that may wait: a
+       commit meanwhile may number the entries anew, the id3's with them */
+    if (id3->tagcache_idx <= 0)
     {
         logf("No tagcache index pointer found");
         return;
     }
-    tagcache_idx--;
-    const bool part = tagcache_idx == book_playing;
+    const int book = book_now();
+    const bool part = id3->tagcache_idx > 0 && id3->tagcache_idx - 1 == book;
     if (part && !(te->flags & TEF_REWIND))
         book_playing = -1;
 
@@ -1923,8 +2007,8 @@ static void tagtree_track_finish_event(unsigned short id, void *ev_data)
         if (!auto_skip && id3->length > 0
             && left <= MIN(EPISODE_END_MS, id3->length / 2))
             auto_skip = true;
-        if (auto_skip)
-            tagcache_set_unplayed(tagcache_idx, id3->path, false);
+        if (auto_skip && id3->tagcache_idx > 0)
+            tagcache_set_unplayed(id3->tagcache_idx - 1, id3->path, false);
     }
 
     /* A play is a minute of a track, or all of a shorter one: neither
@@ -1984,7 +2068,8 @@ static void tagtree_track_finish_event(unsigned short id, void *ev_data)
         /* on from the database's, as the track's may be of when it was
            buffered, played again from the buffer */
         struct tagcache_numbers n;
-        const bool fresh = tagcache_get_numbers(tagcache_idx, &n);
+        const bool fresh = id3->tagcache_idx > 0
+                           && tagcache_get_numbers(id3->tagcache_idx - 1, &n);
         playcount = (fresh ? n.playcount : id3->playcount) + 1;
 
         /* Ignore the last 15s (crossfade etc.) */
@@ -1997,20 +2082,22 @@ static void tagtree_track_finish_event(unsigned short id, void *ev_data)
              MIN(id3->length, id3->elapsed + 15 * 1000));
 
         /* Queue the updates to the tagcache system. */
-        tagcache_update_numeric(tagcache_idx, tag_playcount, playcount);
-        tagcache_update_numeric(tagcache_idx, tag_playtime, playtime);
-        tagcache_update_numeric(tagcache_idx, tag_lastplayed, lastplayed);
+        tagcache_update_track(id3, tag_playcount, playcount);
+        /* the record of the play just ended says so */
+        history_counted(id3);
+        tagcache_update_track(id3, tag_playtime, playtime);
+        tagcache_update_track(id3, tag_lastplayed, lastplayed);
     }
 
     if (autoresume)
     {
         unsigned long elapsed = auto_skip ? 0 : id3->elapsed;
         unsigned long offset = auto_skip ? 0 : id3->offset;
-        tagcache_update_numeric(tagcache_idx, tag_lastelapsed, elapsed);
-        tagcache_update_numeric(tagcache_idx, tag_lastoffset, offset);
+        tagcache_update_track(id3, tag_lastelapsed, elapsed);
+        tagcache_update_track(id3, tag_lastoffset, offset);
         /* a part stopped at a place: the book's one place now */
-        if (part && elapsed > 0)
-            tagcache_book_one_place(tagcache_idx, -1);
+        if (part && elapsed > 0 && id3->tagcache_idx > 0)
+            tagcache_book_one_place(id3->tagcache_idx - 1, -1);
 
         logf("tagtree_track_finish_event: Save resume for %s: %lX %lX",
              str_or_empty(id3->title), elapsed, offset);
@@ -2644,12 +2731,13 @@ static void tcs_get_basename(struct tagcache_search *tcs, bool is_basename)
    switch off or a reboot comes, which is held for the screen to answer after
    its steps (library_update_hold()). Answered here, USB ran an Updating
    Library of its own in the middle of the search, which then went on over
-   that one's list */
+   that one's list. A USB connection already over (usb_handover_wanted()) is
+   no session: passed over below, and the search goes on */
 static bool boot_screen_go_on(void)
 {
     const int action = get_action(CONTEXT_STD, TIMEOUT_NOBLOCK);
-    if (action == SYS_USB_CONNECTED || action == SYS_POWEROFF
-        || action == SYS_REBOOT)
+    if ((action == SYS_USB_CONNECTED && usb_handover_wanted())
+        || action == SYS_POWEROFF || action == SYS_REBOOT)
     {
         library_update_hold(action);
         return false;
@@ -2799,16 +2887,16 @@ static bool is_albums(const struct search_instruction *si)
    more of them leaves the lists of albums in one line */
 static bool album_numbers_fit(void)
 {
-    return album_years_count() <= INT16_MAX;
+    return album_years_count() <= ROW_NO_MAX;
 }
 
-/* a row's songs are those of a name's compilations, of every album artist
-   (album_is_compilation()), in the place of an album artist's seek */
+/* a row's songs are those of a name's merged compilations, of every album
+   artist (album_is_merged()), in the place of an album artist's seek */
 #define ARTIST_COMPILATIONS (-2)
 
 /* The album artist a row of the list made last is of, as the songs it opens
    are: of an album in Albums whose name several album artists have, each a
-   row of its own, or ARTIST_COMPILATIONS for the row of the name's
+   row of its own, or ARTIST_COMPILATIONS for the row of the name's merged
    compilations; -1 for another row, whose songs are of its name alone, as
    they always were */
 static int32_t row_artist(const struct tagentry *row)
@@ -2820,8 +2908,8 @@ static int32_t row_artist(const struct tagentry *row)
     album_years_find(row->extraseek, &n);
     if (n <= 1)
         return -1;
-    return album_is_compilation(row->album.no) ? ARTIST_COMPILATIONS
-                                               : album_years_artist(row->album.no);
+    return album_is_merged(row->album.no) ? ARTIST_COMPILATIONS
+                                          : album_years_artist(row->album.no);
 }
 
 /* the order of the albums' dates (album_date_order()), those without one
@@ -2938,9 +3026,10 @@ struct album_place {
     int32_t key, no;
 };
 #define SONG_ALBUM_NONE 0xffffu
-/* the rows are 16 bits, 0xffff none (SONGS_ROW_NONE); the marks of rows
-   moved or seen are bits past the places (songs_marks()) */
-#define SONGS_SORT_MAX  0xfffe
+/* the rows are 32 bits, SONGS_ROW_NONE none, at most this many, which a
+   file's count is checked against; the marks of rows moved or seen are
+   bits past the places (songs_marks()) */
+#define SONGS_SORT_MAX  0x00ffffff
 
 static int cmp_album_place(const void *p1, const void *p2)
 {
@@ -2969,7 +3058,7 @@ static void songs_orders_put(struct tree_context *c, struct song_key *keys);
 /* The sort's room for n songs, in the names' room past used, nothing
    allocated, so also while music plays: the keys, the albums' keys, then the
    rows' numbers twice, or before them the albums' places by date. NULL
-   without it, or for more songs than the rows' 16 bits number, or none:
+   without it, or for none, or albums more than their keys' 16 bits number:
    Songs then has no Sort By, in any order */
 static struct song_key *songs_sort_room(struct tree_context *c, int n, long used)
 {
@@ -2977,10 +3066,10 @@ static struct song_key *songs_sort_room(struct tree_context *c, int n, long used
     struct song_key *keys = (struct song_key *)ALIGN_UP((uintptr_t)(names + used),
                                                          sizeof(uint32_t));
     const int albums = album_years_count();
-    if (n <= 0 || n > SONGS_SORT_MAX)
+    if (n <= 0 || n > SONGS_SORT_MAX || albums >= (int)SONG_ALBUM_NONE)
         return NULL;
     const size_t need = n * sizeof(*keys) + ALIGN_UP(albums, 2) * sizeof(uint16_t)
-                        + MAX(2 * n * sizeof(uint16_t),
+                        + MAX(2 * n * sizeof(uint32_t),
                               albums * sizeof(struct album_place));
     return (char *)keys + need <= names + c->cache.name_buffer_size ? keys : NULL;
 }
@@ -2989,11 +3078,12 @@ static struct song_key *songs_sort_room(struct tree_context *c, int n, long used
    and what it keeps, its album's number, for its cover, or by year its
    album's year. As the sort gives them and the orders' file has them */
 struct song_place {
-    uint16_t from;
-    int16_t value;
+    uint32_t from;
+    int32_t value;
 };
-_Static_assert(sizeof(struct song_place) < sizeof(struct song_key),
-               "the places in the keys' room, and a bit a row after them");
+_Static_assert(sizeof(struct song_place) <= sizeof(struct song_key),
+               "the places in the keys' room, the rows' bits after them in "
+               "the rows' numbers' (songs_sort_room())");
 
 /* the row x goes before the row y in an order: by key, or by row where the
    keys are equal, as a stable sort of the rows by name keeps them */
@@ -3005,8 +3095,8 @@ static bool songs_row_before(const struct song_key *keys, int x, int y)
 
 /* The rows a[] in the order of their keys, stable, by merges, with b of as
    many for room: the one of the two they end in */
-static uint16_t *songs_rows_sort(const struct song_key *keys, int n,
-                                 uint16_t *a, uint16_t *b)
+static uint32_t *songs_rows_sort(const struct song_key *keys, int n,
+                                 uint32_t *a, uint32_t *b)
 {
     for (int width = 1; width < n; width *= 2)
     {
@@ -3021,7 +3111,7 @@ static uint16_t *songs_rows_sort(const struct song_key *keys, int n,
             while (y < hi)
                 b[k++] = a[y++];
         }
-        uint16_t *t = a;
+        uint32_t *t = a;
         a = b;
         b = t;
         /* for the codec: nothing but this room is used across it */
@@ -3032,18 +3122,18 @@ static uint16_t *songs_rows_sort(const struct song_key *keys, int n,
 
 /* An order made before, the sort's hint at Updating Library
    (songs_orders_put()): its rows, the entries of the list by name it's of,
-   each entry's row in this list (0xffff for none), and room for n rows and
-   n bits */
+   each entry's row in this list (SONGS_ROW_NONE for none), and room for n
+   rows and n bits */
 struct songs_hint {
     const struct song_place *old;
     const int32_t *ids;
     int n_old;
-    const uint16_t *row_of;
+    const uint32_t *row_of;
     int entries;
-    uint16_t *c;
+    uint32_t *c;
     uint8_t *seen;
 };
-#define SONGS_ROW_NONE 0xffffu
+#define SONGS_ROW_NONE 0xffffffffu
 
 /* The n rows of an order from its hint: the old list's in their order, as
    this list's rows, then the rows that weren't among them sorted and merged
@@ -3051,23 +3141,23 @@ struct songs_hint {
    the next (songs_row_before()). The rows sorted are in that one order, so
    it's the sort's own. NULL if not proved, or if half the rows or more
    weren't in the old list: the caller sorts them. */
-static const uint16_t *songs_order_from_hint(const struct song_key *keys, int n,
+static const uint32_t *songs_order_from_hint(const struct song_key *keys, int n,
                                              const struct songs_hint *t,
-                                             uint16_t *a, uint16_t *b)
+                                             uint32_t *a, uint32_t *b)
 {
-    uint16_t *const c = t->c;
+    uint32_t *const c = t->c;
     const size_t bits = (n + 7) / 8;
     int m = 0;
     memset(t->seen, 0, bits);
     for (int k = 0; k < t->n_old; k++)
     {
-        const int from = t->old[k].from;
-        if (from >= t->n_old)
+        const uint32_t from = t->old[k].from;
+        if (from >= (uint32_t)t->n_old)
             return NULL;
         const int32_t id = t->ids[from];
-        const int row = id >= 0 && id < t->entries ? t->row_of[id]
-                                                    : (int)SONGS_ROW_NONE;
-        if (row >= n || (t->seen[row >> 3] & (1 << (row & 7))))
+        const uint32_t row = id >= 0 && id < t->entries ? t->row_of[id]
+                                                         : SONGS_ROW_NONE;
+        if (row >= (uint32_t)n || (t->seen[row >> 3] & (1 << (row & 7))))
             continue;
         t->seen[row >> 3] |= 1 << (row & 7);
         a[m++] = row;
@@ -3082,9 +3172,9 @@ static const uint16_t *songs_order_from_hint(const struct song_key *keys, int n,
         if (!(t->seen[row >> 3] & (1 << (row & 7))))
             b[added++] = row;
     }
-    const uint16_t *more = songs_rows_sort(keys, added, b, c);
+    const uint32_t *more = songs_rows_sort(keys, added, b, c);
     /* the two merged into c, or into b if the new ones are in c */
-    uint16_t *out = more == c ? b : c;
+    uint32_t *out = more == c ? b : c;
     int x = 0, y = 0, k = 0;
     while (x < m && y < added)
         out[k++] = songs_row_before(keys, more[y], a[x]) ? more[y++] : a[x++];
@@ -3097,8 +3187,8 @@ static const uint16_t *songs_order_from_hint(const struct song_key *keys, int n,
     memset(t->seen, 0, bits);
     for (k = 0; k < n; k++)
     {
-        const int row = out[k];
-        if (row >= n || (t->seen[row >> 3] & (1 << (row & 7)))
+        const uint32_t row = out[k];
+        if (row >= (uint32_t)n || (t->seen[row >> 3] & (1 << (row & 7)))
             || (k > 0 && !songs_row_before(keys, out[k - 1], row)))
             return NULL;
         t->seen[row >> 3] |= 1 << (row & 7);
@@ -3118,8 +3208,8 @@ static struct song_place *songs_order_sort(struct tree_context *c, int order,
     const int n = current_entry_count - c->special_entry_count;
     const int albums = album_years_count();
     uint16_t *album_key = (uint16_t *)(keys + n);
-    uint16_t *a = album_key + ALIGN_UP(albums, 2);
-    uint16_t *b = a + n;
+    uint32_t *a = (uint32_t *)(album_key + ALIGN_UP(albums, 2));
+    uint32_t *b = a + n;
     struct album_place *places = (struct album_place *)a;
 
     if (order == SONGS_BY_ALBUM)
@@ -3174,7 +3264,7 @@ static struct song_place *songs_order_sort(struct tree_context *c, int order,
             e[i].album = (typeof(e[i].album)){ .year = 0, .no = album ? no : -1 };
     }
 
-    const uint16_t *sorted = hint ? songs_order_from_hint(keys, n, hint, a, b)
+    const uint32_t *sorted = hint ? songs_order_from_hint(keys, n, hint, a, b)
                                   : NULL;
     if (!sorted)
     {
@@ -3192,9 +3282,10 @@ static struct song_place *songs_order_sort(struct tree_context *c, int order,
     return rows;
 }
 
-/* A bit for each of the n rows, cleared, in the keys' room past the n
-   places that are there (songs_order_sort(), songs_order_read()): the keys
-   are twice their size */
+/* A bit for each of the n rows, cleared, past the n places, which take the
+   keys' n * 8 bytes (songs_order_sort(), songs_order_read()): in the room
+   songs_sort_room() gives the albums' keys and the rows' numbers after them,
+   2 n * 4 bytes at least, which are done with once the places are made */
 static uint8_t *songs_marks(struct song_place *rows, int n)
 {
     uint8_t *marks = (uint8_t *)(rows + n);
@@ -3220,11 +3311,11 @@ static void songs_order_apply(struct tagentry *e, int n, struct song_place *rows
     uint8_t *moved = songs_marks(rows, n);
     for (int i = 0; i < n; i++)
     {
-        if (row_marked(moved, i) || rows[i].from == i)
+        if (row_marked(moved, i) || rows[i].from == (uint32_t)i)
             continue;
         const struct tagentry first = e[i];
         int to = i;
-        while (rows[to].from != i)
+        while (rows[to].from != (uint32_t)i)
         {
             const int from = rows[to].from;
             e[to] = e[from];
@@ -3252,7 +3343,7 @@ static void songs_order_apply(struct tagentry *e, int n, struct song_place *rows
 /* raised with the keys, their order or the file's layout, and with what is
    made of the albums' dates: album_date_order(), album_date_year()
    (album_years.c) and date_key() */
-#define SONGS_ORDERS_VERSION 2 /* 2: of music alone */
+#define SONGS_ORDERS_VERSION 3 /* 2: of music alone; 3: rows of 32 bits */
 #define SONGS_ORDERS         3 /* by artist, album and year, in SONGS_BY_'s order */
 struct songs_orders_header {
     uint32_t magic, version;
@@ -3304,9 +3395,47 @@ static void songs_hash_track(int idx_id, const int32_t *seek, void *data)
 }
 #endif
 
+#ifdef HAVE_TC_RAMCACHE
+/* what songs_inputs() reads, as it is now: the entries' generation and
+   the table of years */
+struct songs_inputs_of {
+    unsigned long entries;
+    unsigned years;
+    bool ready;
+    int albums;
+};
+
+static void songs_inputs_now(struct songs_inputs_of *of)
+{
+    of->entries = tagcache_entries_generation();
+    of->years = album_years_generation();
+    of->ready = album_years_ready();
+    of->albums = album_years_count();
+}
+
+static bool songs_inputs_same(const struct songs_inputs_of *a,
+                              const struct songs_inputs_of *b)
+{
+    return a->entries && a->entries == b->entries && a->years == b->years
+           && a->ready == b->ready && a->albums == b->albums;
+}
+#endif
+
 static bool songs_inputs(struct songs_inputs *in)
 {
 #ifdef HAVE_TC_RAMCACHE
+    /* as last worked out, if nothing it reads changed since */
+    static struct {
+        struct songs_inputs_of of;
+        struct songs_inputs in;
+    } kept;
+    struct songs_inputs_of now;
+    songs_inputs_now(&now);
+    if (songs_inputs_same(&now, &kept.of))
+    {
+        *in = kept.in;
+        return true;
+    }
     struct songs_hashing h = { HASH_START, -1, -1 };
     if (!tagcache_for_each_track_yielding(songs_hash_track, &h))
         return false;
@@ -3323,6 +3452,14 @@ static bool songs_inputs(struct songs_inputs *in)
         hash = words_hash(of, sizeof(of), hash);
     }
     in->albums = hash;
+    /* not kept if anything changed as the pass let the others run */
+    struct songs_inputs_of after;
+    songs_inputs_now(&after);
+    if (songs_inputs_same(&now, &after))
+    {
+        kept.of = now;
+        kept.in = *in;
+    }
     return true;
 #else
     (void)in;
@@ -3368,8 +3505,8 @@ static bool songs_places_whole(struct song_place *rows, int n)
     bool whole = true;
     for (int k = 0; k < n && whole; k++)
     {
-        const int from = rows[k].from;
-        whole = from < n && !row_marked(seen, from);
+        const uint32_t from = rows[k].from;
+        whole = from < (uint32_t)n && !row_marked(seen, from);
         if (whole)
             row_mark(seen, from);
     }
@@ -3478,7 +3615,9 @@ static bool shows_by_newest(void)
 }
 
 /* Music > Compilations, in Albums' form in tagnavi.config: of the songs part
-   of a compilation alone (compilation_clause), each name one row */
+   of a compilation alone (compilation_clause), as Albums has their rows: by
+   name and album artist with Artist under Album, a name's merged ones one
+   row (album_row_own()); else each name one row */
 static bool is_compilations(const struct search_instruction *si)
 {
     return section_is(si, LANG_COMPILATIONS);
@@ -3528,12 +3667,20 @@ static bool artists_covered(int tag)
 
 /* An album of the table of years is a compilation, a song of music of it
    marked so, and each of its songs is, as the lists find them
-   (tag_virt_compilation): a name's compilations are one row of Albums with
-   Artists in Albums, of all their album artists, as a compilation without
-   an album artist has each song's artist as one */
+   (tag_virt_compilation 1 or 2): Compilations lists it, Artists not */
 static bool album_is_compilation(int no)
 {
     return album_years_compilation(no);
+}
+
+/* and merged, none of those songs with its album artist given
+   (tag_virt_compilation 2): a name's merged compilations are one row of
+   Albums with Artist under Album, of all their album artists, as such a
+   compilation has each song's artist as one. One with an album artist has
+   a row of its own, as any album */
+static bool album_is_merged(int no)
+{
+    return album_years_compilation_merged(no);
 }
 
 /* A show's episodes in Podcasts, by date when the list is whole;
@@ -3866,18 +4013,35 @@ static int number_songs(struct tree_context *c, struct tagcache_search *tcs,
     return digits;
 }
 
-/* the latest year of a name's compilations' (album_is_compilation()), 0 for
-   none */
-static int compilations_year(int32_t album)
+/* the latest year of a name's compilations' (album_is_compilation()), or of
+   its merged ones' (album_is_merged()), 0 for none */
+static int compilations_year(int32_t album, bool merged)
 {
     int n = 0, year = 0;
     const int no = album_years_find(album, &n);
     for (int j = 0; no >= 0 && j < n; j++)
     {
-        if (album_is_compilation(no + j))
+        if (merged ? album_is_merged(no + j) : album_is_compilation(no + j))
             year = MAX(year, album_years_year(no + j));
     }
     return year;
+}
+
+/* the first of a name's merged compilations, or of its compilations as a
+   row of Compilations by name has it for its cover (make_list_entries()),
+   -1 for none */
+static int first_compilation(int32_t album, bool merged, bool music)
+{
+    int n = 0;
+    const int no = album_years_find(album, &n);
+    for (int j = 0; no >= 0 && j < n; j++)
+    {
+        if (merged ? album_is_merged(no + j)
+                   : album_is_compilation(no + j)
+                     && (!music || album_has_music(no + j)))
+            return no + j;
+    }
+    return -1;
 }
 
 /* The list as an album's screen, if it's one album's songs (tagtree_album()):
@@ -3886,9 +4050,14 @@ static int compilations_year(int32_t album)
    tagnavi's fmt_title, though two may share a number. Of the rows past those
    at the top, from the database's memory, as the list is loaded.
    A show's episodes too: year and longest 0, albumartist -1 if authors
-   differ; and a name's compilations, whose album artists may differ too, as
-   a compilation without one has each song's artist: the row of them in
-   Albums (ARTIST_COMPILATIONS), and every row of Compilations */
+   differ. And a name's compilations whose album artists may differ, as a
+   compilation without one has each song's artist: the row of its merged
+   ones in Albums and Compilations (ARTIST_COMPILATIONS), and a row of
+   Compilations by its name alone, without Artist under Album, which has
+   the compilations of every album artist. Such a row of several album
+   artists is various: the merged ones' row has the cover of the first of
+   them, a row by name that of the name's first compilation, as the row's
+   own cover in the list */
 static void album_view_make(struct tree_context *c)
 {
     album_view.songs = 0;
@@ -3896,9 +4065,10 @@ static void album_view_make(struct tree_context *c)
     const int first = c->special_entry_count;
     const bool book = entries_parts.parts > 0;
     const bool show = entries_episodes || book;
-    const bool shared = csi && level > 0 && level <= MAX_TAGS
-                        && (csi->result_artist[level - 1] == ARTIST_COMPILATIONS
-                            || is_compilations(csi));
+    const bool merged = csi && level > 0 && level <= MAX_TAGS
+                        && csi->result_artist[level - 1] == ARTIST_COMPILATIONS;
+    const bool shared = merged || (csi && level > 0 && level <= MAX_TAGS
+                                   && is_compilations(csi));
     struct tagcache_numbers numbers;
     if (c->currtable != TABLE_NAVIBROWSE || !csi || c->dirfull
         || current_offset != 0 || current_entry_count != c->filesindir
@@ -3939,14 +4109,18 @@ static void album_view_make(struct tree_context *c)
         longest = MAX(longest, song_length);
         length += song_length;
     }
-    /* the album's number, whose cover and name it has: of a name's
-       compilations, their first's */
-    const int no = show ? -1
+    /* the album's number, whose cover and name it has: of a name's merged
+       compilations, their first's (album_header_cover_song()); of a row of
+       a name's compilations, the first compilation's */
+    const bool various = shared && !show && albumartist < 0;
+    const int first_no = various
+        ? first_compilation(album, merged, music_only(csi)) : -1;
+    const int no = show ? -1 : first_no >= 0 ? first_no
         : album_years_number(album, tagcache_sort_key(idx, tag_albumartist));
     album_view = (struct tagtree_album){
         .songs = current_entry_count - first,
         .year = show ? 0 : albumartist >= 0 ? album_year(album, albumartist)
-                                            : compilations_year(album),
+                                            : compilations_year(album, merged),
         /* a book's rows have values too, its parts' starts */
         .longest = book ? MAX(entries_parts.length, 1) : longest,
         .length = show ? 0 : length,
@@ -3954,6 +4128,7 @@ static void album_view_make(struct tree_context *c)
         .album = album,
         .albumartist = albumartist,
         .no = no,
+        .various = various,
     };
 }
 
@@ -3974,14 +4149,19 @@ static bool music_only(const struct search_instruction *si)
 static struct tagcache_search_clause music_clause = {
     .tag = tag_virt_kind, .type = clause_is, .numeric = true, .numeric_data = 0,
 };
-/* the songs part of a compilation, and those that aren't */
+/* the songs part of a compilation, and those that aren't; and those of a
+   merged one */
 static struct tagcache_search_clause compilation_clause = {
-    .tag = tag_virt_compilation, .type = clause_is, .numeric = true,
+    .tag = tag_virt_compilation, .type = clause_gteq, .numeric = true,
     .numeric_data = 1,
 };
 static struct tagcache_search_clause solo_clause = {
     .tag = tag_virt_compilation, .type = clause_is, .numeric = true,
     .numeric_data = 0,
+};
+static struct tagcache_search_clause merged_clause = {
+    .tag = tag_virt_compilation, .type = clause_is, .numeric = true,
+    .numeric_data = 2,
 };
 
 /* A list of names that the names' own marks filter (make_entries()): then
@@ -4006,28 +4186,31 @@ static bool album_has_music(int no)
 }
 
 /* the album artist of a row chosen as a filter, row_artist()'s: or its
-   compilations', the songs part of one */
+   merged compilations', the songs of one */
 static void add_artist_filter(struct tagcache_search *tcs, int32_t artist)
 {
     if (artist == ARTIST_COMPILATIONS)
-        tagcache_search_add_clause(tcs, &compilation_clause);
+        tagcache_search_add_clause(tcs, &merged_clause);
     else if (artist >= 0)
         tagcache_search_add_filter(tcs, tag_albumartist, artist);
 }
 
 /* Of a name's albums, the j-th from no, whether it has a row of its own in
-   Albums with Artists in Albums: with music, and a compilation's only as
-   the first of the name's, whose row is all of theirs; in Compilations,
-   only that one. Else the other rows of the name have them */
+   Albums with Artist under Album: with music, and a merged compilation's
+   only as the first of the name's, whose row is all of theirs; in
+   Compilations, only the compilations'. Else the other rows of the name have
+   them */
 static bool album_row_own(int no, int j, bool music, bool compilations)
 {
     if (music && !album_has_music(no + j))
         return false;
     if (!album_is_compilation(no + j))
         return !compilations;
+    if (!album_is_merged(no + j))
+        return true;
     for (int i = 0; i < j; i++)
     {
-        if (album_is_compilation(no + i) && (!music || album_has_music(no + i)))
+        if (album_is_merged(no + i) && (!music || album_has_music(no + i)))
             return false;
     }
     return true;
@@ -4080,7 +4263,8 @@ static void books_finish(struct tree_context *c, struct shows_counting *s,
         begun = s->end[-1 - k].started_idx >= 0;
     if (!begun || !tagcache_search(&tcs, tag_album))
         return;
-    tagcache_search_set_uniqbuf(&tcs, uniqbuf, UNIQBUF_SIZE);
+    /* the names aren't kept: bits past their span only give some again */
+    tagcache_search_set_uniqbits(&tcs, uniqbuf.bits, UNIQBUF_SIZE, 0);
     add_list_clauses(&tcs, 0);
     s->last = 0;
     tagcache_search_set_match(&tcs, books_before_match, s);
@@ -4171,8 +4355,88 @@ static void add_level_filters(struct tagcache_search *tcs, int level)
     }
 }
 
+/* A list's names each once, as its search walks its songs: by bits of the
+   tag's file in uniqbuf, or for a file past UNIQBITS_SPAN or a number's
+   values by the marks of each name's first song, from first to end, which
+   passes over the songs make (tagcache_search_pass()) */
+struct list_once {
+    bool passes;
+    bool failed;   /* the marks not made: the list ends */
+    int tag;
+    int level;
+    long marks;    /* the marks' bytes, of the room */
+    int32_t first;
+    int32_t end;
+};
+
+/* The marks of the songs from first on, of the list at level: false if a
+   window's search can't be made. With the list's own search open, no
+   commit comes between the walks. */
+static bool list_once_mark(struct list_once *o, int32_t first)
+{
+    const long bits = sizeof(uniqbuf.passes.room) - o->marks;
+    struct tagcache_search *const tcs = &uniqbuf.passes.tcs;
+    struct tagcache_pass p = {
+        .first = first, .then = INT32_MAX, .more = true,
+        .next = TAGCACHE_IS_NUMERIC(o->tag) ? INT32_MIN : 0
+    };
+    memset(uniqbuf.passes.room, 0, o->marks);
+    o->first = first;
+    o->end = first + o->marks * 8;
+    while (p.more)
+    {
+        if (!tagcache_search(tcs, o->tag))
+            return false;
+        add_level_filters(tcs, o->level);
+        add_list_clauses(tcs, o->level);
+        tagcache_search_pass(tcs, uniqbuf.passes.room + o->marks, bits, p.next,
+                             uniqbuf.passes.room, o->marks, NULL,
+                             uniqbuf.passes.buf, sizeof(uniqbuf.passes.buf),
+                             &p);
+        tagcache_search_finish(tcs);
+    }
+    return true;
+}
+
+/* Of the list tcs searches at level, its filters and clauses added: its
+   names each once. False if the marks can't be made. */
+static bool list_once_begin(struct list_once *o, struct tagcache_search *tcs,
+                            int tag, int level)
+{
+    const int32_t span = tagcache_search_span(tcs);
+    *o = (struct list_once){ .tag = tag, .level = level };
+    if (span == 0)
+        return true;
+    if (span > 0 && span <= UNIQBITS_SPAN)
+    {
+        tagcache_search_set_uniqbits(tcs, uniqbuf.bits, UNIQBUF_SIZE, 0);
+        return true;
+    }
+    /* for the library's songs, all at once if they fit in half */
+    const long half = ALIGN_DOWN(sizeof(uniqbuf.passes.room) / 2, 4);
+    o->passes = true;
+    o->marks = MAX(MIN(ALIGN_UP(tagcache_entry_count() / 8 + 1, 4), half), 4);
+    return list_once_mark(o, 0);
+}
+
+/* Whether the song tcs is at is its name's first in the list, the marks
+   made again from it once past them */
+static bool list_once_first(struct list_once *o,
+                            const struct tagcache_search *tcs)
+{
+    const int32_t song = tagcache_search_song(tcs);
+    if (song >= o->end && !list_once_mark(o, song))
+    {
+        o->failed = true;
+        return false;
+    }
+    const int32_t k = song - o->first;
+    return k >= 0 && k < o->end - o->first
+           && (uniqbuf.passes.room[k >> 3] >> (k & 7)) & 1;
+}
+
 /* Music > Recently Added, as Albums' rows, from the table without a search;
-   a name's albums one row without Artists in Albums; in one line the year
+   a name's albums one row without Artist under Album; in one line the year
    before the name */
 static int make_recent(struct tree_context *c)
 {
@@ -4191,11 +4455,11 @@ static int make_recent(struct tree_context *c)
         const int no = album_years_recent(i);
         const int32_t seek = album_years_album(no);
         /* a name's albums in one row: had already, by a newer one; apart,
-           its compilations' (album_row_own()) */
-        const bool shared = split && album_is_compilation(no);
+           its merged compilations' (album_row_own()) */
+        const bool shared = split && album_is_merged(no);
         int k = split && !shared ? n : 0;
         while (k < n && (entries[k].extraseek != seek
-                         || (shared && !album_is_compilation(entries[k].album.no))))
+                         || (shared && !album_is_merged(entries[k].album.no))))
             k++;
         char *name = names + used;
         const long room = c->cache.name_buffer_size - used;
@@ -4319,9 +4583,6 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
     if (!tagcache_search(&tcs, tag))
         return -1;
 
-    /* Prevent duplicate entries in the search list. */
-    tagcache_search_set_uniqbuf(&tcs, uniqbuf, UNIQBUF_SIZE);
-
     /* Music > Albums, all of them in memory with their years: in its Sort
        By's order, and by their years if so */
     bool albums = offset == 0 && level == 0 && tag == tag_album
@@ -4384,6 +4645,13 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
     music_by_names = names_music;
     add_list_clauses(&tcs, level);
     music_by_names = false;
+    struct list_once once;
+    if (!list_once_begin(&once, &tcs, tag, level))
+    {
+        tagcache_search_finish(&tcs);
+        core_unpin(tagtree_handle);
+        return -1;
+    }
 
     current_offset = offset;
     current_entry_count = 0;
@@ -4450,6 +4718,12 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
 
     while (tagcache_get_next(&tcs, tcs_buf, tcs_bufsz))
     {
+        if (once.passes && !list_once_first(&once, &tcs))
+        {
+            if (once.failed)
+                break;
+            continue;
+        }
         if ((composers && !strcmp(tcs.result, UNTAGGED))
             || (songs_music && tagcache_track_kind(tcs.idx_id) != 0)
             || (names_music && !tagcache_name_has_music(tag, tcs.result_seek,
@@ -4673,19 +4947,25 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
         entries_years = false;
     /* Shows in two lines if all were counted and the sums still fit: sums'
        number in album.year, cover's album in album.no */
-    if (shows && !c->dirfull && !counting.full && counting.count <= INT16_MAX
+    if (shows && !c->dirfull && !counting.full && counting.count <= ROW_YEAR_MAX
         && current_entry_count > c->special_entry_count
         && namebufused + (long)(counting.count * sizeof(struct show_sums))
            <= c->cache.name_buffer_size)
     {
         struct tagentry *entries = get_entries(c);
         const bool numbers = album_years_ready() && album_numbers_fit();
+        /* a row's sums by its album, those after the last row's tried
+           first: both are in the search's order */
+        int k = -1, n;
         for (i = c->special_entry_count; i < current_entry_count; i++)
         {
             const int32_t seek = entries[i].extraseek;
-            int k = 0, n;
-            while (k < counting.count && counting.end[-1 - k].album != seek)
-                k++;
+            if (++k >= counting.count || counting.end[-1 - k].album != seek)
+            {
+                for (k = 0; k < counting.count
+                            && counting.end[-1 - k].album != seek; k++)
+                    ;
+            }
             if (k == counting.count)
                 break;
             int no = -1;
@@ -4710,12 +4990,13 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
     const bool shows_sorted = shows_sort && entries_shows > 0;
     if (shows_sorted)
         entries_sort = LIST_SORT_SHOWS;
-    /* Albums in two lines, as Artists in Albums or Covers in Lists has them:
+    /* Albums in two lines, as Artist under Album or Covers in Lists has them:
        each row's album, the first of its name, and the name's year; with
-       Artists in Albums, each album of a name several album artists have a
+       Artist under Album, each album of a name several album artists have a
        row of its own, at its own year, in their order, as Cover Flow has
-       them apart, but for the name's compilations, one row (album_row_own()).
-       Compilations' rows are those, of their names. Made from the last row
+       them apart, but for the name's merged compilations, one row
+       (album_row_own()). Compilations' rows are those of compilations, of
+       their names. Made from the last row
        back, with room for the years' sort after them, which would split none
        if there wasn't */
     if (albums && !c->dirfull && album_numbers_fit()
@@ -4814,9 +5095,10 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
     }
     /* by album artist, in the order Updating Library made with the table, so
        as fast and without names either: in one line, each row's album the
-       first of its name, as by year */
+       first of its name, as by year. A table without that order leaves them
+       by name. */
     else if (albums && albums_setting() == ALBUMS_BY_ARTIST && !c->dirfull
-             && album_numbers_fit())
+             && album_numbers_fit() && album_years_artist_places())
     {
         struct tagentry *entries = get_entries(c);
         const int n = current_entry_count - c->special_entry_count;
@@ -4849,16 +5131,21 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
 
     /* Podcasts by Newest Episode, from the shows' sums, in memory */
     const bool shows_newest = shows_sorted && shows_by_newest();
-    /* A long list stays in the database's order, as sorted already: 13000 names
-       took seconds, and this is the order it always had in chunks */
-    if ((sort || shows_newest) && !by_date
-        && current_entry_count <= TAGTREE_SORT_MAX)
+    /* by place, as the database has them; a format's names by what they
+       show, as they did, files' by their names; songs without their places
+       by Music's rules */
+    sort_by_place = !formatted && !is_basename && TAGCACHE_IS_SORTED(tag)
+                    && (tag != tag_title || song_places_known());
+    /* Rows compared by their places, numbers, sort at any length, as a
+       genre's thousands of artists, which the search finds in the order of
+       their songs; by their names, which took seconds for 13000, only up to
+       TAGTREE_SORT_MAX, a longer list left in the order they were found */
+    const bool by_names = !sort_by_place
+        || c->currtable == TABLE_ALLSUBENTRIES_SORTED_BY_ALBUMS;
+    const bool sorted = (sort || shows_newest) && !by_date
+        && (!by_names || current_entry_count <= TAGTREE_SORT_MAX);
+    if (sorted)
     {
-        /* by place, as the database has them; a format's names by what they
-           show, as they did, files' by their names; songs without their
-           places by Music's rules */
-        sort_by_place = !formatted && !is_basename && TAGCACHE_IS_SORTED(tag)
-                        && (tag != tag_title || song_places_known());
         sort_places_inverse = sort_inverse;
         sort_places_tag = tag;
         if (!formatted && !is_basename && TAGCACHE_IS_SORTED(tag))
@@ -4899,7 +5186,7 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
     if (!formatted && !is_basename && !sort_inverse && !entries_of_stats
         && !with_album && !by_date && TAGCACHE_IS_SORTED(tag))
     {
-        if (sort && current_entry_count <= TAGTREE_SORT_MAX)
+        if (sort && sorted)
             entries_initials = sort_by_place ? INITIALS_BY_PLACE : INITIALS_BY_NAME;
         else if (level == 0 && !csi->clause_count[0])
             entries_initials = tag != tag_title || song_places_known() ?
@@ -5027,6 +5314,13 @@ static int NO_INLINE make_list_entries(struct tree_context *c, int offset,
     {
         if (!tagtree_search_progress(total_count))
         {
+            counted = false;
+            break;
+        }
+        if (once.passes && !list_once_first(&once, &tcs))
+        {
+            if (!once.failed)
+                continue;
             counted = false;
             break;
         }
@@ -5217,6 +5511,18 @@ static int load_root(struct tree_context *c)
                 dptr->extraseek = i;
                 dptr->customaction = ONPLAY_CUSTOMACTION_SEARCH;
                 break;
+
+            case menu_history:
+                dptr->newtable = TABLE_NAVIBROWSE;
+                dptr->extraseek = i;
+                dptr->customaction = ONPLAY_CUSTOMACTION_HISTORY;
+                break;
+
+            case menu_smart_mixes:
+                dptr->newtable = TABLE_NAVIBROWSE;
+                dptr->extraseek = i;
+                dptr->customaction = ONPLAY_CUSTOMACTION_SMART_MIXES;
+                break;
         }
 
         dptr++;
@@ -5371,15 +5677,6 @@ int tagtree_load(struct tree_context* c)
     return count;
 }
 
-/* Enters menu or table for selected item in the database.
- *
- * Call this with the is_visible parameter set to false to
- * prevent selected_item_history from being updated or applied, in
- * case the menus aren't displayed to the user.
- * Before calling tagtree_enter again with the parameter set to
- * true, make sure that you are back at the previous dirlevel, by
- * calling tagtree_exit as needed, with is_visible set to false.
- */
 /* the level that was opened at the track playing, where Menu leaves the lists */
 static int go_to_level = -1;
 
@@ -5519,6 +5816,8 @@ bool tagtree_go_to_from(int *dirlevel, int *selected_item)
     for (int i = c->special_entry_count; i < c->dirlength && idx >= 0; i++)
     {
         const struct tagentry *entry = tagtree_get_entry(c, i);
+        if (!entry)
+            break;
         if (entry->newtable == TABLE_PLAYTRACK && entry->extraseek == idx)
         {
             row = i;
@@ -5698,6 +5997,8 @@ static int tagtree_find_row(struct tree_context *c, const char *name)
         /* got first: a part of a list in chunks finds its seek. A tag with
            the name that row shows isn't it, where the row isn't moved last */
         const struct tagentry *row = tagtree_get_entry(c, i);
+        if (!row)
+            return -1;
         const bool unknown = entries_untagged >= 0
                              && row->extraseek == entries_untagged;
         if (untagged ? unknown : !unknown && !strcmp(row->name, name))
@@ -5707,9 +6008,9 @@ static int tagtree_find_row(struct tree_context *c, const char *name)
 }
 
 /* The row of the album of this name and album artist's seek, as Albums has
-   the albums of a name apart, or the row of its compilations if it's one of
-   them (album_row_own()); or else the first row of the name, as a list of
-   one row for all of them has it, or -1 */
+   the albums of a name apart, or the row of its merged compilations if it's
+   one of them (album_row_own()); or else the first row of the name, as a
+   list of one row for all of them has it, or -1 */
 static int find_album_row(struct tree_context *c, const char *name,
                           int32_t artist)
 {
@@ -5717,12 +6018,14 @@ static int find_album_row(struct tree_context *c, const char *name,
                                          && artist >= 0; i++)
     {
         const struct tagentry *row = tagtree_get_entry(c, i);
+        if (!row)
+            return -1;
         if (row->album.no < 0 || strcmp(row->name, name))
             continue;
         if (album_years_artist(row->album.no) == artist
-            || (album_is_compilation(row->album.no)
-                && album_is_compilation(album_years_number(row->extraseek,
-                                                           artist))))
+            || (album_is_merged(row->album.no)
+                && album_is_merged(album_years_number(row->extraseek,
+                                                      artist))))
             return i;
     }
     return tagtree_find_row(c, name);
@@ -5897,7 +6200,10 @@ static int go_to_song(int idx, bool artist, struct tagtree_place *back,
     }
     for (int i = 0; i < c->dirlength; i++)
     {
-        if (tagtree_get_entry(c, i)->extraseek == idx)
+        const struct tagentry *entry = tagtree_get_entry(c, i);
+        if (!entry)
+            break;
+        if (entry->extraseek == idx)
             return i;
     }
     return first_row(c);
@@ -6071,6 +6377,79 @@ bool tagtree_go_to_name(int tag, const char *name, int *dirlevel, int *selected_
     return true;
 }
 
+bool tagtree_artist_covers(void)
+{
+    return artists_covered(artists_tag());
+}
+
+/* Two names of one artist as Listening History tells them apart (its
+   hb_key()): ASCII letters in either case, spaces and tabs run together
+   into one, none at either end */
+static bool same_artist(const char *a, const char *b)
+{
+    for (bool first = true; ; first = false)
+    {
+        const bool gap_a = *a == ' ' || *a == '\t';
+        const bool gap_b = *b == ' ' || *b == '\t';
+        while (*a == ' ' || *a == '\t')
+            a++;
+        while (*b == ' ' || *b == '\t')
+            b++;
+        if (!*a || !*b)
+            return !*a && !*b;
+        if (!first && gap_a != gap_b)
+            return false;
+        unsigned char x = *a++, y = *b++;
+        if (x >= 'A' && x <= 'Z')
+            x += 'a' - 'A';
+        if (y >= 'A' && y <= 'Z')
+            y += 'a' - 'A';
+        if (x != y)
+            return false;
+    }
+}
+
+/* the artist of tag by their name's seek is the one named (data), for
+   artist_rows_find(): 2 by the very name, as Go to Artist finds one
+   (tagtree_find_row()), so a name's twin with other spaces is passed over
+   for it; 1 by the name as Listening History has it; 0 not. From memory,
+   no memory taken */
+static int artist_named(int tag, int32_t seek, const void *data)
+{
+    static char found[TAGCACHE_BUFSZ];
+    if (!tagcache_tag_string(tag, seek, found, sizeof(found))
+        || !same_artist(found, data))
+        return 0;
+    return strcmp(found, data) ? 1 : 2;
+}
+
+int tagtree_artist_cover(const char *name)
+{
+    const int tag = artists_tag();
+    const int other = tag == tag_albumartist ? tag_virt_canonicalartist
+                                             : tag_albumartist;
+    const int item = root_item_of(LANG_ARTISTS);
+    const bool solo = item >= 0
+                      && artists_solo(&menus[rootmenu]->items[item]->si);
+    struct artist_row row;
+    /* As Go to Artist finds them (tagtree_go_to_name()): their row in
+       Artists, of their songs off compilations while Music has
+       Compilations; else theirs in the list in its place of the other tag's
+       artists, as a guest on a song has with Group by Album Artist; else,
+       for one found only on compilations, theirs in the list in its place
+       of all of Artists' songs */
+    const int32_t own = artist_rows_find(tag, artist_named, name);
+    if (own >= 0 && artist_rows_get(tag, solo, own, &row)
+        && (!solo || row.songs > 0))
+        return row.cover;
+    const int32_t seek = artist_rows_find(other, artist_named, name);
+    if (seek >= 0 && artist_rows_get(other, false, seek, &row))
+        return row.cover;
+    if (own >= 0 && artist_rows_get(tag, false, own, &row))
+        return row.cover;
+    return -1;
+}
+
 bool tagtree_go_to_album(const char *name, int32_t artist, int *dirlevel,
                          int *selected_item)
 {
@@ -6242,6 +6621,15 @@ uint32_t tagtree_nav_type(int slot)
     return nav_slots[slot].type;
 }
 
+/* Enters menu or table for selected item in the database.
+ *
+ * Call this with the is_visible parameter set to false to
+ * prevent selected_item_history from being updated or applied, in
+ * case the menus aren't displayed to the user.
+ * Before calling tagtree_enter again with the parameter set to
+ * true, make sure that you are back at the previous dirlevel, by
+ * calling tagtree_exit as needed, with is_visible set to false.
+ */
 int tagtree_enter(struct tree_context* c, bool is_visible)
 {
     logf( "%s", __func__);
@@ -6268,6 +6656,8 @@ int tagtree_enter(struct tree_context* c, bool is_visible)
             return 0;
 
         dptr = (tagtree_get_entry(c, c->special_entry_count+(rand() % (c->filesindir-c->special_entry_count))));
+        if (!dptr)
+            return 0;
         seek = dptr->extraseek;
     }
     newextra = dptr->newtable;
@@ -6523,9 +6913,6 @@ void tagtree_to_top(struct tree_context* c)
     root_rows_changed = false;
 }
 
-/* A section turned on or off in Music Menu: the rows of Music's own menu, as
-   gone back to, were of the sections it showed before. Music opens at its
-   first row then. */
 /* the rows of Albums in the other order: a place in it, at its first row (-1,
    as tagtree_load() finds it); or one in Recently Added */
 static void albums_place_reset(struct tagtree_place *place, bool recent)
@@ -6568,6 +6955,14 @@ void tagtree_albums_reordered(void)
     }
 }
 
+void tagtree_lists_room_changed(void)
+{
+    kept_hash = 0;
+    /* a row asked for reads its part again (tagtree_get_entry()) */
+    current_offset = 0;
+    current_entry_count = 0;
+}
+
 /* Group by Album Artist switched: a row chosen in the artists of Artists or
    Genres, which the lists below it were made of, isn't one of the new ones. A
    place there or below goes back to that list, at its first row, and the rows
@@ -6596,6 +6991,14 @@ static bool artists_place_cut(struct tagtree_place *place)
     return true;
 }
 
+/* Music's lists on the screen under the Control Center, whose Music Menu
+   made Artists' rows others: what their own place waits for, cut as they
+   have their key (tagtree_shown_cut()), as tree.c takes the row they're on
+   from the list then. Not at once, nor at the place they were left at,
+   which is another while they're open (root_menu.c's last_db_dirlevel) */
+enum { SHOWN_CUT_ARTISTS = 1, SHOWN_CUT_ROWS = 2 };
+static int shown_cut;
+
 void tagtree_artists_grouping_changed(int *dirlevel, int *selected_item)
 {
     /* as they are already, as after a .cfg that didn't change it, or none */
@@ -6607,10 +7010,15 @@ void tagtree_artists_grouping_changed(int *dirlevel, int *selected_item)
     artists_place_cut(&go_to_place);
     artists_place_cut(&played_place);
     NAV_PLACES(artists_place_cut(nav_place));
-    /* where the lists were left */
-    place_save(&scratch_place, *dirlevel, *selected_item);
-    if (artists_place_cut(&scratch_place))
-        place_restore(&scratch_place, dirlevel, selected_item);
+    /* where the lists were left, or are */
+    if (tree_db_lists_shown())
+        shown_cut |= SHOWN_CUT_ARTISTS;
+    else
+    {
+        place_save(&scratch_place, *dirlevel, *selected_item);
+        if (artists_place_cut(&scratch_place))
+            place_restore(&scratch_place, dirlevel, selected_item);
+    }
     const int section = section_of(LANG_ARTISTS);
     if (section >= 0)
         section_rows[section] = -1;
@@ -6620,6 +7028,29 @@ void tagtree_artists_grouping_changed(int *dirlevel, int *selected_item)
 static bool artists_rows_cut(struct tagtree_place *place)
 {
     return section_is(place->csi, LANG_ARTISTS) && artists_place_cut(place);
+}
+
+bool tagtree_shown_cut(struct tree_context *c)
+{
+    const int cut = shown_cut;
+    shown_cut = 0;
+    if (!cut)
+        return false;
+    place_save(&scratch_place, c->dirlevel, c->selected_item);
+    bool in = false;
+    if (cut & SHOWN_CUT_ARTISTS)
+        in |= artists_place_cut(&scratch_place);
+    if (cut & SHOWN_CUT_ROWS)
+        in |= artists_rows_cut(&scratch_place);
+    if (!in)
+        return false;
+    place_restore(&scratch_place, &c->dirlevel, &c->selected_item);
+    /* only the rows to go back to below the list shown forgotten: it is
+       loaded again on its row as for any other change */
+    if (c->selected_item >= 0)
+        return false;
+    sort_keep.on = false;
+    return true;
 }
 
 /* Music Menu > Compilations as the last change or check found it, -1 for
@@ -6645,7 +7076,9 @@ void tagtree_compilations_changed(int *dirlevel, int *selected_item)
     artists_rows_cut(&go_to_place);
     artists_rows_cut(&played_place);
     NAV_PLACES(artists_rows_cut(nav_place));
-    if (dirlevel && selected_item)
+    if (tree_db_lists_shown())
+        shown_cut |= SHOWN_CUT_ROWS;
+    else if (dirlevel && selected_item)
     {
         place_save(&scratch_place, *dirlevel, *selected_item);
         if (artists_rows_cut(&scratch_place))
@@ -6694,10 +7127,7 @@ static void songs_place_reset(struct tagtree_place *place)
         place->selected_item = -1;
 }
 
-/* Sort By's order chosen in the menu of a held Select: the list's setting
-   (tagtree_sort_setting()) set to it, the places in lists put in another
-   order by it forgotten; the list then loaded again by the caller */
-void tagtree_sort_by_chosen(struct tree_context *c, int value)
+void tagtree_keep_row(struct tree_context *c)
 {
     const struct tagentry *entry = c->selected_item >= c->special_entry_count
         ? tagtree_get_entry(c, c->selected_item) : NULL;
@@ -6710,6 +7140,14 @@ void tagtree_sort_by_chosen(struct tree_context *c, int value)
         sort_keep.seek = entry->extraseek;
         sort_keep.no = entry->album.no;
     }
+}
+
+/* Sort By's order chosen in the menu of a held Select: the list's setting
+   (tagtree_sort_setting()) set to it, the places in lists put in another
+   order by it forgotten; the list then loaded again by the caller */
+void tagtree_sort_by_chosen(struct tree_context *c, int value)
+{
+    tagtree_keep_row(c);
     if (entries_sort == LIST_SORT_ALL_SONGS)
     {
         global_settings.all_songs_sort = value;
@@ -6768,6 +7206,9 @@ void tagtree_sort_by_chosen(struct tree_context *c, int value)
     settings_save();
 }
 
+/* A section turned on or off in Music Menu: the rows of Music's own menu, as
+   gone back to, were of the sections it showed before. Music opens at its
+   first row then. */
 void tagtree_music_menu_changed(bool shown)
 {
     (void)shown;
@@ -6789,8 +7230,10 @@ void tagtree_music_menu_changed(bool shown)
 int tagtree_get_filename(struct tree_context* c, char *buf, int buflen)
 {
     struct tagcache_search tcs;
-    int extraseek = tagtree_get_entry(c, c->selected_item)->extraseek;
-
+    const struct tagentry *entry = tagtree_get_entry(c, c->selected_item);
+    if (!entry)
+        return -1;
+    int extraseek = entry->extraseek;
 
     if (!tagcache_search(&tcs, tag_filename))
         return -1;
@@ -6808,9 +7251,9 @@ int tagtree_get_filename(struct tree_context* c, char *buf, int buflen)
 
 int tagtree_get_custom_action(struct tree_context* c)
 {
-    if (c->dirlength == 0)
-        return 0;
-    return tagtree_get_entry(c, c->selected_item)->customaction;
+    const struct tagentry *entry = c->dirlength > 0
+        ? tagtree_get_entry(c, c->selected_item) : NULL;
+    return entry ? entry->customaction : ONPLAY_NO_CUSTOMACTION;
 }
 
 static void swap_array_bool(bool *a, bool *b)
@@ -6845,6 +7288,22 @@ static bool* fill_random_playlist_indexes(bool *bool_array, size_t arr_sz,
     return bool_array;
 }
 
+/* the track at keep among those taken, in the place of one of the others */
+static void selection_keep(bool *taken, int count, int keep)
+{
+    if (keep < 0 || keep >= count || taken[keep])
+        return;
+    for (int i = rand() % count, n = 0; n < count; n++, i = (i + 1) % count)
+    {
+        if (taken[i])
+        {
+            taken[i] = false;
+            taken[keep] = true;
+            return;
+        }
+    }
+}
+
 /* Writes a playlist file a large block at a time, through the plugin
    buffer; one write() a song takes long on the iPod. A new file is written
    whole (file_write.c), each write() as before: a playlist of the user's,
@@ -6873,12 +7332,36 @@ static int32_t *written_ids;
 static int written_count;
 static void save_slot_index(int slot, uint32_t id, uint32_t entries);
 
+/* the plugin buffer's first bytes the next writer leaves as they are:
+   tagtree_play_mix()'s songs */
+static size_t writer_skip;
+/* or the next new file's room instead (tagtree_write_mix()): the block it's
+   written through, and the songs' places and entries, as many as max */
+static struct {
+    char *buf;
+    size_t size;
+    uint32_t *offsets;
+    int32_t *ids;
+    int max;
+} writer_room;
+
 /* lines: as many as it may be given, for each one's place in a new file */
 static bool playlist_writer_open(struct playlist_writer *w,
                                  const char *playlist, bool new_playlist,
                                  int lines)
 {
-    w->buf = plugin_get_buffer(&w->size);
+    if (writer_room.buf)
+    {
+        w->buf = writer_room.buf;
+        w->size = writer_room.size;
+    }
+    else
+        w->buf = plugin_get_buffer(&w->size);
+    if (w->buf && writer_skip < w->size)
+    {
+        w->buf += writer_skip;
+        w->size -= writer_skip;
+    }
     w->used = 0;
     w->ok = true;
     w->offsets = NULL;
@@ -6902,7 +7385,15 @@ static bool playlist_writer_open(struct playlist_writer *w,
         if (w->fd < 0)
             library_write_failed();
     }
-    if (new_playlist && w->fd >= 0 && w->buf)
+    if (new_playlist && w->fd >= 0 && writer_room.buf)
+    {
+        /* after the BOM */
+        w->next = lseek(w->fd, 0, SEEK_CUR);
+        w->max = writer_room.max;
+        w->offsets = writer_room.offsets;
+        w->ids = writer_room.ids;
+    }
+    else if (new_playlist && w->fd >= 0 && w->buf)
     {
         /* after the BOM */
         w->next = lseek(w->fd, 0, SEEK_CUR);
@@ -6971,9 +7462,9 @@ static bool playlist_writer_close(struct playlist_writer *w)
     return ok;
 }
 
-/* A play of more songs than the playlist holds, which the boot set by the
-   library then (tagcache_playlist_room()): said once a start, as a library
-   grown since has it at each play until the next. playing_all: the songs
+/* A play of more songs than the playlist holds, which Updating Library set
+   by the library and memory (tagcache_rooms_plan()): said once a start, as
+   one short of memory has it at each play. playing_all: the songs
    insert_all_playlist() inserts are a play of them all, not an insertion */
 static bool playing_all;
 static void say_songs_cut(int taken, int songs)
@@ -6985,9 +7476,12 @@ static void say_songs_cut(int taken, int songs)
     splashf(HZ * 2, str(LANG_PLAYING_SONGS_OF), taken, songs);
 }
 
+/* keep: NULL, or the songs' row whose song is among those taken when they
+   are more than the playlist holds, given back as its place in the songs
+   inserted, -1 if it isn't there */
 static bool insert_all_playlist(struct tree_context *c,
                                 const char* playlist, bool new_playlist,
-                                int position, bool queue)
+                                int position, bool queue, int *keep)
 {
     struct tagcache_search tcs;
     int n;
@@ -6998,6 +7492,10 @@ static bool insert_all_playlist(struct tree_context *c,
     char buf[MAX_PATH];
     struct playlist_insert_context context;
     struct playlist_writer writer = { .fd = -1 };
+    const int keep_row = keep ? *keep : -1;
+    int inserted = 0;
+    if (keep)
+        *keep = -1;
 
     cpu_boost(true);
 
@@ -7058,6 +7556,8 @@ static bool insert_all_playlist(struct tree_context *c,
             bool *buffer = (bool *) plugin_get_buffer(&bufsize);
             rand_bool_array = fill_random_playlist_indexes(buffer, bufsize,
                                                            n, slots_remaining);
+            if (rand_bool_array)
+                selection_keep(rand_bool_array, n, keep_row);
 
             /* a play of them all says how many: an insertion as before */
             if (playing_all)
@@ -7070,6 +7570,8 @@ static bool insert_all_playlist(struct tree_context *c,
     }
 
     bool exit_loop_now = false;
+    /* a row of a list in parts not loaded, as while a commit runs */
+    bool failed = false;
     for (int i = 0; i < n; i++)
     {
         if (TIME_AFTER(current_tick, last_tick + HZ/4))
@@ -7078,8 +7580,11 @@ static bool insert_all_playlist(struct tree_context *c,
                 library_update_songs_progress(i, n);
             else /* (voiced) */
                 splash_progress(i, n, "%s", str(LANG_WAIT)); /* stopped as before, unsaid */
+            /* USB and the like wait for the screen after it
+               (action_userabort_busy()), as the songs go into the list or
+               the file held meanwhile, from the search open */
             if (list_on_boot_screen ? !boot_screen_go_on()
-                                    : action_userabort(TIMEOUT_NOBLOCK))
+                                    : action_userabort_busy())
             {
                 exit_loop_now = true;
                 break;
@@ -7100,29 +7605,40 @@ static bool insert_all_playlist(struct tree_context *c,
                         if (!rand_bool_array[i])
                             continue;
                     }
-                    else
+                    else if (i != keep_row)
                     {
-                        /* Generate random value between 0 and remaining_tracks - 1 */
-                        int selrange = RAND_MAX / remaining_tracks; /* Improve distribution */
+                        /* the song kept ahead has its slot: the others are
+                           drawn for the rest */
+                        const int ahead = keep_row > i;
+                        const int tracks = remaining_tracks - ahead;
+                        const int slots = slots_remaining - ahead;
+                        /* Generate random value between 0 and tracks - 1 */
+                        int selrange = RAND_MAX / tracks; /* Improve distribution */
                         int random;
 
                         for (int r = 0; r < 0x0FFF; r++) /* limit loops */
                         {
                             random = rand() / selrange;
-                            if (random < remaining_tracks)
+                            if (random < tracks)
                                 break;
                             else
                                 random = 0;
                         }
-                        /* Skip the track if random >= slots_remaining */
-                        if (random >= slots_remaining)
+                        /* Skip the track if random >= slots */
+                        if (random >= slots)
                             continue;
                     }
                 }
             }
         }
 
-        const int entry = tagtree_get_entry(c, first + i)->extraseek;
+        const struct tagentry *row = tagtree_get_entry(c, first + i);
+        if (!row)
+        {
+            failed = true;
+            break;
+        }
+        const int entry = row->extraseek;
         if (!tagcache_retrieve(&tcs, entry, tcs.type, buf, sizeof buf))
             continue;
         writer.entry = entry;
@@ -7145,6 +7661,9 @@ static bool insert_all_playlist(struct tree_context *c,
                 exit_loop_now = true;
                 break;
             }
+            if (i == keep_row && keep)
+                *keep = inserted;
+            inserted++;
         }
         else if (!playlist_writer_add(&writer, buf))
         {
@@ -7160,7 +7679,7 @@ static bool insert_all_playlist(struct tree_context *c,
             break;
     }
 
-    bool ok = true;
+    bool ok = !failed;
     if (playlist == NULL)
         playlist_insert_context_release(&context);
     else
@@ -7170,7 +7689,9 @@ static bool insert_all_playlist(struct tree_context *c,
            Library makes the list again */
         if (exit_loop_now && list_on_boot_screen)
             writer.used = 0;
-        ok = playlist_writer_close(&writer);
+        if (failed)
+            writer.ok = false;
+        ok = playlist_writer_close(&writer) && ok;
         if (exit_loop_now)
             written_offsets = NULL;
     }
@@ -7193,7 +7714,10 @@ static bool goto_allsubentries(int newtable)
         tc->selected_item = tc->special_entry_count;
         if (tc->selected_item >= tc->filesindir)
             return false;
-        newtable = tagtree_get_entry(tc, tc->selected_item)->newtable;
+        const struct tagentry *entry = tagtree_get_entry(tc, tc->selected_item);
+        if (!entry)
+            return false;
+        newtable = entry->newtable;
         i++;
     }
     return (newtable == TABLE_PLAYTRACK);
@@ -7257,10 +7781,11 @@ static int cmp_gather_key(const void *p1, const void *p2)
    and only the songs found till then. The lists' buffers are held still by
    the caller, as long as it reads the keys. Through the caller's search and
    buffer of TAGCACHE_BUFSZ, finished before it returns: one set on the stack
-   for this and what the caller searches after it. */
+   for this and what the caller searches after it. names_free: the caller
+   writes no names, and the keys may be in the names' room. */
 static int gather_songs(struct tree_context *c, int extra, int32_t row_seek,
                         int32_t row_artist, bool *left, struct gather_key **keys,
-                        struct tagcache_search *tcs, char *buf)
+                        struct tagcache_search *tcs, char *buf, bool names_free)
 {
     if (!tagcache_search(tcs, tag_title))
         return -1;
@@ -7301,6 +7826,16 @@ static int gather_songs(struct tree_context *c, int extra, int32_t row_seek,
         .group_tag = next == tag_artist || next == tag_albumartist
                      || next == tag_virt_canonicalartist ? next : -1,
     };
+    /* or in the names' room, apart from the rows: as many as there are
+       rows, a genre's more than half of them */
+    const int names_keys = MIN(c->cache.name_buffer_size
+                               / (int)sizeof(struct gather_key),
+                               c->cache.max_entries);
+    if (names_free && names_keys > g.room)
+    {
+        g.keys = core_get_data(c->cache.name_buffer_handle);
+        g.room = names_keys;
+    }
     album_years_rows_begin();
     tagcache_search_set_match(tcs, gather_match, &g);
     int n = 0;
@@ -7360,7 +7895,7 @@ static int NO_INLINE gather_row_songs(int extra, const struct tagentry *row,
     struct tagcache_search tcs;
     char buf[TAGCACHE_BUFSZ];
     return gather_songs(tc, extra, row->extraseek, row_artist(row), NULL, keys,
-                        &tcs, buf);
+                        &tcs, buf, true);
 }
 
 /* Those songs the list, until reset_tc_to_prev(): the list the row opens if
@@ -7378,8 +7913,9 @@ static bool goto_all_songs(void)
         if (tc->dirlevel != level + 1 || tagtree_load(tc) < 0
             || tc->dirlevel != level + 1 || tc->filesindir <= 0)
             return false;
-        return tagtree_get_entry(tc, tc->special_entry_count)->newtable
-               == TABLE_PLAYTRACK;
+        const struct tagentry *first =
+            tagtree_get_entry(tc, tc->special_entry_count);
+        return first && first->newtable == TABLE_PLAYTRACK;
     }
     if (tc->currtable != TABLE_NAVIBROWSE || !csi)
         return false;
@@ -7568,7 +8104,7 @@ static int make_all_songs(struct tree_context *c, int extra, bool init)
     char buf[TAGCACHE_BUFSZ];
     const int n = gather_songs(c, extra, csi->result_seek[extra],
                                csi->result_artist[extra], init ? &left : NULL,
-                               &keys, &tcs, buf);
+                               &keys, &tcs, buf, false);
     if (n < 0 || !tagcache_search(&tcs, tag_title))
     {
         tree_unlock_cache(c);
@@ -7583,8 +8119,9 @@ static int make_all_songs(struct tree_context *c, int extra, bool init)
     if (by_name)
     {
         /* by the places of their titles, as Songs: from the database in
-           memory, or else by name, but for too many to sort, which stay in
-           the database's order */
+           memory, or else by name, but for too many to sort, which go in
+           the database's order: without it in memory every key is 0, and
+           this sorts them by entry */
         if (song_places_known() || n > TAGTREE_SORT_MAX)
         {
             for (int i = 0; i < n; i++)
@@ -7715,7 +8252,10 @@ static bool tagtree_insert_selection(int position, bool queue,
 #endif
         , 0, 0, 0);
 
-    newtable = tagtree_get_entry(tc, tc->selected_item)->newtable;
+    const struct tagentry *entry = tagtree_get_entry(tc, tc->selected_item);
+    if (!entry)
+        return false;
+    newtable = entry->newtable;
 
     if (newtable == TABLE_PLAYTRACK) /* Insert a single track? */
     {
@@ -7735,7 +8275,8 @@ static bool tagtree_insert_selection(int position, bool queue,
     {
         if (tc->filesindir <= 0)
             splash(HZ, ID2P(LANG_END_PLAYLIST));
-        else if (!insert_all_playlist(tc, playlist, new_playlist, position, queue))
+        else if (!insert_all_playlist(tc, playlist, new_playlist, position, queue,
+                                      NULL))
             splash(HZ*2, ID2P(LANG_FAILED));
     }
 
@@ -7779,9 +8320,11 @@ bool tagtree_entries_iterate(struct tagcache_search *tcs,
                 last_tick = current_tick;
             }
 
-            if (!action_cb(tagcache_retrieve(tcs,
-                                             tagtree_get_entry(tc, first + i)->extraseek,
-                                             tcs->type, buf, buf_sz) ? buf : NULL))
+            const struct tagentry *entry = tagtree_get_entry(tc, first + i);
+            if (!entry
+                || !action_cb(tagcache_retrieve(tcs, entry->extraseek,
+                                                tcs->type, buf, buf_sz)
+                              ? buf : NULL))
             {
                 ret = false;
                 break;
@@ -7808,28 +8351,63 @@ bool tagtree_get_subentry_filename(char *buf, size_t bufsize)
     int ret = true;
     int dirlevel = tc->dirlevel;
     int selected_item = tc->selected_item;
-    int newtable = tagtree_get_entry(tc, tc->selected_item)->newtable;
-
-    if (!goto_allsubentries(newtable) || tagtree_get_filename(tc, buf, bufsize) < 0)
+    const struct tagentry *entry = tagtree_get_entry(tc, tc->selected_item);
+    if (!entry || !goto_allsubentries(entry->newtable)
+        || tagtree_get_filename(tc, buf, bufsize) < 0)
         ret = false;
 
     reset_tc_to_prev(dirlevel, selected_item);
     return ret;
 }
 
+/* Shuffle Songs' steps' parts of its bar, by the time each took on the iPod
+   Video with 14,222 songs, less the lookups and the reading back it no
+   longer does: the pass over the database to SHUFFLE_PASS_TO; the file's
+   close, its index and the list made from it; and the shuffle, which has no
+   progress of its own and took three quarters of a second, to
+   SHUFFLE_SPREAD_TO, the start after it */
+#define SHUFFLE_PASS_TO   32
+#define SHUFFLE_CLOSE_TO  46
+#define SHUFFLE_INDEX_TO  53
+#define SHUFFLE_MADE_TO   55
+#define SHUFFLE_SPREAD_TO 98
+
+/* Menu on Shuffling Songs' screen, true to stop: asked once it shows, at
+   most every quarter second from *asked, or now for asked NULL. Not before
+   it shows, over the main menu: an action read there draws the theme's
+   skin again, the menu's pane cut. USB and the other events that start work
+   wait for the screen after it (action_userabort_busy()): answered here, the
+   session took the disk from under the search and the file this pass holds
+   open, and the work after it made Smart Mixes with this screen's state,
+   which left the theme off */
+static bool shuffle_left(long *asked)
+{
+    if (!smart_making_shown())
+        return false;
+    if (asked)
+    {
+        if (!TIME_AFTER(current_tick, *asked + HZ / 4))
+            return false;
+        *asked = current_tick;
+    }
+    return action_userabort_busy();
+}
+
 /* Play all songs in random order, as Shuffle Songs in the main menu of a
  * stock iPod, but for podcasts and audiobooks. When there are more than the
- * playlist can hold, a random selection fills it. False if nothing could
- * be played. */
+ * playlist can hold, a random selection fills it. Meanwhile, if that takes
+ * long, Shuffling Songs (or Albums) shows as Making Mix does, with the
+ * selection's count under its bar; Menu on it stops it until the list is
+ * made, nothing played and the list before still the current one. False if
+ * nothing was played. */
 bool tagtree_shuffle_songs(bool albums)
 {
     struct tagcache_search tcs;
     struct playlist_writer writer;
     char buf[MAX_PATH];
-    int max = playlist_get_current()->max_playlist_size;
-    int count = tagcache_get_song_count(); /* -1 until counted */
+    const int max = playlist_get_current()->max_playlist_size;
+    const int count = tagcache_get_song_count(); /* -1 until counted */
     int added = 0;
-    long last_tick;
 
     if (!tagcache_is_usable() || !tagcache_search(&tcs, tag_filename))
     {
@@ -7837,21 +8415,47 @@ bool tagtree_shuffle_songs(bool albums)
         return false;
     }
 
-    cpu_boost(true);
+    /* more songs than the playlist holds: how many play, under the bar */
+    char line[64] = "";
     if (count > max)
-        say_songs_cut(max, count);
-    splash(0, ID2P(LANG_WAIT));
-    /* as when playing a list */
-    if (audio_status() & AUDIO_STATUS_PLAY)
-        audio_stop();
+        snprintf(line, sizeof(line), str(LANG_PLAYING_SONGS_OF), max, count);
+    smart_making_begin_as(str(albums ? LANG_SHUFFLING_ALBUMS
+                                     : LANG_SHUFFLING_SONGS), line);
+    smart_making_span(0, SHUFFLE_PASS_TO);
+    /* as when a list plays: the music before stops at once, without the
+       fade */
+    audio_stop_for_other_music();
     char file[MAX_PATH];
     const int slot = tagtree_free_slot(0, file, sizeof(file));
     const char *name = tagtree_playlist_names[slot];
     bool ok = playlist_writer_open(&writer, file, true, max);
-    last_tick = current_tick + HZ/2; /* progress after half a second */
-    int seen = 0;
+    /* the open's taking of the plugin buffer, which holds the songs' places
+       at its end (written_offsets): once another takes it, they may be
+       overwritten */
+    const unsigned int gen = plugin_buffer_gen();
+    /* Finder's Skip When Shuffling, looked up by each song's path only if
+       some song of music has it (14,222 lookups took a third of a second on
+       the iPod): the podcasts and audiobooks iTunes gives it to are left out
+       by their kind, known while the database is in memory */
+    const bool skips = !tagcache_kinds_known()
+                       || itunesdb_music_flagged(ITUNESDB_SKIP_SHUFFLE);
+    const int entries = tagcache_entry_count();
+    long asked = current_tick;
+    bool left = false;
+    int seen = 0, entries_read = 0;
     while (ok && added < max && tagcache_get_next(&tcs, buf, sizeof buf))
     {
+        /* by the entries read, songs taken or not */
+        if ((++entries_read & 63) == 0)
+        {
+            yield();
+            smart_making_at(100 * entries_read / MAX(entries, entries_read));
+            if (shuffle_left(&asked))
+            {
+                left = true;
+                break;
+            }
+        }
         /* the entry of a removed file; a podcast or a book, which the
            count hasn't either */
         if (!buf[0] || tagcache_track_kind(tcs.idx_id) != 0)
@@ -7861,44 +8465,181 @@ bool tagtree_shuffle_songs(bool albums)
         int i = seen++;
         if (count > max && i < count && rand() % (count - i) >= max - added)
             continue;
-        if (itunesdb_track_flags(buf) & ITUNESDB_SKIP_SHUFFLE)
+        if (skips && (itunesdb_track_flags(buf) & ITUNESDB_SKIP_SHUFFLE))
             continue;
         writer.entry = tcs.idx_id;
         ok = playlist_writer_add(&writer, buf);
         added++;
-        if ((added & 63) == 0)
-            yield();
-
-        if (TIME_AFTER(current_tick, last_tick + HZ/4))
-        {
-            splash_progress(seen, count > 0 ? count : seen, "%s (%s)",
-                            str(LANG_WAIT), str(LANG_OFF_ABORT));
-            if (action_userabort(TIMEOUT_NOBLOCK))
-                break;
-            last_tick = current_tick;
-        }
     }
     tagcache_search_finish(&tcs);
+    /* left: nothing more written, the slot's file before kept */
+    if (left)
+        writer.ok = false;
+    smart_making_span(SHUFFLE_PASS_TO, SHUFFLE_CLOSE_TO);
     ok = playlist_writer_close(&writer) && ok;
+    smart_making_span(SHUFFLE_CLOSE_TO, SHUFFLE_INDEX_TO);
     /* the songs' entries, which Shuffle Albums reads their keys by */
     if (ok && added > 0)
         save_slot_index(slot, 0, added);
 
-    if (ok && added > 0
-        && playlist_create(TAGTREE_PLAYLIST_DIR, name) == 0
-        && playlist_amount() > 0)
+    /* Menu's last time, the list before still the current one */
+    if (ok && added > 0 && shuffle_left(NULL))
+        left = true;
+    bool made = ok && added > 0 && !left;
+    if (made)
     {
-        /* the setting is what plays: Songs or Albums from here on */
-        global_settings.playlist_shuffle = albums ? SHUFFLE_ALBUMS : SHUFFLE_SONGS;
+        smart_making_span(SHUFFLE_INDEX_TO, SHUFFLE_MADE_TO);
+        /* from the songs' places as they were written, as a list's play
+           makes it, without reading the file back; from the file without
+           them, or if the buffer they are in was taken since */
+        made = ((written_offsets && plugin_buffer_gen() == gen
+                 && playlist_create_indexed(TAGTREE_PLAYLIST_DIR, name,
+                                            written_offsets,
+                                            written_count) == 0)
+                || playlist_create(TAGTREE_PLAYLIST_DIR, name) == 0)
+               && playlist_amount() > 0;
+    }
+    if (made)
+    {
+        /* the setting is what plays: Songs or Albums from here on; Except
+           Albums, which shuffles these songs too, stays for Shuffle Songs */
+        if (albums)
+            global_settings.playlist_shuffle = SHUFFLE_ALBUMS;
+        else if (global_settings.playlist_shuffle != SHUFFLE_EXCEPT_ALBUMS)
+            global_settings.playlist_shuffle = SHUFFLE_SONGS;
         settings_save();
         iap_on_shuffle_state(global_settings.playlist_shuffle);
+        smart_making_span(SHUFFLE_MADE_TO, SHUFFLE_SPREAD_TO);
         playlist_shuffle(current_tick, -1);
+        smart_making_at(100);
         playlist_start(0, 0, 0);
     }
-    else
-        ok = false;
+    /* in health.log as a list made, not when Menu stopped it */
+    smart_making_end(left ? NULL
+                     : albums ? "shuffle albums' list" : "shuffle songs' list");
+    return made;
+}
+
+/* a step of tagtree_play_mix()'s after the writing, which has no progress of
+   its own, done: progress given again as the writing ended, for its screen
+   to go on (Making Mix's arrows) */
+static void play_mix_step(void (*progress)(int done, int total), int count)
+{
+    if (progress)
+        progress(count, count);
+}
+
+int tagtree_play_mix(const uint32_t *songs, int count, size_t skip,
+                     void (*progress)(int done, int total))
+{
+    struct tagcache_search tcs;
+    struct playlist_writer writer;
+    char path[MAX_PATH], file[MAX_PATH];
+    const int max = playlist_get_current()->max_playlist_size;
+    if (count <= 0 || !tagcache_is_usable()
+        || !tagcache_search(&tcs, tag_filename))
+        return PLAY_MIX_NOT_WRITTEN;
+    cpu_boost(true);
+    /* the slot the list playing isn't in: the music plays on as it's
+       written */
+    const int slot = tagtree_free_slot(0, file, sizeof(file));
+    writer_skip = skip;
+    bool ok = playlist_writer_open(&writer, file, true, MIN(count, max));
+    writer_skip = 0;
+    int added = 0;
+    for (int i = 0; ok && i < count && added < max; i++)
+    {
+        if ((i & 63) == 63)
+        {
+            yield();
+            if (progress)
+                progress(i, count);
+        }
+        /* as Shuffle Songs: none Finder skips when shuffling */
+        if (!tagcache_retrieve(&tcs, songs[i], tag_filename, path, sizeof(path))
+            || !path[0] || (itunesdb_track_flags(path) & ITUNESDB_SKIP_SHUFFLE))
+            continue;
+        writer.entry = songs[i];
+        ok = playlist_writer_add(&writer, path);
+        added++;
+    }
+    tagcache_search_finish(&tcs);
+    ok = playlist_writer_close(&writer) && ok;
+    if (!ok || added == 0)
+    {
+        cpu_boost(false);
+        return ok ? PLAY_MIX_NO_SONGS : PLAY_MIX_NOT_WRITTEN;
+    }
+    play_mix_step(progress, count);
+    /* the songs' entries, which the shuffle's spread reads their artists
+       by; of no list, which no list's play takes for its own */
+    save_slot_index(slot, 0, added);
+    play_mix_step(progress, count);
+    /* as when playing a list, once it can be played */
+    if (audio_status() & AUDIO_STATUS_PLAY)
+    {
+        audio_stop();
+        play_mix_step(progress, count);
+    }
+    const char *name = tagtree_playlist_names[slot];
+    ok = (written_offsets
+          ? playlist_create_indexed(TAGTREE_PLAYLIST_DIR, name,
+                                    written_offsets, written_count)
+          : playlist_create(TAGTREE_PLAYLIST_DIR, name)) == 0
+         && playlist_amount() > 0;
+    play_mix_step(progress, count);
     cpu_boost(false);
-    return ok;
+    return ok ? PLAY_MIX_OK : PLAY_MIX_NOT_MADE;
+}
+
+int tagtree_write_mix(int32_t *songs, int count, int keep, char *block,
+                      size_t size, uint32_t *offsets, char *file,
+                      size_t file_size, void (*progress)(int done, int total))
+{
+    struct tagcache_search tcs;
+    struct playlist_writer writer;
+    char path[MAX_PATH];
+    if (count <= 0 || !tagcache_is_usable()
+        || !tagcache_search(&tcs, tag_filename))
+        return -1;
+    cpu_boost(true);
+    const int slot = tagtree_free_slot(0, file, file_size);
+    writer_room.buf = block;
+    writer_room.size = size;
+    writer_room.offsets = offsets;
+    writer_room.ids = songs;
+    writer_room.max = count;
+    bool ok = playlist_writer_open(&writer, file, true, count);
+    writer_room.buf = NULL;
+    int added = 0;
+    for (int i = 0; ok && i < count; i++)
+    {
+        if ((i & 63) == 63)
+        {
+            yield();
+            if (progress)
+                progress(i, count);
+        }
+        /* as Shuffle Songs, none Finder skips when shuffling, but keep.
+           Each entry goes into songs at the song's place, never after the
+           entry read next */
+        if (!tagcache_retrieve(&tcs, songs[i], tag_filename, path, sizeof(path))
+            || !path[0]
+            || (i != keep
+                && (itunesdb_track_flags(path) & ITUNESDB_SKIP_SHUFFLE)))
+            continue;
+        writer.entry = songs[i];
+        ok = playlist_writer_add(&writer, path);
+        added++;
+    }
+    tagcache_search_finish(&tcs);
+    ok = playlist_writer_close(&writer) && ok && writer.count == added;
+    if (ok && added > 0)
+        save_slot_index(slot, 0, added);
+    /* none of them read again: they're the caller's */
+    written_offsets = NULL;
+    cpu_boost(false);
+    return ok ? added : -1;
 }
 
 bool tagtree_current_playlist_insert(int position, bool queue)
@@ -7929,8 +8670,9 @@ void tagtree_reload_after_browse(void)
 
 bool tagtree_selected_song_file(char *buf, int size)
 {
-    if (tc && tc->dirlength > 0
-        && tagtree_get_entry(tc, tc->selected_item)->newtable == TABLE_PLAYTRACK
+    const struct tagentry *entry = tc && tc->dirlength > 0
+        ? tagtree_get_entry(tc, tc->selected_item) : NULL;
+    if (entry && entry->newtable == TABLE_PLAYTRACK
         && tagtree_get_filename(tc, buf, size) >= 0)
         return true;
     buf[0] = '\0';
@@ -8062,12 +8804,14 @@ static void tagtree_save_list_index(const struct tree_context *c, int slot,
 /* The list's playlist from a file written for it before, or from a new one.
    A list of the whole library took over four seconds each time. */
 /* The place of the row's track in the current playlist, if it is the list's
-   written to that slot, as it was loaded, and not to be shuffled: -1 if not */
+   written to that slot, as it was loaded, and not to be shuffled (shuffles):
+   -1 if not */
 static int tagtree_place_playing(int slot, int fd,
-                                 const struct tagtree_list_header *h, int row)
+                                 const struct tagtree_list_header *h, int row,
+                                 bool shuffles)
 {
     uint32_t seek;
-    if (global_settings.playlist_shuffle
+    if (shuffles
         || h->count != h->entries || row < 0 || row >= (int)h->count
         || lseek(fd, sizeof(*h) + row * sizeof(seek), SEEK_SET) < 0
         || read(fd, &seek, sizeof(seek)) != sizeof(seek))
@@ -8101,7 +8845,8 @@ static int tagtree_load_list(struct tree_context *c, int *start_index)
             && h.id == id;
         if (same)
         {
-            const int place = tagtree_place_playing(i, fd, &h, *start_index);
+            const int place = tagtree_place_playing(i, fd, &h, *start_index,
+                                            playlist_shuffles(album_list(c)));
             if (place >= 0)
             {
                 close(fd);
@@ -8128,7 +8873,8 @@ static int tagtree_load_list(struct tree_context *c, int *start_index)
     int slot = tagtree_free_slot(tagtree_list_is_all_songs()
                                  ? TAGTREE_SLOT_SONGS : 0, file, sizeof(file));
     const char *name = tagtree_playlist_names[slot];
-    if (!insert_all_playlist(c, file, true, PLAYLIST_INSERT_LAST, false))
+    if (!insert_all_playlist(c, file, true, PLAYLIST_INSERT_LAST, false,
+                             NULL))
         return -2;
 
     tagtree_save_list_index(c, slot, id);
@@ -8519,9 +9265,8 @@ static bool songs_hint_load(struct songs_hint hint[SONGS_ORDERS],
     struct song_place *old = (struct song_place *)buf;
     int32_t *listed = (int32_t *)(old + SONGS_ORDERS * m);
     int32_t *ids = listed + m;
-    uint16_t *row_of = (uint16_t *)(ids + m);
-    uint16_t *more = (uint16_t *)ALIGN_UP((uintptr_t)(row_of + entries),
-                                          sizeof(uint32_t));
+    uint32_t *row_of = (uint32_t *)(ids + m);
+    uint32_t *more = row_of + entries;
     uint8_t *seen = (uint8_t *)(more + n);
     const ssize_t places = SONGS_ORDERS * m * sizeof(*old);
     ok = ok && seen + (n + 7) / 8 <= buf + room
@@ -8556,8 +9301,8 @@ static bool songs_hint_load(struct songs_hint hint[SONGS_ORDERS],
             memset(ids, 0xff, m * sizeof(*ids));
             for (int k = 0; k < m; k++)
             {
-                const int from = old[order * m + k].from;
-                if (from < m)
+                const uint32_t from = old[order * m + k].from;
+                if (from < (uint32_t)m)
                     ids[from] = listed[k];
             }
         }
@@ -8699,7 +9444,8 @@ void tagtree_prepare_songs(void)
             char file[MAX_PATH];
             int slot = tagtree_free_slot(TAGTREE_SLOT_SONGS, file, sizeof(file));
             c->filesindir = c->dirlength = count;
-            if (insert_all_playlist(c, file, true, PLAYLIST_INSERT_LAST, false))
+            if (insert_all_playlist(c, file, true, PLAYLIST_INSERT_LAST, false,
+                                    NULL))
                 tagtree_save_list_index(c, slot, id);
         }
         /* and Songs opens with it at once */
@@ -8777,6 +9523,12 @@ static int tagtree_play_folder(struct tree_context* c)
     logf( "%s", __func__);
     /* of the songs, past the rows at the top, as insert_all_playlist() */
     int start_index = c->selected_item - c->special_entry_count;
+    /* a song of them, the one chosen or else the first, in the entries
+       read: its album a show's or a book's in their lists or not */
+    const struct tagentry *song =
+        tagtree_get_entry(c, MAX(c->selected_item, c->special_entry_count));
+    const int32_t song_idx = song && song->newtable == TABLE_PLAYTRACK
+                             ? song->extraseek : -1;
     /* Now Playing takes half a second to a second to come, and the slide
        into it waited for half */
     transition_wait(HZ);
@@ -8801,27 +9553,40 @@ static int tagtree_play_folder(struct tree_context* c)
     }
     else
     {
+        /* the song chosen among those taken, if not all are, and its place */
+        int keep = start_index;
         playing_all = true;
         const bool inserted = insert_all_playlist(c, NULL, false,
-                                                  PLAYLIST_INSERT_LAST, false);
+                                                  PLAYLIST_INSERT_LAST, false,
+                                                  &keep);
         playing_all = false;
         if (!inserted)
             return -2;
+        if (keep >= 0)
+            start_index = keep;
+        else if (n > playlist_get_current()->max_playlist_size)
+        {
+            /* not read: near it in the songs taken */
+            int percentage_start_index = 100 * start_index / n;
+            start_index = percentage_start_index * playlist_get_current()->amount / 100;
+        }
     }
 
-    bool has_playlist_been_randomized = n > playlist_get_current()->max_playlist_size;
-    if (has_playlist_been_randomized)
-    {
-        /* We need to recalculate the start index based on a percentage to put the user
-        around its desired start position and avoid out of bounds */
-
-        int percentage_start_index = 100 * start_index / n;
-        start_index = percentage_start_index * playlist_get_current()->amount / 100;
-    }
-
-    /* a show's episodes and a book's parts in their order, whatever Shuffle
-       is; a song chosen first, as Play Selected First has it */
-    if (global_settings.playlist_shuffle
+    /* an album's own list of its songs is an album played as one, which
+       Except Albums plays in order, as Cover Flow's album; a show's episodes
+       and a book's parts in their order, whatever Shuffle is; a song chosen
+       first, as Play Selected First has it */
+    const bool album = album_list(c) && !play_gathered;
+    playlist_mark_album(album);
+    /* the list the music is now from, for its speaker; and if it's a show's
+       or a book's own, as the iPod's own Shuffle row leaves it in order
+       (tagtree_queue_in_order()), marked so for an accessory's Shuffle,
+       whose thread can't ask the lists */
+    const uint32_t list_id = loaded_file[0]
+                             ? tagtree_list_id(c->currtable, c->currextra, csi)
+                             : 0;
+    playlist_mark_in_order(list_in_order(song_idx, &list_id));
+    if (playlist_shuffles(album)
         && !in_section(LANG_PODCASTS) && !in_section(LANG_AUDIOBOOKS))
     {
         start_index = playlist_shuffle(0, play_whole ? -1 : start_index);
@@ -8830,9 +9595,7 @@ static int tagtree_play_folder(struct tree_context* c)
     }
 
     playlist_start(start_index, 0, 0);
-    /* the list the music is now from, for its speaker */
-    tagtree_note_queue(loaded_file, loaded_file[0]
-                       ? tagtree_list_id(c->currtable, c->currextra, csi) : 0);
+    tagtree_note_queue(loaded_file, list_id);
     if (kept_hash) /* as it is now, the playlist made from it */
         keep_list(c, kept_count);
     return 0;
@@ -9182,7 +9945,10 @@ bool tagtree_row_has_children(struct tree_context *c, int row)
 {
     /* of the rows at the top, All Songs, a list of its own */
     if (row < c->special_entry_count)
-        return tagtree_get_entry(c, row)->newtable == TABLE_ALLSUBENTRIES;
+    {
+        const struct tagentry *entry = tagtree_get_entry(c, row);
+        return entry && entry->newtable == TABLE_ALLSUBENTRIES;
+    }
     return tagtree_get_attr(c) == ATTR_DIRECTORY;
 }
 
@@ -9226,11 +9992,11 @@ const unsigned char *tagtree_empty_text(struct tree_context *c)
 }
 
 /* All Songs' sections in rows of two lines (approved mockup 8i): Classic's
-   alone, as the theme is now; the other themes keep their own flat bars
-   over rows of one line */
+   and Classic (5G)'s alone, as the theme is now; the other themes keep
+   their own flat bars over rows of one line */
 static bool sections_two_lines(void)
 {
-    return entries_sections && global_settings.ui_theme == UI_THEME_CLASSIC;
+    return entries_sections && ui_theme_classic_family();
 }
 
 bool tagtree_rows_two_lines(struct tree_context *c)
@@ -9440,10 +10206,11 @@ static const char *episode_subline(int32_t idx, char *buf, size_t size)
     return tagtree_track_date(idx, true, buf, size);
 }
 
-/* The music playing is the saved list of the album of the entry idx under
-   Music's section lang, Podcasts or Audiobooks, as it was started there or
+/* The list of the id at list (tagtree_list_id()) is the saved list of the
+   album of the entry idx under Music's section lang, Podcasts or
+   Audiobooks; with list NULL, the music playing, as it was started there or
    resumed after a boot: by the list's id, which the queue has */
-static bool queue_is_list_of(int lang, int32_t idx)
+static bool list_is_of(int lang, int32_t idx, const uint32_t *list)
 {
     const int item = tagnavi_loaded && rootmenu >= 0 ? root_item_of(lang) : -1;
     if (item < 0 || idx < 0 || !song_places_known())
@@ -9456,30 +10223,56 @@ static bool queue_is_list_of(int lang, int32_t idx)
     int artists[MAX_TAGS];
     for (int i = 0; i < MAX_TAGS; i++)
         artists[i] = -1;
-    const uint32_t queue = tagtree_queue_list();
-    return queue && queue == list_hash(TABLE_NAVIBROWSE, 1, si, seeks, artists,
-                                       true);
+    const uint32_t id = list ? *list : tagtree_queue_list();
+    return id && id == list_hash(TABLE_NAVIBROWSE, 1, si, seeks, artists,
+                                 true);
 }
 
-bool tagtree_passes_over(const char *playing, const char *next)
+static bool queue_is_list_of(int lang, int32_t idx)
+{
+    return list_is_of(lang, idx, NULL);
+}
+
+/* a show's or a book's own list, of the entry idx, by the list's id at list
+   or the queue's (list_is_of()) */
+static bool list_in_order(int32_t idx, const uint32_t *list)
+{
+    return list_is_of(LANG_PODCASTS, idx, list)
+           || list_is_of(LANG_AUDIOBOOKS, idx, list);
+}
+
+bool tagtree_passes_over(struct tagtree_passing *from, const char *playing,
+                         const char *next)
 {
     if (global_settings.repeat_mode != REPEAT_OFF
-        || !(itunesdb_track_flags(next) & ITUNESDB_PODCAST)
-        || !(itunesdb_track_flags(playing) & ITUNESDB_PODCAST))
+        || !(itunesdb_track_flags(next) & ITUNESDB_PODCAST))
         return false;
-    const long a = tagcache_find_entry(playing), b = tagcache_find_entry(next);
-    return a >= 0 && b >= 0 && a != b
-           && tagcache_sort_key(a, tag_album) == tagcache_sort_key(b, tag_album)
-           && tagcache_episode_state(b) == EPISODE_PLAYED
-           && queue_is_list_of(LANG_PODCASTS, a);
+    const uint64_t hash = itunesdb_path_hash(playing);
+    if (!from->known || from->hash != hash)
+    {
+        from->known = true;
+        from->hash = hash;
+        from->podcast = itunesdb_track_flags(playing) & ITUNESDB_PODCAST;
+        from->entry = from->podcast ? tagcache_find_entry(playing) : -1;
+        from->album = from->entry >= 0
+                      ? tagcache_sort_key(from->entry, tag_album) : 0;
+        from->listed = -1;
+    }
+    const long a = from->entry;
+    const long b = from->podcast ? tagcache_find_entry(next) : -1;
+    if (a < 0 || b < 0 || a == b
+        || from->album != tagcache_sort_key(b, tag_album)
+        || tagcache_episode_state(b) != EPISODE_PLAYED)
+        return false;
+    if (from->listed < 0)
+        from->listed = queue_is_list_of(LANG_PODCASTS, a);
+    return from->listed;
 }
 
 bool tagtree_queue_in_order(void)
 {
     const struct mp3entry *id3 = audio_current_track();
-    const int32_t idx = id3 ? id3->tagcache_idx - 1 : -1;
-    return queue_is_list_of(LANG_PODCASTS, idx)
-           || queue_is_list_of(LANG_AUDIOBOOKS, idx);
+    return list_in_order(id3 ? id3->tagcache_idx - 1 : -1, NULL);
 }
 
 /* the row selected, if it's an episode of the show listed: NULL if not */
@@ -9902,14 +10695,17 @@ int tagtree_music_row_kind(struct tree_context *c, int row)
     static const int kinds[] = {
         LANG_COVER_FLOW, LANG_SEARCH, LANG_PLAYLISTS, LANG_ARTISTS, LANG_ALBUMS,
         LANG_SONGS, LANG_RECENTLY_ADDED, LANG_PODCASTS, LANG_GENRES,
-        LANG_COMPOSERS, LANG_AUDIOBOOKS,
+        LANG_COMPOSERS, LANG_AUDIOBOOKS, LANG_LISTENING_HISTORY,
     };
     if (!tagtree_is_music_menu(c) || row < 0 || row >= c->filesindir)
         return -1;
     const struct tagentry *entry = tagtree_get_entry(c, row);
     if (!entry)
         return -1;
-    const int lang = P2ID((const unsigned char *)entry->name);
+    int lang = P2ID((const unsigned char *)entry->name);
+    /* Smart Mixes has none of its own: Playlists', the nearest */
+    if (lang == LANG_SMART_MIXES)
+        lang = LANG_PLAYLISTS;
     for (size_t i = 0; i < ARRAYLEN(kinds); i++)
     {
         if (kinds[i] == lang)
@@ -9931,8 +10727,8 @@ const char *tagtree_album_subline(int no, int year, bool artist,
     if (no >= 0 && artist && len + gap < size)
     {
         char *name = buf + len + gap;
-        /* a name's compilations of several album artists, one album, as
-           iTunes names it, where the album is shown whole; an artist's page,
+        /* a name's merged compilations of several album artists, one album,
+           as iTunes names it, where the album is shown whole; an artist's page,
            with except, has the album artist, as before (the owner's
            decision, 2026-12-02) */
         const bool various = !except && album_years_compilation_shared(no);
@@ -10000,7 +10796,7 @@ static const char *artist_subline(const struct tagentry *entry, char *buf,
     return buf;
 }
 
-/* Albums has the album artist as Artists in Albums has it, the albums of a
+/* Albums has the album artist as Artist under Album has it, the albums of a
    name of several apart; an artist's albums only one other than the
    artist's, as a compilation's, which the songs found there are on too */
 const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
@@ -10142,7 +10938,7 @@ const char *tagtree_song_subline(int32_t idx, char *buf, size_t size)
     return song_tag_name(idx, tag_virt_canonicalartist, buf, size);
 }
 
-/* Albums' rows, as Artists in Albums has them apart or not: when it's
+/* Albums' rows, as Artist under Album has them apart or not: when it's
    another than as the last check found it, by its setting or by settings
    applied, as from a .cfg, places in Albums are of other rows */
 void tagtree_album_rows_check(void)
@@ -10410,6 +11206,12 @@ const char *tagtree_album_counts(struct tree_context *c, char *buf, size_t size)
     return buf;
 }
 
+static long part_length(struct tree_context *c, int row)
+{
+    const struct tagentry *entry = tagtree_get_entry(c, row);
+    return entry ? MAX(tagcache_sort_key(entry->extraseek, tag_length), 0) : 0;
+}
+
 /* a book's rows: at Resume's right the part it goes on with, "Part 3"; at a
    part's where it starts in the book; at a one-file book's row its length */
 static const char *book_value(struct tree_context *c, int row, char *buf,
@@ -10428,14 +11230,23 @@ static const char *book_value(struct tree_context *c, int row, char *buf,
         snprintf(buf, size, str(LANG_PART_NUMBER), entries_parts.current + 1);
         return buf;
     }
-    long start = 0;
-    for (int i = first; i < row; i++)
+    const int part = row - first;
+    struct book_parts *b = &entries_parts;
+#ifdef HAVE_TC_RAMCACHE
+    const unsigned long entries = tagcache_entries_generation();
+    if (b->known_entries != entries)
     {
-        const struct tagentry *entry = tagtree_get_entry(c, i);
-        start += entry ? MAX(tagcache_sort_key(entry->extraseek, tag_length), 0)
-                       : 0;
+        b->known = b->known_start = 0;
+        b->known_entries = entries;
     }
-    format_time(buf, size, start);
+#endif
+    if (part < b->known - part)
+        b->known = b->known_start = 0;
+    for (; b->known < part; b->known++)
+        b->known_start += part_length(c, first + b->known);
+    for (; b->known > part; b->known--)
+        b->known_start -= part_length(c, first + b->known - 1);
+    format_time(buf, size, b->known_start);
     return buf;
 }
 
@@ -10517,6 +11328,38 @@ bool tagtree_row_is_playing(struct tree_context *c, int row, long playing)
     return queue && queue == tagtree_list_id(c->currtable, c->currextra, csi);
 }
 
+bool tagtree_row_is_explicit(struct tree_context *c, int row)
+{
+    if (c->currtable == TABLE_ROOT || row < 0 || row >= c->filesindir || !csi)
+        return false;
+    const struct tagentry *entry = tagtree_get_entry(c, row);
+    return entry && entry->newtable == TABLE_PLAYTRACK
+           && tagcache_track_explicit(entry->extraseek);
+}
+
+int tagtree_list_songs(struct tree_context *c, int32_t *idx, int n)
+{
+    if (c->currtable == TABLE_ROOT || !csi)
+        return 0;
+    int count = 0;
+    for (int row = c->special_entry_count; row < c->filesindir && count < n; row++)
+    {
+        const struct tagentry *entry = tagtree_get_entry(c, row);
+        if (!entry)
+            break;
+        if (entry->newtable == TABLE_PLAYTRACK)
+            idx[count++] = entry->extraseek;
+    }
+    return count;
+}
+
+static bool row_plays(struct tree_context *c, int row, long playing)
+{
+    const struct tagentry *entry = tagtree_get_entry(c, row);
+    return entry && entry->newtable == TABLE_PLAYTRACK
+           && entry->extraseek + 1 == playing;
+}
+
 /* The row of the song playing in this list, if it is the list the music is
    from, the one its speaker marks (tagtree_row_is_playing()): looked for from
    the row from on, where it usually is or a few rows after, and then from the
@@ -10533,13 +11376,15 @@ int tagtree_playing_row(struct tree_context *c, int from)
     const int n = c->filesindir - first;
     if (n <= 0)
         return -1;
-    const int start = from >= first && from < c->filesindir ? from - first : 0;
-    for (int k = 0; k < n; k++)
+    const int start = from >= first && from < c->filesindir ? from : first;
+    for (int row = start; row < c->filesindir; row++)
     {
-        const int row = first + (start + k) % n;
-        const struct tagentry *entry = tagtree_get_entry(c, row);
-        if (entry && entry->newtable == TABLE_PLAYTRACK
-            && entry->extraseek + 1 == playing)
+        if (row_plays(c, row, playing))
+            return row;
+    }
+    for (int row = first; row < start; row++)
+    {
+        if (row_plays(c, row, playing))
             return row;
     }
     return -1;

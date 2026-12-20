@@ -88,6 +88,7 @@ static void strength_update(unsigned int fout)
 
 void dsp_afr_enable(int var)
 {
+    dsp_changing(NULL);
     if (var == afr_strength)
         return; /* No setting change */
 

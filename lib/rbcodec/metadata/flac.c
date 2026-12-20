@@ -79,6 +79,16 @@ bool parse_flac_album_art(unsigned char *buf, int bytes_read, enum mp3_aa_type *
     return true;
 }
 
+/* A picture's rank among a file's, the highest kept: a JPEG, the only format
+   covers are made of, over any other, then a front cover (picture type 3)
+   over the other types */
+#define FLAC_AA_RANK_BEST 3
+static int flac_aa_rank(enum mp3_aa_type aa_type, bool front)
+{
+    return ((aa_type & AA_CLEAR_FLAGS_MASK) == AA_TYPE_JPG ? 2 : 0)
+           + (front ? 1 : 0);
+}
+
 #endif /* HAVE_ALBUMART */
 
 bool get_flac_metadata(int fd, struct mp3entry* id3)
@@ -94,6 +104,10 @@ bool get_flac_metadata(int fd, struct mp3entry* id3)
     unsigned char* buf = (unsigned char *)id3->path;
     bool last_metadata = false;
     bool rc = false;
+#ifdef HAVE_ALBUMART
+    /* the rank of the picture in id3->albumart, -1 for none or not ranked */
+    int aa_rank = -1;
+#endif
 
     if (!skip_id3v2(fd, id3) || (read(fd, buf, 4) < 4))
     {
@@ -178,18 +192,20 @@ bool get_flac_metadata(int fd, struct mp3entry* id3)
 #ifdef HAVE_ALBUMART
         else if (type == 6) /* 6 is the PICTURE block */
         {
-            /* the first PICTURE, or a JPEG after one that isn't, which is
-               all that's drawn: an album of PNG and JPEG covers had none; a
-               bad one is skipped */
-            if ((!id3->has_embedded_albumart
-                 || (id3->albumart.type & AA_CLEAR_FLAGS_MASK) != AA_TYPE_JPG)
-                && i > 0)
+            /* The first PICTURE of the highest rank (flac_aa_rank()): an
+               album of PNG and JPEG covers had none, and one with its back
+               cover first showed that. A bad one is skipped, and none is
+               read after a JPEG front cover. A Vorbis comment's picture
+               (vorbis.c) ranks by its format alone. */
+            if (aa_rank < 0 && id3->has_embedded_albumart)
+                aa_rank = flac_aa_rank(id3->albumart.type, false);
+            if (aa_rank < FLAC_AA_RANK_BEST && i > 0)
             {
                 unsigned int buf_size = MIN(sizeof(id3->path), i);
                 unsigned long block_size = i;
                 off_t block_pos = lseek(fd, 0, SEEK_CUR);
                 enum mp3_aa_type aa_type;
-                int picframe_pos;
+                int picframe_pos, rank;
                 uint32_t aa_size = 0;
 
                 int bytes_read = read(fd, buf, buf_size);
@@ -199,12 +215,14 @@ bool get_flac_metadata(int fd, struct mp3entry* id3)
                 }
                 i -= bytes_read;
 
-                /* the picture data length must be in the block; after a
-                   first picture, only a JPEG replaces it */
+                /* the picture data length must be in the block; only a
+                   picture of a higher rank replaces one. buf holds the
+                   picture type when the parse succeeds. */
                 if (parse_flac_album_art(buf, bytes_read, &aa_type,
                                          &picframe_pos)
                     && aa_type != AA_TYPE_UNKNOWN
-                    && (!id3->has_embedded_albumart || aa_type == AA_TYPE_JPG)
+                    && (rank = flac_aa_rank(aa_type,
+                                            get_long_be(buf) == 3)) > aa_rank
                     && (unsigned long)picframe_pos + 4 <= block_size)
                 {
                     if (picframe_pos + 4 <= bytes_read)
@@ -228,6 +246,7 @@ bool get_flac_metadata(int fd, struct mp3entry* id3)
                     if (aa_size > 0 &&
                         aa_size <= block_size - (picframe_pos + 4))
                     {
+                        aa_rank = rank;
                         id3->has_embedded_albumart = true;
                         id3->albumart.type = aa_type;
                         id3->albumart.size = aa_size;

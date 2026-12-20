@@ -25,8 +25,10 @@
 
 CODEC_HEADER
 
-/* its own thread on the COP, unless the run itself goes there with the other
-   codecs' (CODEC_COP_MP3, codecs.h) */
+/* its own thread on the COP for a run on the CPU, unless every run goes
+   there with the other codecs' (CODEC_COP_MP3, codecs.h). A run that goes
+   there itself, as when the DSP's processing may go there too
+   (apps/codec_cop.c), decodes as it goes, as a run without the thread does */
 #if NUM_CORES > 1 && !defined(MPEGPLAYER) && !CODEC_COP_MP3
 #define DECODE_THREAD
 #endif
@@ -70,16 +72,20 @@ static unsigned char *lastpacketpos;
  * whether it's the last one, which gets its end cut. */
 #ifdef DECODE_THREAD
 #define DECODE_QUEUE    8
-#define WINDOW_BYTES    (24*1024)
+/* this run decodes as it goes, on the COP (codec_run()): read by the
+   thread too, so in IRAM, which no core caches */
+static bool decode_inline IBSS_ATTR;
+#define WINDOW_BYTES    (decode_inline ? INPUT_CHUNK_SIZE : 24*1024)
 #else
 #define DECODE_QUEUE    2
+#define decode_inline   true
 #define WINDOW_BYTES    INPUT_CHUNK_SIZE
 #endif
 
 /* shared by the two cores only with the thread: a run of its own on the COP
    reads its input from that core's cached window (apps/codec_cop.c) */
 #if defined(UNCACHED_ADDR) && defined(DECODE_THREAD)
-#define SHARED_ADDR(p)  UNCACHED_ADDR(p)
+#define SHARED_ADDR(p)  (decode_inline ? (p) : UNCACHED_ADDR(p))
 #else
 #define SHARED_ADDR(p)  (p)
 #endif
@@ -111,8 +117,9 @@ static struct {
 } job IBSS_ATTR;
 
 static mad_fixed_t decoded_pcm[DECODE_QUEUE][2][1152] MEM_ALIGN_ATTR;
+/* a frame from the decode thread is copied here for the DSP; one decoded
+   inline goes to pcmbuf_insert() as it is */
 #ifndef DECODE_THREAD
-/* the queue's frame goes to pcmbuf_insert() as it is */
 #elif CONFIG_CPU == PP5020
 /* The PP5020 has 48 KB of IRAM for a codec, not the PP5022's 80: the frame
    the DSP works on goes to DRAM, as only the CPU reaches it. stream_buffer,
@@ -375,6 +382,18 @@ static void decode_clear(void)
     job.failed = false;
 }
 
+/* decoding as it goes: for two frames, or for fewer if the window ends
+   first */
+static void decode_inline_wait(void)
+{
+    while (job.head - job.tail < 2 && job.running) {
+        if (decode_step())
+            job.head++;
+        if (job.over)
+            job.running = false;
+    }
+}
+
 #ifdef DECODE_THREAD
 /* a line of the cache of its own, as the COP writes it and the CPU what is
    beside it */
@@ -439,6 +458,8 @@ static void decode_thread_quit(void)
 /* The window is to be decoded: what it holds may still be in the CPU's cache */
 static void decode_run(void)
 {
+    if (decode_inline)
+        return;
     ci->commit_dcache();
     ci->semaphore_release(&job.pending);
 }
@@ -446,6 +467,10 @@ static void decode_run(void)
 /* For two frames, or for fewer if the window ends first */
 static void decode_wait(void)
 {
+    if (decode_inline) {
+        decode_inline_wait();
+        return;
+    }
     while (job.head - job.tail < 2 && job.running)
         ci->semaphore_wait(&job.ready, TIMEOUT_BLOCK);
 }
@@ -453,11 +478,16 @@ static void decode_wait(void)
 static void decode_taken(void)
 {
     job.tail++;
-    ci->semaphore_release(&job.room);
+    if (!decode_inline)
+        ci->semaphore_release(&job.room);
 }
 
 static void decode_stop(void)
 {
+    if (decode_inline) {
+        decode_clear();
+        return;
+    }
     job.stop = true;
     ci->semaphore_release(&job.room);
 
@@ -468,10 +498,13 @@ static void decode_stop(void)
     decode_clear();
 }
 
-/* For a new file: the last one could have ended at any point */
+/* For a new file: the last one could have ended at any point. A run that
+   decodes as it goes leaves the thread as the last run left it, idle */
 static void decode_reset(void)
 {
     decode_stop();
+    if (decode_inline)
+        return;
     ci->semaphore_init(&job.ready, 1, 0);
     ci->semaphore_init(&job.room, 1, 0);
 }
@@ -489,14 +522,9 @@ static inline void decode_run(void)
 {
 }
 
-static void decode_wait(void)
+static inline void decode_wait(void)
 {
-    while (job.head - job.tail < 2 && job.running) {
-        if (decode_step())
-            job.head++;
-        if (job.over)
-            job.running = false;
-    }
+    decode_inline_wait();
 }
 
 static inline void decode_taken(void)
@@ -577,6 +605,12 @@ enum codec_status codec_run(void)
     int padding = MAD_BUFFER_GUARD; /* to help mad decode the last frame */
     intptr_t param;
     bool input_over = false;
+
+#ifdef DECODE_THREAD
+    /* a run on the COP is codec_cop's, its input in that core's cache: it
+       decodes as it goes, the thread idle */
+    decode_inline = CURRENT_CORE == COP;
+#endif
 
     /* The COP has to be idle for this */
     decode_reset();
@@ -781,22 +815,25 @@ enum codec_status codec_run(void)
 
         if (count > 0) {
 #ifdef DECODE_THREAD
-            for (int ch = 0; ch < f->channels; ch++) {
-                memcpy(&dsp_pcm[ch][samples_to_skip],
-                       decoded_samples(job.tail, ch) + samples_to_skip,
-                       count * sizeof (mad_fixed_t));
-            }
+            if (!decode_inline) {
+                for (int ch = 0; ch < f->channels; ch++) {
+                    memcpy(&dsp_pcm[ch][samples_to_skip],
+                           decoded_samples(job.tail, ch) + samples_to_skip,
+                           count * sizeof (mad_fixed_t));
+                }
 
-            /* In case of a mono file, the second array will be ignored. */
-            ci->pcmbuf_insert(&dsp_pcm[0][samples_to_skip],
-                              &dsp_pcm[1][samples_to_skip],
-                              count);
-#else
-            /* the frame is taken: the DSP may work on it in place */
-            ci->pcmbuf_insert(decoded_samples(job.tail, 0) + samples_to_skip,
-                              decoded_samples(job.tail, 1) + samples_to_skip,
-                              count);
+                /* In case of a mono file, the second array will be ignored. */
+                ci->pcmbuf_insert(&dsp_pcm[0][samples_to_skip],
+                                  &dsp_pcm[1][samples_to_skip],
+                                  count);
+            } else
 #endif
+            {
+                /* the frame is taken: the DSP may work on it in place */
+                ci->pcmbuf_insert(decoded_samples(job.tail, 0) + samples_to_skip,
+                                  decoded_samples(job.tail, 1) + samples_to_skip,
+                                  count);
+            }
         }
 
         /* Only skip samples for the first frame added. */

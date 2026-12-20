@@ -1,0 +1,7 @@
+71-Nimbus-Clock.fnt, Classic's idle clock's digits and colon, is made
+from Nimbus Sans L Bold Condensed 1.06 (n019044l.pfb of URW's fonts for
+Ghostscript), Copyright (URW)++ 1999 by (URW)++ Design & Development,
+released under the GNU General Public License, version 2, as RockWheel is.
+themes/tools/make_clock_font.py changed it: the digits narrowed, their
+strokes across thinned and their spacing set to a stock iPod classic's clock,
+a colon of round dots in place of the square ones, drawn in two levels.

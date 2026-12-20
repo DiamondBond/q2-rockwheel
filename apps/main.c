@@ -68,6 +68,14 @@
 #endif
 #include "drive_info.h"
 #include "crash_log.h"
+#include "restart_mark.h"
+#include "health_log.h"
+#if defined(IPOD_6G) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+#include "bootloader_info.h"
+#endif
+#ifdef HAVE_CPU_OVERCLOCK
+#include "overclock.h"
+#endif
 #include "menus/eq_menu.h"
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
@@ -93,6 +101,7 @@
 #include "notification.h"
 #endif
 #include "shortcuts.h"
+#include "gui/control_center.h"
 
 #ifdef IPOD_ACCESSORY_PROTOCOL
 #include "iap.h"
@@ -282,6 +291,7 @@ int main(void)
     /* no calls INIT_ATTR functions after this point anymore!
      * see definition of INIT_ATTR in config.h */
     CHART(">root_menu");
+    restart_mark_boot_done();
     root_menu();
 }
 
@@ -517,6 +527,10 @@ static void init(void)
     synced_covers_boot();
 #endif
     crash_log_boot();
+#ifdef HAVE_CPU_OVERCLOCK
+    /* a fault's mark, and On the boot's check, before the memory is taken */
+    overclock_boot();
+#endif
     night_mode_boot();
     eq_phones_boot();
     settings_apply(true);
@@ -536,9 +550,15 @@ static void init(void)
     filetype_init();
     playlist_init();
     shortcuts_init();
+#ifdef HAVE_CONTROL_CENTER
+    control_center_init();
+#endif
     audio_init();
 #if defined(SHANLING_Q2) && !defined(SIMULATOR)
     nowplaying_init();
+#endif
+#ifdef HAVE_CAR_SETTING
+    car_effects_init();
 #endif
     talk_announce_voice_invalid(); /* notify user w/ voice prompt if voice file invalid */
     settings_apply_skins();
@@ -561,8 +581,12 @@ static void init(void)
     int rc;
     bool mounted = false;
 
+    /* first: system_init() restarts the timer it reads */
+    restart_mark_boot_start();
     system_init();
     core_allocator_init();
+    /* first: a stall anywhere after it is this boot's to mark */
+    restart_mark_boot();
     kernel_init();
 
 #if defined(HAVE_BOOTDATA) && !defined(BOOTLOADER)
@@ -597,6 +621,7 @@ static void init(void)
 
     unicode_init();
     lcd_init();
+    restart_mark_boot_step(RESTART_UI_LCD);
 #ifdef HAVE_REMOTE_LCD
     lcd_remote_init();
 #endif
@@ -608,6 +633,7 @@ static void init(void)
 
     CHART(">show_logo");
     show_logo_boot();
+    restart_mark_boot_step(RESTART_UI_LOGO);
     CHART("<show_logo");
     lang_init(core_language_builtin, language_strings,
               LANG_LAST_INDEX_IN_ARRAY);
@@ -802,13 +828,28 @@ static void init(void)
     /* before USB can read the description */
     synced_covers_boot();
 #endif
+#if defined(IPOD_6G) && (CONFIG_PLATFORM & PLATFORM_NATIVE)
+    /* before USB, for the installers that wait for it after a DFU */
+    bootloader_info_boot();
+#endif
     drive_info_init();
     crash_log_boot();
+    health_note_restart();
+#ifdef HAVE_CPU_OVERCLOCK
+    /* A fault's mark, read at 80 MHz, the setting Off if it was On; On, the
+       boot's check, in memory free before the dircache's, the database's
+       and the music's take theirs, the clock raised from then on only if it
+       passes (overclock.c) */
+    overclock_boot();
+#endif
     night_mode_boot();
 
+/* Not on the iPods (IPOD_4G_PAD): Hold at power-on is their bootloader's way
+   to Apple's firmware, and a Hold slid on after the bootloader had looked
+   cleared every setting here. Their "clear settings on hold" stays in the
+   settings, unused, so that user_settings keeps its layout */
 #if defined(BUTTON_REC) || \
     (CONFIG_KEYPAD == GIGABEAT_PAD) || \
-    (CONFIG_KEYPAD == IPOD_4G_PAD) || \
     (CONFIG_KEYPAD == IRIVER_H10_PAD)
     if (global_settings.clear_settings_on_hold &&
 #ifdef SETTINGS_RESET
@@ -873,18 +914,29 @@ static void init(void)
     filetype_init();
 
     shortcuts_init();
+#ifdef HAVE_CONTROL_CENTER
+    control_center_init();
+#endif
 
     CHART(">audio_init");
     audio_init();
     CHART("<audio_init");
+#ifdef HAVE_CAR_SETTING
+    /* before USB starts, which the car's sink comes with */
+    car_effects_init();
+#endif
     talk_announce_voice_invalid(); /* notify user w/ voice prompt if voice file invalid */
 
 #ifdef HAVE_WIFI
     wifi_init();
 #endif
 
-    /* runtime database has to be initialized after audio_init() */
-    cpu_boost(false);
+    /* The boost stays up through root_menu()'s waits, the boot's steps under
+       the logo, most of whose work isn't boosted by itself (the library
+       check's walk, the playlists' marks, the cars' stamp), but Not Enough
+       Space's wait for a press (library_no_space_show()): root_menu() hands
+       it to the first wait for a button (button_unboost_at_wait()), the first
+       screen drawn */
 
 #if CONFIG_CHARGING
     car_adapter_mode_init();

@@ -106,16 +106,24 @@ static bool dma_needs_boost;
 #if !defined(BOOTLOADER) && defined(HAVE_ADJUSTABLE_CPU_FREQ) && \
     (ATA_MAX_UDMA >= 2 || defined(IPOD_COLOR))
 /* UDMA 2 is stable from 30 MHz up (ata-target.h): a transfer runs boosted
-   while the unboosted clock is the lower one, the iPod's sleep at 24 MHz or
-   the radio's idle clock, even if another's boost has the CPU at 80 MHz as it
-   starts: that boost may end before the transfer does. The sleep lowers the
-   clock only while the disk is idle (powermgmt.c), so no transfer that began
-   unboosted at 30 MHz goes on at 24; the radio's idle clock can still come
-   during one, as it always could. The iPod photo's UDMA 1 is said to be
-   stable at 24 MHz, but nothing but the sleep runs it there: boosted too, as
-   a flash card read in the half second a wake takes to raise the clock
-   would run it */
+   while the unboosted clock is the lower one, the iPod's sleep at 24 MHz,
+   the Video's sleeping LCD's or the radio's idle clock, even if another's
+   boost has the CPU at 80 MHz as it starts: that boost may end before the
+   transfer does. The sleep lowers the clock only while the disk is idle
+   (powermgmt.c). The Video's LCD falls asleep whenever its time comes, from
+   the backlight thread, and a transfer that began unboosted at 30 MHz, or
+   under another's boost, may be going on: on the Video one not boosted
+   holds the clock at 30 MHz at least until it ends (DMA_HOLD_NORMAL), which
+   keeps the radio's idle clock from coming during one too. On the photo
+   the radio's still can, as it always could. The iPod photo's UDMA 1 is
+   said to be stable at 24 MHz, but nothing but the sleep runs it there:
+   boosted too, as a flash card read in the half second a wake takes to
+   raise the clock would run it */
 #define DMA_BOOST_BELOW_NORMAL
+#ifdef HAVE_LCD_SLEEP_LOW_CLOCK
+#define DMA_HOLD_NORMAL
+static bool dma_held = false; /* cpu_hold_normal() up for this transfer */
+#endif
 #endif
 #if ATA_MAX_UDMA > 2 || defined(DMA_BOOST_BELOW_NORMAL)
 static bool dma_boosted = false;
@@ -166,7 +174,10 @@ static ICODE_ATTR int ata_wait_intrq(void)
     do
     {
         if (IDE0_CFG & IDE_CFG_INTRQ)
+        {
+            ata_wait_done();
             return 1;
+        }
         ata_keep_active();
         ata_wait_yield(begun);
     } while (TIME_BEFORE(current_tick, timeout));
@@ -205,10 +216,20 @@ bool ata_dma_setup(void *addr, unsigned long bytes, bool write) {
     }
 #endif
 #ifdef DMA_BOOST_BELOW_NORMAL
-    if ((cpu_unboosted_is_low() || cpu_frequency < CPUFREQ_NORMAL)
-        && !dma_boosted) {
-        cpu_boost(true);
-        dma_boosted = true;
+    if (!dma_boosted) {
+        if (cpu_unboosted_is_low() || cpu_frequency < CPUFREQ_NORMAL) {
+            cpu_boost(true);
+            dma_boosted = true;
+        }
+#ifdef DMA_HOLD_NORMAL
+        /* Taken under the clock's lock before the transfer starts: a low
+           clock that came between the test above and this is raised again
+           here, and one asked for after it waits for ata_dma_finish() */
+        else if (!dma_held) {
+            cpu_hold_normal(true);
+            dma_held = true;
+        }
+#endif
     }
 #endif
 
@@ -260,30 +281,12 @@ bool ata_dma_finish(void) {
     /* It may be okay to put this at the end of setup */
     IDE_DMA_CONTROL |= 1;
 
-    /* On flash a read is over in about the time it takes at 12 MB/s: waited for
-       here first, up to 4 ms, as a thread yielded to can keep the CPU for long,
-       the UI for a frame of its own. Cover Flow's frames are 70 ms with music, and
-       its covers came slower than it passed them. A write to flash takes longer,
-       and a disk seeks: they yield at once, as before. So does a thread that goes
-       before the UI, as the buffering of the music: it has the CPU back as soon as
-       the UI lets it go anyway, and its reads, waited for here, held up the lists
-       a few milliseconds at a time for as long as it filled the buffer. One behind
-       the UI, as the database's loading itself into memory, waits: yielding, it got
-       the CPU back only when the UI next let it go, a read at a time. But only
-       until it has had the CPU for DMA_WAIT_RUN_USEC since it got it: then it
-       yields, as its long reads, a sort's, a load's, held the UI up for 200 ms,
-       each of them until it was made to yield by hand. A thread that asks for
-       it yields at once, too: a list's covers' reader, whose reads come while
-       the wheel may turn again, and wait for the UI rather than it for them. */
-#define DMA_WAIT_RUN_USEC 8000
-    if (dma_bytes && ata_disk_isssd()
-        && thread_self() != ata_dma_yielding_thread
-#ifdef HAVE_PRIORITY_SCHEDULING
-        && thread_get_priority(thread_self()) >= PRIORITY_USER_INTERFACE
-        && (thread_get_priority(thread_self()) == PRIORITY_USER_INTERFACE
-            || thread_running_usec() < DMA_WAIT_RUN_USEC)
-#endif
-        )
+    /* On flash a read is over in about the time it takes at 12 MB/s, sooner
+       than a thread yielded to may give the CPU back: waited for here, up to
+       4 ms, by a thread that may keep the CPU (ata_wait_may_keep()), as the
+       UI for its frames. A write to flash takes longer, and a disk seeks:
+       they yield at once. */
+    if (dma_bytes && ata_disk_isssd() && ata_wait_may_keep())
     {
         const unsigned long start = USEC_TIMER;
         const unsigned long most = MIN(dma_bytes / 12 + 500, 4000);
@@ -304,6 +307,12 @@ bool ata_dma_finish(void) {
     if (dma_boosted) {
         cpu_boost(false);
         dma_boosted = false;
+    }
+#endif
+#ifdef DMA_HOLD_NORMAL
+    if (dma_held) {
+        cpu_hold_normal(false);
+        dma_held = false;
     }
 #endif
 

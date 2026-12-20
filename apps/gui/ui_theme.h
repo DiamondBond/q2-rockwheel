@@ -25,23 +25,6 @@
    role, one entry a theme, each with a light and a dark set. Values are read
    at the moment of use, the theme (global_settings.ui_theme) and Dark Theme
    with them. */
-/* in the order of the Theme row's values */
-enum { UI_THEME_CLASSIC, UI_THEME_MODERN, UI_THEME_NEO, UI_THEME_DIETER, UI_THEME_COUNT };
-
-#if (LCD_WIDTH == 220) && (LCD_HEIGHT == 176)
-/* The iPod photo's screen: each theme with fonts and metrics of its own here
-   (ui_theme.c), and skins (themes/<theme>/220x176) */
-#define UI_220X176
-/* Its main menu alone has a pane, the cover of the song playing or to
-   resume whatever row is selected; every other list, Music's menu too,
-   takes the screen's width. Settings > Appearance > Cover Beside Menu turns
-   the pane off (global_settings.menu_pane, menu_theme_wide()). */
-#define UI_MAIN_MENU_PANE
-#else
-/* Every theme's main menu and Music's have a pane beside the list: the
-   song's cover (menu_cover.c), or the Photos collage (photos_panel.c). */
-#define UI_MENU_PANE
-#endif
 
 #if (LCD_WIDTH == 375) && (LCD_HEIGHT == 320)
 /* The Shanling Q2's screen: the Video's fonts and metrics, Classic's alone
@@ -61,24 +44,149 @@ enum { UI_THEME_CLASSIC, UI_THEME_MODERN, UI_THEME_NEO, UI_THEME_DIETER, UI_THEM
 #define UI_END_MARGIN(vp, margin) (margin)
 #endif
 
+#if (LCD_WIDTH == 220) && (LCD_HEIGHT == 176)
+/* The iPod photo's screen: each theme with fonts and metrics of its own here
+   (ui_theme.c), and skins (themes/<theme>/220x176) */
+#define UI_220X176
+/* Its main menu alone has a pane, by the row selected as the Video's:
+   Settings, Extras' clock, Photos, Music's slideshow, Shuffle Songs, or the
+   song playing; every other list, Music's menu too, takes the screen's
+   width, and opens from the main menu with the doors (transition.c
+   doors_edge()). Settings > Appearance > Theme > Cover Beside Menu turns the
+   pane off (global_settings.menu_pane, menu_theme_wide()), and the
+   slideshow's memory with it. */
+#define UI_MAIN_MENU_PANE
+#elif defined(HAVE_LCD_COLOR)
+/* Every theme's main menu and Music's have a pane beside the list, but
+   Classic (5G)'s (UI_METRIC_NO_PANE): the song's cover (menu_cover.c), or
+   the photos' slideshow (menu_slideshow.c), Photos' own menu's too. */
+#define UI_MENU_PANE
+/* Classic (5G)'s USB and charging screens and Cover Flow's title bar, drawn
+   by the core at the Video's places (classic5g_power.c); the iPod photo has
+   Classic's (UI_METRIC_POWER_5G 0) */
+#define UI_CLASSIC_5G_POWER
+/* and its Settings > Brightness, drawn at the Video's places
+   (brightness_strip.c); the iPod photo's is laid out as Volume Limit
+   (UI_METRIC_BRIGHTNESS_5G 0) */
+#define UI_CLASSIC_5G_BRIGHTNESS
+#endif
+/* (a greyscale screen, the iPod 4G's, has none of the panes, the Video's
+   screens or the stock iPod classic's look Classic has on a colour screen
+   (UI_CLASSIC_7G): its lists the screen's width, its looks Rockbox's own) */
+/* The themes' skins and fonts, which buildzip.pl packs for these screens
+   alone, the iPod Video's and classic's and the iPod photo's: Large
+   Lyrics' font is one of them (lyrics.c LARGE_FONT). The iPod 4G's screen
+   has none, so no Large Lyrics row (display_menu.c) */
+#if (LCD_DEPTH >= 16) && (((LCD_WIDTH == 320) && (LCD_HEIGHT == 240)) \
+                          || ((LCD_WIDTH == 220) && (LCD_HEIGHT == 176)) \
+                          || defined(UI_375X320))
+#define UI_THEME_FONTS
+#endif
+/* Classic (5G), a stock 5G's look with firmware 1.3 in RockWheel Sans
+   (themes/tools/make_classic5g_theme.py), on either screen: an entry in
+   each theme's table (ui_theme.c, line.c, cover_caution.c) and a value of
+   the Theme setting (settings_list.c) */
+#define UI_THEME_HAS_CLASSIC_5G
+#if defined(HAVE_LCD_COLOR) && !defined(UI_375X320)
+/* Classic is a stock iPod classic's look with firmware 2.0.5 in Inter, on
+   either screen (themes/tools/make_classic7g_theme.py): the look Settings
+   called Classic (7G) until it took Classic's place, whose code, files and
+   comments keep its name (classic7g_*, themes/Classic-7G, "Classic (7G)").
+   The iClassic Square skins Classic had are no longer installed. A
+   config.cfg's "classic 7g" reads Classic (settings.c cfg_was[]). The iPod
+   4G's Classic, without skins for its screen, keeps the entry it had in
+   ui_theme.c's table */
+#define UI_CLASSIC_7G
+#endif
+
+/* in the order of the Theme row's values: global_settings.ui_theme, which
+   plugins read, has their numbers, config.cfg their names */
+enum {
+    UI_THEME_CLASSIC,
+#ifdef UI_THEME_HAS_CLASSIC_5G
+    UI_THEME_CLASSIC_5G,
+#endif
+    UI_THEME_MODERN,
+    UI_THEME_NEO,
+    UI_THEME_DIETER,
+    UI_THEME_COUNT
+};
+
 /* Classic's, where a constant is needed: the settings' defaults. Its skins
    and backdrops have the same names on either screen */
+#ifdef UI_375X320
 #define UI_CLASSIC_SKIN          "iClassic-Square"
+#define UI_CLASSIC_BACKDROP      BACKDROP_DIR "/iClassic_bd.bmp"
+#define UI_CLASSIC_BACKDROP_DARK BACKDROP_DIR "/iClassic_bd_dark.bmp"
+#else
+#define UI_CLASSIC_SKIN          "Classic-7G"
+#define UI_CLASSIC_BACKDROP      BACKDROP_DIR "/Classic7G_bd.bmp"
+#define UI_CLASSIC_BACKDROP_DARK BACKDROP_DIR "/Classic7G_bd_dark.bmp"
+#endif
 #define UI_CLASSIC_SKIN_DARK     UI_CLASSIC_SKIN "-Dark"
 #ifdef UI_220X176
 #define UI_CLASSIC_FONT          "17-Inter-Bold"
 #else
 #define UI_CLASSIC_FONT          "24-Inter-Bold"
 #endif
-#define UI_CLASSIC_BACKDROP      BACKDROP_DIR "/iClassic_bd.bmp"
-#define UI_CLASSIC_BACKDROP_DARK BACKDROP_DIR "/iClassic_bd_dark.bmp"
+/* a colour of the screen's; on a greyscale screen, the iPod 4G's, its level
+   nearest the colour's lightness */
+#ifdef HAVE_LCD_COLOR
+#define UI_RGB(r, g, b) LCD_RGBPACK(r, g, b)
+#elif LCD_DEPTH > 1
+#define UI_RGB(r, g, b) LCD_BRIGHTNESS(((r) * 77 + (g) * 150 + (b) * 29) >> 8)
+#else
+#define UI_RGB(r, g, b) 0
+#endif
+#ifdef HAVE_LCD_COLOR
 #define UI_CLASSIC_TEXT          LCD_RGBPACK(0x00, 0x00, 0x00)
 #define UI_CLASSIC_GROUND        LCD_RGBPACK(0xff, 0xff, 0xff)
-/* the selected row's gradient, a stock 5G's: from the row under its top
-   line, which is the dark end (line.c selection_gradient()), to its foot */
+/* Classic's selected row in its light look, a stock iPod classic's, between
+   its two lines (ui_theme.c CLASSIC7G_LOOK) */
+#define UI_CLASSIC_7G_SELECTOR_START LCD_RGBPACK(0x08, 0xa6, 0xe7)
+#define UI_CLASSIC_7G_SELECTOR_END   LCD_RGBPACK(0x00, 0x65, 0xd6)
+/* the selected row's gradient, a stock 5G's, which Classic had before it
+   took Classic (7G)'s look: Classic (5G)'s (the iPod 4G's Classic has a
+   greyscale screen's own, below); its start also the light the dark
+   caret's tone is measured against (ui_theme.c ui_theme_dark_caret()).
+   From the row under its top line, which is the dark end (line.c
+   selection_gradient()), to its foot */
 #define UI_CLASSIC_SELECTOR_START LCD_RGBPACK(0x5a, 0x9a, 0xef)
 #define UI_CLASSIC_SELECTOR_END  LCD_RGBPACK(0x29, 0x69, 0xd6)
 #define UI_CLASSIC_SELECTOR_TEXT LCD_RGBPACK(0xff, 0xff, 0xff)
+#else
+/* a greyscale screen's own: black on white, the selected row inverted, as
+   the lists draw it there (viewport.c FG_FALLBACK, list.c STYLE_INVERT) */
+#define UI_CLASSIC_TEXT          LCD_DEFAULT_FG
+#define UI_CLASSIC_GROUND        LCD_DEFAULT_BG
+#define UI_CLASSIC_SELECTOR_START LCD_DEFAULT_FG
+#define UI_CLASSIC_SELECTOR_END  LCD_DEFAULT_FG
+#define UI_CLASSIC_SELECTOR_TEXT LCD_DEFAULT_BG
+#endif
+/* the list's text, ground and selected row as the theme put them in the
+   settings (ui_theme_to_settings()); a greyscale screen has no such
+   settings, but its own, as above */
+#ifdef HAVE_LCD_COLOR
+#define UI_SETTINGS_TEXT           global_settings.fg_color
+#define UI_SETTINGS_GROUND         global_settings.bg_color
+#define UI_SETTINGS_SELECTOR_START global_settings.lss_color
+#define UI_SETTINGS_SELECTOR_END   global_settings.lse_color
+#define UI_SETTINGS_SELECTOR_TEXT  global_settings.lst_color
+#else
+#define UI_SETTINGS_TEXT           UI_CLASSIC_TEXT
+#define UI_SETTINGS_GROUND         UI_CLASSIC_GROUND
+#define UI_SETTINGS_SELECTOR_START UI_CLASSIC_SELECTOR_START
+#define UI_SETTINGS_SELECTOR_END   UI_CLASSIC_SELECTOR_END
+#define UI_SETTINGS_SELECTOR_TEXT  UI_CLASSIC_SELECTOR_TEXT
+#endif
+/* Dark Theme, as the screen shows it: never on a greyscale screen, the iPod
+   4G's, which keeps its own black on white (ui_theme_to_settings()) whatever
+   the setting or Night Mode says */
+#ifdef HAVE_LCD_COLOR
+#define UI_DARK_THEME global_settings.dark_theme
+#else
+#define UI_DARK_THEME false
+#endif
 #define UI_CLASSIC_TEXT_INSET    (5 + UI_CLASSIC_GLASS_INSET)
 /* the dark ground, as in themes/tools/make_dark_theme.py */
 #define UI_CLASSIC_DARK_GROUND_R 18
@@ -157,6 +265,15 @@ enum ui_colour {
     /* the ticks round the disk's ring, with UI_METRIC_RING_TICKS */
     UI_COLOUR_RING_TICK,
     UI_COLOUR_RING_TICK_MINOR,
+    /* the explicit badge after a song's name, with UI_METRIC_EXPLICIT_BADGE;
+       the selection's text colour on the selected row */
+    UI_COLOUR_BADGE,
+    /* the rule over the hints across their band, with UI_METRIC_HINT_RULE 2 */
+    UI_COLOUR_HINT_RULE,
+    /* a gradient selection's top row and its last, with
+       UI_METRIC_SELECTION_LINES (line.c selection_gradient()) */
+    UI_COLOUR_SELECTOR_TOP_LINE,
+    UI_COLOUR_SELECTOR_FOOT_LINE,
     UI_COLOUR_COUNT
 };
 
@@ -233,11 +350,15 @@ enum ui_metric {
     UI_METRIC_GROUP_BAR,
     UI_METRIC_LEAD_COLUMN,    /* the least width of the column of numbers before names, 0 for none */
     UI_METRIC_SUBLINE_INK,    /* a second line starts where its name's ink does, not its cell */
-    UI_METRIC_HINT_RULE,      /* a line of a pixel over the hints, as wide as their text */
+    /* a line of a pixel over the hints: 1 as wide as their text, in
+       UI_COLOUR_SEARCH_RULE; 2 across their band, in UI_COLOUR_HINT_RULE */
+    UI_METRIC_HINT_RULE,
     UI_METRIC_ROW_TEXT_DY,    /* a name's shift from the middle of a row of one line */
     UI_METRIC_COVER_RADIUS,   /* Now Playing's covers' corners, 0 for square */
     UI_METRIC_ROW_COVER_RADIUS, /* a row's cover's or tile's corners, 0 for square */
-    UI_METRIC_ROW_RULE,       /* a hairline under each row not selected, from its name's start */
+    /* a hairline under each row not selected, from its name's start; 2
+       under each row of two lines alone, as a stock iPod classic's */
+    UI_METRIC_ROW_RULE,
     UI_METRIC_SCROLLBAR_LINE, /* the scrollbar a line of a pixel on a track, so far from the list's end */
     UI_METRIC_SWITCHES,       /* On and Off at the row's end: 1 Modern's switch, 2 Dieter's
                                  key with its lamp (line_draw_switch()) */
@@ -312,6 +433,132 @@ enum ui_metric {
        the firmware over all that is drawn on them, last, as the screen goes
        to the display. Classic's alone */
     UI_METRIC_PANE_SHADOW,
+    /* 1: an explicit song's name has the explicit badge after it in lists
+       and Now Playing (line.c), in UI_COLOUR_BADGE, with Explicit Badge on,
+       where its font's capitals are as tall as the screen's badge or taller
+       (explicit_badge.h); 0 for none */
+    UI_METRIC_EXPLICIT_BADGE,
+    /* 1: no pane beside the menus, every list across the screen
+       (menu_theme_wide()), and none of the pane's cover's memory taken
+       (menu_cover.c): Classic (5G)'s */
+    UI_METRIC_NO_PANE,
+    /* 1: an album's name in its header (album_header.c) in a line, cut with
+       "…" where it doesn't fit, as a stock 5G cuts its lines, the header
+       then always three rows: Classic (5G)'s; 0 for a line or two */
+    UI_METRIC_HEADER_ONE_LINE,
+    /* 1: a row of one line's value and lead (its number) moved with its
+       name by UI_METRIC_ROW_TEXT_DY (line.c), on the name's line: Classic
+       (5G)'s, its songs' numbers and lengths and its settings' values on
+       their names' baseline; 0 in the row's middle, the name alone moved */
+    UI_METRIC_VALUES_WITH_NAME,
+    /* 1: the band of hints under the rows across the whole width, the
+       scrollbar ending with the rows while it shows, as Classic (5G)'s;
+       0 beside the scrollbar, which goes on down beside it (list.c) */
+    UI_METRIC_HINT_WIDE,
+    /* 1: the scrollbar's thumb as a stock 5G's, its rows a little lighter
+       and darker in turn over 11 rows, and 3 px long at least; 0 as long
+       as the track is wide at least */
+    UI_METRIC_SCROLLBAR_RIPPLE,
+    /* Quick Scroll's box (line.c) at least this wide, its letter in its
+       middle by the letter's ink, an odd width's extra column left of the
+       middle, as 1.3's; 0 as wide as it is high at least, the letter by its
+       advance */
+    UI_METRIC_INITIAL_WIDTH,
+    UI_METRIC_INITIAL_RADIUS, /* its corners' radius, 1 to 15; 0 for 11 */
+    UI_METRIC_INITIAL_FLAT,   /* 1: its rows one tone, no lit top or dark foot */
+    /* 1: a gradient selection's rows dithered to the screen's colours by a
+       4x4 ordered dither, each pixel by its place on the screen (line.c),
+       as a stock 5G's: Classic (5G)'s; 0 each row one colour */
+    UI_METRIC_SELECTION_DITHER,
+    /* 1: About a list as a stock 5G's (about_screen.c), the iPod's name in
+       its first row, then a row a figure, the wheel scrolling it: Classic
+       (5G)'s; 0 its cards */
+    UI_METRIC_ABOUT_LIST,
+    /* 1: the USB and charging screens as a stock 5G's, on the look's ground
+       (white in the light one) under its title bar (classic5g_power.c):
+       Classic (5G)'s; 0 the theme's own (usb_screen.c, classic_power.c) */
+    UI_METRIC_POWER_5G,
+    /* 1: Cover Flow opening from a list beside the pane with the doors
+       (transition_open()), as such a list opens any screen of the whole
+       width (transition.c's doors_edge()): every theme's, on either screen;
+       0 without them. The iPod photo's main menu opens its screens with the
+       doors without it. Cover Flow itself is a stock iPod's whatever this
+       is: its covers in a stock iPod's poses and motion, under the title bar
+       of the theme's skin, their names in the UI font at a stock 2.0.5's
+       places (pictureflow.c) */
+    UI_METRIC_COVERFLOW_STOCK,
+    /* 1: Settings > Brightness as a stock 5G's, Now Playing's bar between
+       the two suns across the middle, with no text (brightness_strip.c,
+       classic5g_brightness_art.h): Classic (5G)'s on the Video; 0 laid out
+       as Volume Limit */
+    UI_METRIC_BRIGHTNESS_5G,
+    /* the lyrics' lines' pitch: the larger of this and their font's height
+       (lyrics.c): Classic (5G)'s 20 on the Video, a stock 5G's, in a font
+       of 19; 0 the font's height */
+    UI_METRIC_LYRICS_PITCH,
+    /* 1: Select in Now Playing cycles through the views in a stock 5G's
+       order with 1.3, the scrubber, the large cover, the lyrics, the rating
+       (wps.c next_display_mode()): Classic (5G)'s; 0 the scrubber, the
+       rating, the large cover, the lyrics */
+    UI_METRIC_NP_ORDER_5G,
+    /* 1: a gradient selection between two lines, as a stock iPod
+       classic's: its top row in UI_COLOUR_SELECTOR_TOP_LINE, its last in
+       UI_COLOUR_SELECTOR_FOOT_LINE, the gradient on the rows between
+       (line.c selection_gradient()): Classic's; 0 as Classic (5G)'s, its
+       top row the gradient's dark end, none at its foot */
+    UI_METRIC_SELECTION_LINES,
+    /* 1: the main menu's pane shows the skin's cover at the skin's size
+       alone: none of the pane's crisp cover's memory nor Moving Cover's
+       frames are taken (menu_cover.c), and Display has no Moving Cover row:
+       every theme's with the pane, whose Now Playing pane has the skin's
+       cover as Classic's, a small one on the 320x240 screen, one 110 px
+       across the pane's top on the iPod photo */
+    UI_METRIC_PANE_PLAIN_COVER,
+    /* 1: the capsule a stock iPod classic's thumb over the rows, which keep
+       their width: 1 px from the list's end, at least 38 px, its ends round;
+       it shows as a list opens or its selection moves, stays 0.42 s, then
+       fades away in 0.45 s, and none beside a pane (list.c): Classic's,
+       whose Scrollbar row has kinds (scrollbar_look); with its 5G kind the
+       theme reads 0 for this and the capsule, and has its table's bar. 0
+       the capsule stays */
+    UI_METRIC_SCROLLBAR_FADE,
+    /* 1: the radio's screen as a stock iPod classic's (radio_skin.c):
+       "MHz" closer to the digits, a mirrored reflection of both under them
+       with a faint shadow at their foot, and the dial a tick each MHz on a
+       dotted line, numbered under it, the needle the dial's whole height:
+       Classic's; 0 RockWheel's */
+    UI_METRIC_RADIO_7G,
+    /* 1: Now Playing's lines that scroll (the skin's %s) scroll as a stock
+       5G's title with 1.3: forward, the text again 27 px after its end, 4 px
+       every 141 ms, still for 5 s at its start and after each pass
+       (skin_render.c np_marquee); Classic (5G)'s. 0 at Scroll Speed's pace */
+    UI_METRIC_NP_MARQUEE,
+    /* 1: the band of hints as a stock iPod classic's Settings pane: its
+       slate down the band's rows, the list's shadow over its top
+       (classic7g_hint_art.h), the text in UI_COLOUR_HINT_TEXT and each line
+       centred (list.c list_draw_hint()): Classic's, the same in both
+       looks. 0 the band in UI_COLOUR_HINT_BAND, its lines from
+       UI_METRIC_HINT_X */
+    UI_METRIC_HINT_PANE,
+    /* Now Playing's views slide as a stock iPod's (wps.c view_slide(),
+       transition.c transition_begin_view()), the old one out to the left as
+       the new one comes in from the right: 1 a 5G's with 1.3, in 300 ms,
+       slow at both ends; 2 a classic's with 2.0.5, in 270 ms, slowing to
+       its end. In both the volume's strip comes and goes at once, gone at
+       its time (wps.c view_wait()). The bar's views (the bar, the
+       scrubber, the stars, the speeds) slide the rows from
+       UI_METRIC_NP_STRIP_TOP down, what the skin draws over its backdrop
+       moving and the backdrop, a cover's reflection in it, staying; the
+       large cover's and the lyrics' all from UI_METRIC_NP_PAGE_TOP down,
+       under the title bar. 0 the views change at once */
+    UI_METRIC_NP_SLIDE,
+    UI_METRIC_NP_STRIP_TOP,
+    UI_METRIC_NP_PAGE_TOP,
+    /* 1: a list's rows down to its foot, as a classic's with 2.0.5: the
+       pixels left under the rows that fit go one each to the first rows, at
+       their top (gui/bitmap/list.c), 220 px as four rows of 25 and five of
+       24. 0 for rows all of one height */
+    UI_METRIC_ROW_SPREAD,
     UI_METRIC_COUNT
 };
 
@@ -379,6 +626,13 @@ enum ui_section {
     UI_SECTION_COUNT
 };
 
+/* a scrollbar's colours measured, a column each, inner to outer, in 8-bit
+   parts: its track's and its thumb's (Classic (5G)'s, a stock 5G's) */
+struct ui_scrollbar_steps {
+    unsigned char track[UI_SCROLLBAR_THUMB_STEPS][3];
+    unsigned char thumb[UI_SCROLLBAR_THUMB_STEPS][3];
+};
+
 struct ui_theme_look {
     const char *skin;      /* the base name of its .wps, .sbs and .fms */
     const char *backdrop;
@@ -393,6 +647,21 @@ struct ui_theme_look {
        between are worked out from these, not from the screen's colours */
     unsigned char scrollbar_track[2][3];
     short initial_opacity;
+    /* or its columns' measured colours, which the scrollbar takes instead of
+       scrollbar_track and the theme's scrollbar_thumb; NULL for none */
+    const struct ui_scrollbar_steps *scrollbar_steps;
+};
+
+/* Now Playing's cover turned with Angled Cover (skin_display.c draw_cover()):
+   of 256, the left edge's height to the space's, the right edge's to the
+   left one's, and how wide it is turned to the left edge's height; in
+   pixels, the left edge out of the space towards the screen's edge and its
+   middle below the space's; in 16ths of a pixel, the right edge's middle
+   below the left one's */
+struct ui_cover_angle {
+    short near, far, width;
+    short left, drop;
+    short slope;
 };
 
 struct ui_theme {
@@ -409,14 +678,51 @@ struct ui_theme {
        neutral greys */
     bool cover_tone;
     bool flat_cover;       /* Now Playing's cover is never turned: no Angled Cover row */
+    /* Now Playing's progress bar has no reflection under it: its whole
+       picture is its body, and the cover's colours give it none */
+    bool flat_bar;
+    /* Angled Cover is a setting of its own, angled_cover_7g, on at first as
+       a stock iPod classic turns the cover: its row in the other's place */
+    bool own_angled_cover;
+    /* how its cover is turned; NULL for skin_display.c's default */
+    const struct ui_cover_angle *cover_angle;
+    /* its Music pane shows the albums' pictures one after another
+       (menu_slideshow.h), the memory of two taken with the theme */
+    bool pane_slideshow;
+    /* a slide between a list beside the pane and one of the whole width
+       splits there as a stock iPod classic's (transition.c) */
+    bool split_slide;
+    /* Classic's Colour on the theme's own blues, by look, not on Classic
+       (5G)'s selection (ui_theme.c accent_update()): Classic's */
+    bool accent_own;
     const char *font[UI_FONT_COUNT]; /* files, with their folder */
     short metric[UI_METRIC_COUNT];
     unsigned scrollbar_thumb[UI_SCROLLBAR_THUMB_STEPS]; /* across it */
 };
 
 const struct ui_theme *ui_theme_current(void);
+/* the theme is a stock iPod's look, Classic or Classic (5G), which share
+   what isn't in the table: All Songs' sections and their names' ground,
+   the equalizer's layout, and the screens of About, the volume's limit,
+   the brightness and the power */
+bool ui_theme_classic_family(void);
+/* the theme takes Classic's Colour row and its colours: Classic (5G), and
+   Classic on its own blues (accent_own) */
+bool ui_theme_classic_colour(void);
+/* the rows of the status line with its hairline, as the theme's backdrop
+   has them, which a group's name's bar takes its ground from in the
+   Classic family, and Now Playing's cover colours their
+   status bar (cover_palette.c): UI_METRIC_STATUS_ROWS where the theme
+   has it, else Classic's (UI_CLASSIC_STATUS_ROWS) */
+int ui_theme_status_rows(void);
 /* of the current theme, or of its look by Dark Theme as it is now */
 const struct ui_theme_look *ui_theme_look(bool dark);
+/* Whether the look shown is a dark one, its ground dark (as list.c tells
+   it): with Dark Theme on, or in Night Mode's hours, as every theme has a
+   dark look. What is drawn light on dark, or takes a dark set of colours,
+   asks this;
+   which of the theme's looks is shown goes by Dark Theme (ui_theme_look()) */
+bool ui_theme_dark(void);
 unsigned ui_colour(enum ui_colour role);
 int ui_metric(enum ui_metric metric);
 const char *ui_font_file(enum ui_font role);
@@ -432,6 +738,10 @@ int ui_theme_cover_colours(int mode);
    Classic's colour, and Dieter's orange, its signal colour as the skins
    have it, in the one set (Pitch's mark, %kp) */
 unsigned ui_theme_skin_text(unsigned colour);
+/* Neo's large signs' paint (apps/gui/glass.c), the storage ring's arc's: the
+   selected row's colour, in the tone of the screen it is on (a section's,
+   Now Playing's cover's); in Now Playing's Fill the note's colour */
+unsigned ui_theme_sign_paint(void);
 /* A surface's colour (a ground, a fill, a hairline) as it is now: in the
    tone of a theme that has one, else as given */
 unsigned ui_theme_surface(unsigned colour);
@@ -467,25 +777,32 @@ bool ui_theme_set_section(int section, bool status_line);
    in Classic */
 bool ui_theme_multicolor(void);
 /* Classic's colour, one of enum ui_accent_colour: the setting's value as it
-   is taken, at boot and on Select. In Classic the selection and the rest
-   (ui_theme_accent()) are in it from now, and the screen is to be drawn
-   again whole: nothing is loaded */
+   is taken, at boot and on Select. In a theme that takes it the selection
+   and the rest (ui_theme_accent()) are in it from now, and the screen is to
+   be drawn again whole: nothing is loaded */
 void ui_theme_set_accent(int colour);
 /* that colour as a mark beside its name in the list of them, by quarters as
-   ui_theme_colour_swatch(): the middle of its selection */
+   ui_theme_colour_swatch(): the middle of its selection, in Classic its
+   own selection's in the look shown */
 unsigned ui_theme_accent_swatch(int colour, int quarter);
-/* Whether Classic is in a colour other than its own blue: the pictures of
-   its skins that take it (%xA, Now Playing's bar and the status line's play
-   glyph) are drawn in it, by ui_theme_accent() */
+/* Whether the theme is in a colour of Classic's other than its own blue:
+   the pictures of its skins that take it (%xA, Now Playing's bar and the
+   status line's play glyph) are drawn in it, by ui_theme_accent() */
 bool ui_theme_accent_shown(void);
 /* A setting's value beside its name (menu_value_colour()), in the theme's
-   colour: in Classic that of its selection, the darker end on the light
-   ground and the lighter on the dark one (#2969D6 and #5A9AEF in Classic's
-   blue, as Multicolor has in Settings); Dieter's signal colour; in Modern
-   and Neo UI_COLOUR_ACCENT, Modern's pink and the tint of Neo's tone */
+   colour: in Classic a stock classic's blue in its Colour (UI_COLOUR_ACCENT,
+   accent_update()); in Classic (5G) black, as a stock 5G's; Dieter's
+   signal colour; and in Modern and Neo, UI_COLOUR_ACCENT: Modern's pink
+   and the tint of Neo's tone. The iPod 4G's Classic its look's value
+   colour (UI_COLOUR_VALUE) */
 unsigned ui_theme_settings_value(void);
-/* Dieter's signal colour, the setting's value as it is now in the look of
-   Dark Theme now: what UI_COLOUR_SIGNAL is */
+/* Search's caret in a dark look of the Classic family or Neo, on its field
+   (music_search.c draw_field()): the selection's darker end hardly shows
+   there, so a lighter tone of the selection's own, as legible on the field
+   as Classic's blue #5A9AEF on Classic Dark's (the owner, 2026-12-07) */
+unsigned ui_theme_dark_caret(unsigned field);
+/* Dieter's signal colour, the setting's value as it is now, for the look
+   shown, light or dark (ui_theme_dark()): what UI_COLOUR_SIGNAL is */
 unsigned ui_theme_signal(void);
 /* that colour as a mark beside its name in the list of them (quarter as
    ui_theme_colour_swatch(), all four the same) */
@@ -493,14 +810,37 @@ unsigned ui_theme_signal_swatch(int colour, int quarter);
 /* the setting changed: the screen is to be drawn again whole, the skins
    choosing their pictures by it */
 void ui_theme_signal_changed(void);
-/* A colour of such a picture in Classic's colour, or as it is if it isn't
-   of the blue family; with status, in the status line, a pale tint too,
-   which is the status line's own and stays */
+#ifdef HAVE_CPU_OVERCLOCK
+/* Settings > Overclock's red, its name's and its hint's, on its warning too:
+   Dieter's signal red, in every theme, for the look's ground, dark or light
+   (ui_theme_dark()) */
+unsigned ui_theme_warning(bool dark);
+/* and its hint's on Classic's slate pane of hints, the same in both looks:
+   a light coral, as the dark ground's red reads there at about 2 to 1 */
+unsigned ui_theme_warning_pane(void);
+#endif
+/* A colour of such a picture in Classic's colour (in Classic as its own
+   blues take it), or as it is if it isn't of the blue family; with
+   status, in the status line, a pale tint too, which is the status line's
+   own and stays */
 unsigned ui_theme_accent(unsigned colour, bool status);
 /* the scrollbar's thumb across it and its track, inner then outer in 8-bit
    parts, as the theme and its colour have them now */
 const unsigned *ui_theme_scrollbar_thumb(void);
 const unsigned char (*ui_theme_scrollbar_track(void))[3];
+/* or the look's measured columns (scrollbar_steps) in its colour now, which
+   come first; NULL for a look without */
+const struct ui_scrollbar_steps *ui_theme_scrollbar_steps(void);
+/* whether the theme's thumb fades (UI_METRIC_SCROLLBAR_FADE in its table,
+   whatever kind Scrollbar has): its Scrollbar row is of the kinds */
+bool ui_theme_scrollbar_kinds(void);
+/* whether Now Playing's cover is turned: by the theme's own Angled Cover
+   where it has one (own_angled_cover), never where its cover is flat */
+bool ui_theme_angled_cover(void);
+/* whether the theme's Music pane is the slideshow (pane_slideshow) */
+bool ui_theme_slideshow(void);
+/* whether its slides split at the pane's edge (split_slide) */
+bool ui_theme_split_slide(void);
 /* Now Playing's tone in a theme that has one: the hue of the playing
    track's cover on the whole screen, its surfaces and small text tinted with
    or without Tinted Background; a negative hue for the user's colour again.

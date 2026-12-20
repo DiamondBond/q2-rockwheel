@@ -20,11 +20,13 @@ import os, re, subprocess, sys
 
 BASE = '1be9ae95b6'
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = subprocess.check_output(['git', '-C', HERE, 'rev-parse', '--show-toplevel'],
-                               text=True).strip()
+ROOT = os.path.dirname(os.path.dirname(HERE))
+# BASE's files from the tree's git, or from the checkout TESTS_GIT names, for
+# a tree that isn't one, as a copy of a checkout's files
+GIT = os.environ.get('TESTS_GIT') or ROOT
 
 def show(path):
-    return subprocess.check_output(['git', '-C', ROOT, 'show', f'{BASE}:{path}'],
+    return subprocess.check_output(['git', '-C', GIT, 'show', f'{BASE}:{path}'],
                                    text=True)
 
 def lines(path, first, last):

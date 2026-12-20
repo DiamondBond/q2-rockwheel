@@ -41,6 +41,7 @@
 #include "rbpaths.h"
 #include "linked_list.h"
 #include "crc32.h"
+#include "timefuncs.h"
 
 /**
  * Cache memory layout:
@@ -779,7 +780,10 @@ static int alloc_name(size_t size)
 
         while (1)
         {
-            if ((size_t)(bufend - p) >= size && (p = memchr(p, 0xff, end - p)))
+            /* p can pass end after a failed fit; the fit is checked against
+               the buffer end since a gap may run on past the wrap point */
+            if (p < end && (p = memchr(p, 0xff, end - p)) &&
+                (size_t)(bufend - p) >= size)
             {
                 /* found a sentinel; see if there are enough in a row */
                 unsigned char *q = p + size - 1;
@@ -2462,6 +2466,39 @@ void dircache_fileop_rename(struct file_base_info *dirinfop,
         free_file_entry(&bindp->info);
         establish_frontier(dirinfop->dcfile.idx, FRONTIER_ZONED);
     }
+}
+
+/**
+ * called by file code when a time is set on the entry in the volume
+ * (modtime()): the cached time is the one a scan would read. What is made
+ * of the cached times, as the car's table's stamp (tagcache_folder_sum())
+ * and the playlists' mark (catalog_print()), is compared with the same
+ * made after the next build.
+ */
+void dircache_fileop_modtime(struct file_base_binding *bindp, time_t modtime)
+{
+    /* requires write exclusion */
+    struct file_base_info *infop = &bindp->info;
+    logf("dc modtime: %u\n", (unsigned int)infop->dcfile.serialnum);
+
+    if (!infop->dcfile.serialnum)
+        return; /* binding unresolved, nothing cached for it: a later scan
+                   or a read-through reads the volume's, the parent's
+                   sectors dropped (fileobj_fileop_sync()) */
+
+    struct dircache_entry *ce = get_entry(infop->dcfile.idx);
+    if (!ce)
+    {
+        logf("  bad index %d", infop->dcfile.idx);
+        return; /* a root, or an index out of range */
+    }
+
+#ifdef DIRCACHE_NATIVE
+    /* the date and time fat_modtime() writes, from the same conversion */
+    dostime_localtime(modtime, &ce->wrtdate, &ce->wrttime);
+#else
+    ce->mtime = modtime;
+#endif
 }
 
 /**

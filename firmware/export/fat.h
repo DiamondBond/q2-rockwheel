@@ -227,6 +227,22 @@ bool fat_get_offsets(IF_MV(int volume,) uint64_t *start, uint64_t *data);
 void fat_recalc_free(IF_MV_NONVOID(int volume));
 bool fat_size(IF_MV(int volume,) sector_t *size, sector_t *free);
 #ifndef BOOTLOADER
+/* What a computer that had the volume left in the two places a host's
+   driver may mark it in use while mounted: the boot sector's state byte,
+   as the mount read it (bit 0: in use, for the hosts that mark it; macOS
+   doesn't clear it, so a clean volume can read non-zero); and FAT[1]'s two
+   flags, read from the disk or the cache, both set when clean by the FAT
+   specification. Which hosts mark which is for health.log to show; nothing
+   relies on it. Nothing is written. False when not mounted. */
+struct fat_host_marks
+{
+    uint8_t boot_state;  /* the boot sector's state byte */
+    bool fat_read;       /* FAT[1] was read: */
+    bool fat_clean;      /* its flag of a clean unmount set */
+    bool fat_no_error;   /* its flag of no disk error set */
+};
+bool fat_host_marks(IF_MV(int volume,) struct fat_host_marks *m);
+
 /* The free clusters counted from the FAT read straight from the disk, many
    sectors a read, in steps: fat_recount_free() in fat.c, which says how */
 struct fat_recount
@@ -256,6 +272,21 @@ void fat_empty_fat_direntry(struct fat_direntry *entry);
 void fat_init(void);
 #ifndef BOOTLOADER
 void fat_read_counts(unsigned long *reads, unsigned long *us);
+
+/* The longest search for a free cluster by the FAT's sectors it read from
+   the disk, for a log: since the log wrote it or since boot */
+struct fat_search_mark
+{
+    unsigned long reads;
+    unsigned long us;         /* its time, a wake of the drive and the CPU
+                                 given to other threads included; 0 where
+                                 the target can't tell */
+    bool found;               /* a free cluster; none: the volume is full,
+                                 or a read failed */
+};
+const struct fat_search_mark *fat_get_search_mark(void);
+/* the log wrote m: forgotten unless a longer search came since */
+void fat_search_mark_written(const struct fat_search_mark *m);
 #endif
 
 #endif /* FAT_H */

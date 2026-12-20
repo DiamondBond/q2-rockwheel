@@ -105,6 +105,8 @@ bool  sim_dir_exists(const char *dirname);
 
 struct dirinfo sim_dir_get_info(DIR *dirp, struct sim_dirent *entry);
 const char* sim_root_realpath(void);
+/* the root as the first volume's, as on the iPod: RBSIM_VOLUME_ROOT=1 */
+bool sim_root_is_volume(void);
 #endif /* !DIRFUNCTIONS_DECLARED */
 
 #endif /* _FILESYSTEM_SIM_H__DIR_H_ */

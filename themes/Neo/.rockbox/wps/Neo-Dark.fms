@@ -12,13 +12,13 @@
 %Fl(9,12-Inter-SemiBold.fnt)
 %Fl(10,18-Inter-SemiBold.fnt)
 %Fl(11,14-Inter-Medium.fnt)
-%xl(B,Battery.bmp,0,0,24)
+%xl(B,Battery.bmp,0,0,43)
 %xl(P,Playing Status.bmp,0,0,4)
 %xl(H,Hold.bmp,0,0)
 %xl(N,Night.bmp,0,0)
-%xl(M,Night.bmp,14,0)
-%xl(D,Playing Status.bmp,16,0,4)
-%xl(E,Hold.bmp,16,0)
+%xl(M,Night.bmp,19,0)
+%xl(D,Playing Status.bmp,17,0,4)
+%xl(E,Hold.bmp,17,0)
 # the status line's clock and title: with Battery Percentage where the glyphs
 # leave room
 %?St(battery percentage)<%Vd(pnpclock)%?nN<%Vd(pnptitle1)|%Vd(pnptitle0)>|%Vd(npclock)%Vd(nptitle)>
@@ -35,35 +35,35 @@
 %al%?cf<%cH:%cM|%cl:%cM>
 %Vl(pnptitle0,100,6,120,15,5)%Vf(EFEBE7)
 %s%ac%Sx(Radio)
-%Vl(pnptitle1,103,6,114,15,5)%Vf(EFEBE7)
+%Vl(pnptitle1,115,6,90,15,5)%Vf(EFEBE7)
 %s%ac%Sx(Radio)
-%Vl(bat,287,8,19,10,-)
-%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(playn0,273,8,8,10,-)
+%Vl(bat,282,8,24,11,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(playn0,263,8,13,11,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(moon,271,8,10,10,-)
+%Vl(moon,265,8,11,11,-)
 %xd(N)
-%Vl(playn1,257,8,8,10,-)
+%Vl(playn1,246,8,13,11,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pbat,287,8,19,10,-)
-%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(ppct,251,6,33,15,5)%Vf(B5AEA5)
+%Vl(pbat,282,8,24,11,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(ppct,246,6,33,15,5)%Vf(B5AEA5)
 %aR%?bl<|%bl%%>
-%Vl(pglyphsl0,223,8,24,10,-)
+%Vl(pglyphsl0,211,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphsl1,228,8,24,10,-)
+%Vl(pglyphsl1,216,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphsl2,229,8,24,10,-)
+%Vl(pglyphsl2,217,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphsl3,231,8,24,10,-)
+%Vl(pglyphsl3,219,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphsl4,232,8,24,10,-)
+%Vl(pglyphsl4,220,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphsl5,234,8,24,10,-)
+%Vl(pglyphsl5,222,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphsl6,236,8,24,10,-)
+%Vl(pglyphsl6,224,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphsl7,239,8,24,10,-)
+%Vl(pglyphsl7,227,8,30,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
 # the frequency, drawn by the firmware (apps/radio/radio_skin.c): the digits'
 # cell, their baseline on row 146; "MHz" and a favourite's triangle in the

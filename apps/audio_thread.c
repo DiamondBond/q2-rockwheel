@@ -59,7 +59,7 @@ struct event_queue audio_queue SHAREDBSS_ATTR;
 static struct queue_sender_list audio_queue_sender_list SHAREDBSS_ATTR;
 
 /* Audio thread */
-static long audio_stack[(DEFAULT_STACK_SIZE + 0x1000)/sizeof(long)];
+static long audio_stack[(DEFAULT_STACK_SIZE + 0x1400)/sizeof(long)];
 static const char audio_thread_name[] = "audio";
 unsigned int audio_thread_id = 0;
 
@@ -188,6 +188,9 @@ void INIT_ATTR audio_init(void)
 #endif
 
     add_event(VOICE_EVENT_IS_PLAYING, audio_voice_event);
+
+    /* the volume's lock, before audio_is_initialized lets it be set */
+    sound_init();
 
    /* Probably safe to say */
     audio_is_initialized = true;

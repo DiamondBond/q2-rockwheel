@@ -27,6 +27,7 @@
 #include "kernel.h"
 #include "thread.h"
 #include "hang.h"
+#include "button.h"
 #if (CONFIG_STORAGE & STORAGE_ATA)
 #include "ata.h"
 #endif
@@ -40,8 +41,6 @@ enum { PHASE_BOOT, PHASE_START, PHASE_RUN };
 
 static unsigned char phase;          /* PHASE_* */
 static unsigned int holds;           /* enum hang_hold's */
-static unsigned int ui_thread;       /* the thread D2 watches: the last to
-                                        wait for a button */
 static unsigned int ui_start;        /* hang_start()'s, the main thread */
 static bool ui_waiting;              /* in its button wait */
 static long ui_left;                 /* when its last button wait ended */
@@ -56,7 +55,7 @@ static inline void d2_arm(void)
 
 void hang_start(void)
 {
-    ui_thread = ui_start = thread_self();
+    ui_start = thread_self();
     phase = PHASE_START;
 }
 
@@ -80,25 +79,23 @@ void hang_hold(unsigned int hold, bool on)
 }
 
 /* The UI is whichever thread of the CPU waits for buttons, the main thread or
-   a plugin's own (puzzles, the SDL games, pdbox), and D2 follows it from its
-   next wait: the main thread waits on that one then, as in thread_wait().
-   ui_waiting is the last waiter's: two threads in waits at once, the one that
-   came back and stopped reading buttons while the other stays in its wait
-   would count as away. No thread of the shipped set waits beside the UI's:
-   every reader of the queue (the debug screens, the speller, USB's screen,
-   ROLO) runs on it. */
+   a plugin's own (puzzles, the SDL games, pdbox): button_ui_thread(), which
+   button_get_w_tmo() sets to the waiter before it calls this. D2 follows it
+   from its next wait: the main thread waits on that one then, as in
+   thread_wait(). ui_waiting is the last waiter's: two threads in waits at
+   once, the one that came back and stopped reading buttons while the other
+   stays in its wait would count as away. No thread of the shipped set waits
+   beside the UI's: every reader of the queue (the debug screens, the
+   speller, USB's screen, ROLO) runs on it. */
 void hang_ui_wait(bool waiting)
 {
 #if NUM_CORES > 1
     if (CURRENT_CORE != CPU) /* written for the CPU's tick, cached */
         return;
 #endif
-    const unsigned int self = thread_self();
-    if (waiting)
-        ui_thread = self;
-    else if (self != ui_thread)
+    if (thread_self() != button_ui_thread())
         return;
-    else
+    if (!waiting)
         ui_left = current_tick;
     ui_waiting = waiting;
 }
@@ -109,7 +106,7 @@ void hang_ui_alive(void)
     if (CURRENT_CORE != CPU) /* as hang_ui_wait() */
         return;
 #endif
-    if (!ui_waiting && thread_self() == ui_thread)
+    if (!ui_waiting && thread_self() == button_ui_thread())
         ui_left = current_tick;
 }
 
@@ -158,8 +155,10 @@ void hang_tick(void)
     /* a plugin's UI thread that has ended since its last wait names nothing:
        the main thread then, which is what is away until it waits again */
     if (found && found == found_before)
-        panic_hang(found, ms, thread_hang_exists(ui_thread) ? ui_thread
-                                                            : ui_start);
+    {
+        const unsigned int ui = button_ui_thread();
+        panic_hang(found, ms, thread_hang_exists(ui) ? ui : ui_start);
+    }
     found_before = found;
 }
 

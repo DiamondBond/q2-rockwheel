@@ -65,9 +65,19 @@ void cpu_boost(bool on_off);
 void cpu_idle_mode(bool on_off);
 /* the lowest clock while unboosted, for the sleep (powermgmt.c) */
 void cpu_sleep_mode(bool on_off);
-/* the unboosted clock is the lowest: cpu_idle_mode() or cpu_sleep_mode() is
-   on. The clock falls to it as the last boost ends, whatever it is now. */
+/* the lowest clock while unboosted, for as long as the LCD sleeps
+   (lcd-video.c, HAVE_LCD_SLEEP_LOW_CLOCK) */
+void cpu_lcd_sleep_mode(bool on_off);
+/* the lowest clock is asked for unboosted: cpu_idle_mode(),
+   cpu_sleep_mode() or cpu_lcd_sleep_mode() is on. The clock falls to it as
+   the last boost ends, whatever it is now, unless cpu_hold_normal() holds
+   it. */
 bool cpu_unboosted_is_low(void);
+/* Holds, each true undone by one false: while any is up, the clock is no
+   lower than CPUFREQ_NORMAL unboosted, whatever asks for the lowest; raised
+   to it at once if it's lower. For a disk transfer begun there that must
+   not go on lower (ata-pp5020.c). */
+void cpu_hold_normal(bool on_off);
 int get_cpu_boost_counter(void);
 #else /* ndef HAVE_ADJUSTABLE_CPU_FREQ */
 #ifndef FREQ
@@ -78,7 +88,9 @@ int get_cpu_boost_counter(void);
 #define cpu_boost_id(on_off, id)
 #define cpu_idle_mode(on_off)
 #define cpu_sleep_mode(on_off)
+#define cpu_lcd_sleep_mode(on_off)
 #define cpu_unboosted_is_low() false
+#define cpu_hold_normal(on_off)
 #define get_cpu_boost_counter()
 #define get_cpu_boost_tracker()
 #endif /* HAVE_ADJUSTABLE_CPU_FREQ */

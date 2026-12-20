@@ -4146,6 +4146,7 @@ fi
     application=yes
     app_type="hibyos"
     modelname="shanlingq2"
+    rbdir="/.rockwheel"
     target="SHANLING_Q2"
     memory=64
     # the compiler, q2linuxcc, is set up with the build type

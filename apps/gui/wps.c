@@ -27,6 +27,9 @@
 #include "lcd.h"
 #include "font.h"
 #include "backlight.h"
+#include "power.h"
+#include "powermgmt.h"
+#include "timefuncs.h"
 #include "action.h"
 #include "kernel.h"
 #include "filetypes.h"
@@ -70,9 +73,12 @@
 #include "skin_engine/wps_internals.h"
 #include "open_plugin.h"
 #include "lyrics.h"
+#include "list.h"
+#include "ui_theme.h"
 #include "night_mode.h"
 #include "skin_engine/cover_palette.h"
 #include "skin_engine/rating_lamp.h"
+#include "after_album.h"
 #ifdef HAVE_TAGCACHE
 #include "tagcache.h"
 #endif
@@ -337,8 +343,8 @@ static bool ffwd_rew(int button, bool seek_from_end)
                 }
                 /* the lyrics stay, at the place seeked to: the theme's
                    view of a seek drew over them, and nothing drew them
-                   again */
-                if (gstate->display_mode == WPS_MODE_LYRICS)
+                   again; so does Album Notes' text */
+                if (wps_text_page(gstate->display_mode))
                     draw_lyrics();
 
                 break;
@@ -350,7 +356,7 @@ static bool ffwd_rew(int button, bool seek_from_end)
                 ff_rewind = false;
                 /* the theme's view of a seek is gone with a full update,
                    which draws the lyrics again */
-                if (gstate->display_mode == WPS_MODE_LYRICS)
+                if (wps_text_page(gstate->display_mode))
                     skin_request_full_update(WPS);
                 status_set_ffmode(0);
                 exit = true;
@@ -615,6 +621,102 @@ static struct viewport *lyrics_viewport(void)
     return svp ? &svp->vp : NULL;
 }
 
+/* when the wheel last moved the lyrics, for a thumb that fades from then;
+   and when that thumb's next step is due, 0 for none to come. Only the
+   fading thumb (lyrics_bar_fades()) has steps: 0 in any other theme or
+   look, where nothing would clear it and Now Playing woke at every tick */
+static long lyrics_moved;
+static long lyrics_thumb_due;
+
+/* the skin's viewport "lyricsbar" for the scrollbar beside the lyrics, NULL
+   for none; fades: its thumb a stock classic's that fades
+   (UI_METRIC_SCROLLBAR_FADE, Classic (7G)'s with its own Scrollbar) */
+static struct skin_viewport *lyrics_bar_vp(bool *fades)
+{
+    struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    struct skin_viewport *svp = skin_find_item("lyricsbar", SKIN_FIND_VP, data);
+#ifdef HAVE_LCD_COLOR
+    *fades = svp && ui_metric(UI_METRIC_SCROLLBAR_FADE);
+#else
+    *fades = false;
+#endif
+    return svp;
+}
+
+static bool lyrics_bar_fades(void)
+{
+    bool fades;
+    lyrics_bar_vp(&fades);
+    return fades;
+}
+
+/* the theme's scrollbar beside them, as a list's, in the skin's viewport
+   "lyricsbar" if it has one, when they don't all fit: Classic (5G)'s bar;
+   or a stock classic's thumb, as a list's that fades (UI_METRIC_SCROLLBAR_
+   FADE, Classic (7G)'s), on the viewport cleared, once the wheel moves
+   them. Clean, as lyrics_draw() leaves its own */
+static void draw_lyrics_bar(void)
+{
+    bool fades;
+    struct skin_viewport *svp = lyrics_bar_vp(&fades);
+    int count, first, last;
+    struct screen *display = &screens[SCREEN_MAIN];
+#ifdef HAVE_LCD_COLOR
+    if (fades)
+    {
+        struct viewport *last_vp = display->set_viewport_ex(&svp->vp,
+                                                            VP_FLAG_VP_SET_CLEAN);
+        display->clear_viewport();
+        long wait = -1;
+        if (lyrics_thumb_due && lyrics_shown(&count, &first, &last))
+            wait = list_fade_thumb(&svp->vp, count, first, last, lyrics_moved);
+        lyrics_thumb_due = wait >= 0 ? current_tick + wait : 0;
+        display->update_viewport();
+        display->set_viewport_ex(last_vp, VP_FLAG_VP_SET_CLEAN);
+        return;
+    }
+#else
+    (void)fades;
+#endif
+    /* a bar that doesn't fade has no steps to come */
+    lyrics_thumb_due = 0;
+    if (!svp || !lyrics_shown(&count, &first, &last))
+        return;
+    struct viewport *last_vp = display->set_viewport_ex(&svp->vp,
+                                                        VP_FLAG_VP_SET_CLEAN);
+    list_draw_scrollbar_in(display, &svp->vp, false, count, first, last);
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+    /* in the cover's colours as the rest; the bar covers its viewport */
+    if (!ui_theme_current()->cover_tone)
+        cover_palette_tint_viewport(display);
+#endif
+    display->update_viewport();
+    display->set_viewport_ex(last_vp, VP_FLAG_VP_SET_CLEAN);
+}
+
+/* the theme's header over them, as the skin places it (Classic (7G)'s) */
+static void draw_lyrics_head(struct screen *display, int y)
+{
+#ifdef HAVE_ALBUMART
+    struct viewport *vp = lyrics_viewport();
+    if (vp)
+        skin_lyrics_head_draw(display, vp, y);
+#else
+    (void)display;
+    (void)y;
+#endif
+}
+
+/* the pixels it takes above the text, 0 for none */
+static int lyrics_head(void)
+{
+#ifdef HAVE_ALBUMART
+    return skin_lyrics_head();
+#else
+    return 0;
+#endif
+}
+
 static void draw_lyrics(void)
 {
     struct viewport *vp = lyrics_viewport();
@@ -623,7 +725,10 @@ static void draw_lyrics(void)
     if (id3) /* synced: where the song is now, or is seeked to */
         lyrics_follow(MAX(0, (long)id3->elapsed + state->ff_rewind_count));
     if (vp)
-        lyrics_draw(&screens[SCREEN_MAIN], vp);
+    {
+        lyrics_draw(&screens[SCREEN_MAIN], vp, draw_lyrics_head);
+        draw_lyrics_bar();
+    }
 }
 
 /* the track's kind, 0 music, 1 podcast, 2 audiobook, as playback plays it
@@ -761,7 +866,7 @@ static void pitch_view_open(void)
    others, the backdrop's empty bar in their place until the wheel turned. */
 void wps_view_redraw(void)
 {
-    if (get_wps_state()->display_mode == WPS_MODE_LYRICS)
+    if (wps_text_page(get_wps_state()->display_mode))
         draw_lyrics();
 }
 
@@ -795,7 +900,19 @@ static bool display_mode_available(enum wps_display_mode mode)
         {
             /* (re)loads them for the current track */
             struct viewport *vp = lyrics_viewport();
-            return vp && lyrics_load(id3, vp);
+            return vp && lyrics_load(id3, vp, lyrics_head(),
+                                     LYRICS_PAGE_LYRICS);
+        }
+        case WPS_MODE_NOTES:
+        {
+            /* Album Notes, on: a song's, in the lyrics' view, which reads
+               them now for the current track; nothing read while it's off.
+               A podcast's or an audiobook's notes are its lyrics' page */
+            if (!global_settings.album_notes || !id3 || track_kind(id3))
+                return false;
+            struct viewport *vp = lyrics_viewport();
+            return vp && lyrics_load(id3, vp, lyrics_head(),
+                                     LYRICS_PAGE_NOTES);
         }
         case WPS_MODE_SPEED:
 #ifdef HAVE_PITCHCONTROL
@@ -846,22 +963,262 @@ static void set_display_mode(enum wps_display_mode mode)
     skin_request_full_update(WPS);
 }
 
+/* the skin's volume view due, as its %mv has it */
+static bool volume_view_due(void)
+{
+    const struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    return data->volume_view_ticks && global_status.last_volume_change
+        && TIME_BEFORE(current_tick, global_status.last_volume_change
+                                     + data->volume_view_ticks);
+}
+
+/* What shows now slides away as the view drawn next comes, in a theme
+   whose views slide as a stock iPod's (UI_METRIC_NP_SLIDE): all under the
+   title bar to or from the large cover or the lyrics, else the bar's strip.
+   Not while the display sleeps, nor in place of a slide begun already: the
+   idle clock's, Now Playing covering it as an action (Select, the wheel)
+   leaves it */
+static void view_slide(enum wps_display_mode from, enum wps_display_mode to)
+{
+    if (!ui_metric(UI_METRIC_NP_SLIDE) || transition_pending())
+        return;
+#if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
+    if (!lcd_active())
+        return;
+#endif
+    const bool page = from == WPS_MODE_ALBUMART || wps_text_page(from)
+                      || to == WPS_MODE_ALBUMART || wps_text_page(to);
+    transition_begin_view(ui_metric(page ? UI_METRIC_NP_PAGE_TOP
+                                         : UI_METRIC_NP_STRIP_TOP), !page);
+}
+
+/* a view chosen by Select, or the normal one again after a while */
+static void change_display_mode(enum wps_display_mode mode)
+{
+    const enum wps_display_mode from = get_wps_state()->display_mode;
+    if (mode != from)
+        view_slide(from, mode);
+    set_display_mode(mode);
+}
+
+/* the idle clock shows (idle_clock_follow() below), Now Playing's main
+   screen left to it */
+static bool clock_shown;
+
+/* how long Now Playing may wait for a key, no longer than wait: to the
+   tick the volume's view in the normal view is gone at, in a theme whose
+   views are a stock iPod's (UI_METRIC_NP_SLIDE), Now Playing then drawn
+   again without it at once, as the view came (the skin's %mv); in the
+   others its next update takes it away. To the lyrics' thumb's next step,
+   but while the clock shows, which leaves the thumb as it is
+   (display_mode_tick() skipped) */
+static int view_wait(int wait)
+{
+    if (ui_metric(UI_METRIC_NP_SLIDE)
+        && get_wps_state()->display_mode == WPS_MODE_VOLUME
+        && volume_view_due())
+    {
+        const long gone = global_status.last_volume_change
+                          + skin_get_gwps(WPS, SCREEN_MAIN)->data->volume_view_ticks;
+        wait = MIN(wait, MAX(1, gone - current_tick));
+    }
+    if (lyrics_thumb_due && !clock_shown
+        && wps_text_page(get_wps_state()->display_mode))
+        wait = MIN(wait, MAX(1, lyrics_thumb_due - current_tick));
+    return wait;
+}
+
+/* Large Lyrics' own wake, no longer than wait: as the next word or line
+   starts, not up to HZ/5 after it, and while a word is sung at its sweep's
+   next frame; not while the clock shows or the display is off. Woken so,
+   only the lyrics are drawn (lyrics_wake()), Now Playing's own updates left
+   at HZ/5 */
+static int lyrics_wait(int wait)
+{
+    struct wps_state *state = get_wps_state();
+    if (clock_shown || state->display_mode != WPS_MODE_LYRICS || !state->id3)
+        return wait;
+#if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
+    if (!lcd_active())
+        return wait;
+#endif
+    const int step = lyrics_next_step(state->id3->elapsed);
+    return step > 0 ? MIN(wait, step) : wait;
+}
+
+static void lyrics_wake(void)
+{
+    struct wps_state *state = get_wps_state();
+    if (state->display_mode != WPS_MODE_LYRICS || !state->id3)
+        return;
+    if (lyrics_follow(state->id3->elapsed))
+    {
+#ifdef HAVE_BACKLIGHT
+        /* lit while they are followed, as display_mode_tick() keeps it */
+#ifdef HAS_BUTTON_HOLD
+        if (!button_hold())
+#endif
+            backlight_on();
+#endif
+        draw_lyrics();
+    }
+    else
+        lyrics_sweep_draw(&screens[SCREEN_MAIN], lyrics_viewport());
+}
+
+/* Classic (7G)'s idle clock (skin_idle_clock()), as a stock classic's with
+   2.0.5: a minute after the light goes out while music plays on battery, it
+   takes all of the screen, sliding in as a Menu step back does; with the
+   light on again, the music not playing or on the adapter, Now Playing comes
+   back over it. Only where the display still has its picture then (Keep
+   Picture at Always or 5 min): the clock never wakes the display nor keeps it
+   awake, and while it shows Now Playing's own updates of the screen wait,
+   only a new minute or battery level drawn */
+#define IDLE_CLOCK_AFTER (60 * HZ)
+static int clock_minute, clock_level;  /* as drawn */
+
+/* playing on battery, the light out by its timer (not set to Off), in a
+   skin with the clock: the cheap checks first, the skin's walk last */
+static bool idle_clock_may(void)
+{
+    if (is_backlight_on(false)
+        || (audio_status() & (AUDIO_STATUS_PLAY | AUDIO_STATUS_PAUSE))
+           != AUDIO_STATUS_PLAY)
+        return false;
+#if CONFIG_CHARGING
+    if (charger_inserted())
+        return false;
+#endif
+    return skin_idle_clock();
+}
+
+static bool display_shows(void)
+{
+#if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
+    return lcd_active();
+#else
+    return true;
+#endif
+}
+
+/* the clock drawn whole, or if its minute or the battery's level changed;
+   not yet on the screen. True where drawn */
+static bool idle_clock_render(bool whole)
+{
+    const struct tm *tm = get_time();
+    const int minute = tm->tm_hour * 60 + tm->tm_min;
+    const int level = battery_level();
+    if (!whole && minute == clock_minute && level == clock_level)
+        return false;
+    clock_minute = minute;
+    clock_level = level;
+    int hour = tm->tm_hour;
+    /* 12-hour without AM or PM, as stock's */
+    if (global_settings.timeformat == 1)
+        hour = (hour + 11) % 12 + 1;
+    char time[8];
+    snprintf(time, sizeof(time), "%d:%02d", hour, tm->tm_min);
+    skin_idle_clock_draw(&screens[SCREEN_MAIN], time, level);
+    return true;
+}
+
+/* and the screen updated unless a slide holds it */
+static void idle_clock_draw(bool whole)
+{
+    if (display_shows() && idle_clock_render(whole) && !transition_pending())
+        screens[SCREEN_MAIN].update();
+}
+
+/* Gone: Now Playing, drawn whole next, to cover it. From the clock drawn
+   whole again, as an action taken while it stayed, the light out (a
+   remote's Play), may have drawn over it */
+static void idle_clock_leave(void)
+{
+    clock_shown = false;
+    if (display_shows())
+    {
+        idle_clock_render(true);
+        transition_begin_clock(false);
+    }
+    skin_request_full_update(WPS);
+}
+
+/* An action while the clock shows, before it's taken: with the light on, as
+   the press that has it lit the screen, the clock leaves, Now Playing then
+   covering it as the action leaves it, as stock's (the next song after
+   Next). With the light out, as a remote's keys leave it, or ⏮/⏭ and the
+   wheel with Wake Screen at Select & Menu, the clock stays, drawn whole
+   again after the action; but for a seek, which draws Now Playing as it
+   goes */
+static void idle_clock_action(int action)
+{
+    if (!clock_shown || action == ACTION_NONE || action == ACTION_UNKNOWN
+        || action == ACTION_REDRAW || IS_SYSEVENT(action))
+        return;
+    if (idle_clock_may() && action != ACTION_WPS_SEEKFWD
+        && action != ACTION_WPS_SEEKBACK)
+        clock_minute = -1;
+    else
+        idle_clock_leave();
+}
+
+/* Before Now Playing's main screen is drawn: true while the clock shows,
+   come now or staying, that screen left to it; false otherwise, and where
+   it went, Now Playing to be drawn whole and its slide begun */
+static bool idle_clock_follow(void)
+{
+    if (!clock_shown)
+    {
+        unsigned int count;
+        if (!idle_clock_may() || !display_shows() || transition_pending()
+            || TIME_BEFORE(current_tick,
+                           backlight_off_since(&count) + IDLE_CLOCK_AFTER))
+            return false;
+        clock_shown = true;
+        /* Now Playing's scrolling lines would go on over it */
+        screens[SCREEN_MAIN].scroll_stop();
+        transition_begin_clock(true);
+        idle_clock_draw(true);
+        return true;
+    }
+    if (idle_clock_may())
+    {
+        idle_clock_draw(false);
+        return true;
+    }
+    /* a press held, which lit the screen, or its release not read yet: the
+       clock leaves with its action, on its release or as it repeats
+       (idle_clock_action()). button_tick() queues the release as the
+       button comes up: a tap over before Now Playing read its press has
+       the release waiting here, the song not yet skipped */
+    if (button_status() != BUTTON_NONE || !button_queue_empty())
+        return true;
+    idle_clock_leave();
+    return false;
+}
+
 /* in the stock iPod's order: the scrubber, the rating, the large cover, the
-   lyrics; a podcast's or an audiobook's speeds after the scrubber, and with
-   Pitch in Now Playing a song's Pitch */
+   lyrics; in Classic (5G) a stock 5G's with 1.3: the scrubber, the large
+   cover, the lyrics, the rating (UI_METRIC_NP_ORDER_5G). A podcast's or an
+   audiobook's speeds after the scrubber, and with Pitch in Now Playing a
+   song's Pitch; with Album Notes its page right after the lyrics */
 static void next_display_mode(void)
 {
-    static const enum wps_display_mode order[WPS_MODE_COUNT] = {
-        WPS_MODE_VOLUME, WPS_MODE_SCRUB, WPS_MODE_SPEED, WPS_MODE_RATING,
-        WPS_MODE_ALBUMART, WPS_MODE_LYRICS,
+    static const enum wps_display_mode orders[2][WPS_MODE_COUNT] = {
+        { WPS_MODE_VOLUME, WPS_MODE_SCRUB, WPS_MODE_SPEED, WPS_MODE_RATING,
+          WPS_MODE_ALBUMART, WPS_MODE_LYRICS, WPS_MODE_NOTES },
+        { WPS_MODE_VOLUME, WPS_MODE_SCRUB, WPS_MODE_SPEED, WPS_MODE_ALBUMART,
+          WPS_MODE_LYRICS, WPS_MODE_NOTES, WPS_MODE_RATING },
     };
+    const enum wps_display_mode *order =
+        orders[ui_metric(UI_METRIC_NP_ORDER_5G) ? 1 : 0];
     int i = 0;
     while (order[i] != get_wps_state()->display_mode)
         i++;
     do
         i = (i + 1) % WPS_MODE_COUNT;
     while (!display_mode_available(order[i]));
-    set_display_mode(order[i]);
+    change_display_mode(order[i]);
 }
 
 /* After a track change, before the wheel or a tick uses the views */
@@ -872,7 +1229,8 @@ static void follow_track_change(void)
         return;
     /* the scrubber, rating and speed views were for the old track, as was a
        pending scrub; the album art and lyrics views stay, the skin shows
-       the normal view for a track without them */
+       the normal view for a track without them; so does Album Notes, the
+       new song's read now */
     mode_track_changed = false;
     scrub_pending = false;
     state->ff_rewind_count = 0;
@@ -886,16 +1244,16 @@ static void follow_track_change(void)
         || state->display_mode == WPS_MODE_RATING
         || state->display_mode == WPS_MODE_SPEED)
         set_display_mode(WPS_MODE_VOLUME);
-    else if (state->display_mode == WPS_MODE_LYRICS)
-        set_display_mode(display_mode_available(WPS_MODE_LYRICS) ?
-                         WPS_MODE_LYRICS : WPS_MODE_VOLUME);
+    else if (wps_text_page(state->display_mode))
+        set_display_mode(display_mode_available(state->display_mode) ?
+                         state->display_mode : WPS_MODE_VOLUME);
 }
 
 /* The wheel in the scrubber, lyrics, rating and speed views */
 bool wps_wheel_is_volume(void)
 {
     const int mode = get_wps_state()->display_mode;
-    return mode != WPS_MODE_SCRUB && mode != WPS_MODE_LYRICS
+    return mode != WPS_MODE_SCRUB && !wps_text_page(mode)
         && mode != WPS_MODE_RATING && mode != WPS_MODE_SPEED;
 }
 
@@ -954,6 +1312,36 @@ static bool speech_hop(int direction)
     return true;
 }
 
+/* the lines a text page's step of the wheel goes, the large view's timed
+   ones, by the wheel's stages as a list's rows go */
+static int text_page_rows(void)
+{
+    int rows = 1;
+#ifdef HAVE_WHEEL_ACCELERATION
+    rows = MAX(1, wheel_data_rows(get_action_data()));
+#endif
+    return rows;
+}
+
+/* The wheel's click on Album Notes' and the lyrics' page: only for a step
+   that moves the text, as a list has none at its ends
+   (gui_synclist_keyclick_callback()). None at the first line or the last,
+   the large view's too, nor where all of it fits. As ever for any other
+   key, for a remote's volume buttons, the volume there, and for a step
+   after a track change not yet followed (follow_track_change()), the page
+   perhaps the old song's */
+static bool text_page_click(int action, void *data)
+{
+    (void)data;
+    if ((action != ACTION_WPS_VOLUP && action != ACTION_WPS_VOLDOWN)
+        || (get_action_statuscode(NULL) & ACTION_REMOTE)
+        || mode_track_changed
+        || !wps_text_page(get_wps_state()->display_mode))
+        return true;
+    return lyrics_can_scroll((action == ACTION_WPS_VOLUP ? 1 : -1)
+                             * text_page_rows());
+}
+
 static void display_mode_turn(int direction)
 {
     struct wps_state *state = get_wps_state();
@@ -962,14 +1350,15 @@ static void display_mode_turn(int direction)
     struct mp3entry *id3 = state->id3;
     mode_last_used = current_tick;
 
-    if (state->display_mode == WPS_MODE_LYRICS)
+    if (wps_text_page(state->display_mode))
     {
-        int ticks = 1;
-#ifdef HAVE_WHEEL_ACCELERATION
-        ticks = MAX(1, wheel_data_rows(get_action_data()));
-#endif
-        if (lyrics_scroll(direction * ticks))
+        /* the step text_page_click() asked about */
+        if (lyrics_scroll(direction * text_page_rows()))
+        {
+            lyrics_moved = current_tick;
+            lyrics_thumb_due = lyrics_bar_fades() ? current_tick : 0;
             draw_lyrics();
+        }
         return;
     }
     else if (state->display_mode == WPS_MODE_SCRUB)
@@ -1030,7 +1419,8 @@ static void display_mode_turn(int direction)
     else if (state->display_mode == WPS_MODE_RATING)
     {
         /* on the 0..10 database scale, from what it has there, as its own
-           may be of when it was buffered: by half stars with Half Stars on;
+           may be of when it was buffered: by half stars with Half-Star
+           Ratings on;
            else by whole ones, a half (from the Mac) going to the star above
            or below it */
         const int rating = tagcache_track_rating(id3);
@@ -1044,8 +1434,7 @@ static void display_mode_turn(int direction)
         if (next != rating)
         {
             mode_moved = true;
-            tagcache_update_numeric(id3->tagcache_idx - 1, tag_rating,
-                                    id3->rating);
+            tagcache_update_track(id3, tag_rating, id3->rating);
         }
     }
 #endif
@@ -1098,6 +1487,12 @@ static void display_mode_tick(void)
 #endif
         draw_lyrics();
     }
+    else if (state->display_mode == WPS_MODE_LYRICS)
+        lyrics_sweep_draw(&screens[SCREEN_MAIN], lyrics_viewport());
+    /* the lyrics' thumb a step fainter, or gone, as due */
+    if (wps_text_page(state->display_mode) && lyrics_thumb_due
+        && !TIME_BEFORE(current_tick, lyrics_thumb_due))
+        draw_lyrics_bar();
     if (scrub_pending && TIME_AFTER(current_tick, scrub_last_turn + SCRUB_SEEK_DELAY))
         scrub_apply();
 #ifdef HAVE_PITCHCONTROL
@@ -1108,7 +1503,7 @@ static void display_mode_tick(void)
          || state->display_mode == WPS_MODE_RATING
          || state->display_mode == WPS_MODE_SPEED)
         && TIME_AFTER(current_tick, mode_last_used + WPS_MODE_TIMEOUT))
-        set_display_mode(WPS_MODE_VOLUME);
+        change_display_mode(WPS_MODE_VOLUME);
 }
 
 /* drawn: the theme given back drawn now; else only once something next draws
@@ -1331,6 +1726,7 @@ long gui_wps_show(void)
        is woken for the steps of Dieter's flickering half lamp, drawn alone */
     long update_due = current_tick;
     bool lamp_wake = false;
+    bool lyrics_woke = false;
     bool theme_enabled = true;
     long last_left = 0, last_right = 0;
     struct wps_state *state = get_wps_state();
@@ -1340,6 +1736,8 @@ long gui_wps_show(void)
 
     wps_state_init();
     state->display_mode = WPS_MODE_VOLUME;
+    lyrics_thumb_due = 0;
+    clock_shown = false;
 #ifdef HAVE_PITCHCONTROL
     pitch_view_asked = false;
 #endif
@@ -1364,6 +1762,8 @@ long gui_wps_show(void)
         if (restore)
         {
             restore = false;
+            /* drawn whole again, the clock gone with whatever covered it */
+            clock_shown = false;
 #if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
             add_event(LCD_EVENT_ACTIVATION, wps_lcd_activation_hook);
 #endif
@@ -1374,16 +1774,20 @@ long gui_wps_show(void)
             update = true;
             gwps_enter_wps(theme_enabled);
             /* shown: the music's buffer fills ahead again, held from a song
-               chosen in Cover Flow (buf_hold_fill()) */
+               chosen in Cover Flow, or as the screen under Now Playing was
+               opened again by its Menu (buf_hold_fill()) */
             buf_hold_fill(0);
             theme_enabled = true;
         }
         else
         {
             gwps_caption_backlight(state);
+            const bool clock = idle_clock_follow();
 
             FOR_NB_SCREENS(i)
             {
+                if (clock && i == SCREEN_MAIN)
+                    continue;
 #if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
                 /* currently, all remotes are readable without backlight
                  * so still update those */
@@ -1416,22 +1820,31 @@ long gui_wps_show(void)
         if (button && !IS_SYSEVENT(button) )
             storage_spin();
 
-        if (!lamp_wake)
+        if (!lamp_wake && !lyrics_woke)
             update_due = current_tick + HZ/5;
-        const int normal_wait = MAX(1, update_due - current_tick);
-        const int timeout = rating_lamp_wait(state->id3, normal_wait);
-        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK, timeout);
+        const int normal_wait = view_wait(MAX(1, update_due - current_tick));
+        const int lamp_timeout = rating_lamp_wait(state->id3, normal_wait);
+        const int timeout = lyrics_wait(lamp_timeout);
+        button = skin_wait_for_action(WPS, CONTEXT_WPS|ALLOW_SOFTLOCK, timeout,
+                                      wps_text_page(state->display_mode) ?
+                                      text_page_click : NULL, NULL);
         /* woken for the lamp: a wait it shortened, run out at its step;
            not a BUTTON_NONE posted for a full update (the screen woken, a
            track's cover), which takes the update below */
-        lamp_wake = button == ACTION_NONE && timeout < normal_wait
+        lamp_wake = button == ACTION_NONE && lamp_timeout < normal_wait
                     && TIME_BEFORE(current_tick, update_due)
                     && rating_lamp_due(state->id3);
+        /* the same for the lyrics, before Now Playing's own update */
+        lyrics_woke = !lamp_wake && button == ACTION_NONE
+                      && timeout < lamp_timeout
+                      && TIME_BEFORE(current_tick, update_due);
 
         /* Exit if audio has stopped playing. This happens e.g. at end of
            playlist or if using the sleep timer; not for music stopped to
-           go on, as by the audio buffer giving way (audio_reload_held()) */
-        if (!(audio_status() & AUDIO_STATUS_PLAY) && !audio_reload_held())
+           go on, as by the audio buffer giving way (audio_reload_held()),
+           or by After an Album's mix, its event still to come */
+        if (!(audio_status() & AUDIO_STATUS_PLAY) && !audio_reload_held()
+            && !after_album_go_on())
             exit = true;
 #ifdef HAVE_TOUCHSCREEN
         if (button == ACTION_TOUCHSCREEN)
@@ -1441,6 +1854,7 @@ long gui_wps_show(void)
 
         button = action_wpsab_single(button); /* iPods/X5/M5 */
 
+        idle_clock_action(button);
         switch(button)
         {
 #ifdef HAVE_HOTKEY
@@ -1536,6 +1950,14 @@ long gui_wps_show(void)
                     gwps_leave_wps_as(true, false);
                 else
                 {
+                    /* The music's buffer not filled ahead for a second, or
+                       until Now Playing is entered again, as the screen
+                       under it opens again: just after a start, that
+                       screen's small reads waited behind the buffer's chunks
+                       on the iPod, as Cover Flow's did (root_menu.c). Held
+                       only while the audio ahead lasts the rest of the hold
+                       and a second more (buf_hold_fill()) */
+                    buf_hold_fill(HZ);
                     transition_begin(TRANSITION_BACK);
                     gwps_leave_wps(true);
                 }
@@ -1553,7 +1975,7 @@ long gui_wps_show(void)
                 if ((state->display_mode == WPS_MODE_SCRUB
                      || state->display_mode == WPS_MODE_RATING
                      || state->display_mode == WPS_MODE_SPEED) && mode_moved)
-                    set_display_mode(WPS_MODE_VOLUME);
+                    change_display_mode(WPS_MODE_VOLUME);
 #ifdef HAVE_PITCHCONTROL
                 /* Pitch's view, opened from the menu, isn't one of the
                    track's views Select goes through, but with Pitch in
@@ -1561,7 +1983,7 @@ long gui_wps_show(void)
                 else if (state->display_mode == WPS_MODE_SPEED
                          && !track_kind(state->id3)
                          && !global_settings.music_pitch_view)
-                    set_display_mode(WPS_MODE_VOLUME);
+                    change_display_mode(WPS_MODE_VOLUME);
 #endif
                 else
                     next_display_mode();
@@ -1572,7 +1994,7 @@ long gui_wps_show(void)
                 /* the views turn by the wheel; a remote's volume buttons are
                    the volume in every view */
                 if ((state->display_mode == WPS_MODE_SCRUB
-                     || state->display_mode == WPS_MODE_LYRICS
+                     || wps_text_page(state->display_mode)
                      || state->display_mode == WPS_MODE_RATING
                      || state->display_mode == WPS_MODE_SPEED)
                     && !(get_action_statuscode(NULL) & ACTION_REMOTE))
@@ -1594,6 +2016,13 @@ long gui_wps_show(void)
                         steps = MIN(wheel_steps(), 6);
 #endif
                     adjust_volume(button == ACTION_WPS_VOLUP ? steps : -steps);
+                }
+                /* with the light out: the idle clock stays, the volume not
+                   drawn over it (idle_clock_action()) */
+                if (clock_shown)
+                {
+                    update = false;
+                    break;
                 }
 
                 FOR_NB_SCREENS(i)
@@ -1787,6 +2216,7 @@ long gui_wps_show(void)
             case ACTION_REDRAW:
                 skin_request_full_update(WPS);
                 skin_request_full_update(CUSTOM_STATUSBAR); /* if SBS is used */
+                clock_minute = -1;
                 /* the night's schedule has changed the theme under it */
                 if (night_mode_theme_changed())
                 {
@@ -1802,9 +2232,17 @@ long gui_wps_show(void)
                     skin_update_lamp(WPS, SCREEN_MAIN);
                     break;
                 }
+                if (lyrics_woke)
+                {
+                    /* a word, a line or the sweep's frame, alone */
+                    if (!clock_shown)
+                        lyrics_wake();
+                    break;
+                }
                 update = true;
                 ffwd_rew(button, false); /* hopefully fix the ffw/rwd bug */
-                display_mode_tick();
+                if (!clock_shown)
+                    display_mode_tick();
                 break;
 #ifdef HAVE_RECORDING
             case ACTION_WPS_REC:

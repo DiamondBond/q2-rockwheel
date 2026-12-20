@@ -61,9 +61,10 @@ build: $(BUILDDIR)/$(BINARY)
 
 $(DEPFILE) dep:
 	$(call PRINTS,Generating dependencies)
-	$(call mkdepfile,$(DEPFILE)_,$(SRC))
-	$(call mkdepfile,$(DEPFILE)_,$(OTHER_SRC:%.lua=))
+	$(call mkdepfile,$(DEPFILE)_,$(SRC),src)
+	$(call mkdepfile,$(DEPFILE)_,$(OTHER_SRC:%.lua=),other)
 	@mv $(DEPFILE)_ $(DEPFILE)
+	@rm -f $(DEPFILE)_.*
 
 -include $(DEPFILE)
 

@@ -28,6 +28,7 @@
 #include "eq.h"
 #include "pga.h"
 #include "surround.h"
+#include "tape.h"
 #include "afr.h"
 #include "pbe.h"
 #ifdef HAVE_PITCHCONTROL

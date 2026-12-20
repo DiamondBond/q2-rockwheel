@@ -31,6 +31,15 @@
 struct viewport;
 struct scrollinfo;
 
+/* A line's own scrolling, rather than the engine's (lcd_scroll_set_pace()):
+   forward only, its text again gap pixels after its end, step pixels every
+   ticks, still for delay ticks at its start and after each pass */
+struct scroll_pace
+{
+    long delay, ticks;
+    int step, gap;
+};
+
 extern void scroll_init(void) INIT_ATTR;
 
 extern void lcd_bidir_scroll(int threshold);
@@ -71,6 +80,13 @@ static inline bool lcd_scroll_now(struct scrollinfo *scroll)
     return false;
 }
 
+static inline void lcd_scroll_set_pace(int x, int y, const struct scroll_pace *pace)
+{
+    (void)x;
+    (void)y;
+    (void)pace;
+}
+
 #ifdef HAVE_REMOTE_LCD
 static inline void lcd_remote_scroll_stop(void)
 {
@@ -101,6 +117,11 @@ extern void lcd_scroll_stop(void);
 extern void lcd_scroll_stop_viewport(const struct viewport *vp);
 extern void lcd_scroll_stop_viewport_rect(const struct viewport *vp, int x, int y, int width, int height);
 extern bool lcd_scroll_now(struct scrollinfo *scroll);
+/* the line lcd_putsxy_scroll_func() just put at (x, y) of the current
+   viewport, and that scrolls, at pace from now on (NULL: the engine's). Its
+   slot keeps it while the slot lasts: a put that continues the line keeps
+   the pace; it ends as the line stops, a new slot's pace NULL */
+extern void lcd_scroll_set_pace(int x, int y, const struct scroll_pace *pace);
 
 #ifdef HAVE_REMOTE_LCD
 extern void lcd_remote_scroll_stop(void);
@@ -140,6 +161,8 @@ struct scrollinfo
      * (the custom scroller can release the userdata then) */
     void (*scroll_func)(struct scrollinfo *s);
     void *userdata;
+    /* its own pace, NULL for the engine's (lcd_scroll_set_pace()) */
+    const struct scroll_pace *pace;
 };
 
 struct scroll_screen_info

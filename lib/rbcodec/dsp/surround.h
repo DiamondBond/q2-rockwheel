@@ -20,11 +20,18 @@
 #ifndef SURROUND_H
 #define SURROUND_H
 
-#include <stdbool.h>
-void dsp_surround_enable(int var);
-void dsp_surround_set_balance(int delay_ms);
-void dsp_surround_set_cutoff(int frq_l, int frq_h);
-void dsp_surround_side_only(bool var);
-void dsp_surround_mix(int var);
+/* Surround's levels, the values of its setting (settings_list.c) */
+enum surround_level
+{
+    SURROUND_OFF,
+    SURROUND_LIGHT,
+    SURROUND_MEDIUM,
+    SURROUND_STRONG,
+    SURROUND_NUM_LEVELS
+};
+
+void dsp_surround_enable(int level);
+/* The level's precut, in tenths of a dB, for the analog volume to make up */
+int dsp_surround_precut(void);
 
 #endif /* SURROUND_H */

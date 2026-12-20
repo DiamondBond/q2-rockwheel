@@ -147,6 +147,13 @@ void dsp_proc_activate(struct dsp_config *dsp, enum dsp_proc_ids id,
 /* Is the specified stage active on the DSP? */
 bool dsp_proc_active(struct dsp_config *dsp, enum dsp_proc_ids id);
 
+/* Does it process what passes: active, and not bypassed (dsp_proc_bypass())? */
+bool dsp_proc_running(struct dsp_config *dsp, enum dsp_proc_ids id);
+
+/* Leave the stages of mask (by id bit) out of the processing, enabled and
+   active as they are; 0 brings them all back (dsp_core.c) */
+bool dsp_proc_bypass(struct dsp_config *dsp, uint32_t mask);
+
 /* Force the specified stage to receive a format update before the next
  * buffer is sent to process() */
 void dsp_proc_want_format_update(struct dsp_config *dsp,

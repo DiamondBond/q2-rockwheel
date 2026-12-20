@@ -38,7 +38,10 @@ bool playlist_file_append_playlist(const char *target, const char *playlist);
 bool playlist_file_append_selection(const char *target);
 
 void otg_clear(void);
+/* from memory while no file has changed since it was last found */
 bool otg_empty(void);
+/* that found forgotten: after USB, as the computer may have changed it */
+void otg_forget(void);
 /* its songs as its screen has them now */
 struct playlist_info;
 bool otg_save(struct playlist_info *playlist);

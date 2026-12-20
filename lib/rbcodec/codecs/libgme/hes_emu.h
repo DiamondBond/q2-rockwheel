@@ -17,6 +17,7 @@
 // HES file header
 enum { info_offset = 0x20 };
 enum { header_size = 0x20 };
+enum { rom_bank_size = page_size };
 struct header_t
 {
 	byte tag       [4];
@@ -87,6 +88,7 @@ struct Hes_Emu {
 	// Hes Cpu
 	struct Hes_Cpu cpu;
 	struct Rom_Data rom;
+	byte rom_tail [rom_tail_size( rom_bank_size )];
 	
 	struct Hes_Apu apu;
 	struct Hes_Apu_Adpcm adpcm;

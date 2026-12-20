@@ -33,6 +33,7 @@
 #include "scrollbar.h"
 #include "font.h"
 #include "gui/ui_theme.h"
+#include "gui/popup.h"
 #ifndef BOOTLOADER
 #include "misc.h" /* get_current_activity */
 #include "line.h"
@@ -139,6 +140,8 @@ static bool plaque_shown(const struct viewport *vp, int r, unsigned colour)
  *  "\t\t" would break a line and add a total of 4 spaces to the next line
 */
 #ifndef BOOTLOADER
+/* a splash's text, made from its format; static, not on the stack */
+static char splash_buf[MAXBUFFER] = {0};
 /* the size kept at the next change of activity (splash_keep_size()) */
 static bool size_kept = false;
 /* splash_wide()'s: the box the area's width, its lines wrapped in two
@@ -158,7 +161,6 @@ static bool splash_internal(struct screen * screen, const char *fmt, va_list ap,
     static int max_width[NB_SCREENS] = {0};
     static int max_height[NB_SCREENS] = {0};
 #ifndef BOOTLOADER
-    static char splash_buf[MAXBUFFER] = {0};
     static enum current_activity last_act = ACTIVITY_UNKNOWN;
     enum current_activity act = get_current_activity();
 
@@ -521,8 +523,21 @@ void splashf(int ticks, const char *fmt, ...)
     /* If fmt is a lang ID then get the corresponding string (which
        still might contain % place holders). */
     fmt = P2STR((unsigned char *)fmt);
+#ifdef HAVE_POPUPS
+    /* the main screen's as a popup, a symbol over the messages that have
+       one by their phrase (gui/popup.c); a text too long for one as
+       before */
+    va_start(ap, fmt);
+    vsnprintf(splash_buf, sizeof(splash_buf), fmt, ap);
+    va_end(ap);
+    const bool popup = popup_message(splash_buf, id);
+#endif
     FOR_NB_SCREENS(i)
     {
+#ifdef HAVE_POPUPS
+        if (popup && i == SCREEN_MAIN)
+            continue;
+#endif
         struct screen * screen = &(screens[i]);
         struct viewport vp;
         splash_viewport(&vp, screen);
@@ -588,8 +603,18 @@ void splash_progress(int current, int total, const char *fmt, ...)
     /* If fmt is a lang ID then get the corresponding string (which
        still might contain % place holders). */
     fmt = P2STR((unsigned char *)fmt);
+#ifdef HAVE_POPUPS
+    va_start(ap, fmt);
+    vsnprintf(splash_buf, sizeof(splash_buf), fmt, ap);
+    va_end(ap);
+    const bool popup = popup_progress(splash_buf, current, total);
+#endif
     FOR_NB_SCREENS(i)
     {
+#ifdef HAVE_POPUPS
+        if (popup && i == SCREEN_MAIN)
+            continue;
+#endif
         struct screen * screen = &(screens[i]);
         struct viewport vp;
         splash_viewport(&vp, screen);

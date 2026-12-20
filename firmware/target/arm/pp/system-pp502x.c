@@ -347,6 +347,10 @@ void scale_suspend_core(bool suspend)
     }
 }
 
+#ifdef HAVE_CPUFREQ_TURBO
+#include "turbo-pp502x.c" /* Settings > Overclock's 100 MHz */
+#endif
+
 #ifdef HAVE_ADJUSTABLE_CPU_FREQ
 #if NUM_CORES > 1
 void set_cpu_frequency__lock(void)
@@ -371,6 +375,12 @@ static void pp_set_cpu_frequency(long frequency)
        cpu_idle_mode() and panicf() call it, unlike the boot's first call and
        the debug screen's */
     cpu_time_clock(frequency);
+#endif
+#ifdef HAVE_CPUFREQ_TURBO
+    /* to Overclock's 100 MHz, and from it to 80 or 30, by its bounded
+       switch (turbo-pp502x.c) */
+    if (turbo_frequency(frequency))
+        return;
 #endif
     switch (frequency)
     {
@@ -645,20 +655,7 @@ void ICODE_ATTR system_reboot(void)
     CPU_INT_DIS = -1;
     COP_INT_DIS = -1;
 
-    /* Reboot */
-#if defined(SANSA_E200) || defined(SANSA_C200) || defined(PHILIPS_SA9200)
-    CACHE_CTL &= ~CACHE_CTL_VECT_REMAP;
-
-    /* Magic used by the c200 OF: 0x23066000
-       Magic used by the c200 BL: 0x23066b7b
-       In both cases, the OF executes these 2 commands from iram. */
-    STRAP_OPT_A = 0x23066b7b;
-    DEV_RS = DEV_SYSTEM;
-#else
-    DEV_RS |= DEV_SYSTEM;
-#endif
-    /* wait until reboot kicks in */
-    while (1);
+    pp_system_reset();
 }
 
 void system_exception_quiet(void)

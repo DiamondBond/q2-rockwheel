@@ -54,7 +54,7 @@ void Kss_init( struct Kss_Emu* this )
 	Buffer_init( &this->stereo_buf );
 	
 	Z80_init( &this->cpu );
-	Rom_init( &this->rom, page_size );
+	Rom_init( &this->rom, rom_bank_size, this->rom_tail );
 	
 	// Initialize all apus just once (?)
 	Sms_apu_init( &this->sms.psg);
@@ -577,8 +577,9 @@ blargg_err_t Kss_start_track( struct Kss_Emu* this, int track )
 	// copy non-banked data into RAM
 	int load_addr = get_le16( this->header.load_addr );
 	int orig_load_size = get_le16( this->header.load_size );
-	int load_size = min( orig_load_size, (int) this->rom.file_size );
+	int load_size = min( orig_load_size, (int) this->rom.file_size - this->header.extra_header );
 	load_size = min( load_size, (int) mem_size - load_addr );
+	load_size = max( load_size, 0 );
 	/* if ( load_size != orig_load_size )
 		warning( "Excessive data size" ); */
 	memcpy( this->ram + load_addr, this->rom.file_data + this->header.extra_header, load_size );

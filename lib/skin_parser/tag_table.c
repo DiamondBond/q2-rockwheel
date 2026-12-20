@@ -71,6 +71,10 @@ static const struct tag_info legal_tags[] =
        drawn, in the theme's two colours for a note from its top row to its
        foot, as the lists draw theirs; its own colour is not shown */
     TAG(SKIN_TOKEN_IMAGE_NOTE,            "xN", "S", 0|NOBREAK),
+    /* this image, loaded before, is a large sign, as Neo's built-in ones
+       (apps/gui/glass.h): only its alpha is drawn, in the signs' paint
+       (ui_theme_sign_paint()), in the same place as a note */
+    TAG(SKIN_TOKEN_IMAGE_GLASS,           "xG", "S", 0|NOBREAK),
     /* this image, loaded before (a bar's by its file's name), is in the
        theme's accent: Classic's blue in its user's colour (ui_theme_accent()) */
     TAG(SKIN_TOKEN_IMAGE_ACCENT,          "xA", "S", 0|NOBREAK),
@@ -138,6 +142,7 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_METADATA_VERSION,      "iv", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_METADATA_YEAR,         "iy", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_METADATA_COMMENT,      "iC", "", SKIN_REFRESH_STATIC),
+    TAG(SKIN_TOKEN_METADATA_EXPLICIT,     "iE", "", SKIN_REFRESH_STATIC),
 
     TAG(SKIN_TOKEN_METADATA_ARTIST,       "Ia", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_METADATA_COMPOSER,     "Ic", "", SKIN_REFRESH_STATIC),
@@ -151,6 +156,7 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_METADATA_VERSION,      "Iv", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_METADATA_YEAR,         "Iy", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_METADATA_COMMENT,      "IC", "", SKIN_REFRESH_STATIC),
+    TAG(SKIN_TOKEN_METADATA_EXPLICIT,     "IE", "", SKIN_REFRESH_STATIC),
 
     TAG(SKIN_TOKEN_SOUND_PITCH,           "Sp", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_SOUND_SPEED,           "Ss", "", SKIN_REFRESH_DYNAMIC),
@@ -166,8 +172,6 @@ static const struct tag_info legal_tags[] =
     /* "3 Songs", what a stock iPod shows for the library when nothing plays */
     TAG(SKIN_TOKEN_DB_SONG_COUNT,         "ns", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_PHOTOS_CAPTION,        "nP", "", SKIN_REFRESH_DYNAMIC),
-    /* What a stock iPod shows beside Settings in the main menu: "116 GB Free",
-       the bar of what's used, and whether that item is selected */
     /* the format and bitrate of the track, at the top left of the viewport */
     TAG(SKIN_TOKEN_FORMAT_BITRATE,        "fB", "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_DEVICE_NAME,           "nn", "", SKIN_REFRESH_DYNAMIC),
@@ -176,13 +180,23 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_DEVICE_NAME_FIT,       "ne", "", SKIN_REFRESH_DYNAMIC),
     /* %nw(1), %nw(2): the track's title, as %?it<%it|%fn>, on two lines of the
        viewport it is drawn in: broken at a space, what is past the second
-       line cut at a letter with an ellipsis; never scrolled. %nW(label): set
-       when the title takes both lines in the viewport of that label */
+       line cut at a letter with an ellipsis; never scrolled. An explicit
+       song's leaves the room of its badge, which %iE puts there, after its
+       last line. %nW(label): set when the title takes both lines in the
+       viewport of that label */
     TAG(SKIN_TOKEN_TITLE_LINE,            "nw", "I", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_TITLE_WRAPS,           "nW", "S", SKIN_REFRESH_STATIC),
     /* on a line that doesn't scroll: its text, if wider than the viewport,
        ends at a whole letter with an ellipsis */
     TAG(SKIN_TOKEN_LINE_CUT,              "nx", "", 0),
+    /* %ny(n): the line's text n px lower than the middle of its row, higher
+       if n < 0, as a title whose viewport can't start above the screen;
+       up on the viewport's first line alone, down on a line that ends at
+       its foot, where the viewport cuts off what leaves the line's rows
+       (skin_render.c), at most 64 px */
+    TAG(SKIN_TOKEN_LINE_TEXT_DY,          "ny", "I", 0),
+    /* beside Settings in the main menu, as on a stock iPod: "116 GB Free"
+       and the bar of what's used */
     TAG(SKIN_TOKEN_DISK_FREE,             "nf", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_DISK_USED,             "nu", BAR_PARAMS, SKIN_REFRESH_DYNAMIC),
     /* the disk's size as text; its use as a ring in the middle of its
@@ -283,6 +297,9 @@ static const struct tag_info legal_tags[] =
     TAG(SKIN_TOKEN_RDS_NAME,              "ty", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_RDS_TEXT,              "tz", "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_TUNER_VIEW,            "tv", "", SKIN_REFRESH_DYNAMIC),
+    /* %?tu(2.0)<...>: tuned in the last 2 s, by any step, a favourite or the
+       search, or searching now: a stock iPod classic shows its dial so */
+    TAG(SKIN_TOKEN_TUNER_TUNING,          "tu", "|D", SKIN_REFRESH_DYNAMIC),
 
     TAG(SKIN_TOKEN_SUBLINE_SCROLL,        "s", "", SKIN_REFRESH_SCROLL),
     TAG(SKIN_TOKEN_SUBLINE_TIMEOUT,       "t"  , "D|d", 0),
@@ -296,8 +313,10 @@ static const struct tag_info legal_tags[] =
        if the setting says, as Now Playing on a stock iPod has it. With the
        reflection's rows and its strength of 256 at its top, the theme's own:
        only with Angled Cover, its corners square, and plain without, as
-       without the tag */
-    TAG(SKIN_TOKEN_ALBUMART_REFLECT,      "Cr" , "|II", 0|NOBREAK),
+       without the tag. A third number, the rows over which it fades as a
+       stock iPod classic's does, has it run on under the skin's other
+       viewports (skin_display.c draw_cover()) */
+    TAG(SKIN_TOKEN_ALBUMART_REFLECT,      "Cr" , "|III", 0|NOBREAK),
     TAG(SKIN_TOKEN_ALBUMART_LOAD,         "Cl" , "[iP][iP][iP][iP]|ss", 0|NOBREAK),
     TAG(SKIN_TOKEN_ALBUMART_DISPLAY,      "Cd" , "", SKIN_REFRESH_STATIC),
     TAG(SKIN_TOKEN_ALBUMART_FOUND,        "C" , "", SKIN_REFRESH_STATIC),
@@ -308,6 +327,15 @@ static const struct tag_info legal_tags[] =
        viewport of that label, in its font; or when there is no such
        viewport. A theme gives a longer title another place by it */
     TAG(SKIN_TOKEN_LIST_TITLE_FITS,       "Lf" , "S", SKIN_REFRESH_DYNAMIC),
+    /* %?LK<the time|the title>: the time once the screen's name has shown
+       2 s with Time in Title on, as a stock iPod classic (apps/gui/title_time.c) */
+    TAG(SKIN_TOKEN_TITLE_TIME,            "LK" , "", SKIN_REFRESH_DYNAMIC),
+    /* %?LP<%Vd(the slideshow)|the pane without>: the main menu's Music or
+       Photos pane, as a stock iPod classic's, and the one beside Photos'
+       own menu, has its slideshow's picture to show, or for Photos one to
+       come, black till it's read (apps/gui/skin_engine/menu_slideshow.c);
+       the second for Photos with no photo to come, its icon and count */
+    TAG(SKIN_TOKEN_MENU_SLIDESHOW,        "LP" , "", SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_LIST_ITEM_TEXT,        "LT", "|IS",  SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_LIST_ITEM_ROW,         "LR", "",  SKIN_REFRESH_DYNAMIC),
     TAG(SKIN_TOKEN_LIST_ITEM_COLUMN,      "LC", "",  SKIN_REFRESH_DYNAMIC),

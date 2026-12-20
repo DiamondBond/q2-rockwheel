@@ -492,11 +492,12 @@ static void val_to_selection(const struct settings_list *setting, int oldvalue,
 extern void lcd_alpha_bitmap_part(const unsigned char *src, int src_x,
                                   int src_y, int stride, int x, int y,
                                   int width, int height);
-/* A colour's row in Settings > Appearance > Colour: its name, and at the
-   row's end, where a value ends, a disc of the colour 14 px across in a white
-   ring of 2 px, which shows on the selected row too; Multicolor's in its
-   sections' colours, a quarter each. How much of each pixel
-   is outside a disc of 18 and of 14 px, in sixteenths, a row after another */
+/* A colour's row in Settings > Appearance > Theme > Colour: its name, and
+   at the row's end, where a value ends, a disc of the colour 14 px across
+   in a white ring of 2 px, which shows on the selected row too;
+   Multicolor's in its sections' colours, a quarter each. How much of each
+   pixel is outside a disc of 18 and of 14 px, in sixteenths, a row after
+   another */
 #define SWATCH 18
 #define SWATCH_RING 2
 static const unsigned char swatch_ring[SWATCH * SWATCH / 2] = {
@@ -579,7 +580,8 @@ static void colour_row_draw(struct list_putlineinfo_t *info)
 #endif
 
 /* A setting whose values have hints, the function that gives a value's: Car's,
-   Night Mode's (night_choice) and USB's; NULL for another */
+   Night Mode's (night_choice), USB's, and Shuffle's where its list opens, as
+   from a shortcut (Settings changes it in place); NULL for another */
 typedef const char *value_hint_fn(int value);
 static value_hint_fn *value_hints(const struct settings_list *setting)
 {
@@ -589,6 +591,8 @@ static value_hint_fn *value_hints(const struct settings_list *setting)
 #endif
     if (setting->setting == &night_choice)
         return night_choice_hint;
+    if (setting->setting == &global_settings.playlist_shuffle)
+        return shuffle_value_hint;
 #ifdef HAVE_USB_ASK
     if (setting->setting == &global_settings.usb_mode)
         return usb_value_hint;
@@ -617,7 +621,7 @@ bool option_screen(const struct settings_list *setting,
     bool cb_on_select_only = HASFLAG(setting, F_CB_ON_SELECT_ONLY);
     bool cb_on_changed = HASFLAG(setting, F_CB_ONLY_IF_CHANGED);
 
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+#if defined(HAVE_BACKLIGHT_BRIGHTNESS) && defined(HAVE_LCD_COLOR)
     /* not a list of its values: the stock slider */
     if (setting->setting == &global_settings.brightness)
         return brightness_slider_screen();

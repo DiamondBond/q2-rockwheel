@@ -28,6 +28,9 @@
 #include "gpio-s5l8702.h"
 #include "dma-s5l8702.h"
 #include "clocking-s5l8702.h"
+#ifdef HAVE_LCD_TE_SYNC
+#include "lcd-s5l8702.h"
+#endif
 
 #define default_interrupt(name) \
   extern __attribute__((weak,alias("UIRQ"))) void name (void)
@@ -280,6 +283,13 @@ void set_cpu_frequency(long frequency)
     }
     else
     {
+#ifdef HAVE_LCD_TE_SYNC
+        /* an update timed for the boosted clock out first; boosted again
+           meanwhile, or lowered by another thread, it is left */
+        if (lcd_te_wait_unboost()
+            && (get_cpu_boost_counter() > 0 || cpu_frequency == frequency))
+            return;
+#endif
         set_clocking_level(CLK_UNBOOST);
         pmu_set_cpu_voltage(false); /* low */
     }

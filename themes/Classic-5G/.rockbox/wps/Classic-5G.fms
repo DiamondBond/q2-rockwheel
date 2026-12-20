@@ -1,0 +1,110 @@
+# Made by themes/tools/make_classic5g_theme.py; not edited here.
+# Classic (5G)'s radio, round 2's: Classic's faux LCD as iClassic Square's radio skin draws
+# it (themes/tools/make_radio_art.py), under this theme's title bar, the radio's sign in the
+# play glyph's place while it plays. The firmware draws the frequency and the dial into the
+# viewports "freq" and "dial" (apps/radio/radio_skin.c), in the colours of those and of "unit",
+# "fav" and "needle", which are only read.
+%wd
+%X(Radio Backdrop.bmp)
+%Fl(2,19-RockWheel-Sans-Bold.fnt)
+%?St(battery percentage)<%Vd(level)%?if(%bl, <, 4)<%?nN<%Vd(n0)%Vd(tn0)|%Vd(t0)>|%?if(%bl, <, 5)<%?nN<%Vd(n1)%Vd(tn1)|%Vd(t1)>|%?if(%bl, <, 10)<%?nN<%Vd(n2)%Vd(tn2)|%Vd(t2)>|%?if(%bl, <, 40)<%?nN<%Vd(n3)%Vd(tn3)|%Vd(t3)>|%?if(%bl, <, 50)<%?nN<%Vd(n4)%Vd(tn4)|%Vd(t4)>|%?if(%bl, <, 100)<%?nN<%Vd(n5)%Vd(tn5)|%Vd(t5)>|%?nN<%Vd(n6)%Vd(tn6)|%Vd(t6)>>>>>>>|%?nN<%Vd(n)%Vd(tn)|%Vd(t)>>
+%Vl(t,44,0,232,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn,60,0,200,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(t0,66,0,188,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn0,83,0,154,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(t1,67,0,186,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn1,84,0,152,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(t2,66,0,188,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn2,83,0,154,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(t3,74,0,172,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn3,91,0,138,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(t4,75,0,170,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn4,92,0,136,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(t5,74,0,172,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn5,91,0,138,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(t6,82,0,156,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(tn6,99,0,122,24,1)%Vf(000000)
+%ny(-1)%nx%ac%Sx(Radio)
+%Vl(level,239,1,48,19,2)%Vf(000000)
+%aR%?bl<|%bl%%>
+%xl(N,Status Night.bmp,0,0)
+%Vl(n,273,4,13,14,-)
+%xd(N)
+%Vl(n0,250,4,13,14,-)
+%xd(N)
+%Vl(n1,249,4,13,14,-)
+%xd(N)
+%Vl(n2,250,4,13,14,-)
+%xd(N)
+%Vl(n3,242,4,13,14,-)
+%xd(N)
+%Vl(n4,241,4,13,14,-)
+%xd(N)
+%Vl(n5,242,4,13,14,-)
+%xd(N)
+%Vl(n6,234,4,13,14,-)
+%xd(N)
+%xl(B,Status Battery.bmp,0,0,43)
+%xK(B)
+%V(288,5,25,13,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Bv)>|%?bl<%xd(Ba)|%xd(Ba)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bu)|%xd(Bu)>>
+%xl(P,Status Playing.bmp,0,0,2)
+# in Classic's colour, if it has one other than its blue
+%xA(P)
+# play while it plays, fast forwards or rewinds; pause while paused, the radio's too
+%V(8,5,14,13,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)||%xd(Pb)>
+%xl(h,Status Hold.bmp,0,0)
+%V(27,4,10,14,-)
+%?mh<%xd(h)|>
+# the radio's sign while the radio plays, in Classic's colour as the play glyph
+%xl(R,Status Radio.bmp,0,0)
+%xA(R)
+%V(8,6,16,11,-)
+%?mp<|||||||%xd(R)|>
+%Fl(3,14-Inter-SemiBold.fnt)
+%Fl(5,18-Inter-Bold.fnt)
+%Fl(6,93-Inter-Digits.fnt)
+%Fl(7,35-Inter-Unit.fnt)
+%Fl(8,12-Inter-SemiBold.fnt)
+%xl(T,Radio Volume Track.bmp,0,0)
+%xl(L,Radio Volume Low.bmp,19,15)
+%xl(H,Radio Volume High.bmp,266,15)
+%?if(%mp, =, 9)<%Vd(clockdim)|%Vd(clock)>%Vd(freq)
+%?mv(2.0)<%Vd(volume)|%?tv<%Vd(dial)|%?if(%mp, =, 9)<%Vd(rdsdim)|%Vd(rds)>>>
+%Vl(clock,200,34,99,18,5)%Vf(3C3F33)
+%ar%?cf<%cH:%cM|%cl:%cM>
+%Vl(clockdim,200,34,99,18,5)%Vf(B4BB8E)
+%ar%?cf<%cH:%cM|%cl:%cM>
+%Vl(freq,10,68,300,93,6)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(unit,0,0,1,1,7)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(fav,0,0,1,1,-)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(dial,12,186,296,44,8)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(needle,0,0,1,1,-)%Vf(E01C1C)%Vb(C9A08C)
+%Vl(rds,12,186,296,44,-)
+%Vl(rds,12,190,296,18,5)%Vf(3C3F33)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rds,12,210,296,14,3)%Vf(3C3F33)
+%s%ac%tz
+%Vl(rdsdim,12,186,296,44,-)
+%Vl(rdsdim,12,190,296,18,5)%Vf(B4BB8E)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rdsdim,12,210,296,14,3)%Vf(B4BB8E)
+%s%ac%tz
+%Vl(volume,12,187,296,42,-)
+%xd(L)%xd(H)%pv(40,17,216,8,Radio Volume.bmp,backdrop,T)

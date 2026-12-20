@@ -69,6 +69,20 @@
 #define USE_QRCODE
 #endif
 
+#if defined(IPOD_6G) && !defined(S5L87XX_DEVELOPMENT_BOOTLOADER)
+/* RockWheel's quiet start: the picture that Rockbox's own start then draws
+   in the same place (show_logo_boot()), so the change to it doesn't show.
+   The text goes on unseen, and a problem shows it (verbose) */
+#define QUIET_BOOT
+/* without the picture the screen would stay black until Rockbox's own */
+#ifndef STOCK_BOOT_LOGO
+#error "the quiet start draws the boot logo: STOCK_BOOT_LOGO is not defined"
+#endif
+/* the same picture packed by bmp2rb -p (bootloader.make), as the bootloader
+   has to stay small (config/ipod6g.h) */
+#include "bitmaps/bootlogo_packed.h"
+#endif
+
 #define ERR_RB      0
 #define ERR_OF      1
 #define ERR_STORAGE 2
@@ -89,6 +103,47 @@ extern uint32_t _movestart;
 extern uint32_t start_loc;
 
 extern int line;
+
+#ifdef QUIET_BOOT
+/* The boot logo where Rockbox's start draws it, pixel for pixel as lcd_bmp()
+   draws a native picture: the transparent colour leaves the frame as it is,
+   and the replace colour takes the foreground. bmp2rb -p's groups, row after row:
+   n < 128 is n+1 indices as they are, n >= 128 one index n-125 times */
+static void draw_boot_logo(void)
+{
+    const int x0 = (LCD_WIDTH - BMPWIDTH_bootlogo_packed) / 2;
+    const unsigned char *src = bootlogo_packed;
+    int left = BMPWIDTH_bootlogo_packed * BMPHEIGHT_bootlogo_packed;
+    int row = 0, col = 0;
+    fb_data *dst = FBADDR(x0, STOCK_BOOT_LOGO_Y);
+
+    while (left > 0)
+    {
+        const bool repeat = *src >= 128;
+        int n = repeat ? *src++ - 125 : *src++ + 1;
+        if (n > left)
+            n = left;
+        left -= n;
+        while (n--)
+        {
+            const unsigned int pixel = bootlogo_packed_palette[*src];
+            if (pixel != TRANSPARENT_COLOR)
+                *dst = pixel == REPLACEWITHFG_COLOR ? lcd_get_foreground()
+                                                    : pixel;
+            dst++;
+            if (!repeat)
+                src++;
+            if (++col == BMPWIDTH_bootlogo_packed)
+            {
+                col = 0;
+                dst = FBADDR(x0, STOCK_BOOT_LOGO_Y + ++row);
+            }
+        }
+        if (repeat)
+            src++;
+    }
+}
+#endif /* QUIET_BOOT */
 
 #ifndef S5L87XX_DEVELOPMENT_BOOTLOADER
 #ifdef HAVE_BOOTLOADER_USB_MODE
@@ -287,8 +342,8 @@ void fatal_error(int err)
             printf("and enter Rockbox firmware");
             break;
         case ERR_LBA28:
-            printf("Hold MENU+SELECT to reboot");
-            printf("and LEFT if you are REALLY sure");
+            printf("Slide Hold off, hold MENU+SELECT");
+            printf("to reboot into Rockbox");
             break;
     }
 
@@ -425,6 +480,53 @@ static int kernel_launch_onb(void)
     return rc;
 }
 
+#ifndef S5L87XX_DEVELOPMENT_BOOTLOADER
+#ifdef SYSCFG_MAX_ENTRIES
+/* Whether the OF in NOR addresses past 2^28 sectors: those of HwVr 0x130200
+   and later do. A SysCfg not read whole (syscfg_read() other than 0) tells
+   nothing, so it counts as an OF without */
+static bool of_has_lba48(void)
+{
+    struct SysCfg syscfg;
+
+    if (syscfg_read(&syscfg) != 0)
+        return false;
+
+    const size_t count = MIN(syscfg.header.num_entries, SYSCFG_MAX_ENTRIES);
+    for (size_t i = 0; i < count; i++) {
+        const struct SysCfgEntry *entry = &syscfg.entries[i];
+        const uint32_t *data32 = (const uint32_t *)entry->data;
+        if (entry->tag == SYSCFG_TAG_HWVR)
+            return data32[1] >= 0x130200;
+    }
+    return false;
+}
+#endif /* SYSCFG_MAX_ENTRIES */
+
+/* The OF for the hold switch, with the storage up. An OF limited to LBA28
+   trashes the partition table and file system of a drive of 2^28 sectors or
+   more (ad6cc2f099), so then it isn't started. Upstream let LEFT held say
+   otherwise, but with Hold on the wheel driver drops what is held and turns
+   the wheel off (button_read_device()), so no LEFT can come. Returns only if
+   the OF could not be loaded */
+static int hold_launch_onb(void)
+{
+#ifdef SYSCFG_MAX_ENTRIES
+    struct storage_info sinfo;
+    storage_get_info(0, &sinfo);
+    if (sinfo.num_sectors >= (1 << 28) && !of_has_lba48()) {
+        printf("OF does not support LBA48");
+        fatal_error(ERR_LBA28);
+    }
+#endif
+    printf("Executing OF...");
+#if (CONFIG_STORAGE & STORAGE_ATA)
+    ata_sleepnow();
+#endif
+    return kernel_launch_onb();
+}
+#endif /* !S5L87XX_DEVELOPMENT_BOOTLOADER */
+
 /*  The boot sequence is executed on power-on or reset. After power-up
  *  the device could come from a state of hibernation, OF hibernates
  *  the iPod after an inactive period of ~30 minutes, on this state the
@@ -461,7 +563,11 @@ static int kernel_launch_onb(void)
  *     If not, load rockbox.ipod file from HDD.
  *
  *  t5 = ~2800,~3000 ms.
+ *     iPod 6G: the hold switch is read again, and if it's locked now the
+ *       ONB is launched instead.
  *     rockbox.ipod is executed.
+ *
+ *  With flash in place of the HDD there is no spin-up to wait for at t4.
  */
 
 #ifdef S5L87XX_DEVELOPMENT_BOOTLOADER
@@ -1034,10 +1140,20 @@ void main(void)
     }
 #endif
 
+#ifdef QUIET_BOOT
+    draw_boot_logo();
+#endif
     lcd_update();
     sleep(HZ/40);  /* wait for lcd update */
 
+#ifdef QUIET_BOOT
+    /* the screen keeps the picture (lcd_update() copied the frame); the
+       text goes onto black, shown once verbose */
+    lcd_clear_display();
+    verbose = false;
+#else
     verbose = true;
+#endif
 
     printf("Rockbox boot loader");
     printf("Version: %s", rbversion);
@@ -1110,45 +1226,8 @@ void main(void)
         filesystem_init();
 
         /* We wait until HDD spins up to check for hold button */
-        if (button_hold()) {
-#ifdef SYSCFG_MAX_ENTRIES
-            bool lba48 = false;
-            struct SysCfg syscfg;
-            const ssize_t result = syscfg_read(&syscfg);
-            if (result != -1) {
-                const size_t syscfg_num_entries = MIN(syscfg.header.num_entries, SYSCFG_MAX_ENTRIES);
-                for (size_t i = 0; i < syscfg_num_entries; i++) {
-                    const struct SysCfgEntry* entry = &syscfg.entries[i];
-                    const uint32_t* data32 = (uint32_t *)entry->data;
-                    if (entry->tag == SYSCFG_TAG_HWVR) {
-                        lba48 = (data32[1] >= 0x130200);
-                        break;
-                    }
-                }
-
-                int btn = button_read_device();
-
-                struct storage_info sinfo;
-                storage_get_info(0, &sinfo);
-                if (sinfo.num_sectors < (1 << 28) || lba48 || btn & BUTTON_LEFT) {
-                    printf("Executing OF...");
-#if (CONFIG_STORAGE & STORAGE_ATA)
-                    ata_sleepnow();
-#endif
-                    rc = kernel_launch_onb();
-                } else {
-                    printf("OF does not support LBA48");
-                    fatal_error(ERR_LBA28);
-                }
-            }
-#else
-            printf("Executing OF...");
-#if (CONFIG_STORAGE & STORAGE_ATA)
-            ata_sleepnow();
-#endif
-            rc = kernel_launch_onb();
-#endif /* SYSCFG_MAX_ENTRIES */
-        }
+        if (button_hold())
+            rc = hold_launch_onb();
     }
 
     if (rc != 0) {
@@ -1209,6 +1288,17 @@ void main(void)
     }
 
     printf("Rockbox loaded.");
+
+#ifdef IPOD_6G
+    /* Hold again, at the last moment before Rockbox starts: slid on any
+       time until here, it's the OF. Rockbox itself does nothing with Hold
+       at boot (apps/main.c) */
+    if (button_hold()) {
+        rc = hold_launch_onb();
+        printf("Load OF error: %d", rc);
+        fatal_error(ERR_OF);
+    }
+#endif
 
     /* If we get here, we have a new firmware image at 0x08000000, run it */
     disable_irq();

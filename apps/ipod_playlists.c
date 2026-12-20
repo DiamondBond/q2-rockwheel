@@ -40,6 +40,7 @@
 #include "playlist_catalog.h"
 #include "root_menu.h"
 #include "ipod_playlists.h"
+#include "smart_playlists.h"
 
 /* The hashes of the paths in the import's list, sorted: whether a playlist or
    folder is synced, without opening the file. 300 playlists, 2.4 KB. With
@@ -150,6 +151,7 @@ static bool synced_marked(char *path, size_t len, int depth, int list,
     struct dirent *e;
     while ((e = readdir(dir)))
     {
+        library_update_poll();
         if (e->d_name[0] == '.')
             continue;
         any = true;
@@ -189,15 +191,19 @@ void ip_synced_load(void)
     synced_count = smart_count = 0;
     synced_loaded = true;
     int fd = open(ITUNESDB_PLAYLISTS_LIST, O_RDONLY);
-    /* a line a playlist or folder: room for each */
+    /* a line a playlist or folder: room for each, the last with a newline
+       or without, as read_line() reads it */
     char buf[512];
     int lines = 0;
+    char last = '\n';
     ssize_t n;
     while (fd >= 0 && (n = read(fd, buf, sizeof(buf))) > 0)
     {
         for (ssize_t i = 0; i < n; i++)
             lines += buf[i] == '\n';
+        last = buf[n - 1];
     }
+    lines += last != '\n';
     /* The list of another iTunesDB, as when an import couldn't write it all,
        one before 2.1.0, or none, as when lost: the marks looked at too, with
        room for each playlist and folder there */
@@ -233,6 +239,7 @@ void ip_synced_load(void)
     while (fd >= 0 && synced_count + smart_count < lines
            && read_line(fd, line, sizeof(line)) > 0)
     {
+        library_update_poll();
         uint64_t *hashes = core_get_data(synced_handle);
         const char *path = list_path(line);
         if (path)
@@ -464,10 +471,32 @@ static bool name_taken(const char *name)
     return file_exists(path);
 }
 
-/* the room a name has in dir, for a playlist's file with its extension */
+static void tidy_dir(char *path);
+
+/* The length of the longest path the browser gives a folder in, before the
+   separator and the name of one in it, whichever form dir has: the root's
+   real path first, "/<HDD0>/" on an iPod, then dir past its volume tidied,
+   its separator doubled after the catalogue's top and the one at its end
+   left out ("/Playlists/Sub"), as that root's '/' stands for the one
+   doubled: "/<HDD0>/Playlists//Sub/Name.m3u8" (ft_assemble_path()), which
+   the list must reach to open or play it. So each form of a folder counts
+   the same, as Rename's ("/<HDD0>/Playlists//Sub") and Move to Folder's,
+   which may come without the doubled one ("/<HDD0>/Playlists/Sub" after
+   going down and back up), as Create Here's. Without volumes the browser
+   puts the root's real path in front and doubles the separator alike */
+static size_t browser_dir_len(const char *dir)
+{
+    char past[MAX_PATH];
+    strmemccpy(past, ip_past_volume(dir), sizeof(past));
+    tidy_dir(past);
+    return strlen(root_realpath()) + strlen(past);
+}
+
+/* the room a name has in dir, for a playlist's file with its extension, in
+   the longest path the browser gives one there (browser_dir_len()) */
 static size_t name_room(const char *dir)
 {
-    const size_t used = strlen(dir) + 1 + sizeof(".m3u8");
+    const size_t used = browser_dir_len(dir) + 1 + sizeof(".m3u8");
     return used < MAX_PATH ? MAX_PATH - used : 0;
 }
 
@@ -506,6 +535,34 @@ int ip_new_playlist(const char *dir, char *made, size_t size)
     return 1;
 }
 
+int ip_new_smart_name(const char *dir, const char *start, char *made,
+                      size_t size)
+{
+    strmemccpy(naming.dir, dir[0] ? dir : "/", sizeof(naming.dir));
+    if (!strcmp(naming.dir, "/"))
+        naming.dir[0] = '\0';
+    naming.was[0] = '\0';
+    /* the name offered, cut to the room there before a character */
+    char name[MAX_PATH];
+    const size_t room = MIN(name_room(dir), sizeof(name) - 1);
+    size_t len = strlen(start);
+    if (len > room)
+    {
+        len = room;
+        while (len > 0 && (start[len] & 0xc0) == 0x80)
+            len--;
+    }
+    memcpy(name, start, len);
+    name[len] = '\0';
+    const int ret = music_search_name(str(LANG_SMART_NEW_TITLE), name,
+                                      sizeof(name), name_room(dir),
+                                      name_taken);
+    if (ret <= 0)
+        return ret;
+    snprintf(made, size, "%s/%s.m3u8", naming.dir, name);
+    return 1;
+}
+
 int ip_new_folder(const char *dir, char *made, size_t size)
 {
     char name[MAX_PATH];
@@ -532,6 +589,7 @@ static bool index_moved(const char *path, size_t root, bool dir, void *data)
         snprintf(old, sizeof(old), "%.*s%s", (int)m->from_len, m->from,
                  path + root);
         lp_index_moved(old, path);
+        smart_own_moved(old, path);
     }
     return true;
 }
@@ -547,7 +605,10 @@ static void moved(const char *from, const char *to, bool dir)
         walk(p, strlen(p), 0, index_moved, strlen(to), &m);
     }
     else
+    {
         lp_index_moved(from, to);
+        smart_own_moved(from, to);
+    }
     lp_source_moved(from, to);
     catalog_playlist_moved(from, to);
 }
@@ -587,7 +648,16 @@ int ip_move(const char *path, const char *to_dir, char *moved_to, size_t size)
         return 0;
     if ((size_t)snprintf(moved_to, size, "%s%s", to_dir, base) >= size)
         return 0;
-    if (!strcasecmp(moved_to, path))
+    /* nor past the longest path the browser gives it there, as a name made
+       there fits (name_room()), whatever form to_dir has: else the list
+       there couldn't open or play it */
+    if (browser_dir_len(to_dir) + strlen(base) >= MAX_PATH)
+        return 0;
+    /* where it is already: the browser gives its path with the volume on the
+       iPod ("/<HDD0>/Playlists//X"), the picker the folder at the catalogue's
+       top without either; below it both have the volume and only the
+       doubled '/' differs */
+    if (lp_same_file(moved_to, path))
         return 0;
     if (file_exists(moved_to) || dir_exists(moved_to))
     {
@@ -624,6 +694,7 @@ static bool remove_each(const char *path, size_t root, bool dir, void *data)
         {
             lp_index_forget(path);
             lp_source_moved(path, NULL);
+            smart_own_moved(path, NULL);
         }
     }
     return true;
@@ -645,14 +716,9 @@ int ip_delete(const char *path, const char *title)
         snprintf(what, sizeof(what), str(LANG_DELETE_FOLDER_WITH), count);
     else
         strmemccpy(what, str(LANG_DELETE), sizeof(what));
-    const struct opt_items items[] = {
-        { (const unsigned char *)what, -1 }, { STR(LANG_CANCEL_0) },
-    };
-    int choice = 1;
-    if (set_option(title, &choice, RB_INT, items, ARRAYLEN(items), NULL))
-        return -1;
-    if (choice != 0)
-        return 0;
+    const int choice = confirm_option(title, (const unsigned char *)what, -1);
+    if (choice <= 0)
+        return choice;
     if (is_dir)
     {
         strmemccpy(p, path, sizeof(p));
@@ -663,6 +729,7 @@ int ip_delete(const char *path, const char *title)
     {
         lp_index_forget(path);
         lp_source_moved(path, NULL);
+        smart_own_moved(path, NULL);
     }
     return 1;
 }
@@ -755,6 +822,7 @@ static void gather_from(char *path, size_t len, int depth, const char *top)
         struct dirent *e;
         while (!found && (e = readdir(dir)))
         {
+            library_update_poll();
             if (e->d_name[0] == '.')
                 continue;
             is_dir = dir_get_info(dir, e).attribute & ATTR_DIRECTORY;
@@ -785,6 +853,7 @@ static void gather_from(char *path, size_t len, int depth, const char *top)
     struct dirent *e;
     while ((e = readdir(dir)))
     {
+        library_update_poll();
         if (e->d_name[0] == '.'
             || !(dir_get_info(dir, e).attribute & ATTR_DIRECTORY)
             || (size_t)snprintf(path + len, MAX_PATH - len, "/%s", e->d_name)
@@ -838,10 +907,12 @@ static long size_of(const char *file)
     return size;
 }
 
-/* not one of the import's, whatever the list of them says */
+/* not one of the import's, whatever the list of them says, nor a smart
+   one of the iPod's own, which chooses its songs itself */
 static bool can_add_to(const char *target)
 {
-    return !strcasecmp(target, OTG_FILE) || !itunesdb_own_playlist(target);
+    return !strcasecmp(target, OTG_FILE)
+           || (!itunesdb_own_playlist(target) && !smart_own_is(target));
 }
 
 bool ip_add_file(const char *target, const char *path)
@@ -879,7 +950,7 @@ bool ip_add_selection(const char *target)
 
 /* the iPod's own playlists and folders, of the catalogue picked from: those
    of Unsynced, none synced from the computer, which the next sync
-   writes again */
+   writes again, nor a smart one, which chooses its songs itself */
 static bool own_only(char *name, int attr, struct tree_context *tc)
 {
     const char *ext = strrchr(name, '.');
@@ -887,9 +958,20 @@ static bool own_only(char *name, int attr, struct tree_context *tc)
         return false;
     char path[MAX_PATH];
     ft_assemble_path(path, sizeof(path), tc->currdir, name);
-    return !ip_is_synced(path);
+    return !ip_is_synced(path)
+           && ((attr & ATTR_DIRECTORY) || !smart_own_is(path));
 }
 
+/* and of them the folders alone, for something new made in one */
+static bool own_folders(char *name, int attr, struct tree_context *tc)
+{
+    return (attr & ATTR_DIRECTORY) && own_only(name, attr, tc);
+}
+
+/* The picker of a playlist, its New Playlist and New Folder before the rows
+   that show, titled Unsynced, which it shows, at the top; in a folder, by its
+   name (tree.c): 1 picked or made, 0 none, also as USB leaves it, -1 for Menu
+   held or USB on the screen of a name */
 int ip_pick_playlist(char *picked, size_t size)
 {
     char root[MAX_PATH];
@@ -900,7 +982,7 @@ int ip_pick_playlist(char *picked, size_t size)
         .dirfilter = SHOW_M3U,
         .flags = BROWSE_SELECTONLY | BROWSE_NO_CONTEXT_MENU | BROWSE_PICK_PLAYLIST,
         .callback_show_item = own_only,
-        .title = str(LANG_PLAYLISTS),
+        .title = str(LANG_UNSYNCED),
         .icon = Icon_Playlist,
         .root = root,
         .buf = picked,
@@ -909,4 +991,73 @@ int ip_pick_playlist(char *picked, size_t size)
     if (rockbox_browse(&browse) == GO_TO_ROOT)
         return -1;
     return (browse.flags & BROWSE_SELECTED) && picked[0] ? 1 : 0;
+}
+
+/* a folder's path as one, its volume kept, without a separator doubled, as
+   the browser gives one below a top with one at its end ("/Playlists//Sub"),
+   nor one at its end, but the disk's top's */
+static void tidy_dir(char *path)
+{
+    char *to = path;
+    for (const char *from = path; *from; from++)
+    {
+        if (*from == '/' && to > path && to[-1] == '/')
+            continue;
+        *to++ = *from;
+    }
+    while (to > path + 1 && to[-1] == '/')
+        to--;
+    *to = '\0';
+}
+
+const char *ip_past_volume(const char *path)
+{
+#ifdef HAVE_MULTIVOLUME
+    const char *rest;
+    path_strip_volume(path, &rest, false);
+    if (rest != path && *rest == PATH_SEPCH)
+        return rest;
+#endif
+    return path;
+}
+
+int ip_pick_place(const char *at, char *dir, size_t size)
+{
+    char root[MAX_PATH], top[MAX_PATH], below[MAX_PATH];
+    if (!catalog_directory_name(root, sizeof(root)))
+        return 0;
+    /* at, below the top, given as the browser takes a folder to open in,
+       "Evenings/Sub/" (rockbox_browse()); the two compared without the
+       volume, which at has on an iPod from a folder entered */
+    strmemccpy(top, root, sizeof(top));
+    tidy_dir(top);
+    strmemccpy(below, at, sizeof(below));
+    tidy_dir(below);
+    const char *t = ip_past_volume(top), *b = ip_past_volume(below);
+    const size_t n = t[1] ? strlen(t) : 0; /* the disk's top, "/" */
+    const char *rel = NULL;
+    if (!strncmp(b, t, n) && b[n] == '/' && b[n + 1]
+        && strlen(below) + 1 < sizeof(below))
+    {
+        rel = b + n + 1;
+        strlcat(below, "/", sizeof(below));
+    }
+    dir[0] = '\0';
+    struct browse_context browse = {
+        .dirfilter = SHOW_M3U,
+        .flags = BROWSE_SELECTONLY | BROWSE_NO_CONTEXT_MENU | BROWSE_PICK_PLACE,
+        .callback_show_item = own_folders,
+        .title = str(LANG_UNSYNCED),
+        .icon = Icon_Playlist,
+        .root = root,
+        .selected = rel,
+        .buf = dir,
+        .bufsize = size,
+    };
+    if (rockbox_browse(&browse) == GO_TO_ROOT)
+        return -1;
+    if (!(browse.flags & BROWSE_SELECTED) || !dir[0])
+        return 0;
+    tidy_dir(dir);
+    return 1;
 }

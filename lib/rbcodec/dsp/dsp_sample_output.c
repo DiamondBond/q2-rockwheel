@@ -225,6 +225,7 @@ static void dither_changed(bool was_on)
 /* Set the tri-pdf dithered output */
 void dsp_dither_enable(bool enable)
 {
+    dsp_changing(NULL);
     if (enable == dither_data.enabled)
         return;
 
@@ -236,6 +237,7 @@ void dsp_dither_enable(bool enable)
 /* Dithered output left out for now, or back */
 void dsp_dither_set_light(bool light)
 {
+    dsp_changing(NULL);
     if (light == dither_data.light)
         return;
 

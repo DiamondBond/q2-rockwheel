@@ -55,7 +55,11 @@ VIDEO = screen(os.path.join(HERE, "..", "iClassic-Square", ".rockbox"),
                               "Volume Lock", "Art Mask", "Scrub Hints", "Repeat Icon",
                               "Shuffle Icon", "Status Shuffle Albums", "Pitch Slower",
                               "Pitch Faster", "Pitch Normal"),
-               COPIED=("Scrub Knob", "Disk Fill", "Photos Icon"),
+               # and the main menu's pane's, dark in both: its Extras, Shuffle Songs and
+               # Now Playing pictures (make_pane_art.py's)
+               COPIED=("Scrub Knob", "Disk Fill", "Photos Icon", "Extras", "Shuffle Pane",
+                       "Cover Shadow Top", "Cover Shadow Left", "Cover Shadow Right",
+                       "Cover Shadow Foot"),
                DRAWN_MODES=False)
 PHOTO = screen(os.path.join(HERE, "..", "iClassic-Square", "220x176", ".rockbox"),
                HEADER_HEIGHT=15,    # make_classic_header.py's PHOTO_ROWS
@@ -69,7 +73,9 @@ PHOTO = screen(os.path.join(HERE, "..", "iClassic-Square", "220x176", ".rockbox"
                GROUND_GLYPHS=("Stars", "Half Star", "Ratings", "Volume Left", "Volume Right", "Volume Lock",
                               "Art Mask", "Scrub Hints", "Pitch Slower", "Pitch Faster",
                               "Pitch Normal"),
-               COPIED=("Scrub Knob", "Disk Fill", "Photos Icon"),
+               # and the main menu's pane's, dark in both: its Extras and Shuffle Songs
+               # pictures (make_pane_art_220x176.py's)
+               COPIED=("Scrub Knob", "Disk Fill", "Photos Icon", "Extras", "Shuffle Pane"),
                # Now Playing's modes drawn in the dark colours: glyph_pixel()'s mix
                # by luma would thin their smoothed edges
                DRAWN_MODES=True)
@@ -175,6 +181,40 @@ def header_pixel(p):
     if l >= 191:
         return header_tone(p)
     return mix(header_tone((191, 191, 191)), INK, min((191 - l) / 121, 1))
+
+
+def grey_to(p, level, keep=0.6):
+    """p moved to the luma level, keeping that part of its tint"""
+    l = luma(p)
+    return tuple(clamp(level + (c - l) * keep) for c in p)
+
+
+def battery_pixel(p, part, frame="level"):
+    """The status bar's battery in the dark look, a pixel of the light one's by its place, not by
+    header_pixel(), which lit its greys into a light block on the dark bar: a dark body as the bar
+    is (owner, 2026-12-06). part is "inside" (the charge and the empty part), "rim" (the outline
+    and the terminal) or "line" (the light line under it, which only some batteries have); frame is
+    "level" (a level: the charge, then the empty part), "bolt" (all green, with a bolt or plug on
+    it) or "silver" (charging: a silver body with a black bolt). The rim a mid grey and the empty
+    part a dark one, each keeping the light one's shading and part of its tint; the silver body
+    dark, still lighter at its top, its bolt light; the charge, the red and the green frames with
+    their bolt or plug as the light look's; the line under it and the rim's lightest pixels in the
+    bar's tone (header_tone())"""
+    if p == (255, 0, 255):
+        return p
+    l = luma(p)
+    if part == "inside" and frame == "silver":
+        # before the colours: the silver's bluish highlight row is coloured by is_coloured()
+        if l <= 100:
+            return grey_to(p, 230 - 0.3 * l, 0.4)
+        return grey_to(p, 55 + (l - 130) * 0.4, 0.5)
+    if is_coloured(p) or (part == "inside" and frame == "bolt"):
+        return p
+    if part == "line" or (part == "rim" and l >= 235):
+        return header_tone(p)
+    if part == "rim":
+        return grey_to(p, 100 + (l - 100) * 0.35)
+    return grey_to(p, 40 + (l - 80) * 0.4)
 
 
 def glyph_pixel(p):

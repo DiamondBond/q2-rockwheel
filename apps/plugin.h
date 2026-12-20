@@ -125,6 +125,7 @@ int plugin_open(const char *plugin, const char *parameter);
 #include "buffering.h"
 #include "tagcache.h"
 #include "tagtree.h"
+#include "song_mix.h"
 #include "itunesdb.h"
 #include "viewport.h"
 #include "ata_idle_notify.h"
@@ -196,7 +197,7 @@ int plugin_open(const char *plugin, const char *parameter);
  * too: a plugin takes its words by their numbers, and one built with another
  * list showed other phrases, or read past the end of it. So is the database's
  * count of tags: a tag added moves the numbers of the virtual ones after it. */
-#define PLUGIN_API_REVISION 112
+#define PLUGIN_API_REVISION 177
 #define PLUGIN_API_VERSION ((unsigned short)(0x8000 | ((PLUGIN_API_REVISION * 4099u \
     + sizeof(struct plugin_api) * 3u + sizeof(struct user_settings) * 5u \
     + sizeof(struct mp3entry) * 7u + sizeof(struct gui_synclist) * 11u \
@@ -242,6 +243,8 @@ enum plugin_tsr_status {
          existing APIs then also update PLUGIN_MIN_API_VERSION to current
          version
  */
+struct photos_slide;
+
 struct plugin_api {
     const char *rbversion;
     struct user_settings* global_settings;
@@ -1109,6 +1112,11 @@ struct plugin_api {
     bool (*tagcache_for_each_track)(void (*f)(int idx_id,
                                               const int32_t *tag_seek,
                                               void *data), void *data);
+    bool (*tagcache_for_each_track_on_disk)(void (*f)(int idx_id,
+                                                      const int32_t *tag_seek,
+                                                      void *data),
+                                            void *data);
+    bool (*tagcache_ram_pending)(void);
 #endif
     /* with as many glyphs as the theme's, which then is shared as it is */
     int (*font_load_ex)(const char *path, size_t buffer_size, int glyphs);
@@ -1130,7 +1138,14 @@ struct plugin_api {
     bool (*itunesdb_find_album_art)(const char *album, const char *artist,
                                     const char *path, struct itunesdb_art *art);
     bool (*itunesdb_covers_stale)(void);
-    bool (*itunesdb_covers_begin)(int albums, int songs, bool images_changed);
+    int (*itunesdb_covers_begin)(int albums, int songs, bool images_changed,
+                                 const uint32_t *by_hash, void *lend,
+                                 size_t lend_size);
+    int (*itunesdb_covers_songs_next)(uint64_t *lo, uint64_t *hi);
+    void (*itunesdb_covers_songs_decided)(void);
+    int (*itunesdb_covers_round_room)(void);
+    bool (*itunesdb_covers_round)(uint64_t from, uint64_t to, int albums);
+    void (*itunesdb_covers_later)(void);
     int (*itunesdb_cover_known)(uint64_t key, uint32_t stamp);
     int (*itunesdb_cover_put)(uint64_t key, uint32_t stamp,
                               const struct bitmap *bm);
@@ -1147,8 +1162,8 @@ struct plugin_api {
     void (*itunesdb_song_making)(const struct itunesdb_song_cover *song);
     int (*itunesdb_song_put)(const struct itunesdb_song_cover *song,
                              const struct bitmap *bm, int reason);
-    int (*itunesdb_cover_of_song)(uint64_t key, uint32_t stamp, uint64_t song);
-    bool (*itunesdb_song_usable)(uint64_t song);
+    uint16_t (*itunesdb_song_cover_code)(uint64_t song);
+    int (*itunesdb_cover_of_code)(uint64_t key, uint32_t stamp, uint16_t code);
     uint32_t (*covers_crc32)(uint32_t crc, const void *data, size_t size);
     uint32_t (*covers_adler32)(uint32_t adler, const void *data, size_t size);
     uint32_t (*covers_file_check)(uint32_t file_size, uint32_t pic_pos,
@@ -1197,9 +1212,6 @@ struct plugin_api {
        switches (gui/ui_theme.h) */
     unsigned (*ui_colour)(enum ui_colour role);
     int (*ui_metric)(enum ui_metric metric);
-    /* an album's collage beside Photos' menu (photos_panel.h) */
-    bool (*photos_panel_show)(const fb_data *pixels, int count);
-    bool (*photos_panel_disk_free)(void);
     /* a date in the language's order and words, as Calendar's month (misc.h) */
     size_t (*format_date_text)(char *buf, size_t size, enum date_form form,
                                int year, int month, int day);
@@ -1254,9 +1266,14 @@ struct plugin_api {
     /* a song of Finder's whose cover waits for a sync, as Rebuild Synced
        Covers left it (itunesdb.h) */
     bool (*itunesdb_song_waiting)(uint64_t path);
+    /* and one shown with an old cover set aside, made here once the wait is
+       over: of its own picture, else of that frame (itunesdb.h) */
+    bool (*itunesdb_old_cover)(uint64_t path, uint32_t mtime);
+    int (*itunesdb_old_cover_take)(struct itunesdb_song_cover *song,
+                                   void *buf, size_t size);
 #endif
-    /* a name's compilations, one album in Music's lists, and Cover Flow's
-       slide of them (album_years.h) */
+    /* a name's merged compilations, one album in Music's lists, and Cover
+       Flow's slide of them (album_years.h) */
     int (*album_years_number)(int32_t album, int32_t albumartist);
     int (*album_years_compilation_first)(int no);
     bool (*album_years_compilation_shared)(int no);
@@ -1273,6 +1290,59 @@ struct plugin_api {
 #ifdef HAVE_TAGCACHE
     /* a file's entry in the database, -1 for none (tagcache.h) */
     long (*tagcache_find_entry)(const char *filename);
+#endif
+#if defined(USB_IPOD_IDENTITY) && defined(UI_CLASSIC_5G_POWER)
+    /* Classic (5G)'s title bar, as its skin's, and what it shows
+       (classic5g_power.h) */
+    void (*classic5g_title_bar)(const char *title, int font);
+    int (*classic5g_title_bar_state)(void);
+#endif
+    /* Cover Flow's album played as one, which Except Albums plays in order
+       (playlist.h) */
+    bool (*playlist_shuffles)(bool album);
+    void (*playlist_mark_album)(bool album);
+    /* its first frame drawn, unshown, as it opens over the screen kept: the
+       doors, the screen's list off to the left and its pane to the right
+       (transition.h) */
+    bool (*transition_open)(void);
+#if defined(USB_IPOD_IDENTITY) \
+    && (defined(UI_CLASSIC_5G_POWER) || defined(UI_220X176))
+    /* the theme's own title bar, as its skin draws it over a screen of the
+       whole width (statusbar-skinned.h); on the iPod photo every theme's,
+       for the stock Cover Flow */
+    int (*sb_skin_title_bar)(const char *title, fb_data *out, int max_rows);
+#endif
+#ifdef HAVE_TAGCACHE
+    /* Cover Flow's Start Mix on a song (song_mix.h) */
+    bool (*song_mix_possible)(const char *path);
+    bool (*song_mix_start)(const char *path, bool after);
+#endif
+    /* the phrase of one, few or many for a count, in the forms the language
+       has (misc.h), as Photos' count over its grid */
+    const char *(*plural_str)(long n, int one, int few, int many);
+#if defined(USB_IPOD_IDENTITY) && defined(UI_CLASSIC_5G_POWER) \
+    && defined(UI_CLASSIC_7G)
+    /* Classic's dark bar over Photos' grid, as stock 2.0.5's
+       (classic5g_power.h), drawn again for a change of
+       classic5g_title_bar_state() */
+    void (*classic7g_photos_bar)(const char *title, int font);
+#endif
+    /* the row's photos beside Photos' own menu, as the main menu's Photos
+       row has them (photos_panel.h) */
+    void (*photos_panel_slides)(int key, const struct photos_slide *list,
+                                int count, int photos);
+    /* get_action() between a long operation's steps (action.h) */
+    int (*get_action_busy)(int context, int timeout);
+    /* Cover Flow open, Analog Effect and the EQ's bands at rest as the
+       settings have it (misc.h) */
+    void (*effects_follow_cover_flow)(bool open);
+    /* the start of a text that fits, as its copies measure (font.h) */
+    int (*font_fitcopy)(const unsigned char *str, size_t maxbytes, int maxwidth,
+                        bool first_overflow, int fontnum);
+#ifdef HAVE_TAGCACHE
+    /* a song of a name's merged compilations, Cover Flow's slide of them
+       (tagcache.h) */
+    bool (*tagcache_track_merged)(int idx_id);
 #endif
 };
 
@@ -1316,7 +1386,7 @@ int plugin_load(const char* plugin, const void* parameter);
 /* while a plugin's code runs, its menus too */
 bool plugin_is_running(void);
 /* and it is a game, one of the games' folder: its buttons all its own, Select
-   and Menu together too (the brightness strip, action.c) */
+   and Menu together too (the Control Center, action.c) */
 bool plugin_is_game(void);
 /* the next plugin_load() leaves the screen as it is until the plugin draws its
    own, as over Now Playing: for one opened at once after Now Playing, which is
@@ -1327,6 +1397,26 @@ void plugin_load_keep_screen(void);
    draws the screen anew, the theme under it given back undrawn, the status
    line too (viewportmanager_theme_undo_unshown()): Cover Flow's songs */
 void plugin_load_to_wps_unshown(void);
+/* the next plugin_load() leaves the screen as it is, not cleared nor under
+   "Loading...", and keeps it for the plugin to open over with the doors
+   (transition_keep(), transition_open()); and slides the plugin's last
+   frame back off if it ends with PLUGIN_OK (transition_close()): Cover
+   Flow's from a list beside the pane, with the stock motion
+   (cover_flow_screen()) */
+void plugin_load_slide_off(void);
+/* the next plugin_load() keeps the slide begun to it (transition_begin()),
+   which the plugin's first read of a key runs (get_action()) once its first
+   screen is drawn, as a menu's do, with no "Loading..." over the screen
+   left, which stays as it is meanwhile; and if it ends with PLUGIN_OK, which
+   it returns only when Menu leaves its first screen, that frame slides back
+   off as a menu's Back does (PLUGIN_GOTO_ROOT for the main menu at once).
+   Not kept when a resident plugin is asked to end first. Photos' from the
+   main menu */
+void plugin_load_slide_in(void);
+/* no "Loading..." over the screen for the loads while quiet is true, as
+   under Updating Library's screen, which says what is being done; the
+   value it had returned */
+bool plugin_load_quiet(bool quiet);
 
 /* defined by the plugin */
 extern const struct plugin_api *rb;

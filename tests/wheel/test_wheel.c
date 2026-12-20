@@ -31,6 +31,10 @@
  * (button_wheel_press_quiet(false)), where the two are the same with buttons
  * held too. Presses are checked on their own, scripted on wheel_read() alone
  * (presses()) and at random through today's driver alone (random_presses()).
+ * The light a driver lit in a touch is on at its next readings: today's
+ * driver lights a touch by staying once, where the base's lit it again at
+ * each reading while the screen stayed dark; a light gone out under a finger
+ * is checked on today's driver alone (rest_light()).
  * Then the base's lines of list.c, button.c and wps.c
  * (ref/apps.c) against wheel_policy.c's for the data the drivers posted and
  * more, for lists of every length that matters.
@@ -88,9 +92,12 @@ uint32_t stub_inl(uint32_t addr)
 void stub_outl(uint32_t value, uint32_t addr) { stub_trace(T_OUTL, value, addr); }
 void udelay(unsigned int usecs) { stub_trace(T_UDELAY, usecs, 0); }
 void backlight_on(void) { stub_trace(T_BACKLIGHT_ON, 0, 0); }
+/* the light a driver lit in this touch, on at its next readings: the drivers
+   side by side alone (feed_driver()) */
+static bool lit_in_touch;
 bool is_backlight_on(bool ignore_always_off)
 {
-    return !ignore_always_off && stub_env.lit;
+    return !ignore_always_off && (stub_env.lit || lit_in_touch);
 }
 void backlight_hold_changed(bool hold) { stub_trace(T_HOLD_CHANGED, hold, 0); }
 void reset_poweroff_timer(void) { stub_trace(T_POWEROFF, 0, 0); }
@@ -178,6 +185,7 @@ static void world_init(struct world *w, const char *name, uint32_t usec0,
     w->draw_min = w->draw_max = 20000;
     w->ws = (struct wheel_state)WHEEL_STATE_INIT;
     stub_env.lit = true;
+    lit_in_touch = false;
     stub_env.dark_wheel = false;
     stub_env.fine = false;
     stub_env.press_quiet = true;
@@ -318,6 +326,16 @@ static void feed_driver(struct world *w, uint32_t packet, bool ready)
         return;
     }
 
+    /* the screen at a touch's first reading as the case has it, the light
+       perhaps gone out since the last touch; then, once the base has lit
+       it, on. Today's driver lights a touch by staying once, the base's at
+       each reading while the screen stayed dark: they differ only once the
+       light has gone out under the finger, which rest_light() checks on
+       today's alone */
+    if ((packet & 0x800000ff) == 0x8000001a
+        && (!(packet & 0x40000000) || !ref_wheel_is_touched))
+        lit_in_touch = false;
+
     int btn[2], pos[2];
     long untouched[2];
     for (side = 0; side < 2; side++)
@@ -373,11 +391,15 @@ static void feed_driver(struct world *w, uint32_t packet, bool ready)
         w->failed = true;
     }
     for (int i = 0; i < trace_n[0] && i < TRACE_MAX; i++)
+    {
         if (trace[0][i].kind == T_POST)
         {
             w->queue++;
             note_post(w, trace[0][i].a, trace[0][i].b);
         }
+        else if (trace[0][i].kind == T_BACKLIGHT_ON)
+            lit_in_touch = true;
+    }
 }
 
 static bool send_events_now = true;
@@ -1526,6 +1548,124 @@ static void hold_touched(void)
     real_button_wheel_sensitivity(kept);
 }
 
+/* button-clickwheel.c's WHEEL_REST_LIGHT_TICKS, in the tests' 10 ms ticks */
+#define REST_LIGHT_TICKS (5 * 60 * 100)
+
+/* A finger resting on the wheel, which sends nothing while it stays still:
+   it holds the light while it's there, but not with Hold on, nor once its
+   last reading is REST_LIGHT_TICKS old, as a lift may have been lost. The
+   light gone out under it then, the still finger's readings don't light it
+   again; a step does, and so does the finger lifted and put back, 300 ms on,
+   as any touch in the dark. Nor, the light gone out with no reading between,
+   do they light it again under a touch that lit it by staying or by a step */
+static void rest_light(void)
+{
+    static struct world w;
+    world_init(&w, "driver: a finger at rest", 0x40000000, 3000);
+    w.driver_only = true;
+    w.draw_min = w.draw_max = 1000;
+    real_wheel_send_events(true);
+    /* a step of 4 places, no dead zone: High, taken at the next reading */
+    const int kept = real_button_wheel_get_sensitivity();
+    real_button_wheel_sensitivity(WHEEL_SENSITIVITY_HIGH);
+    lift(&w, 10000);
+    wait_us(&w, 1000000);
+    check_case = "driver: a finger at rest";
+    CHECK(!real_button_wheel_holds_light());
+
+    /* the screen lit: the reading lights it, and the finger holds it, a
+       minute without a reading too; lifted, no longer */
+    touch(&w, 10000, 40);
+    CHECK_EQ(lit_calls(), 1);
+    CHECK(real_button_wheel_holds_light());
+    wait_us(&w, 60000000);
+    world_set_time(&w);
+    CHECK(real_button_wheel_holds_light());
+    lift(&w, 10000);
+    CHECK_EQ(lit_calls(), 0);
+    CHECK(!real_button_wheel_holds_light());
+
+    /* Hold: the sensor off, not held */
+    touch(&w, 300000, 40);
+    CHECK(real_button_wheel_holds_light());
+    stub_env.gpioa = 0;
+    CHECK(!real_button_wheel_holds_light());
+    stub_env.gpioa = 0x20;
+    CHECK(real_button_wheel_holds_light());
+
+    /* the last reading a tick short of REST_LIGHT_TICKS old: held; that
+       old, not */
+    w.t += (uint64_t)(REST_LIGHT_TICKS - 1) * 10000;
+    world_set_time(&w);
+    CHECK(real_button_wheel_holds_light());
+    w.t += 10000;
+    world_set_time(&w);
+    CHECK(!real_button_wheel_holds_light());
+
+    /* the light out by its time: the still finger's readings, at its place
+       and one by it, don't light it */
+    stub_env.lit = false;
+    int lit = 0;
+    for (int i = 0; i < 20; i++)
+    {
+        packet(&w, 100000, touched_at(40 + (i & 1)));
+        lit += lit_calls();
+    }
+    CHECK_EQ(lit, 0);
+    /* each a reading of the finger: held again */
+    CHECK(real_button_wheel_holds_light());
+    /* a step does */
+    long posts = w.posts;
+    turn(&w, 4, 1, 10000);
+    CHECK(w.posts > posts);
+    CHECK_EQ(lit_calls(), 1);
+    /* a touch in the dark that a step lit before its 300 ms, the light out
+       under it with no reading between: its readings don't light it */
+    lift(&w, 10000);
+    touch(&w, 200000, 20);
+    CHECK_EQ(lit_calls(), 0);
+    posts = w.posts;
+    turn(&w, 4, 1, 10000);
+    CHECK(w.posts > posts);
+    CHECK_EQ(lit_calls(), 1);
+    lit = 0;
+    for (int i = 0; i < 20; i++)
+    {
+        packet(&w, 100000, touched_at(24 + (i & 1)));
+        lit += lit_calls();
+    }
+    CHECK_EQ(lit, 0);
+    /* the finger lifted and put back in the dark: lit 300 ms on */
+    lift(&w, 10000);
+    touch(&w, 200000, 60);
+    CHECK_EQ(lit_calls(), 0);
+    int lit_after = -1;
+    for (int ms = 10; ms <= 400 && lit_after < 0; ms += 10)
+    {
+        packet(&w, 10000, touched_at(60));
+        if (lit_calls())
+            lit_after = ms;
+    }
+    CHECK(lit_after >= 300 && lit_after <= 320);
+    /* the light out under that finger, with no reading between: its
+       readings don't light it again, a step does */
+    lit = 0;
+    for (int i = 0; i < 20; i++)
+    {
+        packet(&w, 100000, touched_at(60 + (i & 1)));
+        lit += lit_calls();
+    }
+    CHECK_EQ(lit, 0);
+    CHECK(real_button_wheel_holds_light());
+    posts = w.posts;
+    turn(&w, 4, 1, 10000);
+    CHECK(w.posts > posts);
+    CHECK_EQ(lit_calls(), 1);
+    lift(&w, 10000);
+    stub_env.lit = true;
+    real_button_wheel_sensitivity(kept);
+}
+
 static void behaviour(void)
 {
     static struct world w;
@@ -1688,6 +1828,7 @@ static void behaviour(void)
     step6();
     dead_zone();
     hold_touched();
+    rest_light();
     check_case = NULL;
 }
 

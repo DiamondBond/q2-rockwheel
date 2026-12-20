@@ -213,8 +213,10 @@ def themed_pane(screen, pane_x, pane_w, big_font, mhz_font, station_font, text_f
     fonts and colours (role names, which the theme's script fills in): the
     frequency large, "MHz", the station and its RDS text, each in the middle
     of its box, which the firmware draws into "radiopane" over the pane's
-    ground, past its edge by inset (apps/radio/radio_skin.c). big_font: a
-    font's number, with (number, file) the line that loads it first.
+    ground, past its edge by inset (apps/radio/radio_skin.c); on the Video
+    as far from the screen's edge, so that the lines are centred on the
+    pane's middle as its captions and pictures are. big_font: a font's
+    number, with (number, file) the line that loads it first.
     Returns (font lines, viewports)."""
     fonts = ""
     if isinstance(big_font, tuple):
@@ -223,10 +225,11 @@ def themed_pane(screen, pane_x, pane_w, big_font, mhz_font, station_font, text_f
     if screen == "video":
         top, rows = 30, (62, 117, 152, 172)
         heights = (53, 18, 17, 15)
+        x, w = pane_x + inset, pane_w - 2 * inset
     else:
         top, rows = 20, (46, 70, 108, 125)
         heights = (20, 15, 15, 15)
-    x, w = pane_x + inset, pane_w - inset
+        x, w = pane_x + inset, pane_w - inset
     vps = [
         "# Radio selected (with the Radio Remote attached): the frequency, \"MHz\", the",
         "# station and its text over the pane, which the firmware draws into radiopane",

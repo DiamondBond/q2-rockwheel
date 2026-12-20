@@ -50,8 +50,13 @@
 #endif
 #include "transition.h"
 #include "brightness_strip.h"
+#include "control_center.h"
 #include "wps.h"
 #include "plugin.h"
+#include "playlist.h"
+#include "root_menu.h"
+#include "title_time.h"
+#include "hang.h"
 
 #ifdef HAVE_BACKLIGHT
 #include "backlight.h"
@@ -331,6 +336,22 @@ static void action_handle_backlight(bool backlight, bool ignore_next)
 */
 static bool waiting;
 
+/* A new press that isn't a chord on the buttons held before: they went up
+   with no release reaching here, as a Play held into the sleep, whose
+   release button_tick() skips, after its hold had changed the screen (from
+   a menu or a browser it opens Now Playing, in a list it goes back). It is
+   the next press, that button again or another, not their rest, which the
+   context change below would eat with the release that never comes.
+   button_tick() posts a new press only as a button comes down, with all
+   that are down: while those stay down, it has them and one or more. That
+   chord, a repeat or a release is their rest, eaten as ever */
+static inline bool let_go_unseen(int last_button, int button)
+{
+    const int held = last_button & ~(BUTTON_REL | BUTTON_REPEAT);
+    return held != 0 && (button & (BUTTON_REL | BUTTON_REPEAT)) == 0
+           && ((button & held) != held || button == held);
+}
+
 static inline bool action_poll_button(action_last_t *last, action_cur_t *cur)
 {
     bool ret = true;
@@ -383,9 +404,11 @@ static inline bool action_poll_button(action_last_t *last, action_cur_t *cur)
 #endif
    /* *************************************************************
     * On Context Changed eat all buttons until the previous button
-    * was |BUTTON_REL (also eat the |BUTTON_REL button)
+    * was |BUTTON_REL (also eat the |BUTTON_REL button), but not a
+    * new press that shows that button went up (let_go_unseen())
     */
-    else if ((cur->context != last->context) && ((last->button & BUTTON_REL) == 0))
+    else if ((cur->context != last->context) && ((last->button & BUTTON_REL) == 0)
+             && !let_go_unseen(last->button, *button))
     {
         if (has_flag(*button, BUTTON_REL))
         {
@@ -1171,6 +1194,11 @@ static bool dark_return_due(int context)
        context, the browsers in theirs, not the plain lists of Settings (About,
        the EQ's) nor the playlist viewer, where a song being moved was let go */
     context &= ~ALLOW_SOFTLOCK;
+#ifdef HAVE_CONTROL_CENTER
+    /* nor in the Control Center, whose menus are over another screen */
+    if (control_center_shows())
+        return false;
+#endif
     const enum current_activity activity = get_current_activity();
     const bool menus = context == CONTEXT_MAINMENU
         && (activity == ACTIVITY_MAINMENU || activity == ACTIVITY_SETTINGS);
@@ -1288,7 +1316,7 @@ static inline void remote_volume(action_cur_t *cur)
 #endif
 }
 
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+#ifdef HAVE_CONTROL_CENTER
 /* Whether the core's map of a context, or one it goes on to, has a press of
    this for an action (not for ACTION_NONE, which says it does nothing
    there), whatever the button before. Not a plugin's map, which may give
@@ -1321,23 +1349,32 @@ static bool is_action(int action)
     return action != ACTION_UNKNOWN && action != ACTION_NONE;
 }
 
-/* Select and Menu pressed together, with Settings > Brightness Shortcut on:
-   the brightness strip, as the press of the second, once it was looked up
-   as ever. Not in a game, whose buttons are all its own, nor where the
-   screen takes the two together (pluginlib's plugins quit with them), nor
-   where Select's press or Menu's acts at once, as the keyboard's, a
-   yes/no's and the clock's: the first would have acted before the second
-   came. Its press's own lookup tells, the button before; the core's maps,
-   read at each chord, tell for both. Nor as a list that loads asks whether
-   to stop (the screen isn't there yet), nor while a slide is to come, nor on
-   the Brightness slider itself. Elsewhere Select and Menu act as they are
-   let go, and the press of either alone goes on as ever, at once */
-static bool brightness_chord(const action_last_t *last, const action_cur_t *cur)
+/* Select and Menu pressed together: the Control Center, as the press of the
+   second, once it was looked up as ever. Not in a game, whose buttons are
+   all its own, nor where the screen takes the two together (pluginlib's
+   plugins quit with them), nor where Select's press or Menu's acts at once,
+   as the keyboard's, a yes/no's and the clock's: the first would have acted
+   before the second came. Its press's own lookup tells, the button before;
+   the core's maps, read at each chord, tell for both. Nor within a long
+   operation, as it looks for Menu between its steps: a list that loads
+   (action_userabort(), action_userabort_busy()), a copy's or Cover Flow's
+   progress (get_action_busy()), and the library's steps, the boot's, Updating
+   Library's and the free space's count (root_menu_playlist_ready()), whose
+   loops pass system events on. Its screen isn't there to come back to, and
+   page 2 would change settings under it. Nor while a slide is to come, nor
+   on the Brightness slider, nor in the Control Center itself. Elsewhere
+   Select and Menu act as they are let go, and the press of either alone
+   goes on as ever, at once */
+static bool control_center_chord(const action_last_t *last, const action_cur_t *cur)
 {
-    if (cur->button != (BUTTON_SELECT | BUTTON_MENU)
-        || !global_settings.brightness_shortcut || is_action(cur->action)
-        || asking_abort || transition_active() || plugin_is_game()
-        || brightness_slider_shows())
+    if (cur->button != (BUTTON_SELECT | BUTTON_MENU) || is_action(cur->action)
+        || asking_abort || !root_menu_playlist_ready()
+        || transition_active() || plugin_is_game()
+        || control_center_shows()
+#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+        || brightness_slider_shows()
+#endif
+        )
         return false;
     if ((last->button == BUTTON_SELECT || last->button == BUTTON_MENU)
         && is_action(last->action))
@@ -1346,31 +1383,21 @@ static bool brightness_chord(const action_last_t *last, const action_cur_t *cur)
         && !press_taken(cur->context, BUTTON_MENU);
 }
 
-/* a brightness changed on the strip, which a remote's volume press closed:
-   the screen drawn again at the next call, for a number it shows */
-static bool strip_redraw_owed;
-
-/* The strip, from the chord (held, its buttons) or Now Playing's menu;
-   gone, every button up: as if none had been pressed, or a remote's volume
-   press that closed it taken as it came */
-static int brightness_strip(action_last_t *last, action_cur_t *cur, int held)
+/* The Control Center, from the chord (held, its buttons); gone, every
+   button up: as if none had been pressed. Its lists read their keys with
+   get_action() inside it: the chord's press not one still held for them */
+static int control_center(action_last_t *last, action_cur_t *cur, int held)
 {
-    const int old = global_settings.brightness;
-    int pass;
-    const int ret = brightness_strip_run(held, &pass);
+    last->button = BUTTON_NONE | BUTTON_REL;
+    last->wait_for_release = false;
+    const int ret = control_center_run(held, cur->context);
     last->action = ACTION_NONE;
     last->button = BUTTON_NONE | BUTTON_REL;
     last->context = cur->context;
     last->wait_for_release = false;
     last->repeated = false;
     last->tick = current_tick;
-    if (pass == BUTTON_NONE)
-        return no_click(ret);
-    strip_redraw_owed = global_settings.brightness != old;
-    cur->button = pass;
-    action_code_lookup(last, cur);
-    remote_volume(cur);
-    return update_action_last(last, cur);
+    return no_click(ret);
 }
 #endif
 
@@ -1378,6 +1405,9 @@ static int brightness_strip(action_last_t *last, action_cur_t *cur, int held)
 
 static int get_action_worker(action_last_t *last, action_cur_t *cur)
 {
+    /* a USB session's screen that ran inside the Control Center: its
+       SYS_USB_CONNECTED read by the screen under it by now */
+    usb_session_inside_done();
     send_event(GUI_EVENT_ACTIONUPDATE, NULL);
     /* the screen is drawn, the theme's part too: from the last to it. Not when
        a list that loads asks whether to stop, which may show a splash: the
@@ -1411,25 +1441,37 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
     if (dark_return_due(cur->context))
         return no_click(ACTION_TREE_WPS);
 
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    if (strip_redraw_owed)
+    /* the work after USB, its event lost before a screen read it: posted
+       again, for this screen to read as it would have. Not within a long
+       operation's look for Menu (action_userabort(),
+       action_userabort_busy()), which would run the work in the middle of
+       it, as a playlist's songs being added */
+    if (!asking_abort)
     {
-        strip_redraw_owed = false;
-        return no_click(ACTION_REDRAW);
+        usb_after_poll();
+        /* The list to resume, owed since the boot (playlist_preload_later()),
+           read as the main menu waits for its keys, once drawn: not within a
+           long operation's look for Menu, a plugin, a slide, nor the boot's
+           steps; nor with a key in the last quarter second, the next one
+           likely; given up as one comes */
+        if (get_current_activity() == ACTIVITY_MAINMENU
+            && (cur->context & ~ALLOW_SOFTLOCK) == CONTEXT_MAINMENU
+            && !plugin_is_running() && !transition_active()
+            && root_menu_playlist_ready()
+            && !TIME_BEFORE(current_tick, action_last.tick + HZ / 4))
+            playlist_preload_idle();
     }
-    /* Now Playing's menu's Brightness, as Now Playing shows again */
-    if (!asking_abort && !transition_active()
-        && brightness_strip_due((cur->context & ~ALLOW_SOFTLOCK) == CONTEXT_WPS))
-        return brightness_strip(last, cur, 0);
-#endif
-
     /*if button = none/special; returns immediately*/
     if (action_poll_button(last, cur))
     {
+        if (cur->button == SYS_USB_AFTER)
+            usb_after_read();
         return no_click(cur->button);
     }
 
     update_screen_has_lock(last, cur);
+    /* a key on any screen brings its name back in the title (Time in Title) */
+    title_time_key(cur->button);
 
     if (get_action_touchscreen(last, cur))
     {
@@ -1443,9 +1485,9 @@ static int get_action_worker(action_last_t *last, action_cur_t *cur)
 
     do_softlock(last, cur);
 
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    if (brightness_chord(last, cur))
-        return brightness_strip(last, cur, cur->button);
+#ifdef HAVE_CONTROL_CENTER
+    if (control_center_chord(last, cur))
+        return control_center(last, cur, cur->button);
 #endif
 
     remote_volume(cur);
@@ -1571,6 +1613,55 @@ bool action_userabort(int timeout)
     }
 
     return ret;
+}
+
+int get_action_busy(int context, int timeout)
+{
+    const bool was = asking_abort;
+    asking_abort = true;
+    const int action = get_action(context, timeout);
+    asking_abort = was;
+    return action;
+}
+
+bool action_userabort_busy(void)
+{
+    if (event_waits_for_operation(button_queue_next()))
+    {
+        /* The operation stopped as by Menu, the events left queued for the
+           screen after it to answer at once:
+           - with a power-off or a reboot queued, behind the unread event
+             too: its forced cut comes 20 s on whatever is left undone
+             (sys_shutdown_common()), as Updating Library's search stops for
+             one (tagtree.c boot_screen_go_on());
+           - with the queue half full: the releases and the wake-ups still go
+             in behind the unread event, and a full queue would drop that
+             event first (queue_make_room()), a USB connection's leaving the
+             handover waiting for good. */
+        if (button_queue_holds(SYS_POWEROFF) || button_queue_holds(SYS_REBOOT)
+            || button_queue_count() >= QUEUE_LENGTH / 2)
+            return true;
+        /* the look, for the hang catcher, as the read it stands for
+           (button_get_w_tmo()): the operation looks as it goes on, until the
+           screen after it reads the queue; one stuck stops looking, and is
+           caught as it was when it read */
+        hang_ui_alive();
+        return false;
+    }
+    asking_abort = true;
+    const int action = get_custom_action(CONTEXT_STD, TIMEOUT_NOBLOCK, NULL);
+    asking_abort = false;
+    if (action == ACTION_STD_CANCEL)
+        return true;
+    /* A waiting event read anyway: one posted between the look and this
+       read, into a queue the look found empty, or one behind a key that a
+       full queue dropped meanwhile. Put back, behind the rest, for the
+       screen after the operation */
+    if (event_waits_for_operation(action))
+        button_queue_post(action, button_get_data());
+    else
+        default_event_handler(action);
+    return false;
 }
 
 void action_wait_for_release(void)

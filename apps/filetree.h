@@ -28,5 +28,10 @@ int ft_assemble_path(char *buf, size_t bufsz,
                       const char* currdir, const char* filename);
 int ft_build_playlist(struct tree_context* c, int start_index);
 bool ft_play_playlist(char* pathname, char* dirname, char* filename);
+#ifdef HAVE_TAGCACHE
+/* two names of one group of the playlists' catalogue, as Playlists sorts
+   them by its Sort By: files' names without their extensions */
+int ft_catalogue_compare(const char *name1, const char *name2, bool files);
+#endif
 
 #endif

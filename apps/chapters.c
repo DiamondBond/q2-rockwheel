@@ -85,16 +85,26 @@ static void measure_add(void *ctx, unsigned long ms, const char *title)
     (void)ms;
 }
 
+static size_t fixed_size(int slots)
+{
+    return sizeof(struct chapters) + slots * sizeof(struct chapter);
+}
+
+static int measured(const struct measure *m, size_t *size)
+{
+    if (m->count < 2)
+        return 0;
+    const int slots = MIN(m->count, CHAPTERS_MAX);
+    const size_t fixed = fixed_size(slots);
+    *size = fixed + MIN(m->names, CHAPTERS_SIZE - fixed);
+    return slots;
+}
+
 int chapters_measure(int fd, const struct mp3entry *id3, size_t *size)
 {
     struct measure m = { 0, 0 };
     read_file(fd, id3, measure_add, &m);
-    if (m.count < 2)
-        return 0;
-    const int slots = MIN(m.count, CHAPTERS_MAX);
-    const size_t fixed = sizeof(struct chapters) + slots * sizeof(struct chapter);
-    *size = fixed + MIN(m.names, CHAPTERS_SIZE - fixed);
-    return slots;
+    return measured(&m, size);
 }
 
 struct fill {
@@ -129,23 +139,19 @@ static void fill_add(void *ctx, unsigned long ms, const char *title)
     c->count = n + 1;
 }
 
-bool chapters_read(int fd, const struct mp3entry *id3, struct chapters *c,
-                   int slots, size_t size)
+static void begin(struct chapters *c, int slots)
 {
-    const size_t fixed = sizeof(struct chapters) + slots * sizeof(struct chapter);
-    if (slots < 2 || slots > CHAPTERS_MAX || size < fixed || size > CHAPTERS_SIZE)
-        return false;
-    memset(c, 0, fixed);
+    memset(c, 0, fixed_size(slots));
     c->slots = slots;
     c->current = c->jumped = -1;
     c->passed = 0;
     c->again = -1;
-    struct fill f = { c, size - fixed };
-    read_file(fd, id3, fill_add, &f);
+}
 
-    /* Those past the track's end go, and of two with one start the first,
-       which Next would stand still on; its name is kept if the other has
-       none */
+/* Those past the track's end go, and of two with one start the first, which
+   Next would stand still on; its name is kept if the other has none */
+static bool keep(struct chapters *c, const struct mp3entry *id3)
+{
     int kept = 0;
     for (int i = 0; i < c->count; i++)
     {
@@ -165,6 +171,50 @@ bool chapters_read(int fd, const struct mp3entry *id3, struct chapters *c,
     }
     c->count = kept;
     return kept >= 2;
+}
+
+bool chapters_read(int fd, const struct mp3entry *id3, struct chapters *c,
+                   int slots, size_t size)
+{
+    const size_t fixed = fixed_size(slots);
+    if (slots < 2 || slots > CHAPTERS_MAX || size < fixed || size > CHAPTERS_SIZE)
+        return false;
+    begin(c, slots);
+    struct fill f = { c, size - fixed };
+    read_file(fd, id3, fill_add, &f);
+    return keep(c, id3);
+}
+
+struct once {
+    struct measure m;
+    struct fill f;
+};
+
+static void once_add(void *ctx, unsigned long ms, const char *title)
+{
+    struct once *o = ctx;
+    measure_add(&o->m, ms, title);
+    fill_add(&o->f, ms, title);
+}
+
+/* Filled with every slot there may be, its chapters go where those of
+   chapters_read() at the measured size do while their names all fit beside
+   them: none is dropped then, nor a name cut, as at that size */
+int chapters_read_once(int fd, const struct mp3entry *id3, struct chapters *c,
+                       size_t *size, int *read)
+{
+    const size_t most = fixed_size(CHAPTERS_MAX);
+    begin(c, CHAPTERS_MAX);
+    struct once o = { { 0, 0 }, { c, CHAPTERS_SIZE - most } };
+    read_file(fd, id3, once_add, &o);
+    const int slots = measured(&o.m, size);
+    *read = -1;
+    if (slots == 0 || o.m.names > CHAPTERS_SIZE - most)
+        return slots;
+    memmove(&c->ch[slots], names_of(c), c->names);
+    c->slots = slots;
+    *read = keep(c, id3);
+    return slots;
 }
 
 /* A song has chapters as a long recording has, a mix or a concert: one

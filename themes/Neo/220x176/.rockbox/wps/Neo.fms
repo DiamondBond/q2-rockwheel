@@ -12,13 +12,13 @@
 %Fl(9,12-Inter-SemiBold.fnt)
 %Fl(10,15-Inter-SemiBold.fnt)
 %Fl(11,14-Inter-Medium.fnt)
-%xl(B,Battery.bmp,0,0,24)
+%xl(B,Battery.bmp,0,0,43)
 %xl(P,Playing Status.bmp,0,0,4)
 %xl(H,Hold.bmp,0,0)
 %xl(N,Night.bmp,0,0)
-%xl(M,Night.bmp,13,0)
-%xl(D,Playing Status.bmp,15,0,4)
-%xl(E,Hold.bmp,15,0)
+%xl(M,Night.bmp,18,0)
+%xl(D,Playing Status.bmp,16,0,4)
+%xl(E,Hold.bmp,16,0)
 # the status line's clock and title: with Battery Percentage where the glyphs
 # leave room
 %?St(battery percentage)<%Vd(pnpclock)%?nN<%Vd(pnptitle1)|%Vd(pnptitle0)>|%Vd(npclock)%Vd(nptitle)>
@@ -33,27 +33,27 @@
 %s%ac%Sx(Radio)
 %Vl(pnpclock,10,1,31,14,5)%Vf(524D4A)
 %al%?cf<%cH:%cM|%cl:%cM>
-%Vl(pnptitle0,46,1,94,14,5)%Vf(292421)
+%Vl(pnptitle0,46,1,83,14,5)%Vf(292421)
 %s%ac%Sx(Radio)
-%Vl(pnptitle1,46,1,79,14,5)%Vf(292421)
+%Vl(pnptitle1,46,1,67,14,5)%Vf(292421)
 %s%ac%Sx(Radio)
-%Vl(bat,191,2,19,10,-)
-%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(playn0,178,2,8,10,-)
+%Vl(bat,186,2,24,11,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(playn0,168,2,13,11,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(moon,176,2,10,10,-)
+%Vl(moon,170,2,11,11,-)
 %xd(N)
-%Vl(playn1,163,2,8,10,-)
+%Vl(playn1,152,2,13,11,-)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>
-%Vl(pbat,191,2,19,10,-)
-%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
-%Vl(ppct,157,1,32,14,5)%Vf(524D4A)
+%Vl(pbat,186,2,24,11,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(ppct,152,1,32,14,5)%Vf(524D4A)
 %aR%?bl<|%bl%%>
-%Vl(pglyphs,130,2,23,10,-)
+%Vl(pglyphs,118,2,29,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphs2,137,2,23,10,-)
+%Vl(pglyphs2,125,2,29,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
-%Vl(pglyphs1,144,2,23,10,-)
+%Vl(pglyphs1,132,2,29,11,-)
 %?nN<%xd(M)%?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)|||%xd(Pa)|%xd(Pb)>>|%?mh<%xd(E)|%?mp<|%xd(Da)|%xd(Db)|%xd(Dc)|%xd(Dd)|||%xd(Da)|%xd(Db)>>>
 # the frequency, drawn by the firmware (apps/radio/radio_skin.c): the digits'
 # cell, their baseline on row 106; "MHz" and a favourite's triangle in the

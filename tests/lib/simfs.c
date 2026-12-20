@@ -70,12 +70,26 @@ const char *simfs_path(const char *path, char *buf, size_t size)
     return buf;
 }
 
+/* a new file, made on a full disk */
+static bool no_room_for(const char *name)
+{
+    char p[MAX_PATH * 2];
+    struct stat st;
+    if (!stubs.full_for || !strstr(name, stubs.full_for)
+        || !stat(simfs_path(name, p, sizeof(p)), &st))
+        return false;
+    errno = ENOSPC;
+    return true;
+}
+
 int sim_open(const char *name, int oflag, ...)
 {
     char p[MAX_PATH * 2];
     mode_t mode = 0666;
     if (oflag & O_CREAT)
     {
+        if (no_room_for(name))
+            return -1;
         va_list ap;
         va_start(ap, oflag);
         mode = va_arg(ap, int);
@@ -87,6 +101,8 @@ int sim_open(const char *name, int oflag, ...)
 int sim_creat(const char *name, mode_t mode)
 {
     char p[MAX_PATH * 2];
+    if (no_room_for(name))
+        return -1;
     return creat(simfs_path(name, p, sizeof(p)), mode);
 }
 

@@ -34,6 +34,8 @@ int sound_current(int setting);
 int sound_default(int setting);
 sound_set_type* sound_get_fn(int setting);
 
+/* Before the volume is first set (audio_init()). Not in the bootloader */
+void sound_init(void);
 void sound_set_volume(int value);
 /* The volume the codec plays at instead of the one set, Volume Limit's
    screen's as a limit is heard (apps/gui/volume_limit.c), at once: a volume
@@ -48,6 +50,12 @@ void sound_set_volume_heard(int value);
 void sound_set_volume_muted(bool muted);
 /* How much the software EQ has cut the level by, for the analog volume to make up for */
 void sound_set_eq_makeup(int tenth_db);
+/* The same for Surround's, Crossfeed Delay's and Tape's precuts, together
+   (dsp_surround_precut(), dsp_crossfeed_precut(), dsp_tape_precut()) */
+void sound_set_dsp_makeup(int tenth_db);
+/* Both with one write of the volume, so that it never sits between the two;
+   a dsp_tenth_db below 0 keeps the DSP's as it is */
+void sound_set_makeups(int eq_tenth_db, int dsp_tenth_db);
 void sound_set_balance(int value);
 void sound_set_bass(int value);
 void sound_set_treble(int value);

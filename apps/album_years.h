@@ -20,6 +20,7 @@
 #define _ALBUM_YEARS_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* The date of each album of the library: an album is its name and its album
@@ -45,6 +46,18 @@ bool album_years_date_after(int32_t date, int32_t had);
 /* made for the library as it is now, the database in memory; false without
    it, or if there was no room */
 bool album_years_make(void);
+/* Kept on disk (/.rockbox/album_years.dat) between boots: the table made
+   at boot's or USB's Updating Library is saved there (album_years_save()),
+   and the next one reads it instead of making it (album_years_load()), if
+   the file is whole, of this firmware and of what make() would read now:
+   every song's album, album artist, date, year, date added, kind and
+   compilation mark, and the album and album artist names' files. False if
+   it isn't, and nothing is loaded: make() then. Where make() is called at
+   Updating Library, with no music playing: it takes the table's memory. */
+bool album_years_load(void);
+/* the table just made, for the library it was made of; not when made
+   outside Updating Library (the main menu's loop) */
+bool album_years_save(void);
 /* made, and for the library as it is */
 bool album_years_ready(void);
 /* an album's date and its year, by its name's and album artist's seeks; 0 if
@@ -84,28 +97,41 @@ int32_t album_years_first_track(int no);
 /* the album is a compilation: a song of music of it is marked part of one
    (tagcache_song_compilation()), and Music lists all its songs so */
 bool album_years_compilation(int no);
-/* A name's compilations, of every album artist, are one album in Music's
-   lists, Search and Cover Flow, as a compilation without an album artist has
-   each song's artist as one: its number is that of the first of them, -1 if
-   no isn't a compilation. Each of them has the latest date of them all.
-   Shared: of several album artists, whom the album is named "Various
-   Artists" for (LANG_VARIOUS_ARTISTS); else it has the one they agree on */
+/* and merged: none of those songs has its album artist given
+   (tagcache_song_albumartist()). One with it is the album of its name and
+   that album artist; a name's merged ones are one album in Music's lists,
+   Search and Cover Flow, as such a compilation has each song's artist as
+   one: its number is that of the first of them, -1 if no isn't a merged
+   compilation. Each of them has the latest date of them all. Shared: of
+   several album artists, whom the album is named "Various Artists" for
+   (LANG_VARIOUS_ARTISTS); else it has the one they agree on */
+bool album_years_compilation_merged(int no);
 int album_years_compilation_first(int no);
 bool album_years_compilation_shared(int no);
-/* a hash of which albums are compilations, 0 for none or when the table
-   isn't ready: what's kept of the compilations' covers goes by it */
+/* a hash of which albums are compilations and which merged, 0 for none or
+   when the table isn't ready: what's kept of the compilations' covers goes
+   by it */
 uint32_t album_years_compilations_hash(void);
 /* how many albums the table has, 0 when it isn't ready; and a hash of their
    seeks in their order, by which what's kept by their numbers is known to be
    of this table, 0 when it isn't ready */
 int album_years_count(void);
 uint32_t album_years_hash(void);
+/* the albums of the table last saved, and in *entries those of the database
+   it was made of, which may have changed since: before the table is loaded,
+   as the database's memory is planned. -1 without the file */
+int album_years_saved_count(int32_t *entries);
+/* the table's memory as it is now, 0 without it */
+size_t album_years_bytes(void);
 
 /* Albums by Artist's order, as Cover Flow's: by album artist, as the tag's
    file is sorted, those without a name last; each one's albums by their
    dates, the oldest first and those without one last; then by name. Made
    with the table. An album's place in it by its number, -1 if none. */
 int album_years_artist_place(int no);
+/* whether the table has that order: not past 32,767 albums, its places'
+   16 bits */
+bool album_years_artist_places(void);
 
 /* The 50 albums added last, by the latest tag_dateadded of their songs that
    aren't a podcast's or a book's, the newest first; those of one second by

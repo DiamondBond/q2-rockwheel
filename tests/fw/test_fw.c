@@ -36,11 +36,12 @@
    - n fails, with EIO or a full disk (a write short, ENOSPC): fw_close() says
      whether the new file has the name, and if it does, that's what's
      there; if not, the file before is, or after fw_recover() the old or
-     the new; a full disk is library_write_failed()'s;
+     the new; a full disk is library_write_failed()'s, but for an
+     FW_OPTIONAL file, whose failures are never told;
    - the power goes before n, or inside it: after the boot's fw_recover(),
      the name has the file before or the new one, whole, the new one only
      once it was whole; an FW_KEEP file that was there is never lost, an
-     FW_CACHE one may be, and is made again.
+     FW_CACHE or FW_OPTIONAL one may be, and is made again.
    After the boot no leftover is beside an FW_KEEP file. What an earlier
    cut left is put right at a boot before the write, as on the iPod; after
    a failure, the next commit is made before any boot, over what that one
@@ -399,10 +400,15 @@ static bool write_file(const struct a_case *c)
     }
 }
 
+static const char *const policy_names[] = {
+    [FW_CACHE] = "FW_CACHE", [FW_OPTIONAL] = "FW_OPTIONAL",
+    [FW_KEEP] = "FW_KEEP"
+};
+
 static void case_name(const struct a_case *c, char *buf, size_t size)
 {
     snprintf(buf, size, "%s %s buf %zu size %zu %s left %d%s",
-             c->policy == FW_KEEP ? "FW_KEEP" : "FW_CACHE", how_names[c->how],
+             policy_names[c->policy], how_names[c->how],
              c->buf_size, c->new_size, c->before ? "before" : "new",
              c->left, c->give_up ? " giving up" : "");
 }
@@ -512,6 +518,9 @@ static void run(const struct a_case *c, uint64_t seed, enum fault fault,
     const bool had = old_size != (size_t)-1;
     if (!kept)
         CHECK(!host_exists(FILE_PATH ".new") && !host_exists(FILE_PATH ".old"));
+    /* an FW_OPTIONAL file's failures never told, a full disk's neither */
+    if (c->policy == FW_OPTIONAL)
+        CHECK_EQ(stubs.write_failed, 0);
     if (disk.cut)
         cut_runs++;
     else
@@ -519,7 +528,8 @@ static void run(const struct a_case *c, uint64_t seed, enum fault fault,
         fail_runs += fault != NONE;
         if (said)
             CHECK_EQ(under_name(new_size), 2);
-        if (!said && !c->give_up && fault == FAIL_NOSPC)
+        if (!said && !c->give_up && fault == FAIL_NOSPC
+            && c->policy != FW_OPTIONAL)
             CHECK(stubs.write_failed > 0);
         if (fault == NONE)
         {
@@ -647,7 +657,7 @@ int main(int argc, char **argv)
     for (int policy = FW_CACHE; policy <= FW_KEEP; policy++)
     for (int how = FW_BUFFERED; how <= WHOLE_FD; how++)
     {
-        if (how >= WHOLE_WRITE && policy == FW_KEEP)
+        if (how >= WHOLE_WRITE && policy != FW_CACHE)
             continue; /* whole_file_* are FW_CACHE's */
         for (size_t s = 0; s < ARRAYLEN(sizes); s++)
         for (size_t b = 0; b < ARRAYLEN(bufs); b++)
@@ -660,7 +670,7 @@ int main(int argc, char **argv)
             if (how == WHOLE_WRITE && give_up)
                 continue;
             /* leftovers matter to FW_KEEP alone, and the sizes to fw_put() */
-            if (left && (policy == FW_CACHE || how != FW_BUFFERED))
+            if (left && (policy != FW_KEEP || how != FW_BUFFERED))
                 continue;
             if (left && (b % 2 || s % 3))
                 continue;

@@ -19,6 +19,7 @@
  ****************************************************************************/
 
 #include "config.h"
+#include "lcd-bcm.h"
 
 .syntax unified
 
@@ -140,7 +141,7 @@ lcd_write_data_tint:                  /* r2 = tint */
 #endif /* HAVE_LCD_TINT */
 
 /****************************************************************************
- * extern void lcd_write_yuv420_lines(unsigned char const * const src[3],
+ * bool lcd_write_yuv420_lines(unsigned char const * const src[3],
  *                                    unsigned bcmaddr
  *                                    int width,
  *                                    int stride);
@@ -159,7 +160,8 @@ lcd_write_data_tint:                  /* r2 = tint */
  * loads Cb/Cr, calculates the chroma offset and saves them to buffer. Within
  * the second loop these chroma offset are reloaded from buffer.
  * Within each loop two pixels are calculated and written to BCM. Before each
- * loop the desired destination address is transmitted to BCM.
+ * loop the desired destination address is transmitted to BCM, its write ready
+ * waited for BCM_PORT_WAIT_US at most by USEC_TIMER: false at that bound.
  */
     .align      2
     .global     lcd_write_yuv420_lines
@@ -189,10 +191,21 @@ lcd_write_yuv420_lines:
     orr         r2, lr, #0x00010000   /* r2 = BCM_WR_ADDR32 */
     orr         r6, lr, #0x00030000   /* r6 = BCM_CONTROL */
     str         r1, [r2]              /* BCM_WR_ADDR32 = bcmaddr */
+    ldr         r3, =0x60005010       /* r3 = &USEC_TIMER (pp5020.h) */
+    ldr         r5, =BCM_PORT_WAIT_US
+    ldr         r4, [r3]              /* r4 = the wait's start */
 .busy_1:
     ldrh        r1, [r6]              /* while (!(BCM_CONTROL & 0x2)) */
     tst         r1, #0x2
-    beq         .busy_1      
+    bne         .yuv_ready_1
+    ldr         r0, [r3]              /* ...BCM_PORT_WAIT_US at most */
+    sub         r0, r0, r4
+    cmp         r0, r5
+    blo         .busy_1
+    ldrh        r1, [r6]              /* once more at the bound */
+    tst         r1, #0x2
+    beq         .yuv_lost
+.yuv_ready_1:
 
     /* 1st loop start */
 10:                                   /* loop start */
@@ -295,10 +308,21 @@ lcd_write_yuv420_lines:
     orr         r6, lr, #0x00030000   /* r6 = BCM_CONTROL */
     add         r1, r1, #640          /* dst += (LCD_WIDTH*2) */
     str         r1, [r2]              /* BCM_WR_ADDR32 = dst */
+    ldr         r3, =0x60005010       /* r3 = &USEC_TIMER (pp5020.h) */
+    ldr         r5, =BCM_PORT_WAIT_US
+    ldr         r4, [r3]              /* r4 = the wait's start */
 .busy_2:
     ldrh        r1, [r6]              /* while (!(BCM_CONTROL & 0x2)) */
     tst         r1, #0x2
-    beq         .busy_2      
+    bne         .yuv_ready_2
+    ldr         r0, [r3]              /* ...BCM_PORT_WAIT_US at most */
+    sub         r0, r0, r4
+    cmp         r0, r5
+    blo         .busy_2
+    ldrh        r1, [r6]              /* once more at the bound */
+    tst         r1, #0x2
+    beq         .yuv_lost
+.yuv_ready_2:
                                       
 
     /* 2nd loop start */
@@ -369,9 +393,15 @@ lcd_write_yuv420_lines:
     bgt         20b                   /* back to beginning  */
     /* 2nd loop end */
 
+    mov         r0, #1                /* written */
+.yuv_done:
     ldr         r3, [sp, #12]
     add         sp, sp, r3            /* deallocate buffer */
     ldmpc       regs=r4-r10           /* restore registers */
+
+.yuv_lost:
+    mov         r0, #0                /* the BCM didn't take the address */
+    b           .yuv_done
 
     .ltorg
     .size   lcd_write_yuv420_lines, .-lcd_write_yuv420_lines

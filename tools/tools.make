@@ -19,6 +19,14 @@ $(TOOLSDIR)/descramble: $(TOOLSDIR)/descramble.c $(TOOLSDIR)/iriver.c $(TOOLSDIR
 $(TOOLSDIR)/rdf2binary:	$(TOOLSDIR)/rdf2binary.c
 $(TOOLSDIR)/convbdf: $(TOOLSDIR)/convbdf.c
 $(TOOLSDIR)/codepages: $(TOOLSDIR)/codepages.c $(TOOLSDIR)/codepage_tables.c
+
+# the genre table's keys as apps/genres.c, which the iPod looks tags up with,
+# makes them
+$(TOOLSDIR)/genretable: $(TOOLSDIR)/genretable.c $(ROOTDIR)/apps/genres.c \
+		$(ROOTDIR)/apps/genres.h $(ROOTDIR)/apps/genres_fold.h
+	$(call PRINTS,CC $(@F))
+	$(SILENT)$(HOSTCC) $(TOOLSCFLAGS) -I$(ROOTDIR)/apps -o $@ \
+		$(TOOLSDIR)/genretable.c $(ROOTDIR)/apps/genres.c
 $(TOOLSDIR)/mkboot: $(TOOLSDIR)/mkboot.c
 $(TOOLSDIR)/wavtrim: $(TOOLSDIR)/wavtrim.c
 $(TOOLSDIR)/voicefont: $(TOOLSDIR)/voicefont.c

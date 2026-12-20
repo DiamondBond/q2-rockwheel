@@ -71,24 +71,24 @@ void ipod_4g_button_int(void);
 
 #define POWEROFF_BUTTON BUTTON_PLAY
 
-/* A remote's play/pause, and its track and volume buttons, work without
-   looking as the iPod's own Play and track buttons do */
+/* A dock remote's music keys (iAP's simple remote, as the Apple Radio
+   Remote's) act at their first press and leave a dark screen dark, whatever
+   Wake Screen is (button.c): Play and the volume on every screen, ⏮/⏭ where
+   they are the music's (button_set_dark_controls()) */
 #ifdef IPOD_ACCESSORY_PROTOCOL
-#define BUTTON_RC_DARK_PLAY BUTTON_RC_PLAY
-#define BUTTON_RC_DARK_TRACK (BUTTON_RC_LEFT | BUTTON_RC_RIGHT \
-                              | BUTTON_RC_VOL_UP | BUTTON_RC_VOL_DOWN)
+#define BUTTON_RC_MUSIC (BUTTON_RC_PLAY | BUTTON_RC_VOL_UP | BUTTON_RC_VOL_DOWN)
+#define BUTTON_RC_MUSIC_TRACK (BUTTON_RC_LEFT | BUTTON_RC_RIGHT)
 #else
-#define BUTTON_RC_DARK_PLAY 0
-#define BUTTON_RC_DARK_TRACK 0
+#define BUTTON_RC_MUSIC 0
+#define BUTTON_RC_MUSIC_TRACK 0
 #endif
 
 /* with the backlight off the first press only lights it, if so set, but
    play/pause works without looking */
-#define BACKLIGHT_FILTER_EXEMPT (BUTTON_PLAY | BUTTON_RC_DARK_PLAY)
+#define BACKLIGHT_FILTER_EXEMPT BUTTON_PLAY
 /* and, if Wake Screen is Select & Menu, the track buttons too, and on Now
    Playing the wheel's volume as well (button_set_dark_controls) */
-#define BACKLIGHT_DARK_EXEMPT (BUTTON_PLAY | BUTTON_LEFT | BUTTON_RIGHT \
-                               | BUTTON_RC_DARK_PLAY | BUTTON_RC_DARK_TRACK)
+#define BACKLIGHT_DARK_EXEMPT (BUTTON_PLAY | BUTTON_LEFT | BUTTON_RIGHT)
 #define POWEROFF_COUNT 40
 
 #endif /* _BUTTON_TARGET_H_ */

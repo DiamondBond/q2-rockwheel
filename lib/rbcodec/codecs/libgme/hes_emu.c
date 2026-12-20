@@ -46,7 +46,7 @@ void Hes_init( struct Hes_Emu* this )
 	this->timer.raw_load = 0;
 	Sound_set_gain( this, (int)(FP_ONE_GAIN*1.11) );
 
-	Rom_init( &this->rom, 0x2000 );
+	Rom_init( &this->rom, rom_bank_size, this->rom_tail );
 
 	Apu_init( &this->apu );
 	Adpcm_init( &this->adpcm );

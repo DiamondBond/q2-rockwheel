@@ -186,113 +186,6 @@ channel_mode_proc_karaoke:
 
 #ifndef CPU_ARM_MICRO
 /****************************************************************************
- * void crossfeed_process(struct dsp_proc_entry *this,
- *                        struct dsp_buffer **buf_p)
- */
-    .section    .text, "ax",%progbits
-    .global crossfeed_process
-    .type crossfeed_process, %function
-crossfeed_process:
-    @ input: r0 = this, r1 = buf_p
-    @ unfortunately, we ended up in a bit of a register squeeze here, and need
-    @ to keep the count on the stack :/
-    ldr     r1, [r1]                   @ r1 = buf = *buf_p;
-    stmfd   sp!, { r4-r11, lr }        @ stack modified regs
-    ldr     r0, [r0]                   @ r0 = this->data = &crossfeed_state
-    ldmia   r1, { r1-r3 }              @ r1 = buf->remcount, r2 = buf->p32[0],
-                                       @ r3 = buf->p32[1]
-    ldmia   r0, { r4-r12, r14 }        @ r4 = gain, r5-r7 = coeffs,
-                                       @ r8-r11 = history, r12 = index,
-                                       @ r14 = index_max
-    add     r0, r0, #0x28              @ r0 = state->delay
-    stmfd   sp!, { r0-r1, r14 }        @ stack state->delay, count, index_max
-
-   /* Register usage in loop:
-     * r0 = acc low/count, r1 = acc high, r2 = buf->p32[0],
-     * r3 = buf->p32[1], r4 = direct gain, r5-r7 = b0, b1, a1 (filter coefs),
-     * r8 = dr[n-1], r9 = y_r[n-1], r10 = dl[n-1], r11 = y_l[n-1],
-     * r12 = index, r14 = scratch/index_max
-     */
-.cfloop:
-    smull   r0, r1, r6, r8             @ acc = b1*dr[n - 1]
-    ldr     r8, [r12, #4]              @ r8 = dr[n]
-    smlal   r0, r1, r7, r9             @ acc += a1*y_r[n - 1]
-    smlal   r0, r1, r5, r8             @ acc += b0*dr[n]
-    ldr     r14, [r2]                  @ load left input: x_l[n]
-    mov     r9, r1, asl #1             @ fix format for filter history
-    smlal   r0, r1, r4, r14            @ acc += gain*x_l[n]
-    mov     r1, r1, asl #1             @ fix format
-    str     r1, [r2], #4               @ save result
-    smull   r0, r1, r6, r10            @ acc = b1*dl[n - 1]
-    ldr     r10, [r12]                 @ r10 = dl[n]
-    smlal   r0, r1, r7, r11            @ acc += a1*y_l[n - 1]
-    smlal   r0, r1, r5, r10            @ acc += b0*dl[n]
-    str     r14, [r12], #4             @ save left input to delay line
-    ldr     r14, [r3]                  @ load right input: x_r[n]
-    mov     r11, r1, asl #1            @ fix format for filter history
-    smlal   r0, r1, r4, r14            @ acc += gain*x_r[n]
-    str     r14, [r12], #4             @ save right input to delay line
-    ldmib   sp, { r0, r14 }            @ fetch count and delay end
-    mov     r1, r1, asl #1             @ fix format
-    str     r1, [r3], #4               @ save result
-
-    cmp     r12, r14                   @ need to wrap to start of delay?
-    ldrhs   r12, [sp]                  @ wrap delay index
-
-    subs    r0, r0, #1                 @ are we finished?
-    strgt   r0, [sp, #4]               @ save count to stack
-    bgt     .cfloop
-
-    @ save data back to struct
-    ldr     r0, [sp]                   @ fetch state->delay
-    sub     r0, r0, #0x18              @ save filter history and delay index
-    stmia   r0, { r8-r12 }             @
-    add     sp, sp, #12                @ remove temp variables from stack
-    ldmpc   regs=r4-r11
-    .size   crossfeed_process, .-crossfeed_process
-
-/****************************************************************************
- * void crossfeed_meier_process(struct dsp_proc_entry *this,
- *                              struct dsp_buffer **buf_p)
- */
-    .section .text
-    .global crossfeed_meier_process
-    .type crossfeed_meier_process, %function
-crossfeed_meier_process:
-    @ input: r0 = this, r1 = buf_p
-    ldr     r1, [r1]                   @ r1 = buf = *buf_p;
-    ldr     r0, [r0]                   @ r0 = this->data = &crossfeed_state
-    stmfd   sp!, { r4-r10, lr }        @ stack non-volatile context
-    ldmia   r1, { r1-r3 }              @ r1 = buf->remcout, r2=p32[0], r3=p32[1]
-    ldmib   r0, { r4-r8 }              @ r4 = vcl, r5 = vcr, r6 = vdiff
-                                       @ r7 = coef1, r8 = coef2
-.cfm_loop:
-    ldr     r12, [r2]                  @ r12 = lout
-    ldr     r14, [r3]                  @ r14 = rout
-    smull   r9, r10, r8, r6            @ r9, r10  = common = coef2*vdiff
-    add     r12, r12, r4               @ lout += vcl
-    add     r14, r14, r5               @ rout += vcr
-    sub     r6, r12, r14               @ r6 = vdiff = lout - rout
-    str     r12, [r2], #4              @ store left channel
-    str     r14, [r3], #4              @ store right channel
-    rsbs    r12, r9, #0                @ r12 = -common (lo)
-    rsc     r14, r10, #0               @ r14 = -common (hi)
-    smlal   r9, r10, r7, r4            @ r9, r10  = res1 = coef1*vcl + common
-    smlal   r12, r14, r7, r5           @ r12, r14 = res2 = coef1*vcr - common
-    subs    r1, r1, #1                 @ count--
-    mov     r9, r9, lsr #31            @ r9 = convert res1 to s0.31
-    orr     r9, r9, r10, asl #1        @ .
-    mov     r12, r12, lsr #31          @ r12 = convert res2 to s0.31
-    orr     r12, r12, r14, asl #1      @ .
-    sub     r4, r4, r9                 @ r4 = vcl -= res1
-    sub     r5, r5, r12                @ r5 = vcr -= res2
-    bgt     .cfm_loop                  @ more samples?
-
-    stmib   r0, { r4-r6 }              @ save vcl, vcr, vdiff
-    ldmpc   regs=r4-r10                @ restore non-volatile context, return
-    .size   crossfeed_meier_process, .-crossfeed_meier_process
-
-/****************************************************************************
  * int resample_hermite(struct resample_data *data, struct dsp_buffer *src,
  *                      struct dsp_buffer *dst)
  */
@@ -822,6 +715,252 @@ filter_process:
     FP_LOOP 6, 6, FP_STEP
     PK_LOOP 4
     .size   filter_process, .-filter_process
+
+/****************************************************************************
+ * void filter_process_chain(struct dsp_filter * const f[],
+ *                           int32_t * const buf[], int count,
+ *                           unsigned int channels)
+ *
+ * Each filter of f[] up to a NULL in turn over the same samples, as
+ * filter_process() would be called for each: the same samples and the same
+ * history and frac to the bit. The equalizer's bands go through it.
+ *
+ * Its code is in SDRAM, through the cache, also on the PortalPlayer, where
+ * filter_process() is in IRAM. The bands' state is in IRAM there, and often
+ * their samples are too, so with filter_process() every instruction of the
+ * bands was fetched from IRAM between their loads and stores there.
+ *
+ * Fewer cycles than filter_process() for the same arithmetic: a shelf's loop
+ * does four samples a pass rather than two, and a peak's a1 and a2 multiply
+ * its correction's history, which is as small as the band's change to the
+ * sound is, and the ARM7TDMI's multiplier ends early on a small second
+ * operand. The products, and so the sums, are the same.
+ */
+    .section    .text, "ax",%progbits
+
+    @ PK_STEP, with v[i - 1] and v[i - 2] as the multiplies' second operands
+.macro CH_PK_STEP s, x0, x1, x2, v1, v2
+    sub     \x2, \x0, \x2           @ x[i] - x[i - 2]
+    smull   r0, r1, \x2, r4         @ acc = g*(x[i] - x[i - 2])
+    smlal   r0, r1, r5, \v1         @ acc += a1*v[i - 1]
+    smlal   r0, r1, r6, \v2         @ acc += a2*v[i - 2]
+    mov     \v2, r1, lsl #\s        @ v = acc >> (32 - shift): upper part,
+    orr     \v2, \v2, r0, lsr #32-\s @ where v[i - 2] was, and the lower part
+    adds    r14, r14, r0, lsl #\s   @ frac += the bits of acc below v's
+    adc     \v2, \v2, #0            @ v += the carry of that
+    add     r1, \v2, \x0            @ y = x[i] + v
+    str     r1, [r3], #4            @ save result
+.endm
+
+    @ PK_LOOP's, with CH_PK_STEP
+.macro CH_PK_LOOP s
+.ch_pk_channelloop_\s:
+    ldmia   r0, { r7, r8, r11, r12 } @ load history: x2, x1, v1, v2
+    ldr     r3, [r1, r3, lsl #2]    @ r3 = buf[ch]
+    ldr     r14, [sp, #16]          @ r14 = &frac[channels-ch-1]
+    ldr     r14, [r14]              @ r14 = frac
+    subs    r2, r2, #4              @ four samples or more?
+    bmi     .ch_pk_tail_\s          @
+.ch_pk_loop_\s:
+    ldmia   r3, { r9, r10 }         @
+    CH_PK_STEP \s, r9, r8, r7, r11, r12
+    CH_PK_STEP \s, r10, r9, r8, r12, r11
+    ldmia   r3, { r7, r8 }          @
+    CH_PK_STEP \s, r7, r10, r9, r11, r12
+    CH_PK_STEP \s, r8, r7, r10, r12, r11
+    subs    r2, r2, #4              @ four more?
+    bpl     .ch_pk_loop_\s          @
+.ch_pk_tail_\s:
+    adds    r2, r2, #4              @ 0 to 3 left
+    beq     .ch_pk_left0_\s         @
+    cmp     r2, #2                  @
+    blt     .ch_pk_left1_\s         @
+    ldmia   r3, { r9, r10 }         @ two of them
+    CH_PK_STEP \s, r9, r8, r7, r11, r12
+    CH_PK_STEP \s, r10, r9, r8, r12, r11
+    cmp     r2, #3                  @
+    beq     .ch_pk_left3_\s         @
+    ldr     r0, [sp]                @ r0 = history[channels-ch-1]
+    stmia   r0!, { r9, r10, r11, r12 } @ x2, x1, v1, v2
+    b       .ch_pk_channeldone_\s
+.ch_pk_left3_\s:
+    ldr     r7, [r3]                @ and the third
+    CH_PK_STEP \s, r7, r10, r9, r11, r12
+    ldr     r0, [sp]                @
+    str     r10, [r0], #4           @ x2
+    str     r7, [r0], #4            @ x1
+    str     r12, [r0], #4           @ v1
+    str     r11, [r0], #4           @ v2
+    b       .ch_pk_channeldone_\s
+.ch_pk_left1_\s:
+    ldr     r9, [r3]                @ the one
+    CH_PK_STEP \s, r9, r8, r7, r11, r12
+    ldr     r0, [sp]                @
+    str     r8, [r0], #4            @ x2
+    str     r9, [r0], #4            @ x1
+    str     r12, [r0], #4           @ v1
+    str     r11, [r0], #4           @ v2
+    b       .ch_pk_channeldone_\s
+.ch_pk_left0_\s:
+    ldr     r0, [sp]                @
+    stmia   r0!, { r7, r8, r11, r12 } @ x2, x1, v1, v2
+.ch_pk_channeldone_\s:
+    ldr     r1, [sp, #16]           @ r1 = &frac[channels-ch-1]
+    ldr     r3, [sp, #12]           @ r3 = ch
+    str     r14, [r1], #4           @ save back frac, frac++
+    str     r1, [sp, #16]           @ store &frac[channels-ch-1]
+    subs    r3, r3, #1              @ all channels processed?
+    ldmibhs sp, { r1-r2 }           @ r1 = buf, r2 = count
+    strhs   r3, [sp, #12]           @ store ch
+    strhs   r0, [sp]                @ store history[channels-ch-1]
+    bhs     .ch_pk_channelloop_\s
+    b       .ch_done
+.endm
+
+    @ FP_LOOP's, four samples a pass: after four FP_STEPs the history is in
+    @ the registers it started in, and the 0 to 3 left go as two and one
+.macro CH_FP_LOOP name, s
+.ch_fp_channelloop_\name:
+    ldmia   r0, { r9-r12 }          @ load history: x1, x2, y1, y2
+    ldr     r3, [r1, r3, lsl #2]    @ r3 = buf[ch]
+    ldr     r14, [sp, #16]          @ r14 = &frac[channels-ch-1]
+    ldr     r14, [r14]              @ r14 = frac
+    subs    r2, r2, #4              @ four samples or more?
+    bmi     .ch_fp_tail_\name       @
+.ch_fp_loop_\name:
+    FP_STEP \s, r9, r10, r11, r12   @ x[i] into r10, y[i] into r12
+    FP_STEP \s, r10, r9, r12, r11   @ and back again
+    FP_STEP \s, r9, r10, r11, r12   @
+    FP_STEP \s, r10, r9, r12, r11   @
+    subs    r2, r2, #4              @ four more?
+    bpl     .ch_fp_loop_\name       @
+.ch_fp_tail_\name:
+    adds    r2, r2, #2              @ of the 0 to 3 left, two?
+    bmi     .ch_fp_last_\name       @
+    FP_STEP \s, r9, r10, r11, r12   @
+    FP_STEP \s, r10, r9, r12, r11   @
+    subs    r2, r2, #2              @ 0 or 1 left, as -2 or -1
+.ch_fp_last_\name:
+    cmn     r2, #1                  @ one more?
+    bne     .ch_fp_channeldone_\name @
+    FP_STEP \s, r9, r10, r11, r12   @
+    mov     r0, r9                  @ the history in order again
+    mov     r9, r10                 @
+    mov     r10, r0                 @
+    mov     r0, r11                 @
+    mov     r11, r12                @
+    mov     r12, r0                 @
+.ch_fp_channeldone_\name:
+    ldr     r1, [sp, #16]           @ r1 = &frac[channels-ch-1]
+    ldr     r3, [sp, #12]           @ r3 = ch
+    str     r14, [r1], #4           @ save back frac, frac++
+    ldr     r0, [sp]                @ r0 = history[channels-ch-1]
+    str     r1, [sp, #16]           @ store &frac[channels-ch-1]
+    subs    r3, r3, #1              @ all channels processed?
+    stmia   r0!, { r9-r12 }         @ save back history, history++
+    ldmibhs sp, { r1-r2 }           @ r1 = buf, r2 = count
+    strhs   r3, [sp, #12]           @ store ch
+    strhs   r0, [sp]                @ store history[channels-ch-1]
+    bhs     .ch_fp_channelloop_\name
+    b       .ch_done
+.endm
+
+    .global filter_process_chain
+    .type   filter_process_chain, %function
+filter_process_chain:
+    @input: r0 = f, r1 = buf, r2 = count, r3 = channels
+    stmfd   sp!, { r4-r11, lr }     @ save all clobbered regs
+    cmp     r2, #0                  @
+    ble     .ch_exit                @ nothing to do
+    stmfd   sp!, { r0-r3 }          @ f, buf, count, channels
+.ch_next:
+    ldr     r12, [sp]               @ r12 = f
+    ldr     r0, [r12], #4           @ r0 = *f++
+    cmp     r0, #0                  @ the NULL at the end?
+    beq     .ch_end                 @
+    str     r12, [sp]               @ store f
+    ldmib   sp, { r1-r3 }           @ r1 = buf, r2 = count, r3 = channels
+
+    @ from here as filter_process(r0, r1, r2, r3), its loops ending at
+    @ .ch_done rather than returning
+    ldmia   r0!, { r4-r8 }          @ load coefs, r0 = f->history
+    sub     r3, r3, #1              @ r3 = ch = channels - 1
+    ldrb    r14, [r0, #32]          @ r14 = shift
+    add     r12, r0, #36            @ r12 = f->frac
+    stmfd   sp!, { r0-r3, r12 }     @ save adjusted params
+
+    ldrb    r12, [r0, #33]          @ r12 = peak
+    cmp     r12, #0                 @
+    beq     .ch_shifts              @
+    cmp     r14, #4                 @ a peaking filter's shift
+    bne     .ch_shifts              @
+    sub     r4, r4, #1<<28          @ g = b0 - 1, at the scale of y
+    mov     r5, r7                  @ a1
+    mov     r6, r8                  @ a2
+    b       .ch_pk_channelloop_4    @
+.ch_shifts:
+    cmp     r14, #4
+    beq     .ch_fp_channelloop_4
+    cmp     r14, #5
+    beq     .ch_fp_channelloop_5
+    cmp     r14, #6
+    beq     .ch_fp_channelloop_6
+
+    @ Any other shift, as filter_process()'s
+.ch_fp_channelloop_n:
+    ldmia   r0, { r9-r12 }          @ load history
+    ldr     r3, [r1, r3, lsl #2]    @ r3 = buf[ch]
+    ldr     r0, [sp, #16]           @ r0 = &frac[channels-ch-1]
+    rsb     r1, r14, #32            @ r1 = 32 - shift
+    sub     r2, r2, #1              @
+    orr     r2, r1, r2, lsl #8      @ r2 = (count - 1) << 8 | (32 - shift)
+    ldr     r0, [r0]                @
+    mov     r1, #0                  @
+    mov     r0, r0, lsr r14         @ acc = frac
+.ch_fp_loop_n:
+    smlal   r0, r1, r5, r9          @ acc += b1*x[i - 1]
+    smlal   r0, r1, r6, r10         @ acc += b2*x[i - 2]
+    mov     r10, r9                 @ fix input history
+    ldr     r9, [r3]                @ load input and fix history
+    smlal   r0, r1, r7, r11         @ acc += a1*y[i - 1]
+    smlal   r0, r1, r8, r12         @ acc += a2*y[i - 2]
+    smlal   r0, r1, r4, r9          @ acc += b0*x[i]
+    mov     r12, r11                @ fix output history
+    mov     r11, r1, asl r14        @ y = acc >> (32 - shift): upper part
+    orr     r11, r11, r0, lsr r2    @ and the lower part
+    mov     r0, r0, lsl r14         @ acc = the bits below y's lowest
+    mov     r0, r0, lsr r14         @
+    mov     r1, #0                  @
+    str     r11, [r3], #4           @ save result
+    subs    r2, r2, #256            @ are we done with this channel?
+    bcs     .ch_fp_loop_n           @
+
+    mov     r0, r0, lsl r14         @ frac, left aligned again
+    ldr     r1, [sp, #16]           @ r1 = &frac[channels-ch-1]
+    ldr     r3, [sp, #12]           @ r3 = ch
+    str     r0, [r1], #4            @ save back frac, frac++
+    ldr     r0, [sp]                @ r0 = history[channels-ch-1]
+    str     r1, [sp, #16]           @ store &frac[channels-ch-1]
+    subs    r3, r3, #1              @ all channels processed?
+    stmia   r0!, { r9-r12 }         @ save back history, history++
+    ldmibhs sp, { r1-r2 }           @ r1 = buf, r2 = count
+    strhs   r3, [sp, #12]           @ store ch
+    strhs   r0, [sp]                @ store history[channels-ch-1]
+    bhs     .ch_fp_channelloop_n
+
+.ch_done:
+    add     sp, sp, #20             @ this filter's done
+    b       .ch_next                @
+.ch_end:
+    add     sp, sp, #16             @ f, buf, count, channels
+.ch_exit:
+    ldmpc   regs=r4-r11
+
+    CH_FP_LOOP 4, 4
+    CH_FP_LOOP 5, 5
+    CH_FP_LOOP 6, 6
+    CH_PK_LOOP 4
+    .size   filter_process_chain, .-filter_process_chain
 #endif /* CPU_ARM_MICRO */
 
 #if ARM_ARCH < 6

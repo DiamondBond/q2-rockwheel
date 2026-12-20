@@ -52,6 +52,8 @@
 #include "menus/exported_menus.h"
 #include "yesno.h"
 #include "playback.h"
+#include "health_log.h"
+#include "transition.h"
 
 #ifdef HAVE_DISK_STORAGE
 #include "storage.h"
@@ -62,11 +64,20 @@
 #include "tagtree.h"
 #include "list_covers.h"
 #include "library_playlists.h"
+#include "song_mix.h"
 #endif
 #include "root_menu.h"
 
 /* Maximum number of tracks we can have loaded at one time                   */
 #define MAX_PLAYLIST_ENTRIES 200
+
+/* Up Next's songs, the one playing and those after it, as modern players
+   show their queue: as many as the buffer holds, all read as it opens, so
+   the wheel never waits for the buffer to be read again. The songs before
+   the one playing stay in the playlist, out of Up Next; nothing marks the
+   window's end, nor does it go on past the list's end with Repeat All. A
+   playlist file viewed has all of its songs. */
+#define UP_NEXT_SONGS MAX_PLAYLIST_ENTRIES
 
 /* Maximum file name length in name buffer                                   */
 #define MAX_NAME_SZ (sizeof ((struct playlist_track_info *)0)->filename)
@@ -113,6 +124,7 @@ enum pv_context_result {
     PV_CONTEXT_MODIFIED,        /* Playlist was modified in some way         */
     PV_CONTEXT_UNCHANGED,       /* No change to playlist, as far as we know  */
     PV_CONTEXT_PL_UPDATE,       /* Playlist buffer requires reloading        */
+    PV_CONTEXT_TO_WPS,          /* to Now Playing, the viewer to close       */
 };
 
 struct playlist_buffer
@@ -160,13 +172,23 @@ struct playlist_viewer {
     bool covers;
     /* Up Next's queue, the songs queued right after the one playing: the row
        of its heading, -1 without one, and its songs under it; then a
-       heading over the rest of the list, if any is left. The rows above are
-       the songs played and the one playing, as without a queue. Rows are
-       the list's (selected_track, moving_track), songs the playlist's in
-       its order (the buffer's, display_index - 1) */
+       heading over the rest of the window, if any is left. The row above is
+       the one playing, the window's first. Rows are the list's
+       (selected_track, moving_track), songs the playlist's in its order
+       (the buffer's, display_index - 1) */
     int queue_row;
     int queue_len;
     bool rest_row;
+    /* Up Next's window: the song playing's place among the songs (the
+       buffer's, display_index - 1), which is its first row, and the songs it
+       has from there, at most UP_NEXT_SONGS. A file viewed has them all
+       (pv_first(), pv_songs()). */
+    int win_first;
+    int win_songs;
+    /* Up Next's room after its names, for its window's lines read ahead of
+       them (playlist_read_ahead()) */
+    char *ahead;
+    size_t ahead_size;
 };
 
 struct playlist_search_data
@@ -177,7 +199,29 @@ struct playlist_search_data
 
 static struct playlist_viewer  viewer;
 
-/* Up Next's queue as the list has it now: none in a file viewed */
+/* the first song of the rows, and how many songs they have: Up Next's
+   window, a file's all */
+static int pv_first(void)
+{
+    return viewer.playlist ? 0 : viewer.win_first;
+}
+
+static int pv_songs(void)
+{
+    return viewer.playlist ? viewer.num_tracks : viewer.win_songs;
+}
+
+/* Up Next's window from the song playing (playlist_get_display_index()):
+   its songs after it to the list's end, as many as UP_NEXT_SONGS with it */
+static void pv_find_window(void)
+{
+    viewer.win_first = MAX(MIN(playlist_get_display_index() - 1,
+                               viewer.num_tracks - 1), 0);
+    viewer.win_songs = MIN(UP_NEXT_SONGS, viewer.num_tracks - viewer.win_first);
+}
+
+/* Up Next's queue as the list has it now: none in a file viewed. Its
+   heading's row is the one after the song playing, the window's first. */
 static void pv_find_queue(void)
 {
     viewer.queue_row = -1;
@@ -186,11 +230,12 @@ static void pv_find_queue(void)
     if (viewer.playlist || viewer.num_tracks <= 0)
         return;
     const int len = playlist_queue_count();
-    if (len <= 0)
+    const int row = playlist_get_display_index() - pv_first();
+    if (len <= 0 || row < 1 || row >= pv_songs())
         return;
-    viewer.queue_row = playlist_get_display_index();
-    viewer.queue_len = len;
-    viewer.rest_row = viewer.queue_row + len < viewer.num_tracks;
+    viewer.queue_row = row;
+    viewer.queue_len = MIN(len, pv_songs() - row);
+    viewer.rest_row = viewer.queue_row + viewer.queue_len < pv_songs();
 }
 
 /* a heading's row, the queue's or the rest's */
@@ -207,18 +252,20 @@ static bool pv_is_group(int row, void *data)
     return pv_heading(row);
 }
 
-/* the song of a row (a heading's, the song before it); and the row of a song */
+/* the song of a row (a heading's, the song before it); and the row of a song,
+   songs counted as the buffer has them (display_index - 1) */
 static int pv_track_of_row(int row)
 {
     if (viewer.queue_row < 0 || row < viewer.queue_row)
-        return row;
+        return pv_first() + row;
     if (row <= viewer.queue_row + viewer.queue_len)
-        return row - 1;
-    return row - (viewer.rest_row ? 2 : 1);
+        return pv_first() + row - 1;
+    return pv_first() + row - (viewer.rest_row ? 2 : 1);
 }
 
 static int pv_row_of_track(int track)
 {
+    track -= pv_first();
     if (viewer.queue_row < 0 || track < viewer.queue_row)
         return track;
     if (track < viewer.queue_row + viewer.queue_len)
@@ -226,14 +273,15 @@ static int pv_row_of_track(int track)
     return track + (viewer.rest_row ? 2 : 1);
 }
 
-/* Which part of Up Next a row is in: the songs played, the one playing, the
-   queue, or the rest after it. A song moved stays in its part, the one
-   playing in its place, so the queue stays right after it; without a queue
-   all are one */
+/* Which part of Up Next a row is in: 3 the one playing, the window's first;
+   1 the queue; 2 the rest after it; 0 the songs after the one playing
+   without a queue, and every row of a file viewed. A song moved stays in its
+   part, the one playing in its place, so the queue stays right after it and
+   none goes above the one playing, which would take it out of the window */
 static int pv_part(int row)
 {
     if (viewer.queue_row < 0)
-        return 0;
+        return !viewer.playlist && row == 0 ? 3 : 0;
     if (row < viewer.queue_row)
         return row == viewer.queue_row - 1 ? 3 : 0;
     return row <= viewer.queue_row + viewer.queue_len ? 1 : 2;
@@ -264,16 +312,17 @@ static void pv_before_draw(struct gui_synclist *list)
     pv_keep_moving_in_part(list);
 }
 
-/* the rows: On-The-Go's songs and its Clear Playlist; Up Next's headings */
+/* the rows: On-The-Go's songs and its Clear Playlist; Up Next's window and
+   its headings */
 static int pv_rows(void)
 {
-    return viewer.num_tracks + (viewer.on_the_go ? 1 : 0)
+    return pv_songs() + (viewer.on_the_go ? 1 : 0)
            + (viewer.queue_row >= 0 ? 1 + viewer.rest_row : 0);
 }
 
 static bool pv_clear_row(int item)
 {
-    return viewer.on_the_go && item == viewer.num_tracks;
+    return viewer.on_the_go && item == pv_songs();
 }
 
 static void playlist_buffer_init(struct playlist_buffer *pb, char *names_buffer,
@@ -344,7 +393,8 @@ static int playlist_entry_load(struct playlist_entry *entry, int index,
 static void playlist_buffer_load_entries(struct playlist_buffer *pb, int index,
                                          enum direction direction)
 {
-    int num_entries = viewer.num_tracks;
+    /* Up Next's window, or a file's songs, as many as the buffer holds */
+    int num_entries = pv_songs();
     char* p = pb->name_buffer;
     int remaining = pb->buffer_size;
     int i;
@@ -416,10 +466,14 @@ static void playlist_buffer_load_entries_screen(struct playlist_buffer * pb,
 static bool retrieve_id3_tags(const int index, const char* name, struct mp3entry *id3, int flags)
 {
     bool id3_retrieval_successful = false;
+    /* not viewer.current_playing_track: the main loop finds a change of the
+       song playing by it, and a row drawn first after the change would hide
+       the change from it */
+    int playing;
 
     if (!viewer.playlist &&
         (audio_status() & AUDIO_STATUS_PLAY) &&
-        (playlist_get_resume_info(&viewer.current_playing_track) == index))
+        (playlist_get_resume_info(&playing) == index))
     {
         copy_mp3entry(id3, audio_current_track()); /* retrieve id3 from RAM */
         id3_retrieval_successful = true;
@@ -443,7 +497,8 @@ static bool retrieve_id3_tags(const int index, const char* name, struct mp3entry
 static bool playlist_buffer_needs_reload(struct playlist_buffer* pb,
                                          int track_index)
 {
-    if (pb->num_loaded == viewer.num_tracks)
+    /* Up Next's window is read whole as it's made (update_playlist()) */
+    if (pb->num_loaded == viewer.num_tracks || !viewer.playlist)
         return false;
     int selected_index = playlist_buffer_get_index(pb, track_index);
     int first_buffer_index = playlist_buffer_get_index(pb, pb->first_index);
@@ -460,6 +515,19 @@ static struct playlist_entry * playlist_buffer_get_track(struct playlist_buffer 
                                                          int index)
 {
     int buffer_index = playlist_buffer_get_index(pb, index);
+    /* Up Next's window, read whole: a song outside it is none of its rows,
+       the window read again rather than another part of the list */
+    if (!viewer.playlist)
+    {
+        if (buffer_index < 0 || buffer_index >= pb->num_loaded)
+        {
+            playlist_buffer_load_entries(pb, viewer.win_first, FORWARD);
+            buffer_index = playlist_buffer_get_index(pb, index);
+            if (buffer_index < 0 || buffer_index >= pb->num_loaded)
+                buffer_index = 0;
+        }
+        return &(pb->tracks[buffer_index]);
+    }
     /* Make sure that we are not returning an invalid pointer.
        In some cases, when scrolling really fast, it could happen that a reqested track
        has not been pre-loaded */
@@ -488,11 +556,42 @@ static struct playlist_entry * playlist_buffer_get_track(struct playlist_buffer 
     return &(pb->tracks[buffer_index]);
 }
 
+/* Up Next's last window read: how long it took and how its names were
+   found, for the line its opening may leave in health.log (pv_note_open()) */
+static struct {
+    long ticks;
+    struct playlist_names_found found;
+} window_read;
+
+/* Up Next's window read whole (pv_find_window()'s), its songs those the
+   name buffer took: the lines of the playlist's file it needs read ahead
+   first, in a few reads rather than one a name */
+static void pv_load_window(void)
+{
+    struct playlist_names_found before;
+    playlist_get_names_found(&before);
+    const long start = current_tick;
+    playlist_read_ahead(viewer.win_first, viewer.win_songs, viewer.ahead,
+                        viewer.ahead_size);
+    playlist_buffer_load_entries(&viewer.buffer, viewer.win_first, FORWARD);
+    playlist_read_ahead_end();
+    window_read.ticks = current_tick - start;
+    playlist_get_names_found(&window_read.found);
+    window_read.found.by_entry -= before.by_entry;
+    window_read.found.by_dircache -= before.by_dircache;
+    window_read.found.from_file -= before.from_file;
+    window_read.found.file_reads -= before.file_reads;
+    viewer.win_songs = MIN(viewer.win_songs, viewer.buffer.num_loaded);
+}
+
 /* Update playlist in case something has changed or forced */
 static bool update_playlist(bool force)
 {
-    /* the song selected, kept as the queue's rows come and go */
+    /* the song selected, and one being moved, kept as the queue's rows come
+       and go and Up Next's window slides */
     const int selected = pv_track_of_row(viewer.selected_track);
+    const int moving = viewer.moving_track >= 0
+                       ? pv_track_of_row(viewer.moving_track) : -1;
     if (!viewer.playlist)
         playlist_get_resume_info(&viewer.current_playing_track);
     else
@@ -509,10 +608,23 @@ static bool update_playlist(bool force)
                 playlist_update_resume_info(NULL);
             return false;
         }
+        /* Up Next's window from the song playing, read whole: as many as
+           the name buffer took, its rows none it didn't. The song selected
+           kept if it's still in it, else the nearest of it */
+        if (!viewer.playlist)
+        {
+            pv_find_window();
+            pv_load_window();
+        }
         pv_find_queue();
-        const int track = MAX(MIN(selected, viewer.num_tracks - 1), 0);
+        const int last = pv_first() + pv_songs() - 1;
+        const int track = MAX(MIN(selected, last), pv_first());
         viewer.selected_track = pv_row_of_track(track);
-        playlist_buffer_load_entries_screen(&viewer.buffer, FORWARD, track);
+        if (moving >= 0)
+            viewer.moving_track = pv_row_of_track(MAX(MIN(moving, last),
+                                                      pv_first()));
+        if (viewer.playlist)
+            playlist_buffer_load_entries_screen(&viewer.buffer, FORWARD, track);
         if (viewer.buffer.num_loaded <= 0)
         {
             if (!viewer.playlist)
@@ -599,6 +711,17 @@ static bool playlist_viewer_init(struct playlist_viewer * viewer,
     else
         viewer->playlist = NULL;
 
+    /* Up Next's names, UP_NEXT_SONGS at most, then the room for its lines
+       read ahead */
+    viewer->ahead = NULL;
+    viewer->ahead_size = 0;
+    if (!viewer->playlist && buffer_size > MAX_NAME_BUFFER_SZ)
+    {
+        viewer->ahead = buffer + MAX_NAME_BUFFER_SZ;
+        viewer->ahead_size = buffer_size - MAX_NAME_BUFFER_SZ;
+        buffer_size = MAX_NAME_BUFFER_SZ;
+    }
+
     playlist_buffer_init(&viewer->buffer, buffer, buffer_size);
 
     viewer->moving_track = -1;
@@ -615,7 +738,11 @@ static bool playlist_viewer_init(struct playlist_viewer * viewer,
             viewer->selected_track = recent_selection && *recent_selection >= 0 ?
                                      *recent_selection : 0;
         else
-            viewer->selected_track = playlist_get_display_index() - 1;
+        {
+            /* at the song playing, the window's first row */
+            viewer->win_first = MAX(playlist_get_display_index() - 1, 0);
+            viewer->selected_track = 0;
+        }
     }
 
     if (!update_playlist(true))
@@ -832,14 +959,11 @@ static enum pv_context_result delete_track(int current_track_index,
    On-The-Go's Clear Playlist is, Cancel first */
 static enum pv_context_result clear_queue(void)
 {
-    static const struct opt_items items[] = {
-        { STR(LANG_UP_NEXT_CLEAR_QUEUE) }, { STR(LANG_CANCEL_0) },
-    };
-    int choice = 1;
-    if (set_option(str(LANG_UP_NEXT_CLEAR_QUEUE), &choice, RB_INT, items,
-                   ARRAYLEN(items), NULL))
+    const int choice = confirm_option(str(LANG_UP_NEXT_CLEAR_QUEUE),
+                                      STR(LANG_UP_NEXT_CLEAR_QUEUE));
+    if (choice < 0)
         return PV_CONTEXT_USB;
-    if (choice != 0)
+    if (choice == 0)
         return PV_CONTEXT_UNCHANGED;
     if (playlist_queue_clear() <= 0)
         return PV_CONTEXT_PL_UPDATE;
@@ -866,8 +990,38 @@ static enum pv_context_result context_menu(int index)
     MENUITEM_STRINGLIST(queue_items, ID2P(LANG_PLAYLIST), onplay_cancel_callback,
                         ID2P(LANG_REMOVE), ID2P(LANG_MOVE),
                         ID2P(LANG_UP_NEXT_CLEAR_QUEUE), ID2P(LANG_CANCEL_0));
+    /* the same with Start Mix for a song of the library's music, as its
+       menu in the lists has (song_mix.c) */
+    MENUITEM_STRINGLIST(mix_items, ID2P(LANG_PLAYLIST), onplay_cancel_callback,
+                        ID2P(LANG_REMOVE), ID2P(LANG_MOVE),
+                        ID2P(LANG_START_MIX), ID2P(LANG_CANCEL_0));
+    MENUITEM_STRINGLIST(queue_mix_items, ID2P(LANG_PLAYLIST),
+                        onplay_cancel_callback,
+                        ID2P(LANG_REMOVE), ID2P(LANG_MOVE),
+                        ID2P(LANG_START_MIX), ID2P(LANG_UP_NEXT_CLEAR_QUEUE),
+                        ID2P(LANG_CANCEL_0));
+    /* the menu of the song playing in Up Next, without Move: nothing goes
+       above it, and it stays the first row (pv_part()), so a move of it
+       could only fail */
+    MENUITEM_STRINGLIST(playing_items, ID2P(LANG_PLAYLIST),
+                        onplay_cancel_callback,
+                        ID2P(LANG_REMOVE), ID2P(LANG_CANCEL_0));
+    MENUITEM_STRINGLIST(playing_mix_items, ID2P(LANG_PLAYLIST),
+                        onplay_cancel_callback,
+                        ID2P(LANG_REMOVE), ID2P(LANG_START_MIX),
+                        ID2P(LANG_CANCEL_0));
     const bool queued = viewer.queue_row >= 0 && pv_part(index) == 1;
-    int sel = do_menu(queued ? &queue_items : &menu_items, NULL, NULL, false);
+    /* part 3 is Up Next's only: a file viewed has none */
+    const bool playing = pv_part(index) == 3;
+#ifdef HAVE_TAGCACHE
+    const bool mix = song_mix_possible(current_track->name);
+#else
+    const bool mix = false;
+#endif
+    int sel = do_menu(playing ? (mix ? &playing_mix_items : &playing_items)
+                      : queued ? (mix ? &queue_mix_items : &queue_items)
+                               : (mix ? &mix_items : &menu_items),
+                      NULL, NULL, false);
     if (sel == MENU_ATTACHED_USB)
         return PV_CONTEXT_USB;
     else if (sel >= 0)
@@ -876,6 +1030,12 @@ static enum pv_context_result context_menu(int index)
         viewer.moving_track = -1;
         viewer.moving_playlist_index = -1;
 
+        /* without Move the rows after Remove one up, and without Start Mix
+           the rows after Move */
+        if (playing && sel >= 1)
+            sel++;
+        if (!mix && sel >= 2)
+            sel++;
         switch (sel)
         {
             case 0:
@@ -886,7 +1046,17 @@ static enum pv_context_result context_menu(int index)
                 viewer.moving_track = index;
                 viewer.moving_playlist_index = current_track->index;
                 return PV_CONTEXT_UNCHANGED;
+#ifdef HAVE_TAGCACHE
             case 2:
+            {
+                char path[MAX_PATH];
+                strmemccpy(path, current_track->name, sizeof(path));
+                /* its rows read again otherwise, the list drawn whole */
+                return song_mix_start(path, false) ? PV_CONTEXT_TO_WPS
+                                                   : PV_CONTEXT_PL_UPDATE;
+            }
+#endif
+            case 3:
                 return clear_queue();
         }
     }
@@ -1009,6 +1179,15 @@ static long pv_track_idx(struct playlist_entry *track)
     if (track->idx == PV_IDX_UNKNOWN)
         track->idx = tagcache_find_entry(track->name);
     return track->idx;
+}
+
+/* an explicit song's badge after its title */
+static bool playlist_callback_explicit(int selected_item, void *data)
+{
+    if (pv_clear_row(selected_item) || pv_heading(selected_item))
+        return false;
+    const long idx = pv_track_idx(pv_get_track(data, selected_item));
+    return idx >= 0 && tagcache_track_explicit(idx);
 }
 
 /* Up Next with Covers in Lists, as Songs has its rows: the artist under the
@@ -1152,6 +1331,9 @@ static void update_gui(struct gui_synclist * playlist_lists, bool init)
                   global_settings.playlist_viewer_icons?
                   &playlist_callback_icons:NULL);
     gui_synclist_set_playing_callback(playlist_lists, &playlist_callback_playing);
+#ifdef HAVE_TAGCACHE
+    gui_synclist_set_explicit_callback(playlist_lists, &playlist_callback_explicit);
+#endif
     update_playing();
     gui_synclist_set_title(playlist_lists, viewer.title, Icon_Playlist);
     gui_synclist_select_item(playlist_lists, viewer.selected_track);
@@ -1176,6 +1358,32 @@ static bool update_viewer(struct gui_synclist *playlist_lists, enum pv_context_r
     }
     update_gui(playlist_lists, false);
     return exit;
+}
+
+/* A line for health.log (kept in memory until the next USB connect or
+   power-off) as Up Next of more than UP_NEXT_SONGS songs opens, if reading
+   the window took a name from a file or UP_NEXT_SLOW_MS or more: on the
+   iPod, where its names came from, with other threads' lookups meanwhile
+   (playlist_get_names_found()). At most UP_NEXT_NOTES a boot, so that the
+   notes' 4 KB keep room for the rest; nothing otherwise, nor a tally, whose
+   few kinds are for what goes wrong */
+#define UP_NEXT_SLOW_MS 100
+#define UP_NEXT_NOTES   4
+static void pv_note_open(void)
+{
+    static int noted;
+    const long ms = window_read.ticks * 1000 / HZ;
+    if (viewer.playlist || viewer.num_tracks <= UP_NEXT_SONGS
+        || noted >= UP_NEXT_NOTES
+        || (!window_read.found.from_file && ms < UP_NEXT_SLOW_MS))
+        return;
+    noted++;
+    health_note("up next of %d songs: its window's %d read in %ld ms, their "
+                "names %lu by the database's memory, %lu by the dircache, "
+                "%lu from a file in %lu reads", viewer.num_tracks,
+                viewer.win_songs, ms, window_read.found.by_entry,
+                window_read.found.by_dircache, window_read.found.from_file,
+                window_read.found.file_reads);
 }
 
 static bool open_playlist_viewer(const char* filename,
@@ -1246,6 +1454,8 @@ static bool open_playlist_viewer(const char* filename,
 
     if (!viewer.is_open)
         return false;
+    if (!reload)
+        pv_note_open();
 
     update_gui(playlist_lists, true);
     return true;
@@ -1350,17 +1560,14 @@ enum playlist_viewer_result playlist_viewer_ex(const char* filename,
         if (on_clear && button == ACTION_STD_OK)
         {
             /* as Reset Settings asks, Cancel first */
-            static const struct opt_items items[] = {
-                { STR(LANG_ON_THE_GO_CLEAR) }, { STR(LANG_CANCEL_0) },
-            };
-            int choice = 1;
-            if (set_option(str(LANG_ON_THE_GO_CLEAR), &choice, RB_INT, items,
-                           ARRAYLEN(items), NULL))
+            const int choice = confirm_option(str(LANG_ON_THE_GO_CLEAR),
+                                              STR(LANG_ON_THE_GO_CLEAR));
+            if (choice < 0)
             {
                 ret = PLAYLIST_VIEWER_USB;
                 goto exit;
             }
-            if (choice == 0)
+            if (choice > 0)
             {
                 /* nothing of it to keep as it closes */
                 otg_clear();
@@ -1428,10 +1635,13 @@ enum playlist_viewer_result playlist_viewer_ex(const char* filename,
                                     pv_track_of_row(viewer.selected_track));
                 int ret_val, start_index = current_track->index;
                 /* the song playing: to it, paused or not, rather than from its
-                   start */
+                   start; from Up Next with the slide into Now Playing, as from
+                   Music's lists */
                 if (viewer.moving_track < 0
                     && playlist_callback_playing(viewer.selected_track, &viewer))
                 {
+                    if (!viewer.playlist)
+                        transition_begin(TRANSITION_FORWARD);
                     exit = true;
                     ret = PLAYLIST_VIEWER_OK;
                     break;
@@ -1461,15 +1671,16 @@ enum playlist_viewer_result playlist_viewer_ex(const char* filename,
                 }
                 else if (!viewer.playlist)
                 {
-                    /* play new track: the queue goes with it, its rows
-                       read again, the song chosen still selected */
+                    /* a song chosen plays, the queue going with it, and Now
+                       Playing shows it, as from Music's lists (the owner's
+                       decision, 2026-12-07); it comes later than the slide's
+                       usual wait, as from Music */
+                    transition_begin(TRANSITION_FORWARD);
+                    transition_wait(HZ);
                     playlist_start(current_track->index, 0, 0);
-                    update_playlist(true);
-                    viewer.selected_track =
-                        pv_row_of_track(playlist_get_display_index() - 1);
-                    gui_synclist_set_nb_items(&playlist_lists, pv_rows());
-                    gui_synclist_select_item(&playlist_lists,
-                                             viewer.selected_track);
+                    exit = true;
+                    ret = PLAYLIST_VIEWER_OK;
+                    break;
                 }
                 else if (warn_on_pl_erase())
                 {
@@ -1505,6 +1716,12 @@ enum playlist_viewer_result playlist_viewer_ex(const char* filename,
                 if (pv_context_result == PV_CONTEXT_USB)
                 {
                     ret = PLAYLIST_VIEWER_USB;
+                    goto exit;
+                }
+                /* a mix started, as Select on the song playing goes */
+                else if (pv_context_result == PV_CONTEXT_TO_WPS)
+                {
+                    ret = PLAYLIST_VIEWER_OK;
                     goto exit;
                 }
                 /* the viewer is closed already, but the lists' width is back */

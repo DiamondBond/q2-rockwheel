@@ -66,6 +66,7 @@
 #include "usb-rk27xx.h"
 #endif
 #include "usb_drv.h"
+#include "restart_mark.h"
 
 /* TODO: Move target-specific stuff somewhere else (serial number reading) */
 
@@ -359,8 +360,10 @@ static void usb_core_control_request_handler(struct usb_ctrlrequest* req, uint8_
  * computing the length of the descriptor
  */
 
-#if defined(IPOD_COLOR) && defined(USB_IPOD_IDENTITY) && !defined(BOOTLOADER)
-/* the iPod photo's serial number is all made in usb_storage.c */
+#if (defined(IPOD_COLOR) || defined(IPOD_6G)) && defined(USB_IPOD_IDENTITY) \
+    && !defined(BOOTLOADER)
+/* the iPod photo's and the classic's serial number is all made in
+   usb_storage.c */
 #define USB_SERIAL_MADE_ELSEWHERE
 #endif
 #ifndef USB_SERIAL_MADE_ELSEWHERE
@@ -372,7 +375,7 @@ static void set_serial_descriptor(void)
 {
     /* Apple's disk mode's (usb_storage.c), which Finder checks against the
        description's GUID; without one, none, and the iPod restarts into
-       Apple's disk mode once connected */
+       Apple's disk mode once connected, or the classic is the plain drive */
     char serial[17];
     int i;
     if(!usb_storage_ipod_serial(serial)) {
@@ -566,10 +569,13 @@ void usb_core_exit(void)
     /* the cable gone: the next host is not known to be a car */
     usb_iap2_host_new();
 #endif
+    restart_mark_usb_step(RESTART_STEP_DRIVERS);
     usb_core_do_set_config(0);
     /* Leaving USB: give the disk back even with a bus reset pending,
      * which made the SET_CONFIG(0) above keep it for the host. */
+    restart_mark_usb_step(RESTART_STEP_RELEASE);
     usb_release_exclusive_storage();
+    restart_mark_usb_step(RESTART_STEP_DRV_EXIT);
     if(initialized) {
         usb_drv_exit();
         initialized = false;
@@ -679,8 +685,10 @@ int usb_drv_batch_stop(void)
     return 0;
 }
 
-static void batch_xfer_complete(void) {
-    if(batch_stopped) {
+static void batch_xfer_complete(int status) {
+    /* a failed transfer was cancelled (e.g. by SET_CONFIGURATION), and the
+     * endpoint is about to be torn down, so do not queue another one */
+    if(batch_stopped || status != 0) {
         return;
     }
     batch_get_and_send();
@@ -1133,15 +1141,48 @@ static int usb_core_do_set_config(uint8_t new_config)
     return 0;
 }
 
+/* CLEAR_FEATURE(ENDPOINT_HALT) requests, since boot: a computer sends one
+   after each halt the disk set (usb_storage.c halts a data phase of a
+   command it turns down), and two in a Bulk-Only reset's recovery */
+static unsigned int halts_cleared;
+
+unsigned int usb_core_halts_cleared(void)
+{
+    return halts_cleared;
+}
+
 static void usb_core_do_clear_feature(int recip, int recip_nr, int feature)
 {
     logf("usb_core: CLEAR FEATURE (%d,%d,%d)", recip, recip_nr, feature);
     if(recip == USB_RECIP_ENDPOINT)
     {
-        if(feature == USB_ENDPOINT_HALT)
+        if(feature == USB_ENDPOINT_HALT) {
+            halts_cleared++;
             usb_drv_stall(EP_NUM(recip_nr), false, EP_DIR(recip_nr));
+        }
     }
 }
+
+#if defined(USB_ENABLE_IAP) && defined(IPOD_6G)
+/* Apple's firmware 2.0.1 on the classic answers the IN form of 0x40 with
+   these bytes, by wValue, and iTunes for Windows waits without limit for
+   that data stage. usb_core_control_response() cannot answer an IN request
+   with no bytes, so anything else is stalled. */
+static void request_handler_device_avail_current_in(const struct usb_ctrlrequest* req, uint8_t* reqdata)
+{
+    static const uint8_t answers[][2] = {
+        { 0x02, 0x00 }, /* wValue 0 */
+        { 0x82, 0x64 }, /* wValue 1 */
+    };
+    if(req->wValue >= ARRAYLEN(answers) || req->wLength == 0) {
+        usb_core_control_response(USB_CONTROL_STALL, NULL, 0);
+        return;
+    }
+    size_t size = MIN(req->wLength, sizeof(answers[0]));
+    memcpy(reqdata, answers[req->wValue], size);
+    usb_core_control_response(USB_CONTROL_ACK, reqdata, size);
+}
+#endif
 
 static void request_handler_device(struct usb_ctrlrequest* req, uint8_t* reqdata, size_t reqdata_size)
 {
@@ -1179,6 +1220,12 @@ static void request_handler_device(struct usb_ctrlrequest* req, uint8_t* reqdata
             break;
         #ifdef USB_ENABLE_IAP
         case USB_REQ_APPLE_SET_AVAIL_CURRENT:
+#ifdef IPOD_6G
+            if(req->bRequestType & USB_DIR_IN) {
+                request_handler_device_avail_current_in(req, reqdata);
+                break;
+            }
+#endif
             usb_core_control_response(USB_CONTROL_ACK, NULL, 0);
             break;
         #endif
@@ -1358,6 +1405,17 @@ static void do_bus_reset(void) {
     bus_reset_pending = false;
     set_ep0_state(EP0_READY);
     have_pending_request = false;
+    /* an answer to suppress belonged to a request this reset ended */
+    control_cancelled = false;
+}
+
+/* Bus resets, while no configuration is set, that found a request held for
+   the USB thread and so went to that thread, since boot (usb_core.h) */
+static unsigned int resets_with_request;
+
+unsigned int usb_core_resets_with_request(void)
+{
+    return resets_with_request;
 }
 
 /* called by usb_drv_int() */
@@ -1369,10 +1427,26 @@ void usb_core_bus_reset(void)
     }
     usb_fallback_bus_reset();
     bus_reset_pending = true;
-    if(usb_config == 0) {
+    /* A request held for the USB thread, queued or being handled, is still
+     * answered there after the reset. EP0_READY forced under it would make
+     * that answer panic, and a SETUP taken after the reset would share its
+     * buffer and its queued completion. So the reset goes to the thread
+     * behind it, as a configured device's always does: the answer finds
+     * bus_reset_pending and is dropped, nothing primed; SETUPs until then
+     * are passed over and the host asks again; and usb_core_do_set_config(0)
+     * there takes back a configuration the request chose, as after any
+     * reset. EP0 is HANDLING from the moment a request is queued for the
+     * thread (at its SETUP, or at the end of a control write's data stage)
+     * until its answer; a data stage still running holds nothing, and the
+     * driver's reset flushes it. */
+    if(usb_config == 0 && ep0_state != EP0_HANDLING_TX_CONTROL
+       && ep0_state != EP0_HANDLING_RX_CONTROL) {
         do_bus_reset();
     } else {
-        /* need to disconnect class drivers, defer it to usb thread */
+        if(usb_config == 0)
+            resets_with_request++;
+        /* on the USB thread: a configured device's class drivers disconnect
+           there, after the requests already queued */
         usb_signal_notify(USB_NOTIFY_BUS_RESET, 0);
     }
 }
@@ -1428,7 +1502,7 @@ void usb_core_transfer_complete(int ep, int dir, int status, int length) {
 #ifdef USB_BATCH_NON_NATIVE
     /* batch api */
     if(batch_ep != 0 && (ep | dir) == batch_ep) {
-        batch_xfer_complete();
+        batch_xfer_complete(status);
         return;
     }
 #endif
@@ -1497,8 +1571,10 @@ void usb_core_handle_notify(long id, intptr_t data)
         case USB_NOTIFY_BUS_RESET:
             iap_trace_logf("usb reset cfg=%d spd=%d", usb_config,
                            usb_drv_port_speed());
+            restart_mark_usb_phase(RESTART_USB_BUS_RESET);
             usb_core_do_set_config(0);
             do_bus_reset();
+            restart_mark_usb_step(RESTART_STEP_DONE);
 #ifdef HAVE_USB_CHARGING_ENABLE
             usb_charging_maxcurrent_change(usb_charging_maxcurrent());
 #endif
@@ -1611,7 +1687,9 @@ void usb_core_control_response(enum usb_control_response response, const void* d
         }
         break;
     default:
-        panicf("usb_core: invalid control response ep_state=%d", ep0_state);
+        panicf("usb_core: invalid control response ep_state=%d req=%02x:%02x",
+               ep0_state, handling_request.bRequestType,
+               handling_request.bRequest);
         break;
     }
     restore_irq(oldlevel);

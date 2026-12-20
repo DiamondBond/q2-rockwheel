@@ -89,6 +89,19 @@ void host_put(const char *path, const void *data, size_t n)
     fclose(f);
 }
 
+/* a file's first n bytes, or fewer: how many, -1 if it can't be opened */
+ssize_t host_get(const char *path, void *data, size_t n)
+{
+    char full[2048];
+    snprintf(full, sizeof(full), "%s%s", root, path);
+    FILE *f = fopen(full, "rb");
+    if (!f)
+        return -1;
+    const size_t got = fread(data, 1, n, f);
+    fclose(f);
+    return got;
+}
+
 static void each_under(const char *dir,
                        void (*f)(const char *path, const void *data, size_t n))
 {

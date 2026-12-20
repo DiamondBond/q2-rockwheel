@@ -1,0 +1,58 @@
+# Made by themes/tools/make_classic7g_theme.py; not edited here.
+# Classic (7G)'s radio, as a stock iPod classic's with 2.0.5: the title bar and the ground of
+# Settings' own screens, the frequency large and white, mirrored under it, and the dark band
+# under them. The firmware draws the frequency, its reflection and the dial into the viewports
+# "freq" and "dial" (apps/radio/radio_skin.c, as UI_METRIC_RADIO_7G has them), in the colours
+# of those and of "unit" and "fav", which are only read, the needle in stock's gradient. On the
+# band: the dial while the frequency changes and 3.1 s after (%tu), as stock's; the volume while
+# it changes, its track Brightness's, a speaker each side; Select: the station's name and its
+# text (RDS), as on Classic's strip. In the title bar the sign while it plays, pause in standby.
+%wd
+%X(Radio Backdrop.bmp)
+%Fl(2,17-Inter-Bold.fnt)
+%Fl(3,14-Inter-Bold.fnt)
+%Fl(4,84-Inter-Digits.fnt)
+%Fl(5,35-Inter-Unit.fnt)
+%xl(B,Radio Battery.bmp,0,0,43)
+%xl(S,Radio Status.bmp,0,0,2)
+%xl(h,Radio Hold.bmp,6,1)
+%xl(N,Status Night.bmp,0,0)
+# (an image's label of one or two characters is read as a label and a subimage's letter)
+%xl(vtrack,Radio Volume Track.bmp,0,0)
+%xl(vlow,Radio Volume Low.bmp,40,10)
+%xl(vhigh,Radio Volume High.bmp,261,8)
+%?St(battery percentage)<%?nN<%Vd(moonp)|>%Vd(level)%Vd(signp)|%?nN<%Vd(moon)|>%Vd(sign)>%Vd(bat)
+%Vd(freq)
+%?mv(2.0)<%Vd(volume)|%?tv<%?tu(3.1)<%Vd(dial)|>|%Vd(rds)>>
+# the title in the bar's grey, its capitals' foot on row 14, as Settings' screens have it
+%V(60,2,200,17,2)%Vf(D6D3D6)
+%ac%Sx(Radio)
+%Vl(bat,290,5,24,11,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(level,253,3,34,14,3)%Vf(D6D3D6)
+%aR%?bl<|%bl%%>
+%Vl(sign,262,3,22,16,-)
+%?mh<%xd(h)|%?if(%mp, =, 9)<%xd(Sb)|%xd(Sa)>>
+%Vl(signp,231,3,22,16,-)
+%?mh<%xd(h)|%?if(%mp, =, 9)<%xd(Sb)|%xd(Sa)>>
+%Vl(moon,247,3,13,14,-)
+%xd(N)
+%Vl(moonp,216,3,13,14,-)
+%xd(N)
+# the frequency: the digits' and "MHz"'s foot on row 132, their reflection under it
+%Vl(freq,0,66,320,107,4)%Vf(FFFFFF)%Vb(FFFFFF)
+%Vl(unit,0,0,1,1,5)%Vf(FFFFFF)%Vb(FFFFFF)
+%Vl(fav,0,0,1,1,-)%Vf(C89623)%Vb(C89623)
+# the dial on the band, its numbers in Bold 14
+%Vl(dial,1,204,318,36,3)%Vf(949294)%Vb(949294)
+# the station's name (RDS), or a favourite's, over its text (RadioText); the first viewport
+# of each clears the band
+%Vl(rds,0,204,320,36,-)
+%Vl(rds,6,206,308,17,2)%Vf(FFFFFF)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rds,6,222,308,14,3)%Vf(D0D0D0)
+%s%ac%tz
+# the volume as it changes: the speakers, and the track filled to it
+%Vl(volume,0,204,320,36,-)
+%xd(vlow)%xd(vhigh)
+%pv(66,14,182,7,Radio Volume Fill.bmp,backdrop,vtrack)

@@ -30,6 +30,7 @@
 #include "sortkey.h"
 #include "eq_curve.h"
 #include "eq_files.h"
+#include "file_write.h"
 
 extern struct eq_band_setting eq_defaults[EQ_NUM_BANDS];
 
@@ -510,8 +511,47 @@ static void promote(void)
     }
 }
 
+static bool ends_with(const char *name, const char *end);
+
+/* What a cut left of a preset's writing at the top, where Save writes
+   (write_cfg()), put right before the folder is read: one found at a time,
+   as nothing is renamed in a folder while it's read. One that stays, as
+   when a rename fails, ends it. */
+static void recover_top(void)
+{
+    for (int round = 0; round < EQ_FILES_MAX; round++)
+    {
+        DIR *dir = opendir(EQS_DIR);
+        if (!dir)
+            return;
+        struct dirent *d;
+        bool found = false;
+        while (!found && (d = readdir(dir)))
+        {
+            found = d->d_name[0] != '.' && fw_leftover(d->d_name, other, MAX_PATH)
+                    && ends_with(other, ".cfg")
+                    && !(dir_get_info(dir, d).attribute & ATTR_DIRECTORY)
+                    && (size_t)snprintf(path, sizeof(path), EQS_DIR "/%s",
+                                        d->d_name) < sizeof(path);
+        }
+        closedir(dir);
+        if (!found)
+            return;
+        /* the preset's own path, then the leftover's again */
+        const size_t len = strlen(path);
+        char suffix[5];
+        memcpy(suffix, path + len - 4, sizeof(suffix));
+        path[len - 4] = '\0';
+        fw_recover(path);
+        memcpy(path + len - 4, suffix, sizeof(suffix));
+        if (file_exists(path))
+            return;
+    }
+}
+
 void eq_files_read(void)
 {
+    recover_top();
     count = 0;
     next_id = 0;
     pending = 0;
@@ -927,6 +967,14 @@ bool eq_files_exists(const char *rel)
            && file_exists(path);
 }
 
+bool eq_files_gone(const char *rel)
+{
+    if (strlen(rel) <= 4
+        || (size_t)snprintf(path, sizeof(path), EQS_DIR "/%s", rel) >= sizeof(path))
+        return true;
+    return !file_exists(path) && (errno == ENOENT || errno == ENOTDIR);
+}
+
 bool eq_files_load(const char *rel, struct eq_band_setting *bands, int *precut)
 {
     const size_t len = strlen(rel);
@@ -1094,9 +1142,9 @@ static bool remove_files(const struct eq_entry *e)
 }
 
 /* A preset's .cfg of the name in the folder dir ("…/A/B/"), in RockWheel's
-   format: the whole file at once, beside the old one until it is written,
-   which rename() then replaces, so that a full disk or a reset leaves the
-   old preset. False if it couldn't be written, errno then the failure's */
+   format: the whole file at once, as FW_KEEP has it, so that a full disk
+   or a reset leaves the old preset whole under its name, and once. False
+   if it couldn't be written, errno then the failure's */
 static bool write_cfg(const char *dir, const char *name,
                       const struct eq_band_setting *bands, int precut)
 {
@@ -1107,22 +1155,11 @@ static bool write_cfg(const char *dir, const char *name,
         len += snprintf(text + len, sizeof(text) - len, "eq filter %d: %d, %d, %d, %s\n",
                         i, bands[i].cutoff, bands[i].q, bands[i].gain,
                         type_name(bands[i].type));
-    if (len >= sizeof(text)
-        || !form_path(other, dir, name, FORM_CFG)
-        || (size_t)snprintf(path, sizeof(path), "%s%s.new", dir, name) >= sizeof(path))
+    if (len >= sizeof(text) || !form_path(other, dir, name, FORM_CFG))
         return false;
-    const int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0666);
-    if (fd < 0)
-        return false;
-    const bool written = write(fd, text, len) == (ssize_t)len;
-    if (close(fd) < 0 || !written || rename(path, other) < 0)
-    {
-        const int err = errno;
-        remove(path);
-        errno = err;
-        return false;
-    }
-    return true;
+    struct fw w;
+    const bool ok = fw_open(&w, other, FW_KEEP, NULL, 0) && fw_put(&w, text, len);
+    return fw_close(&w, ok);
 }
 
 bool eq_files_save(const char *name, const struct eq_band_setting *bands,

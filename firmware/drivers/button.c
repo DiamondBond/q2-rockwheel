@@ -91,6 +91,16 @@ static bool enable_sw_poweroff = true;
 #ifndef POWEROFF_HELD_TICKS
 #define POWEROFF_HELD_TICKS     (3*HZ)
 #endif
+
+/* the power-off button held, for that sleep and power-off: never in a
+   remote's multimedia code, whose low bits are the iPod's buttons' (VOL+'s
+   is PLAY's, see remote_key()). The classic's headset remote holds VOL+ as
+   one code for up to 5 s (mikey-6g.c). A Play held with a headset key reads
+   as that key, so it doesn't count either */
+static inline bool poweroff_button_held(int btn)
+{
+    return (btn & POWEROFF_BUTTON) && !(btn & BUTTON_MULTIMEDIA);
+}
 #endif
 
 static int lastdata = 0;
@@ -173,18 +183,21 @@ static void check_audio_peripheral_state(void)
 #ifdef BACKLIGHT_FILTER_EXEMPT
 /* the buttons that work with the screen dark, and leave it dark; with
    dark_stock none, and every press goes on and lights it (Wake Screen's
-   Stock, as Apple's firmware) */
+   Original, as Apple's firmware), a remote's music key aside (remote_key()) */
 static volatile int dark_exempt = BACKLIGHT_FILTER_EXEMPT;
 static volatile bool dark_wheel = false;
 static volatile bool dark_stock = false;
+static volatile bool dark_remote_tracks = false;
 
-void button_set_dark_controls(bool stock, bool buttons, bool wheel)
+void button_set_dark_controls(bool stock, bool buttons, bool wheel,
+                              bool remote_tracks)
 {
 #ifdef BACKLIGHT_DARK_EXEMPT
     dark_exempt = buttons ? BACKLIGHT_DARK_EXEMPT : BACKLIGHT_FILTER_EXEMPT;
 #endif
     dark_wheel = wheel;
     dark_stock = stock;
+    dark_remote_tracks = remote_tracks;
 }
 
 bool button_dark_wheel(void)
@@ -192,11 +205,30 @@ bool button_dark_wheel(void)
     return dark_wheel;
 }
 
-/* a press of those alone, with the screen dark, which doesn't light it */
+/* A remote's music key acts at its first press and leaves a dark screen
+   dark, whatever Wake Screen is, as on Apple's firmware:
+   - a headset remote's (BUTTON_MULTIMEDIA_*, read here from the classic's
+     inline remote; an accessory's are posted to the queue straight), told
+     by its own bit, not its low bits: those are the iPod's buttons'
+     (PLAYPAUSE's is SELECT's, VOL+'s is PLAY's);
+   - a dock remote's, alone (BUTTON_RC_MUSIC, and BUTTON_RC_MUSIC_TRACK
+     where ⏮/⏭ are the music's). */
+static inline bool remote_key(int button)
+{
+    if (button & BUTTON_MULTIMEDIA)
+        return true;
+    const int music = BUTTON_RC_MUSIC
+                      | (dark_remote_tracks ? BUTTON_RC_MUSIC_TRACK : 0);
+    return button && !(button & ~music);
+}
+
+/* a press of those alone, or a remote's music key, with the screen dark,
+   which doesn't light it */
 static bool works_dark(int button)
 {
-    return !dark_stock && !is_backlight_on(false)
-           && button && !(button & ~dark_exempt);
+    if (is_backlight_on(false) || !button)
+        return false;
+    return remote_key(button) || (!dark_stock && !(button & ~dark_exempt));
 }
 #endif
 
@@ -236,6 +268,8 @@ static bool filter_first_keypress_enabled(int button, int data)
         || (button & dark_exempt)
         /* Stock: no first press only lights it */
         || dark_stock
+        /* nor a remote's music key, ever */
+        || remote_key(button)
 #endif
        )
     {
@@ -243,6 +277,18 @@ static bool filter_first_keypress_enabled(int button, int data)
     }
     return true;
 }
+
+#ifdef BACKLIGHT_FILTER_EXEMPT
+/* the press leaves the screen dark: a remote's music key always; the rest
+   that works dark only while a first press is filtered, as without that
+   every press lights it */
+static bool stays_dark(int button)
+{
+    return works_dark(button)
+           && (remote_key(button)
+               || keypress_filter_fn == filter_first_keypress_enabled);
+}
+#endif
 
 #ifdef HAVE_REMOTE_LCD
 static bool filter_first_remote_keypress_enabled(int button, int data)
@@ -259,6 +305,70 @@ static bool filter_first_remote_keypress_enabled(int button, int data)
 }
 #endif /* def HAVE_REMOTE_LCD */
 #endif /* def HAVE_BACKLIGHT */
+
+#ifdef HAVE_IDLE_SLEEP
+/* After a sleep, while the screen is still dark, the first press of the
+   iPod's own buttons only wakes it, as Apple's firmware has it (its
+   silencer): armed as a sleep begins, whatever Wake Screen is, that press
+   posts nothing, nor its repeats, a button added to it, or their releases,
+   until all are let go. It only counts as use and lights the screen, which
+   no button leaves dark here: else a Play or a ⏮/⏭ that works dark would
+   show nothing at all. A Play held on still asks for the sleep and the
+   power-off. Once the screen is lit some other way, the next press acts:
+   disarmed by Hold switched off (backlight.c), a charger plugged in or
+   out (powermgmt.c), headphones plugged in with Pause on Unplug (misc.c),
+   a USB cable, a computer's or a charger's (usb.c), a remote's or an
+   accessory's key that lights it (button_tick()), and on the Video by a
+   press or a tap the sleep at 32 kHz lost as it woke, which lights it once
+   it is let go (button-clickwheel.c); one still held as it wakes comes
+   here as at 24 MHz. By a touch of the wheel too, as it lights the screen,
+   after resting a moment, or at once with Backlight Always On, which the
+   sleep keeps dark as well (button-clickwheel.c), where Apple's firmware
+   keeps the rule: a press in that touch before its light is the wake's.
+   Disarmed too by a turn of the wheel, which acts at once, and by music
+   playing (powermgmt.c). A wake that leaves the screen dark keeps it:
+   headphones pulled out, a remote's music key, which passes as ever, a
+   touch too short to light it, kept dark by Wake Screen or by Backlight
+   Off. A remote's and an accessory's keys pass unless the wake's press is
+   still held: Apple's silencer is in its wheel's path only. Never armed
+   but by a sleep, and again as a held Play's hold ends in it
+   (powermgmt.c): a dark screen without one, USB's screen, a plugin, the
+   lock screen read presses as ever. */
+static volatile bool wake_armed; /* the next press is the wake's */
+static bool wake_held;           /* the tick's own: that press is down */
+
+void button_wake_silence(bool on)
+{
+    wake_armed = on;
+}
+
+/* this press, or this repeat, goes nowhere */
+static bool wake_silenced(int btn, bool repeat)
+{
+    if (wake_held)
+        return true;
+    /* a repeat of a press from before the sleep passes on; a remote's key
+       too, alone or with the iPod's */
+    if (!wake_armed || repeat || (btn & ~BUTTON_MAIN))
+        return false;
+    wake_armed = false;
+    wake_held = true;
+    return true;
+}
+#endif /* HAVE_IDLE_SLEEP */
+
+#ifdef HAVE_BACKLIGHT
+/* the light for a press that went on, past the silencer or with none armed:
+   lit by a remote's key or a repeat from before the sleep, the next press
+   acts too */
+static void press_light_on(void)
+{
+    backlight_on();
+#ifdef HAVE_IDLE_SLEEP
+    wake_armed = false;
+#endif
+}
+#endif
 
 static void button_tick(void)
 {
@@ -291,7 +401,7 @@ static void button_tick(void)
     check_audio_peripheral_state();
 
 #if defined(HAVE_SW_POWEROFF) && defined(HAVE_IDLE_SLEEP)
-    if (!(btn & POWEROFF_BUTTON))
+    if (!poweroff_button_held(btn))
         held_to_sleep = held_to_off = false;
 #endif
 
@@ -299,6 +409,21 @@ static void button_tick(void)
     diff = btn ^ lastbtn;
     if(diff && (btn & diff) == 0)
     {
+#ifdef HAVE_IDLE_SLEEP
+        if (wake_held)
+        {
+            /* the wake's press let go: the release goes nowhere either,
+               nor any release once all are */
+            if (!btn)
+            {
+                wake_held = false;
+#ifdef HAVE_BACKLIGHT
+                skip_release = false;
+#endif
+            }
+        }
+        else
+#endif
 #ifdef HAVE_BACKLIGHT
 #ifdef HAVE_REMOTE_LCD
         if(diff & BUTTON_REMOTE)
@@ -377,7 +502,7 @@ static void button_tick(void)
                            (powermgmt.c). No power_off() as a last resort: a
                            Play held in a pocket would cut the power, nothing
                            saved. */
-                        if (enable_sw_poweroff && (btn & POWEROFF_BUTTON) &&
+                        if (enable_sw_poweroff && poweroff_button_held(btn) &&
                             repeat_count > POWEROFF_COUNT && !held_to_sleep)
                         {
                             held_to_sleep = true;
@@ -461,6 +586,18 @@ static void button_tick(void)
 #endif
             if ( post )
             {
+#ifdef HAVE_IDLE_SLEEP
+                if (wake_silenced(btn, repeat))
+                {
+                    /* the wake's: seen, and nothing else */
+#ifdef HAVE_BACKLIGHT
+                    backlight_on();
+                    buttonlight_on();
+#endif
+                    post = false;
+                }
+                else
+#endif
                 if (repeat)
                 {
                     /* Only post repeat events if the queue is empty,
@@ -485,10 +622,9 @@ static void button_tick(void)
                         {
 #ifdef BACKLIGHT_FILTER_EXEMPT
                             /* ⏭ held to go through the track, unseen */
-                            if (keypress_filter_fn != filter_first_keypress_enabled
-                                || !works_dark(btn))
+                            if (!stays_dark(btn))
 #endif
-                                backlight_on();
+                                press_light_on();
                             buttonlight_on();
                         }
 #endif
@@ -510,10 +646,9 @@ static void button_tick(void)
 #ifdef BACKLIGHT_FILTER_EXEMPT
                         /* what works without looking leaves the screen dark,
                            while the first press only lights it */
-                        if (keypress_filter_fn != filter_first_keypress_enabled
-                            || !works_dark(btn))
+                        if (!stays_dark(btn))
 #endif
-                            backlight_on();
+                            press_light_on();
                         buttonlight_on();
                     }
 #else /* no backlight, nothing to skip */

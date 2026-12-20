@@ -27,7 +27,7 @@ struct mp3entry;
 /* Please don't add anything else to here... */
 /* What the centre button cycles through on the WPS, in the stock iPod's order,
    which next_display_mode() has. Skins see the current mode through %mw, by the
-   numbers here. */
+   numbers here, but for Album Notes, which they see as the lyrics. */
 enum wps_display_mode
 {
     WPS_MODE_VOLUME = 0, /* normal view, the wheel sets the volume */
@@ -38,8 +38,17 @@ enum wps_display_mode
     WPS_MODE_SPEED,      /* the wheel sets a podcast's or an audiobook's speed,
                             or music's Pitch, opened from the menu or, with
                             Pitch in Now Playing, by Select */
+    WPS_MODE_NOTES,      /* Album Notes: the lyrics' view of the song's
+                            Comments, or its folder's info.txt (lyrics.h) */
     WPS_MODE_COUNT
 };
+
+/* a page of text in the lyrics' view, which the wheel scrolls: the lyrics,
+   or Album Notes */
+static inline bool wps_text_page(enum wps_display_mode mode)
+{
+    return mode == WPS_MODE_LYRICS || mode == WPS_MODE_NOTES;
+}
 
 struct wps_state
 {

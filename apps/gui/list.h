@@ -200,6 +200,9 @@ struct gui_synclist
     list_has_children *callback_has_children; /* can be NULL */
     list_is_group *callback_is_group; /* can be NULL */
     list_is_playing *callback_is_playing; /* can be NULL */
+    /* an explicit song's row, its name with the explicit badge after it
+       (line_desc.badge); can be NULL */
+    bool (*callback_is_explicit)(int item, void *data);
     /* the mark before a row's name, as enum line_mark (line.h); can be NULL */
     int (*callback_get_mark)(int item, void *data);
     /* a short text before a row's name, in a column of its own, as an
@@ -226,6 +229,11 @@ struct gui_synclist
        has scrolled. 0 for none */
     int block_rows;
     void (*callback_draw_block)(struct screen *display, int y, void *data);
+    /* and those at its end, as an album's copyright under its songs: the
+       last foot_rows of nb_items, which its owner has none select
+       (callback_is_group), drawn as one with their top at y. 0 for none */
+    int foot_rows;
+    void (*callback_draw_foot)(struct screen *display, int y, void *data);
     /* Rows of two lines, as an album's name over its year and artist: the
        second line's text written to buf, or NULL for a row of one line in
        the middle of the row's height. Can be NULL, for rows of one line */
@@ -338,6 +346,10 @@ extern void gui_synclist_set_value_callback(struct gui_synclist * lists,
         const char *widest);
 extern void gui_synclist_set_block(struct gui_synclist * lists, int rows,
         void (*draw_block)(struct screen *display, int y, void *data));
+extern void gui_synclist_set_foot(struct gui_synclist * lists, int rows,
+        void (*draw_foot)(struct screen *display, int y, void *data));
+extern void gui_synclist_set_explicit_callback(struct gui_synclist * lists,
+        bool (*is_explicit)(int item, void *data));
 /* How much narrower the rows' text is drawn with a scrollbar beside them,
    for the list with so many rows: the scrollbar's width, or 0 if it doesn't
    scroll or the theme's scrollbar is a capsule or a line, as list_draw() has
@@ -345,6 +357,36 @@ extern void gui_synclist_set_block(struct gui_synclist * lists, int rows,
    selection's side leaves less than the theme's gap: less than a block's
    margin. For a block measuring its texts before the list is drawn */
 extern int list_scrollbar_room(struct gui_synclist *list, int rows);
+/* The theme's scrollbar as a list's, in the whole of the viewport given
+   (SCROLLBAR_WIDTH wide), left its line on the right: for a screen of rows
+   of its own, About's list (about_screen.c). Of items, first to last
+   shown */
+extern void list_draw_scrollbar_in(struct screen *display, struct viewport *vp,
+                                   bool left, int items, int first, int last);
+/* The thumb that fades (UI_METRIC_SCROLLBAR_FADE, bitmap/list.c) shows
+   whole when its list is drawn next after: the list set up for other data
+   (another menu; gui_synclist_init() forgets it), another list's thumb
+   drawn, its rows, selection or top moved, or the list shown anew
+   (list_thumb_anew()): the tree's lists, one list and data at every level,
+   at another level and as the browser opens; a menu back from a screen of
+   its item's own (menu.c). One set up again for the same data, as a menu
+   after a setting changed in place in it, or one shown again in the same
+   place with nothing drawn between, goes on as it was. The ticks until a
+   list's thumb is to fade a step more, -1 for none to come; and whether
+   that step has come, the list not yet drawn with it */
+extern void list_thumb_forget(const struct gui_synclist *list, const void *data);
+extern void list_thumb_anew(const struct gui_synclist *list);
+extern long list_thumb_wait(const struct gui_synclist *list);
+extern bool list_thumb_due(const struct gui_synclist *list);
+#ifdef HAVE_LCD_COLOR
+/* That thumb over what isn't a list, Now Playing's lyrics (wps.c): over
+   the right edge of vp, the main screen's, as a list's over its rows, of
+   items, first to last shown, holding and fading from since, when they
+   last moved. The ticks until its next step, -1 once it's gone, nothing
+   drawn */
+extern long list_fade_thumb(const struct viewport *vp, int items, int first,
+                            int last, long since);
+#endif
 /* Rows of two lines, their height that of the name's part and the second
    line's, in its font (list_two_lines_height()); and their covers */
 extern void gui_synclist_set_subline_callback(struct gui_synclist * lists,
@@ -409,17 +451,27 @@ extern bool list_initial_drawn(const char *letter);
 /* the least height of the band of hints, which takes as many rows of the list
    as it needs for three lines of them; 0 for a list without */
 extern int list_hint_band(struct gui_synclist *list, enum screen_type screen);
-/* whether the hint of the list's selected row is held back, as the wheel
-   turns: the rows go on over its band as for a row without one */
-extern bool list_hint_waits(const struct gui_synclist *list);
+/* how many of the first rows of the list, as high as this, are a pixel row
+   higher at their top, as it draws them in a theme whose rows go down to
+   the list's foot (UI_METRIC_ROW_SPREAD): 0 for rows all of one height */
+extern int list_row_spread(const struct gui_synclist *list,
+                           enum screen_type screen, int height);
+/* the text of the list's band of hints, to draw it now: the hint of its
+   selected row; "" for the band without text, on a row without one while
+   the band shows and the wheel hasn't rested; NULL for no band, where the
+   rows go on over its place: while the wheel turns with no band shown, or
+   rested on a row without one. For a list with hints (list_hint_band()).
+   It notes the band as shown or gone: call it only as the band is drawn */
+extern const char *list_hint_text(const struct gui_synclist *list);
 /* three lines of hints and their margins in the theme's font and pitch:
    Classic's 72, less in a theme of smaller hints, which leaves a row more */
 #define LIST_HINT_BAND (ui_metric(UI_METRIC_HINT_TOP) \
                         + 3 * ui_metric(UI_METRIC_HINT_PITCH) + 3)
 /* a band of hints with this text, as under Settings' folders, in a viewport
-   of the screen: for a screen other than a list's too. bar_room: the
-   columns at the band's end to a list's scrollbar's thumb, which the text
-   keeps a gap from, 0 for none */
+   of the screen: for a screen other than a list's too; "" for the band
+   without text, its ground and its rule. bar_room: the columns at the
+   band's end to a list's scrollbar's thumb, which the text keeps a gap
+   from, 0 for none */
 extern void list_draw_hint(struct screen *display, struct viewport *band,
                            const char *text, int bar_room);
 /* Of a text from p, a line as wide as width at most in font, broken where a
@@ -448,9 +500,14 @@ extern void gui_synclist_draw(struct gui_synclist * lists);
 /* As the list is about to be drawn, as the main menu has its panel drawn for
    the selection first: the two go on the screen together then */
 /* what the list says in its middle while it has no rows, a phrase or a
-   text; NULL for nothing. Of one list at a time: Music's. */
+   text; NULL for nothing. Of one list at a time: Music's, or the Control
+   Center's page 2. */
 extern void gui_synclist_set_empty_text(struct gui_synclist *lists,
                                         const unsigned char *text);
+/* the list whose get_action() is waiting not drawn again as the theme is
+   drawn whole, until it waits again: under a screen of another's over it,
+   the Control Center's */
+extern void gui_synclist_skin_redraw_off(void);
 extern void gui_synclist_set_before_draw(struct gui_synclist *lists,
                                          void (*fn)(struct gui_synclist *lists));
 extern void gui_synclist_scroll_stop(struct gui_synclist *lists);

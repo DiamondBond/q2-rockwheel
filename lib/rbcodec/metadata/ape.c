@@ -28,7 +28,8 @@
 #include "metadata_parsers.h"
 
 #define APETAG_HEADER_LENGTH        32
-#define APETAG_ITEM_TYPE_MASK       3
+/* an item's type, of its flags' bits 1-2 (bit 0 is read-only): 0 is text */
+#define APETAG_ITEM_TYPE(flags)     (((flags) >> 1) & 3)
 
 struct apetag_header 
 {
@@ -93,6 +94,7 @@ bool read_ape_tags(int fd, struct mp3entry* id3)
             + sizeof(id3->id3v1buf);
         unsigned int tag_remaining = header.length - APETAG_HEADER_LENGTH;
         unsigned int i;
+        int lyrics_rank = LYRICS_TAG_NONE; /* of the lyrics kept */
         /* each item is at least its header, so the tag's own length caps
            the count whatever the (file-given) item_count claims */
         unsigned int item_count = MIN(header.item_count,
@@ -144,7 +146,33 @@ bool read_ape_tags(int fd, struct mp3entry* id3)
 
             tag_remaining -= r + item.length;
 
-            if ((item.flags & APETAG_ITEM_TYPE_MASK) == 0) 
+            const int lyrics = APETAG_ITEM_TYPE(item.flags) == 0 ?
+                               lyrics_tag(name) : LYRICS_TAG_NONE;
+            if (lyrics != LYRICS_TAG_NONE)
+            {
+                /* read from the file when shown: only its start now, to
+                   tell synced from plain */
+                const off_t start = lseek(fd, 0, SEEK_CUR);
+                const long head = MIN(item.length, (long)sizeof(value) - 1);
+                if (start < 0 || read(fd, value, head) != head
+                    || lseek(fd, start + item.length, SEEK_SET) < 0)
+                {
+                    return false;
+                }
+                value[head] = '\0';
+
+                /* synced, else LYRICS, else UNSYNCED; ties to the first */
+                const int rank = lyrics_tag_rank(lyrics, value);
+                if (item.length > 0 && rank > lyrics_rank)
+                {
+                    lyrics_rank = rank;
+                    id3->has_embedded_lyrics = true;
+                    id3->embedded_lyrics.pos = start;
+                    id3->embedded_lyrics.size = item.length;
+                    id3->embedded_lyrics.encoding = CHAR_ENC_UTF_8;
+                }
+            }
+            else if (APETAG_ITEM_TYPE(item.flags) == 0)
             {
                 long len;
 
@@ -163,10 +191,39 @@ bool read_ape_tags(int fd, struct mp3entry* id3)
                 }
                 else
                 {
+                    /* the Comment whole, read when Album Notes shows it; in
+                       id3->comment too, as before */
+                    if (strcasecmp(name, "comment") == 0 && item.length > 0
+                        && id3->embedded_comment.size == 0)
+                    {
+                        id3->embedded_comment.pos =
+                            lseek(fd, 0, SEEK_CUR) - item.length;
+                        id3->embedded_comment.size = item.length;
+                        id3->embedded_comment.encoding = CHAR_ENC_UTF_8;
+                    }
                     len = parse_tag(name, value, id3, buf, buf_remaining,
                     TAGTYPE_APE);
                     buf += len;
                     buf_remaining -= len;
+                    /* an item's values are 0-separated: a genre's after the
+                       first too (METADATA_ALL_GENRES), each whole, in what
+                       value holds */
+                    if (id3->read_all_genres && !strcasecmp(name, "genre"))
+                    {
+                        const long got = MIN(item.length,
+                                             (long)sizeof(value) - 1);
+                        const char *v = value + strlen(value) + 1;
+                        while (v < value + got)
+                        {
+                            const size_t n = strlen(v);
+                            if (v + n == value + got && item.length > got)
+                                break;  /* cut short */
+                            len = add_genre(id3, v, n, buf, buf_remaining);
+                            buf += len;
+                            buf_remaining -= len;
+                            v += n + 1;
+                        }
+                    }
                 }
             }
             else

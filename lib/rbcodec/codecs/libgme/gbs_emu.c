@@ -45,7 +45,7 @@ void Gbs_init( struct Gbs_Emu* this )
 
 	Sound_set_gain( this, (int)(FP_ONE_GAIN*1.2) );
 	
-	Rom_init( &this->rom, 0x4000 );
+	Rom_init( &this->rom, rom_bank_size, this->rom_tail );
 	
 	Apu_init( &this->apu );
 	Cpu_init( &this->cpu );

@@ -30,6 +30,27 @@ static bool canflush = true;
 static int spinup_time = 0;
 static struct mutex ata_mutex SHAREDBSS_ATTR;
 
+#ifdef HAVE_CPUFREQ_TURBO
+#include "turbo.h"
+/* Settings > Overclock: every command at 80 MHz at most, the clock down
+   before it begins, and up again only TURBO_ATA_DELAY after the last one
+   ends (turbo.h) */
+static inline void ata_lock(void)
+{
+    mutex_lock(&ata_mutex);
+    cpu_turbo_ata(true);
+}
+
+static inline void ata_unlock(void)
+{
+    cpu_turbo_ata(false);
+    mutex_unlock(&ata_mutex);
+}
+#else
+#define ata_lock()   mutex_lock(&ata_mutex)
+#define ata_unlock() mutex_unlock(&ata_mutex)
+#endif
+
 #ifdef MAX_PHYS_SECTOR_SIZE
 static uint16_t phys_sector_mult = 1;
 #endif
@@ -143,7 +164,7 @@ int ata_read_sectors(IF_MD(int drive,)
 #ifdef HAVE_MULTIDRIVE
     (void)drive; /* unused for now */
 #endif
-    mutex_lock(&ata_mutex);
+    ata_lock();
 
     offset = start & (phys_sector_mult - 1);
 
@@ -191,7 +212,7 @@ int ata_read_sectors(IF_MD(int drive,)
     }
 
   error:
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
 
     return rc;
 }
@@ -207,7 +228,7 @@ int ata_write_sectors(IF_MD(int drive,)
 #ifdef HAVE_MULTIDRIVE
     (void)drive; /* unused for now */
 #endif
-    mutex_lock(&ata_mutex);
+    ata_lock();
 
     offset = start & (phys_sector_mult - 1);
 
@@ -272,7 +293,7 @@ int ata_write_sectors(IF_MD(int drive,)
     }
 
   error:
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
 
     return rc;
 }

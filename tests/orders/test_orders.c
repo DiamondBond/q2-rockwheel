@@ -39,15 +39,15 @@ static unsigned rnd(void)
 
 enum { ROWS = 4000 };
 static struct song_key keys[ROWS], old_keys[ROWS];
-static uint16_t a[ROWS], b[ROWS], c[ROWS], full_a[ROWS], full_b[ROWS];
+static uint32_t a[ROWS], b[ROWS], c[ROWS], full_a[ROWS], full_b[ROWS];
 static uint8_t seen[ROWS / 8 + 1];
 static int32_t ids_new[ROWS], ids_old[ROWS];
 static struct song_place old_rows[ROWS];
-static uint16_t row_of[3 * ROWS];
+static uint32_t row_of[3 * ROWS];
 static int hints_proved, hints_refused;
 
 /* the full sort of n rows, as songs_order_sort() makes it without a hint */
-static const uint16_t *full_sort(const struct song_key *k, int n)
+static const uint32_t *full_sort(const struct song_key *k, int n)
 {
     for (int i = 0; i < n; i++)
         full_a[i] = i;
@@ -75,7 +75,7 @@ static void check_hint(int n_old, int removed, int added, int changed, int damag
         ids_old[j] = t;
     }
     /* its order, as the file has it */
-    const uint16_t *s = full_sort(old_keys, n_old);
+    const uint32_t *s = full_sort(old_keys, n_old);
     for (int k = 0; k < n_old; k++)
         old_rows[k] = (struct song_place){ s[k], 0 };
     /* the list now: the old one's rows in their order but those taken out,
@@ -132,8 +132,8 @@ static void check_hint(int n_old, int removed, int added, int changed, int damag
     const struct songs_hint hint = {
         old_rows, ids_old, n_old, row_of, entries, c, seen
     };
-    const uint16_t *got = songs_order_from_hint(keys, n, &hint, a, b);
-    const uint16_t *want = full_sort(keys, n);
+    const uint32_t *got = songs_order_from_hint(keys, n, &hint, a, b);
+    const uint32_t *want = full_sort(keys, n);
     if (got)
     {
         hints_proved++;

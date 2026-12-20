@@ -22,11 +22,12 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
+#include <time.h>
 
 /* The playlists of the library, those the import writes, as Songs is: an
    index of each one's songs, by their entries in the database, made at
-   Updating Library, their titles from memory as the list opens, no line of
-   the file read as it scrolls. In iTunesDB's order, as the program that
+   Updating Library, their titles from the database as their rows show, no
+   line of the file read as it scrolls. In iTunesDB's order, as the program that
    synced them wrote it, whatever column the Mac shows them by: that column
    only places the songs a live smart one gains on the iPod (lp_merge()).
    The file, which plays, is in the same order. */
@@ -35,8 +36,10 @@
 #define LP_INDEX_DIR ROCKBOX_DIR "/playlist_index"
 
 #define LP_NO_LINE 0xffffffffu
-/* songs in one, as many as the Songs of a full iPod */
-#define LP_MAX     32000
+/* songs in one, as many as the supported library's: the index of one fits
+   the 2 MB plugin buffer, 8 B a song, with the room the pass, the screen
+   and a smart one's writing keep beside it */
+#define LP_MAX     150000
 
 struct lp_song {
     uint32_t idx;   /* its entry in the database */
@@ -74,8 +77,43 @@ struct lp_state {
    has. */
 int lp_index_read(const char *file, struct lp_song *songs, int max,
                   struct lp_state *state);
+/* One of the iPod's own smart ones whose file is still to be written from
+   its index (pending), as after a sync moved its songs (smart_remap()): its
+   songs as that index has them, of the database as it is, for an accessory
+   that lists or plays it from its own thread (iAP), none of its file read.
+   Nothing allocated, neither its file nor its index written; the reads
+   for any thread, while music plays too, each thread through its own
+   (lp_ahead_queue() makes the music's playlist, the music stopped). */
+#define LP_AHEAD_BLOCK 64
+struct lp_ahead {
+    int fd;             /* its index, -1 once closed or a read failed */
+    uint32_t count;     /* its songs */
+    int commitid;       /* of the database it is of */
+    uint32_t first, n;  /* the songs read in block */
+    struct lp_song block[LP_AHEAD_BLOCK];
+};
+/* its index open, true; false for any other playlist, or one whose index
+   isn't of the database or its file as they are, or the database not in
+   memory: its file is read then */
+bool lp_ahead_open(struct lp_ahead *a, const char *file);
+/* its song i's entry in the database, -1 past them, after a read failed or
+   the database changed */
+long lp_ahead_song(struct lp_ahead *a, uint32_t i);
+/* that song's path into buf, as its file's write takes it from the
+   database: false as above, or for a song deleted since. From memory if it
+   has the path; else, if that doesn't wait (tagcache_search_would_wait()),
+   from the dircache or the disk */
+bool lp_ahead_path(struct lp_ahead *a, uint32_t i, char *buf, size_t size);
+/* the music's playlist made of its songs, in their order, those deleted
+   since left out, for an accessory's thread that plays it (iap-lingo4.c),
+   the music stopped: how many, 0 or -1 if none could be */
+int lp_ahead_queue(struct lp_ahead *a);
+void lp_ahead_close(struct lp_ahead *a);
 /* its pending worked out from them and the lines of its file, and what its
-   header shows: from the database in memory, a few covers looked up there */
+   header shows: from the database in memory, a few covers looked up there.
+   One of the iPod's own smart ones of this version with the keys of its
+   songs, their paths' hashes, which Updating Library finds them again by,
+   none of its file read */
 bool lp_index_write(const char *file, const struct lp_song *songs, int count,
                     struct lp_state *state);
 /* from its file, the songs of its lines that the database has, in its
@@ -102,15 +140,26 @@ bool lp_in_file_order(const struct lp_song *songs, int count,
                       const struct lp_state *state);
 /* its file written from them, as they're listed, and their lines in it;
    through buf if it holds 4 KB at least, twice its own block (NULL if
-   none) */
+   none). Only the import's, and the iPod's own smart ones of this version,
+   whose conditions go with them (smart_own_copy_head()) */
 bool lp_write_file(const char *file, struct lp_song *songs, int count,
                    struct lp_state *state, void *buf, size_t size);
 /* the import's, as it writes one again, or one gone: its index no longer of
    it, and the next Updating Library's pass not skipped */
 void lp_index_forget(const char *file);
-/* before its file is read for its songs on a screen of the user's: written
-   from its index if that's ahead of it */
+/* the next Updating Library's pass over the playlists not skipped, though
+   nothing it sees changed */
+void lp_pass_due(void);
+/* a file's size and time, as its folder has them: false if it isn't there */
+bool lp_file_stamp(const char *file, long *size, time_t *time);
+/* before its file is read for its songs on a screen of the user's: a live
+   smart one worked out first (smart_prepare()), and the file written from
+   its index if that's ahead of it */
 void lp_sync(const char *file);
+/* how far lp_write_file() and lp_index_write() are, to progress() as they
+   go, on any thread, NULL for none: for the screen one is worked out under
+   (smart_playlists.c) */
+void lp_set_progress(void (*progress)(int done, int total));
 /* the same file, whether the drive is named in its path or not */
 bool lp_same_file(const char *a, const char *b);
 /* a playlist's folder, which its relative lines are of, into dir; true for
@@ -133,8 +182,15 @@ int lp_insert_playlist(const char *file, int position, bool queue,
 
 /* each of the library's playlists without an index of the database as it is,
    one made from its file: before the menu, on Updating Library, for as long
-   as go_on says */
-void lp_index_all(bool (*go_on)(void));
+   as go_on says; progress, if not NULL, by the playlists gone through of
+   those its folders have */
+void lp_index_all(void (*progress)(int done, int total), bool (*go_on)(void));
+/* that pass owed, the database in memory: none ended for the database as it
+   is since the boot, as when USB held during Updating Library skipped it or
+   the database came into memory after it; and whether it has work, the
+   catalogue's folder walked for its mark */
+bool lp_index_owed(void);
+bool lp_index_stale(void);
 /* At boot, before anything reads or moves them: the playlists in the
    catalogue's folder as a cut left them (fw_recover()), only if a reading of
    its folders finds something left */

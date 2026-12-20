@@ -48,9 +48,11 @@ enum {
     FONT_SYSFIXED = -1, /* system fixed pitch font*/
     FONT_FIRSTUSERFONT = 0, /* first id for the user fonts */
 };
-/* 16: the theme's 9, the fallback, one's own Hangul's three and the
-   quick-scroll letter, with room to spare. A place costs a few bytes; it's the
-   fonts loaded that take memory */
+/* 16: the theme's 9, the fallback, one's own Hangul's three, the
+   quick-scroll letter and Large Lyrics' font, with one to spare: a plugin's
+   own fonts may take the quick-scroll letter's place, which makes way
+   (font_set_yielding()). A place costs a few bytes; it's the fonts loaded
+   that take memory */
 #define MAXUSERFONTS 16
 
 /* SYSFONT, FONT_UI, FONT_UI_REMOTE + MAXUSERFONTS fonts in skins */
@@ -165,6 +167,12 @@ void font_load_fallback(void);
 /* the font of a character, and in *glyph the code of its glyph there, in the
    form given (font_han_form()) */
 struct font* font_for_char(struct font* pf, ucschar_t ch, int form, ucschar_t *glyph);
+/* whether a character is of an alphabet the theme's Inter has none of, which
+   a font not merged with the others takes from another (font_for_char()):
+   Hebrew, Arabic, the Indic, Thai, Chinese, Japanese, Hangul and their forms.
+   By its code alone, nothing read. A text without any is written from the
+   left, all of it: the alphabets written from the right are among them */
+bool font_other_alphabet(ucschar_t ch);
 /* whether the glyph of a letter from the font it gave stands on the line's
    baseline when it's taller than the line: Hangul's of the size above the
    line's, cut to stand on that of its own size, rather than centred */
@@ -184,6 +192,26 @@ int font_text_form(const unsigned char *text, size_t maxbytes);
    short with "…" or wrapped lyrics, in the calling thread; -1 for each
    string's own again */
 void font_set_text_form(int form);
+/* The longest start of str, at most maxbytes, ending before a byte that
+   starts a character, whose width (font_getstringnsize()) is within
+   maxwidth, as taking a letter at a time off its end finds it: in one
+   pass. 0 if none. With tail, the width of a mark measured after it in the
+   same string, as "…" is: one that ends a word's joining and has no other
+   form, not measured past a 0 the decoder makes of other bytes */
+int font_fitstring(const unsigned char *str, size_t maxbytes, int maxwidth,
+                   int tail, int fontnum);
+/* The same of the starts as a copy of each, ended with a 0, measures with
+   font_getstringsize(), but -1 where the first maxbytes bytes have an
+   incomplete UTF-8 sequence, one maxbytes cuts too, whose copy's measure
+   goes on past its 0; with first_overflow the start before the first that
+   doesn't fit, as adding a letter at a time finds it */
+int font_fitcopy(const unsigned char *str, size_t maxbytes, int maxwidth,
+                 bool first_overflow, int fontnum);
+/* A number that changes whenever a font is loaded, unloaded, closed for USB
+   or opened again, the UI font set or font_set_cache_only() called: while
+   it stays, a font id's glyphs are drawn as they were, so what is found of
+   one can be kept */
+unsigned int font_serial(void);
 #endif
 
 

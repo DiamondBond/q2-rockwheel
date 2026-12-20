@@ -31,7 +31,12 @@ rockboy
 #endif
 
 #if defined(HAVE_TAGCACHE)
+/* Cover Flow: only a stock iPod's motion, of RGB565 covers on a colour
+   screen (pictureflow.c's PF_STOCK) */
+#if defined(HAVE_ALBUMART) && defined(HAVE_LCD_COLOR) \
+    && (LCD_DEPTH == 16) && (LCD_PIXELFORMAT == RGB565)
 pictureflow
+#endif
 tagcache
 #endif
 

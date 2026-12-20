@@ -66,6 +66,7 @@ const struct wheel_config *test_wheel_config(void);
 void real_ipod_4g_button_int(void);
 int real_button_read_device(void);
 void real_wheel_send_events(bool send);
+bool real_button_wheel_holds_light(void);
 const struct wheel_state *real_button_wheel_state(void);
 const struct wheel_config *real_test_wheel_config(void);
 void real_button_wheel_sensitivity(int sensitivity);

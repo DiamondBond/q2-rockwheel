@@ -160,8 +160,9 @@ const struct covers_song_ram *covers_song_find(const struct covers_song_ram *e,
 
 size_t covers_pictures_room(size_t pictures)
 {
+    /* a fifth left free: a picture looked for meets few others */
     size_t room = 16;
-    while (room < 2 * pictures)
+    while (room - room / 5 < pictures)
         room *= 2;
     return room;
 }
@@ -232,7 +233,9 @@ static void add_row(const fb_data *row, int sw, int dw, uint32_t *h)
     }
 }
 
-static void put_row(const uint32_t *acc, int dw, uint64_t recip, fb_data *out)
+/* a row of dst, its pixels step apart */
+static void put_row(const uint32_t *acc, int dw, uint64_t recip, fb_data *out,
+                    int step)
 {
     static const uint32_t top[3] = { 0x1f, 0x3f, 0x1f };
     for (int x = 0; x < dw; x++)
@@ -245,15 +248,18 @@ static void put_row(const uint32_t *acc, int dw, uint64_t recip, fb_data *out)
             if (c[k] > top[k])
                 c[k] = top[k];
         }
-        out[x] = (fb_data)(c[0] << 11 | c[1] << 5 | c[2]);
+        out[x * step] = (fb_data)(c[0] << 11 | c[1] << 5 | c[2]);
     }
 }
 
-void covers_area_scale(const fb_data *src, int sw, int sh, fb_data *dst,
-                       int dw, int dh, uint32_t *acc)
+/* dst's rows a row apart, or turned, a column after another, as Cover Flow's
+   slides have them */
+static void area_scale(const fb_data *src, int sw, int sh, fb_data *dst,
+                       int dw, int dh, uint32_t *acc, bool turned)
 {
     if (sw <= 0 || sh <= 0 || dw <= 0 || dh <= 0 || dw > sw || dh > sh)
         return;
+    const int row_step = turned ? 1 : dw, step = turned ? dh : 1;
     uint32_t *h = acc + 3 * dw, *v = acc;
     /* 1 / (sw * sh) in 32 bits of fraction: a pixel of dst is that many
        units of src's pixels' values */
@@ -272,7 +278,7 @@ void covers_area_scale(const fb_data *src, int sw, int sh, fb_data *dst,
                 v[k] += h[k] * dh;
             if (end == edge)
             {
-                put_row(v, dw, recip, dst + y * dw);
+                put_row(v, dw, recip, dst + y * row_step, step);
                 memset(v, 0, 3 * dw * sizeof(*v));
                 y++;
                 edge += sh;
@@ -283,13 +289,25 @@ void covers_area_scale(const fb_data *src, int sw, int sh, fb_data *dst,
             const uint32_t in = edge - start, out = end - edge;
             for (int k = 0; k < 3 * dw; k++)
                 v[k] += h[k] * in;
-            put_row(v, dw, recip, dst + y * dw);
+            put_row(v, dw, recip, dst + y * row_step, step);
             y++;
             edge += sh;
             for (int k = 0; k < 3 * dw; k++)
                 v[k] = h[k] * out;
         }
     }
+}
+
+void covers_area_scale(const fb_data *src, int sw, int sh, fb_data *dst,
+                       int dw, int dh, uint32_t *acc)
+{
+    area_scale(src, sw, sh, dst, dw, dh, acc, false);
+}
+
+void covers_area_scale_turned(const fb_data *src, int sw, int sh,
+                              fb_data *dst, int dw, int dh, uint32_t *acc)
+{
+    area_scale(src, sw, sh, dst, dw, dh, acc, true);
 }
 
 void covers_slide_fit(int fw, int fh, int side, int *w, int *h)

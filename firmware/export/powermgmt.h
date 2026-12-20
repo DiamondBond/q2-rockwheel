@@ -160,15 +160,59 @@ void reset_battery_filter(int millivolts);
 #endif
 
 #ifdef HAVE_BATTERY_LEVEL_HOLD
-/* .resume.cfg's "battery shown": the level shown on battery when a power-off
-   or a restart was asked for, which the shutdown's status save writes; -1
-   for none, as at every other save */
+/* .resume.cfg's "battery shown": the level shown when a power-off or a
+   restart was asked for, which the shutdown's status save writes, or before
+   a ROLO its caller's (battery_level_keep()); plus BATTERY_LEVEL_KEPT_INPUT
+   after a power-off on a power input (HAVE_POWEROFF_WHILE_CHARGING), which
+   the charge while off may have passed; -1 for none, as at every other
+   save */
 extern int battery_level_kept;
-/* At boot, .resume.cfg read: the level the shutdown kept is shown again at
-   once, unless the last session ended in a crash (crashed); once the filter
-   has settled, the measurement's instead if it is more than 20 % off.
-   battery_level_kept is -1 after. */
+#define BATTERY_LEVEL_KEPT_INPUT 1000
+/* At boot, .resume.cfg read: the level kept is shown again at once, unless
+   the last session ended in a crash (crashed); once the filter has settled,
+   the measurement's instead if it is more than 20 % off. One kept at a
+   power-off on a power input counts only for a boot on one with the charger
+   charging (charging_state()). battery_level_kept is -1 after. */
 void battery_level_restore(bool crashed);
+/* The level shown, kept for the next boot (battery_level_kept): by the
+   shutdown, which on a power input marks it at a classic's power-off, keeps
+   it plain at a classic's restart and drops it on the other models
+   (sys_poweroff(), sys_reboot()); by a ROLO's caller, as the boot follows at
+   once, on a power input too, which writes it with the status and sets
+   battery_level_kept to -1 again if the restart fails. */
+void battery_level_keep(void);
+/* For health.log: what battery_level_restore() did with the level kept */
+enum battery_boot_use
+{
+    BATTERY_BOOT_UNREAD,       /* not run yet */
+    BATTERY_BOOT_NONE,         /* none kept */
+    BATTERY_BOOT_SHOWN,        /* shown at once */
+    BATTERY_BOOT_CRASHED,      /* not: the last session ended in a crash */
+    BATTERY_BOOT_LATE,         /* not: the hold had begun */
+    BATTERY_BOOT_ON_BATTERY,   /* not: kept on an input, the boot on battery */
+    BATTERY_BOOT_NOT_CHARGING, /* not: kept on an input, the charger not
+                                  charging */
+};
+/* ...as it ran, the level (-1 for none), whether kept at a power-off on a
+   power input, and the inputs (power_input_status()'s bits, as the power
+   thread last read them) and charging_state() then */
+struct battery_boot
+{
+    long tick;
+    int level;
+    bool input;
+    enum battery_boot_use use;
+    unsigned int inputs;
+    bool charging;
+};
+const struct battery_boot *battery_level_boot(void);
+/* For health.log: the level the one shown follows on battery, of the
+   filter compensated for the load (powermgmt.c's level_table); the target's
+   tables' of the plain filter, as before; the compensation between the two
+   filters, mV, and the resistance it takes, mOhm. False if
+   battery_levels.cfg's tables are in use, which are read as before, not
+   compensated */
+bool battery_level_comp(int *level, int *stock, int *comp_mv, int *r_mohm);
 #endif
 
 /* read unfiltered battery info */
@@ -197,17 +241,96 @@ void sys_sleep(void);
    button tick. Not on a power input, where it stays asleep */
 void sys_sleep_poweroff(void);
 /* Turn Off After Sleep: the hours of sleep on battery before the power-off;
-   0 for Auto, from the battery's capacity; -1 for Never. Below 20 % it powers
-   off after 10 minutes of sleep whatever this is. */
+   -1 for Never. Below 20 % it powers off after 10 minutes of sleep whatever
+   this is. */
 void set_sleep_poweroff(int hours);
-/* The switches the battery measurement decides with (sleep_measure.c, not
-   committed); the build itself keeps their defaults. */
+/* Whether a press ending now may have begun in the sleep and woken the iPod:
+   asleep still, or awake again for less than a second, which a press that isn't
+   held (REPEAT_START) and the step that wakes it (POWER_THREAD_STEP_TICKS) fit
+   in. A menu's Sleep or Turn Off then doesn't act on the Select that woke it. */
+bool powermgmt_waking(void);
+/* whether the iPod is in the sleep now */
 bool powermgmt_asleep(void);
 /* the sleep by idle and the power-off after it on or off, and 24 MHz while
    asleep (SLEEP_LOWER_CLOCK_DEFAULT) */
 void powermgmt_set_sleep_options(bool auto_sleep, bool lower_clock);
 /* from the power thread: into the sleep or out of it */
 void powermgmt_sleep_now(bool on);
+#ifdef HAVE_SLEEP_32KHZ
+/* SYS_SLEEP_FLUSH's flush done, its event's data given back (misc.c): the
+   sleep at 32 kHz waits for it */
+void powermgmt_sleep_flushed(long flush);
+#endif
+#endif
+#ifdef HAVE_SLEEP_LOG
+/* A sleep's battery, for health.log's lines, what a sleep takes as
+   measured: at its start, each hour of it on battery, at its end. Numbers
+   only, kept by the power thread. */
+#define SLEEP_LOG_HOURS 24
+#define SLEEP_LOG_KEPT  2   /* ended sleeps not yet written */
+enum
+{
+    SLEEP_BY_OTHER = 0,
+    SLEEP_BY_IDLE,
+    SLEEP_BY_PLAY,          /* sys_sleep(): a held Play, the main menu's
+                               Sleep, or Turn Off on a power input */
+    SLEEP_BY_TIMER,         /* the Sleep Timer */
+};
+enum
+{
+    SLEEP_END_USE = 0,      /* woken: a use, music, a power input */
+    SLEEP_END_ASLEEP,       /* going on: USB connected meanwhile */
+    SLEEP_END_OFF,          /* going on, a power-off on its way: */
+    SLEEP_END_OFF_HOURS,    /* ...Turn Off After Sleep's hours */
+    SLEEP_END_OFF_LOW,      /* ...a low battery's 10 minutes */
+    SLEEP_END_OFF_HELD,     /* ...a Play held on */
+};
+struct sleep_log_battery
+{
+    short mv;               /* the filter's voltage */
+    signed char shown;      /* the level shown, % */
+    signed char measured;   /* the voltage's level, %; -1 unknown */
+};
+struct sleep_log
+{
+    long begun, ended;      /* current_tick; ended: the copy's, going on */
+    unsigned char cause;    /* SLEEP_BY_ */
+    unsigned char end;      /* SLEEP_END_ */
+    unsigned char off_why;  /* the power-off it asked for, SLEEP_END_OFF_ */
+    bool powered;           /* on a power input at some time of it */
+    unsigned char hours;    /* hourly_mv taken, on battery from its start */
+    struct sleep_log_battery start, stop;
+    short hourly_mv[SLEEP_LOG_HOURS];
+#ifdef HAVE_SLEEP_32KHZ
+    /* its time at 32 kHz (sleep32.h), which current_tick doesn't count:
+       begun and ended leave it out, the hours count it */
+    long deep_ticks;
+    unsigned short deep_n;  /* times there */
+    /* what woke it there each time, by SLEEP32_BY_'s bits in their order;
+       several may come at once */
+    unsigned short deep_woke[8];
+    unsigned char deep_last; /* the last time's SLEEP32_BY_ */
+    unsigned char deep_why;  /* the last refusal's SLEEP32_WHY_, or
+                                SLEEP32_WHY_NONE */
+    /* the battery read at once as it first went there and as it last
+       woke: the filter takes no reading there */
+    short deep_mv_first, deep_mv_last;
+    signed char deep_level_first, deep_level_last; /* their levels, % */
+    /* the wake by the wheel, which ends it: how its press was found,
+       sleep32.h's struct sleep32_press, its next as the sleep ended */
+    unsigned char press_query, press_next, press_held, press_tries;
+    unsigned short press_usec;
+#endif
+};
+/* The ended sleeps not yet written, oldest first, then, with going_on, a
+   copy of the one going on (its end not SLEEP_END_USE) if USB is connected
+   or a power-off is on its way, as at the flushes that write them: their
+   number, max at most. Not going_on at a sleep's own flush (SYS_SLEEP_FLUSH),
+   where that sleep has just begun, on a charger's USB power too. From a
+   thread of the CPU, as health.log's flush. */
+int powermgmt_sleep_log(struct sleep_log *logs, int max, bool going_on);
+/* the ended ones the last call gave, written: dropped */
+void powermgmt_sleep_log_written(void);
 #endif
 void cancel_shutdown(void);
 void shutdown_hw(enum shutdown_type sd_type);

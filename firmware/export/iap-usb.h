@@ -19,7 +19,8 @@ void iap_on_track_playback_index(uint32_t index, bool track_ready);
 void iap_on_tracks_count(uint32_t count);
 void iap_on_play_status(int status /* AUDIO_STATUS_* */);
 void iap_on_volume(int volume);
-void iap_on_shuffle_state(int state); /* SHUFFLE_OFF, _SONGS, _ALBUMS */
+/* SHUFFLE_OFF, _SONGS, _ALBUMS, _EXCEPT_ALBUMS (told as Tracks) */
+void iap_on_shuffle_state(int state);
 void iap_on_repeat_state(int state);
 
 /* What drives the iPod over USB iAP, for the UI to read: nothing, a host

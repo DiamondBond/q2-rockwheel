@@ -1,0 +1,96 @@
+# Made by themes/tools/make_classic7g_theme.py; not edited here.
+# Classic (7G)'s radio on the iPod photo's 220x176: Classic's there (themes/iClassic-Square/220x176,
+# CC BY-SA 3.0, after Humberto Santana's iClassic Square), its LCD with the clock and the frequency
+# and its strip with the dial, the station's text or the volume, under this theme's title bar. A
+# stock iPod classic's radio screen is the Video's alone (apps/radio/radio_skin.c)
+%wd
+%X(Radio Backdrop.bmp)
+%Fl(2,14-Inter-Bold.fnt,512)
+%Fl(3,12-Inter-SemiBold.fnt)
+%Fl(4,14-Inter-Bold.fnt)
+%Fl(5,64-Inter-Digits.fnt)
+%Fl(6,25-Inter-Unit.fnt)
+%xl(T,Radio Volume Track.bmp,0,0)
+%xl(L,Radio Volume Low.bmp,12,11)
+%xl(H,Radio Volume High.bmp,183,11)
+%?St(battery percentage)<%?nN<%?mh<%Vd(tkpnw)%Vd(lkpnw)|%Vd(tpnw)>%Vd(moonpw)|%?mh<%Vd(tkpw)%Vd(lkpw)|%Vd(tpw)>>%Vd(levelw)%?if(%mp, =, 8)<%Vd(radiopw)|%Vd(playpw)>|%?nN<%?mh<%Vd(tknw)%Vd(lknw)|%Vd(tnw)>%Vd(moonw)|%?mh<%Vd(tkw)%Vd(lkw)|%Vd(tw)>>%?if(%mp, =, 8)<%Vd(radiow)|%Vd(playw)>>%Vd(batw)
+# the LCD: the clock and the frequency, pale in standby (%mp 9: the radio paused)
+%?if(%mp, =, 9)<%Vd(clockdim)|%Vd(clock)>%Vd(freq)
+# the strip: the volume while it changes; else the dial, or the station's text (%tv)
+%?mv(2.0)<%Vd(volume)|%?tv<%Vd(dial)|%?if(%mp, =, 9)<%Vd(rdsdim)|%Vd(rds)>>>
+# the title bar, as the lists'; the radio's sign in the play glyph's place while it plays
+%xl(B,Status Battery.bmp,0,0,43)
+%xK(B)
+%xl(P,Status Playing.bmp,0,0,2)
+%xA(P)
+%xl(h,Status Hold.bmp,0,0)
+%xl(N,Status Night.bmp,0,0)
+%xl(rtb,Status Radio.bmp,0,0)
+%Vl(tw,6,1,159,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(tnw,6,1,144,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(tpw,6,1,131,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(tpnw,6,1,116,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(tkw,6,1,144,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(tknw,6,1,131,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(tkpw,6,1,116,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(tkpnw,6,1,103,14,2)%Vf(000000)
+%al%Sx(Radio)
+%Vl(batw,189,1,26,13,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(levelw,156,2,30,12,3)%Vf(000000)
+%aR%?bl<|%bl%%>
+%Vl(playw,169,0,16,16,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%Vl(playpw,141,0,16,16,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%Vl(radiow,164,1,20,14,-)
+%xd(rtb)
+%Vl(radiopw,136,1,20,14,-)
+%xd(rtb)
+%Vl(lkw,154,1,9,13,-)
+%xd(h)
+%Vl(lknw,141,1,9,13,-)
+%xd(h)
+%Vl(lkpw,126,1,9,13,-)
+%xd(h)
+%Vl(lkpnw,113,1,9,13,-)
+%xd(h)
+%Vl(moonw,154,0,13,14,-)
+%xd(N)
+%Vl(moonpw,126,0,13,14,-)
+%xd(N)
+
+# the clock at the LCD's top right, in the iPod's format
+%Vl(clock,130,23,74,14,4)%Vf(3C3F33)
+%ar%?cf<%cH:%cM|%cl:%cM>
+%Vl(clockdim,130,23,74,14,4)%Vf(B4BB8E)
+%ar%?cf<%cH:%cM|%cl:%cM>
+# the frequency: the digits' cell, their baseline on row 104; "MHz" and a favourite's
+# triangle in the colours of unit and fav
+%Vl(freq,7,53,206,64,5)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(unit,0,0,1,1,6)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(fav,0,0,1,1,-)%Vf(3C3F33)%Vb(B4BB8E)
+# the dial over the strip, and the needle
+%Vl(dial,8,132,204,34,3)%Vf(3C3F33)%Vb(B4BB8E)
+%Vl(needle,0,0,1,1,-)%Vf(E01C1C)%Vb(C9A08C)
+# the station's text; the first viewport of each takes the dial away
+%Vl(rds,8,132,204,34,-)
+%Vl(rds,8,135,204,14,4)%Vf(3C3F33)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rds,8,150,204,12,3)%Vf(3C3F33)
+%s%ac%tz
+%Vl(rdsdim,8,132,204,34,-)
+%Vl(rdsdim,8,135,204,14,4)%Vf(B4BB8E)
+%s%ac%?ty<%ty|%?Tn<%Tn|>>
+%Vl(rdsdim,8,150,204,12,3)%Vf(B4BB8E)
+%s%ac%tz
+# the volume, in the strip's middle between its speakers
+%Vl(volume,8,133,204,32,-)
+%xd(L)%xd(H)%pv(28,13,148,6,Radio Volume.bmp,backdrop,T)

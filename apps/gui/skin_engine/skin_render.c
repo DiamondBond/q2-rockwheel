@@ -35,6 +35,7 @@
 #endif
 #include "settings.h"
 #include "line.h"
+#include "scroll_engine.h"
 #include "gui/ui_theme.h"
 #include "skin_display.h"
 #include "menu_cover.h"
@@ -57,6 +58,10 @@
 #include "wps.h"
 #include "strmemccpy.h"
 #include "cover_caution.h"
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+#include "pane_clock.h"
+#include "menu_slideshow.h"
+#endif
 
 #define MAX_LINE 1024
 
@@ -72,6 +77,8 @@ struct skin_draw_info {
     bool no_line_break;
     bool line_scrolls;
     bool line_cut; /* %nx */
+    int line_dy; /* %ny(n) */
+    bool line_badge; /* %iE of an explicit song */
     bool force_redraw;
 
     char *buf;
@@ -82,6 +89,8 @@ struct skin_draw_info {
     /* the bars of the line, to draw again if it's cleared */
     struct progressbar *bars[4];
     int bar_count;
+    /* the list's title (%Lt) with the speaker after it (sb_title_speaker()) */
+    bool line_speaker;
 };
 
 extern void sb_set_info_vp(enum screen_type screen, OFFSETTYPE(char*) label);
@@ -144,6 +153,9 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
                     && data == skin_get_gwps(WPS, SCREEN_MAIN)->data)
                     skin_vp->vp.fg_pattern = cover_palette_text_colour_in(col->colour,
                                                                           &skin_vp->vp);
+                else if (data == skin_get_gwps(CUSTOM_STATUSBAR, SCREEN_MAIN)->data)
+                    skin_vp->vp.fg_pattern = cover_palette_status_text(
+                        skin_vp->vp.fg_pattern, &skin_vp->vp);
 #endif
             }
             else
@@ -231,6 +243,21 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
                 struct draw_rectangle *rect =
                         SKINOFFSETTOPTR(skin_buffer, token->value.data);
                 if (!rect) break;
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16) && defined(UI_THEME_HAS_CLASSIC_5G)
+                /* Classic (5G)'s main WPS, the only built-in skin with %dr:
+                   there a rectangle of one colour is a mask, a ground or a
+                   frame on the backdrop, so it takes the cover's colours as
+                   the backdrop does while they're on the whole screen
+                   (cover_palette_fill_rect()). Any other theme's %dr, which
+                   a skin may use as ink, keeps its colour */
+                if (rect->start_colour == rect->end_colour
+                    && global_settings.ui_theme == UI_THEME_CLASSIC_5G
+                    && data == skin_get_gwps(WPS, SCREEN_MAIN)->data
+                    && cover_palette_fill_rect(gwps->display, rect->x, rect->y,
+                                               rect->width, rect->height,
+                                               rect->start_colour))
+                    break;
+#endif
 #ifdef HAVE_LCD_COLOR
                 if (rect->start_colour != rect->end_colour &&
                     gwps->display->screen_type == SCREEN_MAIN)
@@ -306,6 +333,9 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
             if (skin_cover_placeholder(gwps, vp, do_refresh))
                 break;
 #endif
+#ifdef HAVE_LCD_COLOR
+            /* rounded in the theme's ground; a greyscale screen has none
+               (line.c round_corners()) */
             if (do_refresh)
             {
                 const unsigned tile = vp->bg_pattern;
@@ -314,6 +344,7 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
                                    ui_metric(UI_METRIC_COVER_RADIUS));
                 vp->bg_pattern = tile;
             }
+#endif
             break;
         }
         case SKIN_TOKEN_IMAGE_DISPLAY:
@@ -331,10 +362,12 @@ static bool do_non_text_tags(struct gui_wps *gwps, struct skin_draw_info *info,
             if (!id) break;
             const char* label = SKINOFFSETTOPTR(skin_buffer, id->label);
             struct gui_img *img = skin_find_item(label,SKIN_FIND_IMAGE, data);
-            /* a note's rows are each blended in a colour of their own: only
-               when its viewport is drawn whole, cleared before, not at
-               every update of it; nothing else draws in its place between */
-            if (img && img->note && !(info->refresh_type & SKIN_REFRESH_STATIC))
+            /* a note's rows, and a large sign's (%xG), are blended over
+               the ground: only when its viewport is drawn whole, cleared
+               before, not at every update of it; nothing else draws in its
+               place between */
+            if (img && (img->note || img->glass)
+                && !(info->refresh_type & SKIN_REFRESH_STATIC))
                 break;
             if (img && img->loaded)
             {
@@ -532,6 +565,9 @@ static void do_tags_in_hidden_conditional(struct skin_element* branch,
                         else
                         {
                             menu_cover_hidden(&skin_viewport->vp);
+#ifdef HAVE_ALBUMART
+                            skin_cover_hidden(gwps, &skin_viewport->vp);
+#endif
 #if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && (LCD_REMOTE_DEPTH > 1))
                             if (skin_viewport->output_to_backdrop_buffer)
                             {
@@ -681,6 +717,28 @@ static bool skin_render_line(struct skin_element* line, struct skin_draw_info *i
                     info->line_scrolls = true;
                 if (child->tag->type == SKIN_TOKEN_LINE_CUT)
                     info->line_cut = true;
+                if (child->tag->type == SKIN_TOKEN_LINE_TEXT_DY)
+                {
+                    /* no text: where the line's text goes, from its row's
+                       middle; text_dy is an int8_t */
+                    struct wps_token *token = SKINOFFSETTOPTR(skin_buffer, child->data);
+                    if (token)
+                        info->line_dy = MIN(MAX(token->value.l, -64), 64);
+                    break;
+                }
+                if (child->tag->type == SKIN_TOKEN_METADATA_EXPLICIT)
+                {
+                    /* no text: the badge after the line's, for its song */
+                    char badge[2];
+                    struct wps_token *token = SKINOFFSETTOPTR(skin_buffer, child->data);
+                    if (token && get_token_value(info->gwps, token, info->offset,
+                                                 badge, sizeof(badge), NULL))
+                        info->line_badge = true;
+                    break;
+                }
+                if (child->tag->type == SKIN_TOKEN_LIST_TITLE_TEXT
+                    && sb_title_speaker(info->gwps->display->screen_type))
+                    info->line_speaker = true;
 
                 fix_line_alignment(info, child);
 
@@ -851,6 +909,36 @@ bool skin_render_alternator(struct skin_element* element, struct skin_draw_info 
     return changed_lines || ret;
 }
 
+/* A stock 5G's title with 1.3 (UI_METRIC_NP_MARQUEE): still 5 s at its
+   start and after each pass, then 4 px every 141 ms, its text again 27 px
+   after its end */
+static const struct scroll_pace np_marquee = { 5 * HZ, HZ * 141 / 1000, 4, 27 };
+
+/* the pace of the lines that scroll in the main screen's Now Playing in a
+   theme that has one of its own; NULL the engine's */
+static const struct scroll_pace *line_pace(struct gui_wps *gwps)
+{
+    if (gwps->display->screen_type != SCREEN_MAIN || !ui_metric(UI_METRIC_NP_MARQUEE))
+        return NULL;
+    const struct gui_wps *const wps = skin_get_gwps(WPS, SCREEN_MAIN);
+    return wps && gwps->data == wps->data ? &np_marquee : NULL;
+}
+
+/* %ny(dy) of the line'th line of vp: write_line() clears the line's own
+   rows alone, so its text moves only where what leaves them is cut off by
+   the viewport's edge, up on the first line, down on one that ends at the
+   viewport's foot; elsewhere it would leave its pixels in the line beside,
+   and stays at the line's place */
+static int line_text_dy(struct screen *display, const struct viewport *vp,
+                        int line, int dy)
+{
+    if (dy < 0)
+        return line == 0 ? dy : 0;
+    if (dy > 0)
+        return (line + 1) * display->getcharheight() >= vp->height ? dy : 0;
+    return 0;
+}
+
 void skin_render_viewport(struct skin_element* viewport, struct gui_wps *gwps,
                         struct skin_viewport* skin_viewport, unsigned long refresh_type)
 {
@@ -897,6 +985,8 @@ void skin_render_viewport(struct skin_element* viewport, struct gui_wps *gwps,
         info.no_line_break = false;
         info.line_scrolls = false;
         info.line_cut = false;
+        info.line_dy = 0;
+        info.line_badge = false;
         info.force_redraw = false;
         info.bar_count = 0;
 #if (LCD_DEPTH > 1) || (defined(HAVE_REMOTE_LCD) && (LCD_REMOTE_DEPTH > 1))
@@ -910,6 +1000,7 @@ void skin_render_viewport(struct skin_element* viewport, struct gui_wps *gwps,
 #endif
 #endif
         info.cur_align_start = info.buf;
+        info.line_speaker = false;
         align->left = info.buf;
         align->center = NULL;
         align->right = NULL;
@@ -936,12 +1027,17 @@ void skin_render_viewport(struct skin_element* viewport, struct gui_wps *gwps,
         /* only update if the line needs to be, and there is something to write */
         if (refresh_type && (needs_update || update_all))
         {
+            info.line_desc.speaker = info.line_speaker;
             if (info.force_redraw)
             {
                 int h = display->getcharheight();
                 display->scroll_stop_viewport_rect(&skin_viewport->vp,
                     0, info.line_number*h, skin_viewport->vp.width, h);
             }
+            info.line_desc.badge = info.line_badge;
+            info.line_desc.text_dy = line_text_dy(display, &skin_viewport->vp,
+                                                  info.line_number, info.line_dy);
+            info.line_desc.pace = info.line_scrolls ? line_pace(gwps) : NULL;
             write_line(display, align, info.line_number,
                     info.line_scrolls, info.line_cut, &info.line_desc);
             /* A line of no text with a bar, as one in a conditional that has
@@ -1014,6 +1110,31 @@ bool skin_render_volume_area(int *x, int *y, int *width, int *height)
     return true;
 }
 
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+/* The lists' status line flat in a page's colours, in a theme without a tone
+   (cover_palette_status_fill()), as it is drawn whole: its rows over the
+   lists' viewport in the page's ground, the last its hairline in rule, before
+   its viewports, which take the ground too. Of what the theme draws there
+   Modern's bar is a viewport; Dieter's is its backdrop's, off meanwhile */
+static void status_flat_ground(struct screen *display)
+{
+    unsigned ground, rule;
+    const struct viewport *info = sb_skin_peek_info_vp(SCREEN_MAIN);
+    if (!cover_palette_status_flat(&ground, &rule) || !info || info->y <= 0)
+        return;
+    struct viewport bar = *info;
+    bar.y = 0;
+    bar.height = info->y;
+    display->set_viewport_ex(&bar, 0);
+    display->set_drawmode(DRMODE_SOLID);
+    display->set_foreground(ground);
+    display->fillrect(0, 0, bar.width, bar.height - 1);
+    display->set_foreground(rule);
+    display->hline(0, bar.width - 1, bar.height - 1);
+    display->set_viewport_ex(NULL, 0);
+}
+#endif
+
 void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
 {
     const int vp_is_appearing = (VP_DRAW_WASHIDDEN|VP_DRAW_HIDEABLE);
@@ -1074,6 +1195,10 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
         {
             display->clear_viewport();
         }
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+        if (data == skin_get_gwps(CUSTOM_STATUSBAR, SCREEN_MAIN)->data)
+            status_flat_ground(display);
+#endif
     }
 
     viewport = SKINOFFSETTOPTR(skin_buffer, data->tree);
@@ -1133,6 +1258,24 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
             vp_refresh_mode = SKIN_REFRESH_ALL;
             skin_viewport->hidden_flags = VP_DRAW_HIDEABLE;
         }
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+        /* the Extras pane's clock, a face with hands or the time in
+           digits: drawn whole again as the minute turns; else not in a
+           part update, whose face, drawn again as pictures are, would
+           cover the hands, and whose time changes only with the minute */
+        if (vp_refresh_mode && (vp_refresh_mode & SKIN_REFRESH_ALL) != SKIN_REFRESH_ALL
+            && skin_viewport->label != VP_DEFAULT_LABEL)
+        {
+            const char *vplabel = SKINOFFSETTOPTR(skin_buffer, skin_viewport->label);
+            if (pane_clock_due(vplabel))
+                vp_refresh_mode = SKIN_REFRESH_ALL;
+            else if (pane_clock_is(vplabel))
+            {
+                refresh_mode = old_refresh_mode;
+                continue;
+            }
+        }
+#endif
 
         display->set_viewport_ex(&skin_viewport->vp, VP_FLAG_VP_SET_CLEAN);
 
@@ -1146,10 +1289,29 @@ void skin_render(struct gui_wps *gwps, unsigned refresh_mode)
                     view_cleared = true;
             }
         }
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+        /* the Extras pane's clock: the time it is drawn for, taken before its
+           text is, so that a minute turning meanwhile leaves it due again */
+        if ((vp_refresh_mode & SKIN_REFRESH_ALL) == SKIN_REFRESH_ALL
+            && skin_viewport->label != VP_DEFAULT_LABEL)
+            pane_clock_begin(display, SKINOFFSETTOPTR(skin_buffer, skin_viewport->label));
+#endif
         /* render */
         if (viewport->children_count)
             skin_render_viewport(get_child(viewport->children, 0), gwps,
                                  skin_viewport, vp_refresh_mode);
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+        if ((vp_refresh_mode & SKIN_REFRESH_ALL) == SKIN_REFRESH_ALL
+            && skin_viewport->label != VP_DEFAULT_LABEL)
+        {
+            const char *vplabel = SKINOFFSETTOPTR(skin_buffer, skin_viewport->label);
+            if (vplabel)
+            {
+                pane_clock_draw(display, &skin_viewport->vp, vplabel);
+                menu_slideshow_draw(display, &skin_viewport->vp, vplabel);
+            }
+        }
+#endif
 #if CONFIG_TUNER
         /* the radio's frequency and dial, and its pane beside the main menu,
            which a skin can't draw, as their viewports are cleared */
@@ -1268,7 +1430,11 @@ void skin_render_playlistviewer(struct playlistviewer* viewer,
         info.no_line_break = false;
         info.line_scrolls = false;
         info.line_cut = false;
+        info.line_dy = 0;
+        info.line_badge = false;
         info.force_redraw = false;
+        info.bar_count = 0;
+        info.line_speaker = false;
 
         info.cur_align_start = info.buf;
         align->left = info.buf;
@@ -1293,6 +1459,9 @@ void skin_render_playlistviewer(struct playlistviewer* viewer,
                 display->scroll_stop_viewport_rect(vp,
                     0, info.line_number*h, vp->width, h);
             }
+            info.line_desc.badge = info.line_badge;
+            info.line_desc.text_dy = line_text_dy(display, &skin_viewport->vp,
+                                                  info.line_number, info.line_dy);
             write_line(display, align, info.line_number,
                     info.line_scrolls, info.line_cut, &info.line_desc);
         }

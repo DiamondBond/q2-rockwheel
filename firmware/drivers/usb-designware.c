@@ -822,6 +822,27 @@ static void usb_dw_abort_endpoint(int epnum, enum usb_dw_epdir epdir)
     }
 }
 
+/* written in the interrupt, and the two flags cleared by usb_dw_init() with
+   it masked */
+static struct usb_drv_counters counters;
+static bool bulk_done; /* a transfer other than control since the last bus reset */
+/* A bus reset after such transfers, counted only once a transfer other than
+   control is done after it, as the ARC's driver counts them: the
+   connection went on after it, not one that the cable's pull ended */
+static bool reset_pending;
+
+const struct usb_drv_counters *usb_drv_get_counters(void)
+{
+    return &counters;
+}
+
+/* an endpoint's interrupts, told: an AHB error of its DMA */
+static inline void usb_dw_count_epints(uint32_t epints)
+{
+    if (epints & AHBERR)
+        counters.ahb_errors++;
+}
+
 static void usb_dw_handle_xfer_complete(int epnum, enum usb_dw_epdir epdir)
 {
     struct usb_dw_ep* dw_ep = usb_dw_get_ep(epnum, epdir);
@@ -896,6 +917,13 @@ static void usb_dw_handle_xfer_complete(int epnum, enum usb_dw_epdir epdir)
     }
 
     dw_ep->status = 0;
+    if (epnum)
+    {
+        if (reset_pending)
+            counters.resets++;
+        reset_pending = false;
+        bulk_done = true;
+    }
 
   complete:
     dw_ep->busy = false;
@@ -979,9 +1007,11 @@ static void usb_dw_iepint(int ep)
 {
     uint32_t epints = DWC_DIEPINT(ep);
     DWC_DIEPINT(ep) = epints;
+    usb_dw_count_epints(epints);
 
     if (epints & TOC)
     {
+        counters.timeouts++;
         usb_dw_abort_endpoint(ep, USB_DW_EPDIR_IN);
     }
 
@@ -1014,6 +1044,7 @@ static void usb_dw_oepint(int ep)
 {
     uint32_t epints = DWC_DOEPINT(ep);
     DWC_DOEPINT(ep) = epints;
+    usb_dw_count_epints(epints);
 
     if (!ep)
     {
@@ -1127,6 +1158,9 @@ static void usb_dw_irq(void)
     if (gintsts & USBRST)
     {
         DWC_GINTSTS = USBRST;
+        if (bulk_done)
+            reset_pending = true;
+        bulk_done = false;
         usb_dw_set_address(0);
         usb_dw_reset_endpoints();
         address_status = false;
@@ -1238,6 +1272,11 @@ static void usb_dw_init(void)
     /* Disable IRQ during setup */
     usb_dw_target_disable_irq();
 
+    /* a connection's first reset begins it: left set from the last
+       connection, this counted that reset as one of a connection in use */
+    bulk_done = false;
+    reset_pending = false;
+
     /* Enable OTG clocks */
     usb_dw_target_enable_clocks();
 
@@ -1309,9 +1348,10 @@ static void usb_dw_init(void)
         DWC_DTHRCTL = ARPEN|RXTHRLEN(c->ahb_threshold)|RXTHREN;
 #endif
 
-    /* Set up interrupts */
-    DWC_DOEPMSK = STUP|XFRC;
-    DWC_DIEPMSK = TOC|XFRC;
+    /* Set up interrupts; AHB errors only to be counted (health.log), as
+       their transfer would otherwise go by unseen */
+    DWC_DOEPMSK = STUP|XFRC|AHBERR;
+    DWC_DIEPMSK = TOC|XFRC|AHBERR;
 
     /* Unmask all available endpoints */
     DWC_DAINTMSK = 0xffffffff;
@@ -1372,6 +1412,21 @@ void usb_drv_cancel_all_transfers()
                     usb_dw_abort_endpoint(ep, dir);
                     DWC_EPCTL(ep, dir) |= SETD0PIDEF;
                 }
+    usb_dw_target_enable_irq();
+}
+
+/* A transfer of the endpoint dropped, as if never started, its completion
+   never told; the data toggle and a halt kept (Bulk-Only Mass Storage
+   Reset, usb_storage.c). The endpoint can take the next at once. */
+void usb_drv_reset_endpoint(int endpoint, bool send)
+{
+    const int ep = EP_NUM(endpoint);
+    const enum usb_dw_epdir dir = send ? USB_DW_EPDIR_IN : USB_DW_EPDIR_OUT;
+    if (!ep || !(usb_endpoints & (1 << (ep + USB_DW_DIR_OFF(dir)))))
+        return;
+    usb_dw_target_disable_irq();
+    if (usb_dw_get_ep(ep, dir)->active)
+        usb_dw_flush_endpoint(ep, dir);
     usb_dw_target_enable_irq();
 }
 

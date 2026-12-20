@@ -20,6 +20,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_GLYPH_H
+#include FT_OUTLINE_H
 
 #include <stdio.h>
 #ifdef WIN32
@@ -125,6 +126,30 @@ int             trim_da     = 0; /* trim descnet actual  */
 int             trim_ap     = 0; /* trim ascent  precent */
 int             trim_aa     = 0; /* trim ascent  actual  */
 int             ft_load_opts = FT_LOAD_RENDER | FT_LOAD_NO_BITMAP;
+/* -n N: each stroke N pixels narrower, in 26.6, before the glyph is drawn:
+   FreeType takes it off a stroke's right side, its left edge where it was */
+FT_Pos          narrowing   = 0;
+/* -b: with the font's spacing, the columns of a glyph's image left of the
+   pen dropped while they are blank (no pixel over 1/15), so that it is
+   drawn from the pen and not a pixel right of where the font puts it, as a
+   glyph never starts left of its cell */
+int             blank_left  = 0;
+/* -m N: with -k, a Latin or Cyrillic letter whose cell the rounding made N
+   pixels or more wider than its advance drawn in the cell's middle, that
+   room on both its sides rather than all after it; in 26.6, -1 for none */
+FT_Pos          centring    = -1;
+/* glyphs by code: -N not narrowed, -M not centred, -R moved right, after
+   the rest, by so many 26.6 pixels; matched by the glyph's index, so a
+   glyph shared by several codes is moved for each */
+#define GLYPH_RULES 64
+struct glyph_rule {
+    FT_Long code;
+    FT_Long index;
+    FT_Pos  move;
+    char    keep_width, keep_place;
+};
+struct glyph_rule glyph_rules[GLYPH_RULES];
+int             glyph_rule_count = 0;
 
 struct font_header_struct {
     uint8_t header[4];        /* magic number and version bytes */
@@ -232,6 +257,14 @@ void usage(void)
         "           more on average), each letter rounded to whole pixels\n"
         "    -K N   As -k N for the digits 0-9 only, the other letters as the\n"
         "           rest of the options make them\n"
+        "    -n N   Draw each stroke N pixels narrower, off its right side\n"
+        "    -b     With -A or -k, drop the blank columns of an image left of the\n"
+        "           pen, so that it is drawn from the pen, not a pixel right\n"
+        "    -m N   With -k, draw a Latin or Cyrillic letter whose rounding\n"
+        "           added N pixels or more in the middle of its cell\n"
+        "    -N C   Don't narrow the codes C (as 0x72,0x155) with -n\n"
+        "    -M C   Don't centre the codes C with -m\n"
+        "    -R C:N Move the codes C N pixels right (not centred by -m)\n"
     };
     fprintf(stderr, "%s", help);
     exit( 1 );
@@ -543,6 +576,85 @@ static int linear_width( FT_Face face, float extra, unsigned spacing )
             + (FT_Pos)(extra * (1<<6) + 0.5f) + spacing + 32) >> 6;
 }
 
+/* a letter -m may centre: A-Z, a-z, U+00C0-U+024F but the signs of
+   multiplication and division, and Cyrillic's U+0400-U+04FF but its
+   thousands sign and combining marks, U+0482-U+0489 */
+static int centred_letter( FT_Long code )
+{
+    return (code >= 'A' && code <= 'Z') || (code >= 'a' && code <= 'z')
+        || (code >= 0xC0 && code <= 0x24F && code != 0xD7 && code != 0xF7)
+        || (code >= 0x400 && code <= 0x4FF && (code < 0x482 || code > 0x489));
+}
+
+/* the glyph of code, at index, as FT_Load_Glyph() loads it, then narrowed
+   and moved as -n, -m, -N, -M and -R have it, and drawn */
+static FT_Error load_glyph( FT_Face face, FT_Long code, FT_Long index )
+{
+    FT_GlyphSlot slot = face->glyph;
+    FT_Error err;
+    FT_Pos move = 0;
+    int keep_width = 0, keep_place = 0, i;
+
+    if (!narrowing && centring < 0 && !glyph_rule_count)
+        return FT_Load_Glyph(face, index, ft_load_opts);
+    err = FT_Load_Glyph(face, index, ft_load_opts & ~FT_LOAD_RENDER);
+    if (err)
+        return err;
+    for (i = 0; i < glyph_rule_count; i++)
+    {
+        if (glyph_rules[i].index != index)
+            continue;
+        move += glyph_rules[i].move;
+        keep_width |= glyph_rules[i].keep_width;
+        keep_place |= glyph_rules[i].keep_place;
+    }
+    if (slot->format == FT_GLYPH_FORMAT_OUTLINE)
+    {
+        if (narrowing && !keep_width)
+            FT_Outline_EmboldenXY(&slot->outline, -narrowing, 0);
+        if (centring >= 0 && !move && !keep_place && linear_spacing
+            && centred_letter(code))
+        {
+            /* the cell as linear_width() rounds it, without -c's space */
+            FT_Pos advance = slot->linearHoriAdvance >> 10;
+            FT_Pos cell = ((advance + (FT_Pos)(linear_extra * (1<<6) + 0.5f)
+                            + 32) >> 6) << 6;
+            if (cell - advance >= centring)
+                move = (cell - advance) / 2;
+        }
+        if (move)
+            FT_Outline_Translate(&slot->outline, move, 0);
+    }
+    if (ft_load_opts & FT_LOAD_RENDER)
+        err = FT_Render_Glyph(slot,
+            (ft_load_opts & FT_LOAD_TARGET_LIGHT) == FT_LOAD_TARGET_LIGHT
+            ? FT_RENDER_MODE_LIGHT : FT_RENDER_MODE_NORMAL);
+    return err;
+}
+
+/* -b: how many of the image's first columns, left of the pen, are blank */
+static int blank_columns( FT_GlyphSlot slot )
+{
+    int n = 0, row, blank;
+
+    if (!blank_left || slot->bitmap_left >= 0)
+        return 0;
+    while (n < -slot->bitmap_left && n < (int)slot->bitmap.width)
+    {
+        blank = 1;
+        for (row = 0; row < (int)slot->bitmap.rows; row++)
+            if (slot->bitmap.buffer[row * slot->bitmap.pitch + n] > 25)
+            {
+                blank = 0;
+                break;
+            }
+        if (!blank)
+            break;
+        n++;
+    }
+    return n;
+}
+
 int glyph_width( FT_Face face, FT_Long code, FT_Long digit_width )
 {
     int width;
@@ -557,6 +669,8 @@ int glyph_width( FT_Face face, FT_Long code, FT_Long digit_width )
         unsigned spacing = (unsigned)(between_chr * (1<<6));/* convert to fixed point */
 
         pitch = ABS(face->glyph->bitmap.pitch);
+        if (font_spacing)
+            pitch -= blank_columns(face->glyph);
         h_adv = face->glyph->metrics.horiAdvance >> 6;
         width = (face->glyph->metrics.width + spacing) >> 6;
         if (digit_linear_spacing && code >= '0' && code <= '9')
@@ -585,7 +699,7 @@ FT_Long check_digit_width( FT_Face face )
         for (code='0'; code <= '9'; ++code)
         {
             int width;
-            FT_Load_Char(face, code, ft_load_opts);
+            load_glyph(face, code, FT_Get_Char_Index(face, code));
             width = glyph_width(face, code, 0);
             if (width > widest)
                 widest = width;
@@ -597,7 +711,7 @@ FT_Long check_digit_width( FT_Face face )
     {
         FT_Glyph_Metrics* metrics;
 
-        FT_Load_Char(face, code, ft_load_opts);
+        load_glyph(face, code, FT_Get_Char_Index(face, code));
         metrics = &face->glyph->metrics;
 
         if ((last_advance != -1 && last_advance != metrics->horiAdvance) ||
@@ -697,6 +811,8 @@ void convttf(char* path, char* destfile, FT_Long face_index)
 
 
     setcharmap( face );
+    for (i = 0; i < (unsigned)glyph_rule_count; i++)
+        glyph_rules[i].index = getcharindex(face, glyph_rules[i].code);
     /* Set font header data */
 
     export_font.header.header[0] = 'R';
@@ -741,7 +857,7 @@ void convttf(char* path, char* destfile, FT_Long face_index)
     {
         charindex = getcharindex( face, code);
         if ( !(charindex) ) continue;
-        err = FT_Load_Glyph(face, charindex, ft_load_opts);
+        err = load_glyph(face, code, charindex);
         if ( err ) continue;
 
         w = glyph_width( face, code, digit_width );
@@ -781,18 +897,20 @@ void convttf(char* path, char* destfile, FT_Long face_index)
     /* check if we need to use long offsets */
     use_long_offset = (export_font.header.nbits >= 0xFFDB );
 
-    /* allocate memory */
+    /* allocate memory: zeroed, as a code whose glyph fails to load or has
+       no width is skipped below, its offset and width left as they are, which
+       were whatever the heap held, so that a font differed from run to run */
     export_font.offset = NULL;
     export_font.offset_long = NULL;
     if (use_long_offset)
         export_font.offset_long =
-            malloc( sizeof(FT_Long)* export_font.header.noffset );
+            calloc( export_font.header.noffset, sizeof(FT_Long) );
     else
         export_font.offset =
-            malloc( sizeof(unsigned short)* export_font.header.noffset );
+            calloc( export_font.header.noffset, sizeof(unsigned short) );
 
     export_font.width =
-            malloc( sizeof(unsigned char) * export_font.header.nwidth );
+            calloc( export_font.header.nwidth, sizeof(unsigned char) );
     export_font.chars_data =
             malloc( sizeof(unsigned char) * export_font.header.nbits );
 
@@ -832,7 +950,7 @@ void convttf(char* path, char* destfile, FT_Long face_index)
             continue;
         }
 
-        err = FT_Load_Glyph(face, charindex, ft_load_opts);
+        err = load_glyph(face, code, charindex);
         if ( err ) {
             continue;
         }
@@ -882,7 +1000,15 @@ void convttf(char* path, char* destfile, FT_Long face_index)
                 col_off = slot->bitmap_left;
         }
         else if (col_off > 1) col_off /= 2;
-        if (col_off < 0) col_off = 0;
+        if (col_off < 0)
+        {
+            /* from the pen, its blank columns left of it dropped (-b) */
+            const int blank = (font_spacing
+                               && !(code >= '0' && code <= '9' && digit_width))
+                              ? blank_columns(slot) : 0;
+            empty_first_col += blank;
+            col_off = -blank;
+        }
 
         for(row=0; row < glyph_height; row++)
         {
@@ -1114,6 +1240,66 @@ void convttc(char* path)
 }
 
 
+
+/* -N, -M or -R's codes, "0x72,0x155" (and ":N" pixels for -R) */
+static void glyph_rules_add(const char *arg, int option)
+{
+    const char *p = arg;
+    char *end;
+    int first = glyph_rule_count;
+    FT_Pos move = 0;
+    const char *colon = strchr(arg, ':');
+
+    if (option == 'R')
+    {
+        if (!colon)
+        {
+            fprintf(stderr, "-R needs codes:pixels, not %s\n", arg);
+            exit(1);
+        }
+        move = (FT_Pos)(atof(colon + 1) * (1<<6) + (atof(colon + 1) < 0 ? -0.5 : 0.5));
+    }
+    while (*p && p != colon)
+    {
+        FT_Long code = strtol(p, &end, 0);
+        if (end == p || glyph_rule_count >= GLYPH_RULES)
+        {
+            fprintf(stderr, "Bad or too many codes for -%c: %s\n", option, arg);
+            exit(1);
+        }
+        glyph_rules[glyph_rule_count].code = code;
+        glyph_rules[glyph_rule_count].move = option == 'R' ? move : 0;
+        glyph_rules[glyph_rule_count].keep_width = option == 'N';
+        glyph_rules[glyph_rule_count].keep_place = option == 'M';
+        glyph_rule_count++;
+        p = end;
+        while (*p == ',')
+            p++;
+    }
+    if (glyph_rule_count == first)
+    {
+        fprintf(stderr, "No codes for -%c\n", option);
+        exit(1);
+    }
+}
+
+/* an option's value, in the same argument or the next */
+static const char *option_value(char **p, char ***av, int *ac)
+{
+    const char *value;
+    if (**p)
+    {
+        value = *p;
+        while (**p && **p != ' ')
+            (*p)++;
+        return value;
+    }
+    (*av)++; (*ac)--;
+    if (*ac > 0)
+        return (*av)[0];
+    usage();
+    return NULL;
+}
 
 /* parse command line options*/
 void getopts(int *pac, char ***pav)
@@ -1361,6 +1547,23 @@ void getopts(int *pac, char ***pav)
                         linear_extra = atof(av[0]);
                 }
                 break;
+            case 'n':     /* Strokes narrower */
+                narrowing = (FT_Pos)(atof(option_value(&p, &av, &ac)) * (1<<6) + 0.5);
+                break;
+            case 'b':     /* Blank columns left of the pen dropped */
+                blank_left = 1;
+                while (*p && *p != ' ')
+                    p++;
+                break;
+            case 'm':     /* Letters centred in their rounded cells */
+                centring = (FT_Pos)(atof(option_value(&p, &av, &ac)) * (1<<6) + 0.5);
+                break;
+            case 'N': case 'M': case 'R': /* By code */
+            {
+                const int option = p[-1];
+                glyph_rules_add(option_value(&p, &av, &ac), option);
+                break;
+            }
             case 'K':     /* As -k, for the digits only */
                 digit_linear_spacing = 1;
                 if (*p) {

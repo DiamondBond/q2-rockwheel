@@ -22,12 +22,12 @@
 #include "metadata.h"
 
 /* The plays for Last.fm, in /.scrobbler.log (Audioscrobbler's Portable
-   Player Logging 1.1) when Settings > Playback > Last.fm is on. They wait in
-   memory and go to the disk at USB, at shutdown and as the iPod goes to
-   sleep, and otherwise at the disk's own idle, never waking it: with the
-   music stopped or paused, and while it plays only with the log 3/4 full,
-   the battery low, or Last.fm switched off with lines waiting. With a clock
-   and the database: the plays are timed, and podcasts and books told
+   Player Logging 1.1) when Settings > Listening History > Last.fm is on.
+   They wait in memory and go to the disk at USB, at shutdown and as the iPod
+   goes to sleep, and otherwise at the disk's own idle, never waking it: with
+   the music stopped or paused, and while it plays only with the log 3/4
+   full, the battery low, or Last.fm switched off with lines waiting. With a
+   clock and the database: the plays are timed, and podcasts and books told
    apart. */
 #if CONFIG_RTC && defined(HAVE_TAGCACHE)
 #define HAVE_SCROBBLER
@@ -55,6 +55,14 @@ void scrobbler_pause(bool pause);
 void scrobbler_position(unsigned long elapsed);
 /* a seek is taken, on the audio thread */
 void scrobbler_seek(void);
+/* A play of the file hash, stopped at place (ms) and begun at started, goes
+   on as id3 begins at now: from about that place, Rewind on Resume's or a
+   little past it, and begun at most 7 days before now, in any one scale of
+   seconds; never with now 0, the clock unset. Listening History's rule
+   too. */
+bool scrobbler_goes_on(uint64_t hash, unsigned long place,
+                       unsigned long started, const struct mp3entry *id3,
+                       unsigned long now);
 /* what waits in memory to the log, and the play a stop left waiting to its
    file: at USB, before the computer has the disk, and at shutdown; and at
    the disk's idle, as above */

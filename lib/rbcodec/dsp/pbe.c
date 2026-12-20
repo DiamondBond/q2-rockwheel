@@ -102,6 +102,7 @@ static void pbe_update_filter(unsigned int fout)
 
 void dsp_pbe_precut(int var)
 {
+    dsp_changing(NULL);
     if (var == pbe_precut)
         return; /* No change */
 
@@ -117,6 +118,7 @@ void dsp_pbe_precut(int var)
 
 void dsp_pbe_enable(int var)
 {
+    dsp_changing(NULL);
     if (var == pbe_strength)
         return; /* No change */
 

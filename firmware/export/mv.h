@@ -130,6 +130,9 @@ void volume_recalc_free(IF_MV_NONVOID(int volume));
 struct fat_recount;
 int volume_recount_free(IF_MV(int volume,) void *buf, unsigned long size,
                         struct fat_recount *r);
+/* what a computer left in the volume's marks of being in use (fat.h) */
+struct fat_host_marks;
+bool volume_host_marks(IF_MV(int volume,) struct fat_host_marks *m);
 #endif
 unsigned int volume_get_cluster_size(IF_MV_NONVOID(int volume));
 void volume_size(IF_MV(int volume,) sector_t *size, sector_t *free);

@@ -61,6 +61,8 @@ void audio_prev(void);
 int audio_status(void);
 /* size of the audio buffer */
 size_t audio_buffer_size(void);
+/* the bytes its allocation holds, 0 for none */
+size_t audio_buffer_held(void);
 /* size of the buffer available for allocating memory from the audio buffer using core_*()
  * returns core_available() if audio buffer is not allocated yet */
 size_t audio_buffer_available(void);

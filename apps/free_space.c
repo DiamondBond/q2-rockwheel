@@ -22,7 +22,8 @@
    after a sync About said 119 GB free of a card that had 60. So the FAT
    itself is counted again after each USB session, and at the first boot of a
    firmware, as one before it may have left FSInfo off; the count found is
-   written to FSInfo (fat.c's fat_recount_free()). After a session only the
+   written to FSInfo when the mount trusted it (fat.c's fat_recount_free(),
+   update_fsinfo32()). After a session only the
    parts of the FAT the computer wrote are read again, and none if it wrote
    none, once a count was made since the boot; the first after a boot reads
    all of it (fat.c says when else). After USB it comes before

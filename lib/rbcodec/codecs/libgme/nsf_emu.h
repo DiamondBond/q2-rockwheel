@@ -37,6 +37,7 @@ enum { fds_banks    = 2 };
 enum { bank_count   = fds_banks + 8 };
 
 enum { rom_begin = 0x8000 };
+enum { rom_bank_size = 0x1000 };
 enum { bank_select_addr = 0x5FF8 };
 enum { mem_size  = 0x10000 };	
 	
@@ -127,6 +128,7 @@ struct Nsf_Emu {
 	
 	struct Multi_Buffer stereo_buf;
 	struct Rom_Data rom;
+	byte rom_tail [rom_tail_size( rom_bank_size )];
 	
 	// Extended nsf info
 	struct Nsfe_Info info;

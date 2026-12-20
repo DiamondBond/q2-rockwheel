@@ -56,14 +56,15 @@
 #include "wps_internals.h"
 #include "skin_engine.h"
 #include "menu_cover.h"
+#include "menu_slideshow.h"
 #include "skin_display.h"
 #include "rbpaths.h"
 #include "debug.h"
 
 #ifdef HAVE_MENU_ART
 
-/* The cover beside the menus. It's larger than any Finder keeps and the panel
-   is rarely on screen when a track changes, so playback doesn't load it, and
+/* The cover beside the menus. The panel is rarely on screen when a track
+   changes, so playback doesn't load it (playback_claim_aa_slot()'s pane), and
    it's scaled here when it's to be shown, and again only for another cover. */
 #define ART_MENU_SIZE LCD_HEIGHT
 static struct {
@@ -72,6 +73,9 @@ static struct {
     uint32_t offset;
     char path[sizeof(((struct itunesdb_art *)0)->path)];
     int handle;         /* the buffer's it was copied from, or -1 for Finder's */
+    /* Finder's: the box it was made for; another theme's panel, of another
+       size, has it made again */
+    short box_width, box_height;
     bool crisp;         /* a picture at its own size, not Finder's scaled:
                            it moves by whole pixels */
 } menu_art;
@@ -79,14 +83,16 @@ static struct {
 #if defined(HAVE_MENU_COVER) && defined(HAVE_JPEG) && defined(HAVE_TAGCACHE)
 #define MENU_COVER_SHARP
 /* Sharp: the picture at the panel's own size, Finder's large frame of it (the
-   Video's 1024, the photo's 1013) or the one Updating Library made, read by
+   Video's 1024) or the one Updating Library made, read by
    the album cover reader's thread, takes the place of the 200 px frame scaled
    up, moving or still. From flash as its track starts, to be there when the
    menus show; from a disk that spins only as the cover shows. Nothing is
    decoded: a song without one shows the frame scaled. In a block taken
    without music and then held (sharp_memory()). The UI's thread, the
    scroll's, the audio's and the reader's are on one core: none of their
-   changes here has a yield in the middle. */
+   changes here has a yield in the middle. The iPod photo's themes take none
+   (UI_METRIC_PANE_PLAIN_COVER): their card's 110 px is no frame's size, and
+   their pane's larger pictures are the slideshow's (menu_slideshow.c). */
 #define SHARP_BYTES sizeof(menu_art.pixels)
 /* a cover by Finder's, as menu_art's */
 struct cover_key
@@ -167,6 +173,9 @@ static void job_cancel(void)
 #define SHARP_AGAIN    (2 * HZ)
 void menu_cover_read_cancel(void)
 {
+#ifdef HAVE_MENU_SLIDESHOW
+    menu_slideshow_read_cancel();
+#endif
     if (sharp.to_read || sharp.reading)
         sharp.gave_way = true;
     job_cancel();
@@ -338,13 +347,16 @@ void menu_cover_resume_look(void)
     resume.looked = false;
 }
 
-/* the answer stands: nothing to find or to read at this draw */
-static bool resume_looked(void)
+/* the answer stands: nothing to find or to read at this draw, in a box this
+   large */
+static bool resume_looked(int box_width, int box_height)
 {
     return resume.looked && resume.index == global_status.resume_index
         && resume.crc == global_status.resume_crc32
-        /* the cover let go since, as with Album Art off: looked for again */
-        && (!resume.has || menu_art.width > 0)
+        /* the cover let go since, as with Album Art off, or made for another
+           box: looked for again */
+        && (!resume.has || (menu_art.width > 0 && menu_art.box_width == box_width
+                            && menu_art.box_height == box_height))
         && !(resume.waits && resume_disk_free());
 }
 
@@ -424,6 +436,8 @@ bool menu_cover_ready(const struct wps_data *data)
                     MIN(aa->height, ART_MENU_SIZE));
     if (!aa || global_settings.album_art == AA_OFF)
         return false;
+    const int box_width = MIN(aa->width, ART_MENU_SIZE);
+    const int box_height = MIN(aa->height, ART_MENU_SIZE);
     const bool playing = id3 && (audio_status() & AUDIO_STATUS_PLAY);
     const char *file;
     if (playing)
@@ -445,13 +459,14 @@ bool menu_cover_ready(const struct wps_data *data)
 #endif
             || global_status.resume_index == -1)
             return false;
-        if (resume_looked())
+        if (resume_looked(box_width, box_height))
             return resume.has;
         if (!resume_find(&file, &art))
             return false;
     }
     if (menu_art.width > 0 && menu_art.handle < 0 && menu_art.offset == art.offset
-        && !strcmp(menu_art.path, art.path))
+        && !strcmp(menu_art.path, art.path) && menu_art.box_width == box_width
+        && menu_art.box_height == box_height)
     {
         resume.has = !playing;
         return true;
@@ -459,12 +474,13 @@ bool menu_cover_ready(const struct wps_data *data)
 
     struct bitmap bm;
     memset(&bm, 0, sizeof(bm));
-    bm.width = MIN(aa->width, ART_MENU_SIZE);
-    bm.height = MIN(aa->height, ART_MENU_SIZE);
+    bm.width = box_width;
+    bm.height = box_height;
     bm.data = (unsigned char *)menu_art.pixels;
-    const int box_width = bm.width, box_height = bm.height;
     menu_art.width = 0;
     menu_art.crisp = false;
+    menu_art.box_width = box_width;
+    menu_art.box_height = box_height;
     sharp_undraw();
     if (sharp_held(&art, box_width, box_height))
     {
@@ -505,14 +521,19 @@ bool menu_cover_ready(const struct wps_data *data)
         return false;
     }
 #endif
-    /* Finder's scaled: from the cover in the buffer if it's as large, as a
-       disk that spins is often off by the time the menus open, and turning
-       it on takes 0.6 s */
+    /* Finder's scaled: from the cover in the buffer if it's as large, or if
+       it's only scaled down into the box (art_fit() keeps its shape, so one
+       side as long as the box's will do), as a disk that spins is often off
+       by the time the menus open, and turning it on takes 0.6 s. The largest
+       buffered, the nearest to Finder's: Now Playing's 200 in most themes,
+       Classic (7G)'s 136 */
     const struct bitmap *buffered = playing ? playback_current_largest_art()
                                             : NULL;
     const int room = sizeof(bm) + sizeof(menu_art.pixels);
     int size;
-    if (buffered && buffered->width >= art.width && buffered->height >= art.height)
+    if (buffered && ((buffered->width >= art.width && buffered->height >= art.height)
+                     || buffered->width >= box_width
+                     || buffered->height >= box_height))
         size = itunesdb_scale_art(buffered, &bm, room);
     else
         size = itunesdb_load_art(&art, &bm, room);
@@ -539,20 +560,28 @@ const fb_data *menu_cover_pixels(int *width, int *height)
 
 #ifdef HAVE_MENU_COVER
 
-/* The setting, where the cover can move (HAVE_MOVING_COVER); else it never
-   does, whatever a .cfg says */
+/* The setting, where the cover can move (HAVE_MOVING_COVER) and the theme
+   has the pane with a cover of its own size; else it never does, whatever
+   a .cfg says */
 #ifdef HAVE_MOVING_COVER
-#define MOVING(on) (on)
+#define MOVING(on) ((on) && !ui_metric(UI_METRIC_NO_PANE) \
+                    && !ui_metric(UI_METRIC_PANE_PLAIN_COVER))
 #else
 #define MOVING(on) ((void)(on), false)
 #endif
-/* the cover beside the menus is drawn: Album Art on, and on the iPod photo
-   its pane (Cover Beside Menu) */
+/* the pane's own cover is drawn, the sharp one and its block wanted: Album
+   Art on, in a theme with the pane and its cover (not the skin's alone,
+   UI_METRIC_PANE_PLAIN_COVER), and on the iPod photo its pane on (Cover
+   Beside Menu) */
 #ifdef UI_MAIN_MENU_PANE
 #define ART_SHOWN() (global_settings.album_art != AA_OFF \
-                     && global_settings.menu_pane)
+                     && global_settings.menu_pane \
+                     && !ui_metric(UI_METRIC_NO_PANE) \
+                     && !ui_metric(UI_METRIC_PANE_PLAIN_COVER))
 #else
-#define ART_SHOWN() (global_settings.album_art != AA_OFF)
+#define ART_SHOWN() (global_settings.album_art != AA_OFF \
+                     && !ui_metric(UI_METRIC_NO_PANE) \
+                     && !ui_metric(UI_METRIC_PANE_PLAIN_COVER))
 #endif
 
 /* 10 px/s in half steps, one every HZ/20: a whole step jerks at this speed;
@@ -569,7 +598,8 @@ const fb_data *menu_cover_pixels(int *width, int *height)
 /* the wheel's last step less than this ago, as list_covers.c's AT_REST: the
    lists' frames go first */
 #define PAN_AT_REST (HZ / 30 + 1)
-/* the cover of the song to resume moves this long after the last press */
+/* the cover of the song to resume moves this long after the last press, or
+   after it was last drawn whole (pan_came) */
 #define PAN_RESUME_REST (60 * HZ)
 
 /* Where it was last drawn, by the UI: the part of the screen it shows in, of
@@ -590,6 +620,13 @@ static long pan_clock;
 static long pan_last;           /* the tick of the last look */
 static long pan_due;            /* the tick the next step's due */
 static bool pan_going;
+/* The tick it was last drawn whole, to move: placed where it wasn't
+   (menu_cover_place()), as the theme is drawn whole, which unplaces it first
+   (skin_update()'s menu_cover_stop()). The resume cover's PAN_RESUME_REST is
+   counted from then too, as from a press, as the slideshow's REST is: after
+   USB's screen and Updating Library the main menu comes back with no press,
+   a minute or more after the last */
+static long pan_came;
 
 static long leg_ticks(int halves)
 {
@@ -638,17 +675,32 @@ static int pan_at(long t, long *until)
     return leg_moved(t - PAN_REST, until);
 }
 
+/* From the theme's switch-off on the main screen, for a screen of the whole
+   display (USB's, Updating Library's, the charging and eject screens, a
+   plugin's), until the theme given back is on the screen with the screen
+   it is beside (menu_cover_theme_shown()): no frame of the pane's sent,
+   Moving Cover's, the sharp cover's or the slideshow's (cop_settle()'s
+   re-send of a late step's rows aside). The theme drawn whole meanwhile,
+   as an activity pushed or popped or the theme given back draws it before
+   the list beside it is drawn, places the pane and draws it into the
+   framebuffer over that screen: a frame sent then put the cover on the
+   display over it */
+static bool pane_held;
+
 /* the cover on the screen is one that moves: the playing song's, or with
    nothing playing the cover of the song to resume, on a lit screen */
 static bool cover_live(void)
 {
-    return menu_art.width == pan.width && menu_art.height == pan.height
+    const long key = action_last_tick();
+    const long from = TIME_AFTER(pan_came, key) ? pan_came : key;
+    return !pane_held
+        && menu_art.width == pan.width && menu_art.height == pan.height
         && ((audio_status() & AUDIO_STATUS_PLAY)
-            /* for PAN_RESUME_REST after the last press: it would keep the
-               CPU at work for as long as the screen is lit, with nothing
-               playing */
+            /* for PAN_RESUME_REST after the last press or after it was last
+               drawn whole, whichever is later: it would keep the CPU at work
+               for as long as the screen is lit, with nothing playing */
             || (resume.has && !audio_status()
-                && !TIME_AFTER(current_tick, action_last_tick() + PAN_RESUME_REST)))
+                && !TIME_AFTER(current_tick, from + PAN_RESUME_REST)))
         && !transition_active() && !plugin_is_running()
 #if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
         && lcd_active()
@@ -704,6 +756,7 @@ static struct
     struct semaphore go;
     volatile bool busy;
     volatile bool quit;
+    volatile bool stop;     /* the step's parts not sent yet left unsent */
     volatile long done_at;
     int x, y, width, height;
     long show_at;
@@ -730,7 +783,11 @@ static void cop_thread(void)
             break;
         commit_discard_dcache();
         const int end = cop.y + cop.height;
-        for (int y = cop.y; y < end; y += COP_ROWS)
+        /* Ended, it stops after the part it is sending, so that cop_end()
+           waits for one part at most: a step cut short is not shown, its
+           parts sent waiting in the display's memory for the next update,
+           which the screen drawn after cop_end() sends over them */
+        for (int y = cop.y; y < end && !cop.stop; y += COP_ROWS)
             lcd_send_rect(cop.x, y, cop.width, MIN(COP_ROWS, end - y),
                           y + COP_ROWS >= end, cop.show_at);
         cop.done_at = current_tick;
@@ -758,6 +815,7 @@ static bool cop_ready(void)
         return false;
     cop.quit = false;
     cop.busy = false;
+    cop.stop = false;
     cop_end_due = false;
     semaphore_init(&cop.go, 1, 0);
     cop_thread_id = create_thread(cop_thread, cop_stack, sizeof(cop_stack), 0,
@@ -829,6 +887,7 @@ static void cop_end(bool now)
     if (!cop_thread_id)
         return;
     cop_end_due = true;
+    cop.stop = true;
     cop_wait_for(now ? HZ : HZ/20);
     if (now && cop_thread_id)
         cop_unusable = true;
@@ -911,7 +970,8 @@ static void blend_row(fb_data *dst, const fb_data *src, int n)
    (PreviewArea_Shadow_Image, measured in 2.0.5's screenshots): of the pane's
    first columns, each so much of 256 to black, at the theme's strength
    (UI_METRIC_PANE_SHADOW), those under 3 of 256 left out, as
-   themes/tools/make_pane_shadow.py has them in the pictures under the pane */
+   themes/tools/make_pane_shadow.py has them in the pictures under the pane.
+   The slides' doors darken with it too (menu_cover_pane_shadow_keep()) */
 static const unsigned char pane_shadow[] = {
     119, 107, 99, 89, 80, 75, 68, 62, 54, 47, 40, 34, 28, 23, 18, 13, 11, 8, 6, 4
 };
@@ -927,20 +987,39 @@ int menu_cover_pane_shadow_width(void)
     return i;
 }
 
+int menu_cover_pane_shadow_keep(unsigned short *keep, int n)
+{
+    const int strength = ui_metric(UI_METRIC_PANE_SHADOW);
+    const int cols = MIN(menu_cover_pane_shadow_width(), n);
+    for (int i = 0; i < cols; i++)
+        keep[i] = 256 - pane_shadow[i] * strength / 100;
+    return cols;
+}
+
 /* It is drawn last, over all the pane shows, as the screen goes to the
    display (lcd_update_filter): darkened in the framebuffer, whatever drew
-   there. The pictures under the pane have it already, which the slides
-   move with the screens: a pixel of the backdrop's is left as it is. The
-   band's pixels as last darkened or left, so that each is darkened once
-   however often it goes to the display: one that is so still is left; 0
-   there, black, which darkening leaves as it is, for a pixel drawn anew
-   (pane_shadow_anew()), as all of a frame of Moving Cover and of a
-   scrolling line's step are. The one exception: a pixel drawn again by
-   anything else whose new colour is by chance the very one it was darkened
-   to is taken as still so, and left without the shadow until it changes;
-   rarely, as a pixel at an edge of a line's text the theme draws anew.
-   Static, of the pane's whole height: 9600 bytes on the Video, 7040 on the
-   iPod photo. */
+   there, each channel by the screen's ordered pattern (bmp.c DITHERXY), as
+   Classic's backdrop is dithered to the screen (buildzip.pl, bmp.c);
+   Classic (7G)'s comes dithered by its own 4x4 pattern (classic5g_art.py),
+   of the same mean. A floor instead put a dark channel's few levels in
+   flat bands, each a level darker than the shadow, the last ending sharply
+   at the band's end. The pictures under the pane have it already, which
+   the slides move with the screens: a pixel of the backdrop's colour is
+   left as it is, and so, by chance, one of a picture's, lighter then than
+   those round it; but not in the slideshow's pictures, each darkened whole
+   in its own rectangle (menu_slideshow_pictures()), the ground round it,
+   the backdrop's, left as it is; in a cross-fade, where one picture's
+   pixel is mixed with the ground the other has there, only the picture's
+   share of it darkened. The band's pixels as last darkened or left, so
+   that each is darkened once however often it goes to the display: one
+   that is so still is left; 0 there, black, which darkening
+   leaves as it is, for a pixel drawn anew (pane_shadow_anew()), as all of
+   a frame of Moving Cover or of the slideshow and of a scrolling line's
+   step are. A pixel drawn again by anything else whose new colour is by
+   chance the very one it was darkened to is taken as still so, and left
+   without the shadow until it changes; rarely, as a pixel at an edge of a
+   line's text the theme draws anew. Static, of the pane's whole height:
+   9600 bytes on the Video, 7040 on the iPod photo. */
 #define SHADOW_COLS ARRAYLEN(pane_shadow)
 static fb_data shadow_shown[LCD_HEIGHT][SHADOW_COLS];
 
@@ -967,7 +1046,8 @@ static bool pane_shown(void)
 }
 
 /* the rectangle's part of the band drawn anew, all of it: its pixels to be
-   darkened, but for those of the backdrop's */
+   darkened, but for those of the backdrop's colour outside the slideshow's
+   pictures */
 static void pane_shadow_anew(int x0, int y0, int x1, int y1)
 {
     const int left = ui_metric(UI_METRIC_PANE_LEFT);
@@ -975,6 +1055,35 @@ static void pane_shadow_anew(int x0, int y0, int x1, int y1)
     for (int y = MAX(y0, 0); y < MIN(y1, LCD_HEIGHT) && i0 < i1; y++)
         memset(&shadow_shown[y][i0], 0, (i1 - i0) * sizeof(fb_data));
 }
+
+/* RGB565's channels, which the menus' covers have (ITUNESDB_HAVE_ART), of
+   c darkened by the share k of 256 kept, each with the pattern's threshold
+   d for the pixel, of 256: never above the channel, and on the average
+   darkened by the share itself. Forced inline: the loops call it for
+   each pixel of the band */
+static FORCE_INLINE fb_data pane_shadowed(fb_data c, unsigned k, unsigned d)
+{
+    return ((((c >> 11) * k + d) >> 8) << 11)
+           | (((((c >> 5) & 0x3f) * k + d) >> 8) << 5)
+           | (((c & 0x1f) * k + d) >> 8);
+}
+
+#ifdef HAVE_MENU_SLIDESHOW
+/* as pane_shadowed(), for a cross-fade's pixel c whose share g of 32 is
+   the pane's ground, of the colour ground, which has the shadow already:
+   the pictures' part of it darkened, the ground's kept, in 8192ths with
+   the same threshold; never above the channel's top, so no carry into the
+   next, as g is at most 32 */
+static inline fb_data pane_shadowed_over(fb_data c, fb_data ground,
+                                         unsigned g, unsigned k, unsigned d)
+{
+    const unsigned ck = 32 * k, gk = g * (256 - k), dk = 32 * d;
+    return ((((c >> 11) * ck + (ground >> 11) * gk + dk) >> 13) << 11)
+           | (((((c >> 5) & 0x3f) * ck + ((ground >> 5) & 0x3f) * gk + dk)
+               >> 13) << 5)
+           | (((c & 0x1f) * ck + (ground & 0x1f) * gk + dk) >> 13);
+}
+#endif
 
 /* lcd_update_filter: the band's part of the rectangle, if the pane shows;
    a rectangle drawn anew whole, as a scrolling line's step, then taken so
@@ -1013,23 +1122,86 @@ static void pane_shadow_filter(int x, int y, int width, int height, bool anew)
     extern struct frame_buffer_t lcd_framebuffer_default;
     fb_data *const fb = lcd_framebuffer_default.fb_ptr;
     const fb_data *const backdrop = lcd_get_backdrop();
+#ifdef HAVE_MENU_SLIDESHOW
+    /* the slideshow's pictures as last drawn, none if it isn't placed */
+    struct menu_slideshow_rect picture[2];
+    const int pictures = menu_slideshow_pictures(picture);
+#endif
     for (int r = y0; r < y1; r++)
     {
         fb_data *p = fb + r * LCD_FBWIDTH + left;
         const fb_data *b = backdrop ? backdrop + r * LCD_FBWIDTH + left : NULL;
         fb_data *shown = shadow_shown[r];
+        const unsigned dy = DITHERY(r);
+        /* the row's columns of the pictures whose rows hold it: one's, or
+           two's together, the narrower's within the wider's */
+        int p0 = 0, p1 = 0;
+#ifdef HAVE_MENU_SLIDESHOW
+        bool mixed = false;
+        for (int j = 0; j < pictures; j++)
+        {
+            const int q0 = picture[j].x0 - left, q1 = picture[j].x1 - left;
+            if (r < picture[j].y0 || r >= picture[j].y1 || q0 >= q1)
+                continue;
+            if (picture[j].share < 32)
+                mixed = true;
+            if (p0 < p1)
+            {
+                p0 = MIN(p0, q0);
+                p1 = MAX(p1, q1);
+            }
+            else
+            {
+                p0 = q0;
+                p1 = q1;
+            }
+        }
+        /* a cross-fade's row: each column's share of 32 of the pane's
+           ground in the mix, 32 less the shares of the pictures that have
+           it; 0 where both have it, and the other's share where only the
+           wider has it or a picture alone has the row. Without a backdrop
+           the ground is black, which darkening leaves as it is */
+        if (mixed && b)
+        {
+            signed char ground[SHADOW_COLS];
+            memset(&ground[i0], 32, i1 - i0);
+            for (int j = 0; j < pictures; j++)
+            {
+                if (r < picture[j].y0 || r >= picture[j].y1)
+                    continue;
+                const int q0 = MAX(picture[j].x0 - left, i0);
+                const int q1 = MIN(picture[j].x1 - left, i1);
+                for (int i = q0; i < q1; i++)
+                    ground[i] -= picture[j].share;
+            }
+            for (int i = i0; i < i1; i++)
+            {
+                fb_data c = p[i];
+                if (c == shown[i])
+                    continue;
+                const int g = ground[i];
+                if (g < 32 || c != b[i])
+                {
+                    const unsigned d = DITHERXDY(left + i, dy), k = keep[i];
+                    c = g > 0 && g < 32 ? pane_shadowed_over(c, b[i], g, k, d)
+                                        : pane_shadowed(c, k, d);
+                    p[i] = c;
+                }
+                shown[i] = c;
+            }
+            continue;
+        }
+#endif
         for (int i = i0; i < i1; i++)
         {
             fb_data c = p[i];
             if (c == shown[i])
                 continue;
-            /* the backdrop's has it already; else RGB565's channels, which
-               the menus' covers have (ITUNESDB_HAVE_ART) */
-            if (!b || c != b[i])
+            /* the backdrop's colour has it already, but in the slideshow's
+               pictures */
+            if (!b || c != b[i] || (i >= p0 && i < p1))
             {
-                c = (((c >> 11) * keep[i] >> 8) << 11)
-                    | ((((c >> 5) & 0x3f) * keep[i] >> 8) << 5)
-                    | ((c & 0x1f) * keep[i] >> 8);
+                c = pane_shadowed(c, keep[i], DITHERXDY(left + i, dy));
                 p[i] = c;
             }
             shown[i] = c;
@@ -1072,6 +1244,9 @@ void menu_cover_glass(void)
         cover_glass(pan.x0, pan.y0, pan.x1 - pan.x0, pan.y1 - pan.y0, 0);
 }
 
+static void pane_send(int x0, int y0, int x1, int y1, long show_at,
+                      bool still, struct viewport *vp);
+
 /* show_at: the tick that shows it, where the display can wait for one. The
    one frame of a still cover is the CPU's: no thread on the COP for it. */
 static void pan_draw(int h, long show_at, bool still)
@@ -1093,19 +1268,28 @@ static void pan_draw(int h, long show_at, bool still)
     menu_cover_shade(pan.x0, pan.y0, pan.y1);
     /* the glass stays as the cover moves under it: on every frame */
     menu_cover_glass();
-    /* the list's shadow over all of the frame, which lcd_send_rect() sends
-       past lcd_update_rect()'s filter */
-    pane_shadow_anew(pan.x0, pan.y0, pan.x1, pan.y1);
-    lcd_update_filter_rect(pan.x0, pan.y0, width, pan.y1 - pan.y0);
+    pane_send(pan.x0, pan.y0, pan.x1, pan.y1, show_at, still, vp);
+}
+
+/* The rectangle x0 to x1, y0 to y1 of the screen, drawn in the framebuffer
+   with the main viewport current, to the display: the list's shadow over
+   it, which lcd_send_rect() sends past lcd_update_rect()'s filter; by the
+   COP but for a still frame. vp set again after. */
+static void pane_send(int x0, int y0, int x1, int y1, long show_at,
+                      bool still, struct viewport *vp)
+{
+    const int width = x1 - x0;
+    pane_shadow_anew(x0, y0, x1, y1);
+    lcd_update_filter_rect(x0, y0, width, y1 - y0);
 #ifdef PAN_ON_COP
     if (!still && cop_ready())
     {
         lcd_set_viewport_ex(vp, 0);
         commit_dcache();
-        cop.x = pan.x0;
-        cop.y = pan.y0;
+        cop.x = x0;
+        cop.y = y0;
         cop.width = width;
-        cop.height = pan.y1 - pan.y0;
+        cop.height = y1 - y0;
         cop.show_at = show_at;
         cop.busy = true;
         cop_sent = true;
@@ -1115,7 +1299,7 @@ static void pan_draw(int h, long show_at, bool still)
     }
 #endif
 #ifdef HAVE_LCD_SEND_RECT
-    lcd_send_rect(pan.x0, pan.y0, width, pan.y1 - pan.y0, true, show_at);
+    lcd_send_rect(x0, y0, width, y1 - y0, true, show_at);
 #else
     (void)show_at;
     (void)still;
@@ -1123,12 +1307,64 @@ static void pan_draw(int h, long show_at, bool still)
     const long idle_since = sim_lcd_update_tick;
 #endif
     /* while its viewport is set: lcd_update_rect() sends the current one's */
-    lcd_update_rect(pan.x0, pan.y0, width, pan.y1 - pan.y0);
+    lcd_update_rect(x0, y0, width, y1 - y0);
 #ifdef SIMULATOR
     sim_lcd_update_tick = idle_since;
 #endif
 #endif
     lcd_set_viewport_ex(vp, 0);
+}
+
+#ifdef HAVE_MENU_SLIDESHOW
+void menu_cover_send_pane(int x0, int y0, int x1, int y1, long show_at)
+{
+    pane_send(x0, y0, x1, y1, show_at, false, lcd_set_viewport_ex(NULL, 0));
+}
+
+void menu_cover_pane_anew(int x0, int y0, int x1, int y1)
+{
+    pane_shadow_anew(x0, y0, x1, y1);
+}
+
+/* as pane_send() before it sends: the framebuffer is taken as it is by a
+   slide (transition_begin(), Cover Flow's start) */
+void menu_cover_shadow_rows(int x0, int y0, int x1, int y1)
+{
+    pane_shadow_anew(x0, y0, x1, y1);
+    lcd_update_filter_rect(x0, y0, x1 - x0, y1 - y0);
+}
+
+bool menu_cover_send_free(void)
+{
+    return cop_free();
+}
+#endif
+
+bool menu_cover_pane_shown(void)
+{
+    return pane_shown();
+}
+
+bool menu_cover_pane_sends(void)
+{
+    return !pane_held && pane_shown();
+}
+
+void menu_cover_theme_off(void)
+{
+    pane_held = true;
+    menu_cover_stop();
+    /* A step the COP still sends after menu_cover_stop()'s HZ/20 went to
+       the display after the screen drawn next, over it: waited for to its
+       end, HZ at most, as before a plugin, the rows it sent then drawn over
+       whole by that screen. Mostly the thread has ended within that HZ/20
+       already, and this returns at once. */
+    cop_end(true);
+}
+
+void menu_cover_theme_shown(void)
+{
+    pane_held = false;
 }
 
 /* At 80 MHz while it moves: at 30 MHz a frame isn't drawn and sent within
@@ -1146,6 +1382,13 @@ static void pan_boost(bool on)
     (void)on;
 #endif
 }
+
+#ifdef HAVE_MENU_SLIDESHOW
+void menu_cover_boost(bool on)
+{
+    pan_boost(on);
+}
+#endif
 
 static long pan_tick(void);
 
@@ -1185,6 +1428,18 @@ static bool disk_free(void)
     return true;
 #endif
 }
+
+#ifdef HAVE_MENU_SLIDESHOW
+bool menu_cover_disk_free(void)
+{
+    return disk_free();
+}
+
+bool menu_cover_reader_slot(void)
+{
+    return reader_slot();
+}
+#endif
 
 /* A track has begun, on the audio's thread: its cover, for the look */
 static void track_begun(unsigned short id, void *data)
@@ -1358,11 +1613,24 @@ static bool make_phases(int width, int height, unsigned wanted)
 
 bool menu_cover_to_read(void)
 {
+#ifdef HAVE_MENU_SLIDESHOW
+    if (menu_slideshow_to_read())
+        return true;
+#endif
     return sharp.to_read;
 }
 
 void menu_cover_read(void)
 {
+#ifdef HAVE_MENU_SLIDESHOW
+    /* the slideshow's picture (menu_slideshow.c): a theme has the one or
+       the sharp cover, never both */
+    if (!sharp.to_read)
+    {
+        menu_slideshow_read();
+        return;
+    }
+#endif
     const unsigned wanted = sharp.wanted;
     sharp.to_read = false;
     if (sharp.job_phases)
@@ -1526,9 +1794,13 @@ static void phases_memory(bool wanted)
 }
 
 /* The scroll thread's hook: for the steps, and with the block alone for the
-   look and a still cover's one frame. Without either nothing runs. */
+   look and a still cover's one frame; for the slideshow with its pictures'.
+   Without any nothing runs. */
 static void hook_set(bool moving)
 {
+#ifdef HAVE_MENU_SLIDESHOW
+    moving |= menu_slideshow_held();
+#endif
     scroll_set_tick_hook(moving || sharp.handle ? pan_tick : NULL);
 }
 
@@ -1538,6 +1810,9 @@ void menu_cover_memory(void)
     phases_memory(art && MOVING(global_settings.moving_cover));
     sharp_memory(art);
     phases_memory(art && MOVING(global_settings.moving_cover));
+#ifdef HAVE_MENU_SLIDESHOW
+    menu_slideshow_memory();
+#endif
     hook_set(MOVING(global_settings.moving_cover));
 }
 
@@ -1574,6 +1849,12 @@ static inline void sharp_drawn(bool theme) { (void)theme; }
 static long pan_tick(void)
 {
     cop_settle();
+#ifdef HAVE_MENU_SLIDESHOW
+    /* its theme has neither Moving Cover nor the sharp cover: the hook is
+       the slideshow's alone */
+    if (menu_slideshow_held())
+        return menu_slideshow_tick();
+#endif
     const bool can_go = pan_can_go();
     const bool still = pan_still && cover_idle();
     sharp_look(can_go || still);
@@ -1626,6 +1907,13 @@ static long pan_tick(void)
 
 void menu_cover_frame_step(void)
 {
+#ifdef HAVE_MENU_SLIDESHOW
+    if (menu_slideshow_held())
+    {
+        menu_slideshow_frame_step();
+        return;
+    }
+#endif
     /* while the UI waits the scroll thread's steps go, evenly */
     if (!pan_live() || action_waiting())
         return;
@@ -1663,6 +1951,7 @@ bool menu_cover_take(int handle)
 int menu_cover_place(const struct viewport *vp, int x, int y, int width,
                      int height)
 {
+    const bool was_shown = pan_shown;
     pan_shown = pan_still = false;
     sharp_drawn(true);
     const int left = vp->x + x, top = vp->y + y;
@@ -1705,6 +1994,8 @@ int menu_cover_place(const struct viewport *vp, int x, int y, int width,
     long until;
     /* the whole column; a half step is drawn by the next tick */
     pan_h = pan_at(pan_clock, &until) & ~1;
+    if (!was_shown)
+        pan_came = current_tick;
     pan_shown = true;
     return p0 - pan_h / 2;
 }
@@ -1719,6 +2010,9 @@ const fb_data *menu_cover_placed_pixels(const fb_data *pixels)
 void menu_cover_stop(void)
 {
     pan_shown = pan_still = false;
+#ifdef HAVE_MENU_SLIDESHOW
+    menu_slideshow_stop();
+#endif
     pan_boost(false);
     cop_end(false);
 }
@@ -1731,6 +2025,9 @@ void menu_cover_wait(void)
 void menu_cover_end(void)
 {
     pan_shown = pan_still = false;
+#ifdef HAVE_MENU_SLIDESHOW
+    menu_slideshow_stop();
+#endif
     pan_boost(false);
     cop_end(true);
 }
@@ -1744,10 +2041,18 @@ void menu_cover_hidden(const struct viewport *vp)
 {
     if (vp == pan.vp)
         menu_cover_stop();
+#ifdef HAVE_MENU_SLIDESHOW
+    else if (menu_slideshow_hidden(vp))
+        menu_cover_stop();
+#endif
 }
 
 bool menu_cover_area(int *x0, int *y0, int *x1, int *y1)
 {
+#ifdef HAVE_MENU_SLIDESHOW
+    if (menu_slideshow_area(x0, y0, x1, y1))
+        return true;
+#endif
     if (!pan_shown)
         return false;
     *x0 = pan.x0;
@@ -1765,6 +2070,9 @@ void menu_cover_changed(bool on)
     phases_memory(art && MOVING(on));
     sharp_memory(art);
     phases_memory(art && MOVING(on));
+#ifdef HAVE_MENU_SLIDESHOW
+    menu_slideshow_memory();
+#endif
     /* turned on, it starts from the middle, where it's drawn while off */
     pan_clock = 0;
     pan_going = false;

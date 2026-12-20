@@ -33,6 +33,7 @@
 #include "menu.h"
 #include "screen_access.h"
 #include "list.h"
+#include "control_center.h"
 #include "skin_engine/menu_cover.h"
 #include "scrollbar.h"
 #include "lang.h"
@@ -93,6 +94,19 @@ static void list_init_viewports(struct gui_synclist *list)
 
 int list_hint_band(struct gui_synclist *list, enum screen_type screen)
 {
+#ifndef HAVE_LCD_COLOR
+    /* none on a greyscale screen, the iPod 4G's: the band would take half of
+       its 128 rows, and has no font of its own there to fill it with
+       (UI_FONT_HINT); its lists the screen's height, as before */
+    (void)list;
+    (void)screen;
+    return 0;
+#endif
+#ifdef HAVE_CONTROL_CENTER
+    /* the Control Center's page dots under page 2's rows, in their place */
+    if (screen == SCREEN_MAIN && control_center_list_band(list))
+        return control_center_list_band(list);
+#endif
     if (!list->callback_get_hint || screen != SCREEN_MAIN)
         return 0;
     /* in a list of rows of two lines (the iPod photo's Settings), the
@@ -105,18 +119,45 @@ int list_hint_band(struct gui_synclist *list, enum screen_type screen)
     return LIST_HINT_BAND;
 }
 
-/* A hint shows once the wheel has rested this long after its last step (the
-   owner tunes it on the iPod), the whole list drawn again with it: shown at
-   each step, the band came and went as the wheel passed rows with and
-   without one. Here, not in struct gui_synclist, which plugins see: the list
-   whose hint waits, and when it's due */
-#define HINT_DELAY (HZ / 2)
+/* The band of hints comes and goes only once the wheel has rested this long
+   after its last step (the owner tunes it on the iPod), the whole list drawn
+   again: shown and taken off at each step, it came and went as the wheel
+   passed rows with and without one. While it shows, each step has the new
+   row's hint in it at once, and a row without one leaves it there without
+   text until the wheel rests: its ground stays as the wheel goes over rows
+   with hints and without. While it doesn't, it stays off until the wheel
+   rests on a row with a hint. Here, not in struct gui_synclist, which
+   plugins see: the list whose band waits, when it's due, and the list whose
+   band shows */
+#define HINT_DELAY (HZ * 15 / 100) /* 150 ms */
 static const struct gui_synclist *hint_waiting;
 static long hint_due;
+static const struct gui_synclist *hint_shown;
 
-bool list_hint_waits(const struct gui_synclist *list)
+static bool hint_waits(const struct gui_synclist *list)
 {
     return list == hint_waiting && TIME_BEFORE(current_tick, hint_due);
+}
+
+const char *list_hint_text(const struct gui_synclist *list)
+{
+    const char *hint = list->callback_get_hint
+                       ? list->callback_get_hint(list->selected_item,
+                                                 list->data)
+                       : NULL;
+    const bool shown = list == hint_shown;
+    if (hint && *hint && (shown || !hint_waits(list)))
+    {
+        hint_shown = list;
+        return hint;
+    }
+    if (!shown)
+        return NULL;
+    /* a row without one: the band without text until the wheel rests */
+    if (hint_waits(list))
+        return "";
+    hint_shown = NULL;
+    return NULL;
 }
 
 static int list_nb_lines(struct gui_synclist *list, enum screen_type screen)
@@ -212,10 +253,13 @@ void gui_synclist_init(struct gui_synclist * gui_list,
     if (light_groups == gui_list)
         light_groups = NULL;
     list_unpin_sections(gui_list);
+    /* the thumb that fades shows as another list opens */
+    list_thumb_forget(gui_list, data);
     gui_list->callback_get_item_icon = NULL;
     gui_list->callback_has_children = NULL;
     gui_list->callback_is_group = NULL;
     gui_list->callback_is_playing = NULL;
+    gui_list->callback_is_explicit = NULL;
     gui_list->callback_get_mark = NULL;
     gui_list->callback_get_lead = NULL;
     gui_list->lead_digits = 0;
@@ -225,6 +269,8 @@ void gui_synclist_init(struct gui_synclist * gui_list,
     gui_list->value_font = -1;
     gui_list->block_rows = 0;
     gui_list->callback_draw_block = NULL;
+    gui_list->foot_rows = 0;
+    gui_list->callback_draw_foot = NULL;
     gui_list->callback_get_subline = NULL;
     gui_list->callback_get_cover = NULL;
     gui_list->callback_get_hint = NULL;
@@ -276,9 +322,11 @@ void gui_synclist_init(struct gui_synclist * gui_list,
                                                   : LIST_SELECTION_THEME;
 #endif
     /* a list made anew, as a folder entered or left or a value changed,
-       shows its hint at once */
+       shows its hint at once, or no band for a row without one */
     if (hint_waiting == gui_list)
         hint_waiting = NULL;
+    if (hint_shown == gui_list)
+        hint_shown = NULL;
 }
 
 int gui_list_get_item_offset(struct gui_synclist * gui_list,
@@ -376,9 +424,26 @@ static bool gui_list_groups_above(struct gui_synclist *lists, int row)
     return true;
 }
 
-/* sets up the list so the selection is shown correctly on the screen */
+/* The same below the selection at row: on the last row the cursor can be on,
+   as an album's last song over its copyright (foot_rows) */
+static bool gui_list_groups_below(struct gui_synclist *lists, int row)
+{
+    for (int i = row + lists->selected_size; i < lists->nb_items; i++)
+    {
+        if (!lists->callback_is_group
+            || !lists->callback_is_group(i, lists->data))
+            return false;
+    }
+    return true;
+}
+
+/* sets up the list so the selection is shown correctly on the screen. A step
+   of the wheel (step) moves it as far as the selection went, nothing jumped:
+   an album's header comes back a row a step (gui_list_scroll_in()). Placed
+   anew otherwise, as a list opens on a row, the header and the copyright
+   whole where the first song and the last show with them */
 static void gui_list_put_selection_on_screen(struct gui_synclist * gui_list,
-                                             enum screen_type screen)
+                                             enum screen_type screen, bool step)
 {
     int nb_lines = list_get_nb_lines(gui_list, screen);
     int bottom = MAX(0, gui_list->nb_items - nb_lines);
@@ -405,24 +470,30 @@ static void gui_list_put_selection_on_screen(struct gui_synclist * gui_list,
         new_start_item = gui_list->selected_item - scroll_limit_up;
         /* up to the top, past what only names groups: an album's header
            whole again, rather than its last row's worth */
-        if (gui_list_groups_above(gui_list, new_start_item))
+        if (!step && gui_list_groups_above(gui_list, new_start_item))
             new_start_item = 0;
     }
     else if (difference > nb_lines - scroll_limit_down) /* list moved down */
     {
         new_start_item = gui_list->selected_item + scroll_limit_down - nb_lines;
     }
-    /* On the first row the cursor can be on, the top if that row shows from
-       there: what is above it whole. The rule for a list moved up looks one
-       row over the selection, and an album's header is three rows: where
-       the list had moved down by fewer rows than the header has, less one,
-       as it does when the selection goes just past the screen's end and
-       back, or in a list a row longer than the screen, the start stayed
-       there and the header was cut */
-    if (!gui_list->scroll_paginated && gui_list->selected_size < nb_lines
+    /* Placed anew on the first row the cursor can be on, the top if that row
+       shows from there: what is above it whole. The rule for a list moved
+       up looks one row over the selection, and an album's header is three
+       rows, which would show cut */
+    if (!step && !gui_list->scroll_paginated && gui_list->selected_size < nb_lines
         && gui_list->selected_item + scroll_limit_down <= nb_lines
         && gui_list_groups_above(gui_list, gui_list->selected_item))
         new_start_item = 0;
+    /* On the last row the cursor can be on, with rows under it none
+       selects, the list's end: an album's copyright whole under its last
+       song */
+    else if (!step && !gui_list->scroll_paginated && gui_list->foot_rows
+             && gui_list->selected_size < nb_lines
+             && gui_list->selected_item + gui_list->selected_size
+                >= gui_list->nb_items - gui_list->foot_rows
+             && gui_list->selected_item >= bottom)
+        new_start_item = bottom;
     if (new_start_item < 0)
         gui_list->start_item[screen] = 0;
     else if (new_start_item > bottom)
@@ -510,12 +581,10 @@ void gui_synclist_speak_item(struct gui_synclist *lists)
     }
 }
 
-/*
- * Selects an item in the list
- *  - gui_list : the list structure
- *  - item_number : the number of the item which will be selected
- */
-void gui_synclist_select_item(struct gui_synclist * gui_list, int item_number)
+/* the selection at a row, by a step of the wheel or placed anew (step: as
+   gui_list_put_selection_on_screen()) */
+static void gui_list_select(struct gui_synclist * gui_list, int item_number,
+                            bool step)
 {
     if (item_number >= gui_list->nb_items || item_number < 0)
         return;
@@ -525,7 +594,108 @@ void gui_synclist_select_item(struct gui_synclist * gui_list, int item_number)
         _gui_synclist_speak_item(gui_list);
     }
     FOR_NB_SCREENS(i)
-        gui_list_put_selection_on_screen(gui_list, i);
+        gui_list_put_selection_on_screen(gui_list, i, step);
+}
+
+/*
+ * Selects an item in the list
+ *  - gui_list : the list structure
+ *  - item_number : the number of the item which will be selected
+ */
+void gui_synclist_select_item(struct gui_synclist * gui_list, int item_number)
+{
+    gui_list_select(gui_list, item_number, false);
+}
+
+/* The first row the cursor can be on, going up (dir -1), or the last (1),
+   if the rows past it to the list's end only name groups, as an album's
+   header and its copyright, and there are some; -1 if not. From the end, so
+   the selection is that row or past it. The walk ends at the other end, -1
+   there too, as the callbacks count rows outside the list as groups */
+static int gui_list_edge_row(struct gui_synclist *list, int dir)
+{
+    if (!list->callback_is_group || list->scroll_paginated
+        || list->selected_size != 1 || list->nb_items <= 0)
+        return -1;
+    const int end = dir < 0 ? 0 : list->nb_items - 1;
+    const int other = list->nb_items - 1 - end;
+    int row = end;
+    while (row != list->selected_item && list->callback_is_group(row, list->data))
+    {
+        if (row == other)
+            return -1;
+        row -= dir;
+    }
+    return row == end ? -1 : row;
+}
+
+/* A screen's start as a step past the edge row leaves it, the cursor on that
+   row: first as the step to the row puts it, then on by the rows of the step
+   past the row, as far as keeps a row beyond it on the screen (under it going
+   up, over it going down), as a step does: a header taller than the screen
+   shows as much of itself as opening the list on the first song shows. -1
+   where it goes no further than the step to the row */
+static int gui_list_start_past(struct gui_synclist *list, enum screen_type screen,
+                               int edge, int past, int dir)
+{
+    const int nb_lines = list_get_nb_lines(list, screen);
+    const int limit_up = nb_lines < 3 ? 0 : 1;
+    const int limit_down = limit_up + 1;
+    const int bottom = MAX(0, list->nb_items - nb_lines);
+    /* as gui_list_put_selection_on_screen() for a step */
+    int start = list->start_item[screen];
+    if (edge - start <= limit_up)
+        start = edge - limit_up;
+    else if (edge - start > nb_lines - limit_down)
+        start = edge + limit_down - nb_lines;
+    start = MAX(0, MIN(start, bottom));
+    const int to = dir < 0 ? MAX(start - past, MAX(0, edge + limit_down - nb_lines))
+                           : MIN(start + past, MIN(bottom, edge - limit_up));
+    return (to - start) * dir > 0 ? to : -1;
+}
+
+/* Up past the first row the cursor can be on, or down past the last, where
+   rows that only name groups don't all show, as an album's header scrolled
+   away: the cursor stops on that row and the rest of the step scrolls them
+   into view, a row for each row of it, as the lyrics' header scrolls. False
+   if none would come, and the step is the list's own: it bounces or wraps
+   there as before */
+static bool gui_list_scroll_in(struct gui_synclist *list, int offset)
+{
+    const int dir = offset < 0 ? -1 : 1;
+    const int edge = gui_list_edge_row(list, dir);
+    const int past = (list->selected_item + offset - edge) * dir;
+    if (edge < 0 || past <= 0)
+        return false;
+    int to[NB_SCREENS];
+    bool scrolls = false;
+    FOR_NB_SCREENS(i)
+    {
+        to[i] = gui_list_start_past(list, i, edge, past, dir);
+        if (to[i] >= 0)
+            scrolls = true;
+    }
+    if (!scrolls)
+        return false;
+    gui_list_select(list, edge, true);
+    FOR_NB_SCREENS(i)
+    {
+        if (to[i] >= 0)
+            list->start_item[i] = to[i];
+    }
+#ifdef HAVE_TOUCHSCREEN
+    list->y_pos = list->start_item[SCREEN_MAIN] * list->line_height[SCREEN_MAIN];
+#endif
+    return true;
+}
+
+/* the cursor on the edge row, whether a step that way scrolls rows into
+   view there (gui_list_scroll_in()) */
+static bool gui_list_scrolls_in(struct gui_synclist *list, int dir)
+{
+    const int edge = gui_list_edge_row(list, dir);
+    return edge >= 0 && edge == list->selected_item
+           && gui_list_start_past(list, SCREEN_MAIN, edge, 1, dir) >= 0;
 }
 
 static void gui_list_select_at_offset(struct gui_synclist * gui_list,
@@ -536,17 +706,24 @@ static void gui_list_select_at_offset(struct gui_synclist * gui_list,
         offset *= gui_list->selected_size;
     }
 
+    if (gui_list_scroll_in(gui_list, offset))
+        return;
+
     int new_selection = gui_list->selected_item + offset;
     int remain = (gui_list->nb_items - gui_list->selected_size);
+    /* to the other end: placed there anew, as the list opens there */
+    bool wrapped = false;
 
     if (new_selection >= gui_list->nb_items)
     {
         new_selection = allow_wrap ? 0 : remain;
+        wrapped = allow_wrap;
         edge_beep(gui_list, allow_wrap);
     }
     else if (new_selection < 0)
     {
         new_selection = allow_wrap ? remain : 0;
+        wrapped = allow_wrap;
         edge_beep(gui_list, allow_wrap);
     }
 
@@ -568,6 +745,7 @@ static void gui_list_select_at_offset(struct gui_synclist * gui_list,
             if (allow_wrap)
             {
                 new_selection = top ? remain : 0;
+                wrapped = true;
                 edge_beep(gui_list, true);
             }
             else
@@ -577,10 +755,13 @@ static void gui_list_select_at_offset(struct gui_synclist * gui_list,
             }
         }
         if (tries < 0 || new_selection < 0 || new_selection >= gui_list->nb_items)
+        {
             new_selection = gui_list->selected_item;
+            wrapped = false;
+        }
     }
 
-    gui_synclist_select_item(gui_list, new_selection);
+    gui_list_select(gui_list, new_selection, !wrapped);
 }
 
 /*
@@ -687,6 +868,19 @@ void gui_synclist_set_block(struct gui_synclist * lists, int rows,
 {
     lists->block_rows = draw_block ? rows : 0;
     lists->callback_draw_block = draw_block;
+}
+
+void gui_synclist_set_foot(struct gui_synclist * lists, int rows,
+        void (*draw_foot)(struct screen *display, int y, void *data))
+{
+    lists->foot_rows = draw_foot ? rows : 0;
+    lists->callback_draw_foot = draw_foot;
+}
+
+void gui_synclist_set_explicit_callback(struct gui_synclist * lists,
+        bool (*is_explicit)(int item, void *data))
+{
+    lists->callback_is_explicit = is_explicit;
 }
 
 void gui_synclist_set_subline_callback(struct gui_synclist * lists,
@@ -927,13 +1121,25 @@ static bool steps_by_initials(struct gui_synclist *lists, bool quick_step)
            && row_initial_drawn(lists, lists->selected_item);
 }
 
+/* A letter step as the click's callback found it within get_action(), for
+   the action gui_synclist_do_button() takes next: of a list's row and way,
+   with the list's rows as they were then */
+struct initial_found {
+    const struct gui_synclist *lists;
+    int row, dir, items, to;
+};
+static struct initial_found click_found;
+
 static void gui_list_select_by_initials(struct gui_synclist *lists, int dir,
-                                        int steps)
+                                        int steps,
+                                        const struct initial_found *found)
 {
     int row = lists->selected_item;
     while (steps-- > 0)
     {
-        const int to = initial_step(lists, row, dir);
+        const bool known = found->lists == lists && found->row == row
+                           && found->dir == dir && found->items == lists->nb_items;
+        const int to = known ? found->to : initial_step(lists, row, dir);
         if (to == row)
             break;
         row = to;
@@ -963,25 +1169,30 @@ bool gui_synclist_keyclick_callback(int action, void* data)
                   : action == ACTION_STD_PREV || action == ACTION_STD_PREVREPEAT ? -1 : 0;
     if (dir && steps_by_initials(lists, quick_scroll_step(lists,
                                      wheel_data_speed(get_action_data()))))
-        return initial_step(lists, lists->selected_item, dir) != lists->selected_item;
+    {
+        const int row = lists->selected_item;
+        click_found = (struct initial_found){
+            lists, row, dir, lists->nb_items, initial_step(lists, row, dir)
+        };
+        return click_found.to != row;
+    }
 #endif
 
-    /* Block the beep if we're at the end of the list and we're not wrapping. */
-    if (gui_list_groups_above(lists, lists->selected_item))
-    {
-        if (action == ACTION_STD_PREVREPEAT)
-            return false;
-        if (action == ACTION_STD_PREV && !lists->wraparound)
-            return false;
-    }
+    /* Block the beep if we're at the end of the list and we're not wrapping;
+       not where the step brings an album's header into view */
+    if (gui_list_groups_above(lists, lists->selected_item)
+        && (action == ACTION_STD_PREVREPEAT
+            || (action == ACTION_STD_PREV && !lists->wraparound))
+        && !gui_list_scrolls_in(lists, -1))
+        return false;
 
-    if (lists->selected_item == lists->nb_items - lists->selected_size)
-    {
-        if (action == ACTION_STD_NEXTREPEAT)
-            return false;
-        if (action == ACTION_STD_NEXT && !lists->wraparound)
-            return false;
-    }
+    /* the end too where only rows none selects follow, as an album's
+       copyright under its songs */
+    if (gui_list_groups_below(lists, lists->selected_item)
+        && (action == ACTION_STD_NEXTREPEAT
+            || (action == ACTION_STD_NEXT && !lists->wraparound))
+        && !gui_list_scrolls_in(lists, 1))
+        return false;
 
     return action != ACTION_NONE && !IS_SYSEVENT(action);
 }
@@ -998,14 +1209,20 @@ bool gui_synclist_keyclick_callback(int action, void* data)
  * two functions in the correct order or the list wont work.
  */
 
-/* a step of the wheel that moved the selection from was: the hint waits until
-   it rests. One at an end that didn't, as without wraparound, leaves it */
+/* a step of the wheel that moved the selection from was: the band waits
+   until it rests to come or go. One at an end that didn't, as without
+   wraparound, leaves it */
 static void hint_wait(const struct gui_synclist *lists, int was)
 {
     if (!lists->callback_get_hint || lists->selected_item == was)
         return;
     hint_waiting = lists;
     hint_due = current_tick + HINT_DELAY;
+}
+
+void gui_synclist_skin_redraw_off(void)
+{
+    current_lists = NULL;
 }
 
 static void _lists_uiviewport_update_callback(unsigned short id,
@@ -1021,6 +1238,13 @@ static void _lists_uiviewport_update_callback(unsigned short id,
 
 bool gui_list_skip_track(int action)
 {
+#ifdef HAVE_CONTROL_CENTER
+    /* its pages', and nothing in the screens it opens: taken, no song
+       skipped */
+    if (control_center_shows()
+        && (action == ACTION_LIST_SKIPPREV || action == ACTION_LIST_SKIPNEXT))
+        return true;
+#endif
     switch (action)
     {
         case ACTION_LIST_SKIPPREV:
@@ -1054,6 +1278,9 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
     int action = *actionptr;
     static bool pgleft_allow_cancel = false;
     bool quick_step = false;
+    /* this action's, if any: none after it */
+    const struct initial_found found = click_found;
+    click_found.lists = NULL;
 
 #ifdef HAVE_WHEEL_ACCELERATION
     /* the rows by the list's length (wheel_policy.c): a short one, as a menu,
@@ -1111,17 +1338,22 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
     /* Disable the skin redraw callback */
     current_lists = NULL;
 
-    /* the hint held back, as the wheel rests: the whole list again with it,
-       where the selected row has one */
+    /* the band held back, as the wheel rests: the whole list again with it,
+       where the selected row has a hint and it doesn't show yet, or without
+       it, where the row has none and it shows */
     if (hint_waiting == lists && action == ACTION_NONE
         && lists->callback_get_hint && !TIME_BEFORE(current_tick, hint_due))
     {
         hint_waiting = NULL;
         const char *hint = lists->callback_get_hint(lists->selected_item,
                                                     lists->data);
-        if (hint && *hint)
+        if ((hint && *hint) != (hint_shown == lists))
             gui_synclist_draw(lists);
     }
+
+    /* the thumb's next step of its fade, the whole list again */
+    if (action == ACTION_NONE && list_thumb_due(lists))
+        gui_synclist_draw(lists);
 
     /* Quick Scroll's letter from a fast step on, in the same frame. Any other
        button takes it off at once, before its screen goes on: drawn without
@@ -1230,7 +1462,7 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
             /*Fallthrough*/
         case ACTION_STD_PREV:
             if (by_initials)
-                gui_list_select_by_initials(lists, -1, wheel_steps);
+                gui_list_select_by_initials(lists, -1, wheel_steps, &found);
             else
                 gui_list_select_at_offset(lists, -next_item_modifier, allow_wrap);
             hint_wait(lists, was);
@@ -1247,7 +1479,7 @@ bool gui_synclist_do_button(struct gui_synclist * lists, int *actionptr)
             /*Fallthrough*/
         case ACTION_STD_NEXT:
             if (by_initials)
-                gui_list_select_by_initials(lists, 1, wheel_steps);
+                gui_list_select_by_initials(lists, 1, wheel_steps, &found);
             else
                 gui_list_select_at_offset(lists, next_item_modifier, allow_wrap);
             hint_wait(lists, was);
@@ -1355,13 +1587,17 @@ int list_do_action_timeout(struct gui_synclist *lists, int timeout)
         if (timeout > delay || timeout == TIMEOUT_BLOCK)
             timeout = delay;
     }
-    /* the hint held back, as it's due */
+    /* the band held back, as it's due */
     if (hint_waiting == lists)
     {
         const long delay = MAX(hint_due - current_tick, 0);
         if (timeout > delay || timeout == TIMEOUT_BLOCK)
             timeout = delay;
     }
+    /* the thumb's next step of its fade */
+    const long thumb_delay = list_thumb_wait(lists);
+    if (thumb_delay >= 0 && (timeout > thumb_delay || timeout == TIMEOUT_BLOCK))
+        timeout = thumb_delay;
     if(lists->scheduled_talk_tick)
     {
         long delay = lists->scheduled_talk_tick -current_tick +1;

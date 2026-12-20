@@ -57,9 +57,20 @@ bool ogg_file_init(struct ogg_file* file, int fd, int type, int remaining);
 ssize_t ogg_file_read(struct ogg_file* file, void* buffer, size_t buffer_size);
 #endif
 
+ssize_t ogg_read_packet_at(int fd, off_t pos, void *buf, size_t size,
+                           size_t total);
+
 int string_option(const char *option, const char *const oplist[], bool ignore_case);
 bool skip_id3v2(int fd, struct mp3entry *id3);
 long read_string(int fd, char* buf, long buf_size, int eos, long size);
+long add_genre(struct mp3entry *id3, const char *value, size_t len,
+               char *buf, long buf_remaining);
+
+/* lyrics in Vorbis comments and APE items, of these ranks */
+enum { LYRICS_TAG_NONE = 0, LYRICS_TAG_UNSYNCED, LYRICS_TAG_ANY,
+       LYRICS_TAG_SYNCED };
+int lyrics_tag(const char *name);
+int lyrics_tag_rank(int tag, const char *head);
 
 int read_uint8(int fd, uint8_t* buf);
 #ifdef ROCKBOX_BIG_ENDIAN

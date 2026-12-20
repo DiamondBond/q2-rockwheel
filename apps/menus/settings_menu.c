@@ -35,6 +35,7 @@
 #include "exported_menus.h"
 #include "tree.h"
 #include "tagtree.h"
+#include "listening_history.h"
 #include "root_menu.h"
 #include "usb.h"
 #include "splash.h"
@@ -61,6 +62,7 @@
 #include "misc.h"
 #include "language.h"
 #include "viewport.h"
+#include "gui/control_center.h"
 
 #if !defined(SIMULATOR) && !defined(USB_NONE) && (defined(HAVE_USB_ADB) || defined(HAVE_USB_POWER))
 #define HAVE_USB_MODE
@@ -255,19 +257,21 @@ static int filemenu_callback(int action,
 MENUITEM_SETTING_SHARED(battery_capacity, &global_settings.battery_capacity, NULL);
 #endif
 #ifdef HAVE_IDLE_SLEEP
-/* here beside Battery Capacity, whose Auto it goes by; and in General, below
-   it */
+/* here beside Battery Capacity; and in Settings > Sleep, last, above
+   Battery's folder */
 MENUITEM_SETTING_SHARED(sleep_poweroff_item, &global_settings.sleep_poweroff,
                         NULL);
 #endif
 /* A screen of rows opened from Settings: Menu held goes on to the main menu,
-   Play held to Now Playing, past Settings, as from its folders */
+   Play held to Now Playing, past Settings, as from its folders; a USB
+   connection's end too, to the main menu (root_menu.c), as from the
+   Equalizer's (eq_menu_result()) */
 static int open_rows(const struct menu_item_ex *menu)
 {
     const int ret = do_menu(menu, NULL, NULL, false);
     if (ret == GO_TO_ROOT)
         menu_request_root();
-    return ret == GO_TO_PREVIOUS_MUSIC ? ret : 0;
+    return ret == GO_TO_PREVIOUS_MUSIC || ret == MENU_ATTACHED_USB ? ret : 0;
 }
 
 /* A screen's rows back as they were at first, as a stock iPod's Reset Main
@@ -299,52 +303,15 @@ WPS_MENU_SETTING(wps_menu_cover_flow, WPS_MENU_COVER_FLOW);
 WPS_MENU_SETTING(wps_menu_go_to_artist, WPS_MENU_GO_TO_ARTIST);
 WPS_MENU_SETTING(wps_menu_go_to_album, WPS_MENU_GO_TO_ALBUM);
 #endif
-WPS_MENU_SETTING(wps_menu_shuffle, WPS_MENU_SHUFFLE);
-WPS_MENU_SETTING(wps_menu_repeat, WPS_MENU_REPEAT);
 WPS_MENU_SETTING(wps_menu_current_playlist, WPS_MENU_CURRENT_PLAYLIST);
 WPS_MENU_SETTING(wps_menu_on_the_go, WPS_MENU_ON_THE_GO);
-WPS_MENU_SETTING(wps_menu_volume_limit, WPS_MENU_VOLUME_LIMIT);
-WPS_MENU_SETTING(wps_menu_eq, WPS_MENU_EQ);
-WPS_MENU_SETTING(wps_menu_sound_check, WPS_MENU_SOUND_CHECK);
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-WPS_MENU_SETTING(wps_menu_brightness, WPS_MENU_BRIGHTNESS);
-#endif
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-/* not in a theme that takes nothing from the cover, whose menu has no such
-   row to show */
-static int wps_menu_cover_colours_callback(int action,
-                                           const struct menu_item_ex *this_item,
-                                           struct gui_synclist *this_list)
-{
-    (void)this_item;
-    (void)this_list;
-    if (action == ACTION_REQUEST_MENUITEM && !ui_theme_current()->cover_colours
-        && !ui_theme_current()->cover_tone)
-        return ACTION_EXIT_MENUITEM;
-    return action;
-}
-MENUITEM_SETTING(wps_menu_cover_colours,
-                 &global_settings.wps_menu_show[WPS_MENU_COVER_COLOURS],
-                 wps_menu_cover_colours_callback);
-#endif
-WPS_MENU_SETTING(wps_menu_dark_theme, WPS_MENU_DARK_THEME);
-WPS_MENU_SETTING(wps_menu_night_mode, WPS_MENU_NIGHT_MODE);
 MAKE_MENU(wps_menu_items, ID2P(LANG_NOW_PLAYING_MENU), NULL, Icon_NOICON,
           /* in the order of the menu's own rows */
           &wps_menu_current_playlist,
 #ifdef HAVE_TAGCACHE
           &wps_menu_cover_flow, &wps_menu_go_to_artist, &wps_menu_go_to_album,
 #endif
-          &wps_menu_shuffle, &wps_menu_repeat,
-          &wps_menu_on_the_go, &wps_menu_volume_limit, &wps_menu_eq,
-          &wps_menu_sound_check,
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-          &wps_menu_brightness,
-#endif
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-          &wps_menu_cover_colours,
-#endif
-          &wps_menu_dark_theme, &wps_menu_night_mode, &wps_menu_reset_item);
+          &wps_menu_on_the_go, &wps_menu_reset_item);
 
 static int wps_menu_open(void)
 {
@@ -354,11 +321,15 @@ MENUITEM_FUNCTION(wps_menu_row, MENU_FUNC_CHECK_RETVAL, ID2P(LANG_NOW_PLAYING_ME
                   wps_menu_open, NULL, Icon_NOICON);
 
 #ifdef HAVE_TAGCACHE
-MENUITEM_SETTING_SHARED(smart_search_item, &global_settings.smart_search, NULL);
-
 static int main_menu_reset(void)
 {
     reset_rows(global_settings.main_menu_show, MAIN_MENU_ROWS);
+    reset_rows(&global_settings.main_menu_shuffle_albums, 1);
+#ifdef HAVE_IDLE_SLEEP
+    reset_rows(&global_settings.main_menu_sleep, 1);
+#endif
+    reset_rows(&global_settings.main_menu_turn_off, 1);
+    reset_rows(&global_settings.main_menu_smart_mixes, 1);
     return 0;
 }
 MENUITEM_FUNCTION(main_menu_reset_item, 0, ID2P(LANG_RESET_MAIN_MENU),
@@ -368,6 +339,10 @@ static int music_menu_reset(void)
 {
     reset_rows(global_settings.music_menu_show, MUSIC_SECTIONS);
     reset_rows(&global_settings.music_menu_recently_added, 1);
+#ifdef HAVE_LISTENING_HISTORY
+    reset_rows(&global_settings.music_menu_history, 1);
+#endif
+    reset_rows(&global_settings.music_menu_smart_mixes, 1);
     reset_rows(&global_settings.artists_by_album_artist, 1);
     tagtree_music_menu_changed(true);
     root_menu_compilations_changed(true);
@@ -392,20 +367,30 @@ MENUITEM_SETTING(music_menu_9, &global_settings.music_menu_show[9], NULL);
 MENUITEM_SETTING(music_menu_compilations,
                  &global_settings.music_menu_show[MUSIC_SECTION_COMPILATIONS], NULL);
 MENUITEM_SETTING(music_menu_recent, &global_settings.music_menu_recently_added, NULL);
+#ifdef HAVE_LISTENING_HISTORY
+MENUITEM_SETTING(music_menu_history, &global_settings.music_menu_history, NULL);
+#endif
+MENUITEM_SETTING(music_menu_smart_mixes, &global_settings.music_menu_smart_mixes, NULL);
 /* and after them what Artists lists */
 MENUITEM_SETTING(music_menu_grouping, &global_settings.artists_by_album_artist, NULL);
 MAKE_MENU(music_menu_items, ID2P(LANG_MUSIC_MENU), NULL, Icon_NOICON,
-          &music_menu_0, &music_menu_1, &music_menu_2, &music_menu_3,
+          &music_menu_0, &music_menu_1, &music_menu_smart_mixes,
+          &music_menu_2, &music_menu_3,
           &music_menu_4, &music_menu_compilations, &music_menu_5,
           &music_menu_6, &music_menu_7, &music_menu_recent, &music_menu_8,
-          &music_menu_9, &music_menu_grouping, &music_menu_reset_item);
+          &music_menu_9,
+#ifdef HAVE_LISTENING_HISTORY
+          &music_menu_history,
+#endif
+          &music_menu_grouping, &music_menu_reset_item);
 
 /* Main Menu: what the main menu has, as on a stock iPod: Music, each of its
-   sections, Photos, Extras and Shuffle Songs */
+   sections, Photos, Extras, Shuffle Songs and Sleep; and Turn Off */
 MENUITEM_SETTING(main_menu_music, &global_settings.main_menu_show[MAIN_MENU_MUSIC], NULL);
 MENUITEM_SETTING(main_menu_s0, &global_settings.main_menu_show[MAIN_MENU_SECTION + 0], NULL);
 MENUITEM_SETTING(main_menu_s1, &global_settings.main_menu_show[MAIN_MENU_SECTION + 1], NULL);
 MENUITEM_SETTING(main_menu_s2, &global_settings.main_menu_show[MAIN_MENU_SECTION + 2], NULL);
+MENUITEM_SETTING(main_menu_smart_mixes, &global_settings.main_menu_smart_mixes, NULL);
 MENUITEM_SETTING(main_menu_s3, &global_settings.main_menu_show[MAIN_MENU_SECTION + 3], NULL);
 MENUITEM_SETTING(main_menu_s4, &global_settings.main_menu_show[MAIN_MENU_SECTION + 4], NULL);
 MENUITEM_SETTING(main_menu_s5, &global_settings.main_menu_show[MAIN_MENU_SECTION + 5], NULL);
@@ -422,6 +407,13 @@ MENUITEM_SETTING(main_menu_photos, &global_settings.main_menu_show[MAIN_MENU_PHO
 MENUITEM_SETTING(main_menu_extras, &global_settings.main_menu_show[MAIN_MENU_EXTRAS], NULL);
 MENUITEM_SETTING(main_menu_shuffle, &global_settings.main_menu_show[MAIN_MENU_SHUFFLE_SONGS], NULL);
 MENUITEM_SETTING(main_menu_shuffle_albums, &global_settings.main_menu_shuffle_albums, NULL);
+#ifdef HAVE_IDLE_SLEEP
+MENUITEM_SETTING(main_menu_sleep, &global_settings.main_menu_sleep, NULL);
+#define MAIN_MENU_SLEEP_ITEM &main_menu_sleep,
+#else
+#define MAIN_MENU_SLEEP_ITEM
+#endif
+MENUITEM_SETTING(main_menu_turn_off, &global_settings.main_menu_turn_off, NULL);
 /* as root_menu.c has Photos */
 #ifdef HAVE_PHOTOS_MENU
 #define MAIN_MENU_PHOTOS_ITEM &main_menu_photos,
@@ -429,12 +421,13 @@ MENUITEM_SETTING(main_menu_shuffle_albums, &global_settings.main_menu_shuffle_al
 #define MAIN_MENU_PHOTOS_ITEM
 #endif
 MAKE_MENU(main_menu_items, ID2P(LANG_MAIN_MENU), NULL, Icon_NOICON,
-          &main_menu_music, &main_menu_s0, &main_menu_s1, &main_menu_s2,
+          &main_menu_music, &main_menu_s0, &main_menu_s1,
+          &main_menu_smart_mixes, &main_menu_s2,
           &main_menu_s3, &main_menu_s4, &main_menu_compilations, &main_menu_s5,
           &main_menu_s6, &main_menu_s7, &main_menu_s8, &main_menu_s9,
           MAIN_MENU_PHOTOS_ITEM
           &main_menu_extras, &main_menu_shuffle, &main_menu_shuffle_albums,
-          &main_menu_reset_item);
+          MAIN_MENU_SLEEP_ITEM &main_menu_turn_off, &main_menu_reset_item);
 
 static int main_menu_open(void)
 {
@@ -447,8 +440,28 @@ static int music_menu_open(void)
 {
     return open_rows(&music_menu_items);
 }
+#ifdef HAVE_CONTROL_CENTER
+/* on the Control Center's page 2 and in its Add Setting…, not while Music's
+   lists are open under another screen of theirs, as a held Select's menu,
+   which acts on the row they're on: Artists' rows would change under it.
+   Over the lists themselves, which take the change as they have their key
+   (tree_db_lists_shown()), and elsewhere, it's there */
+static int music_menu_row_callback(int action,
+                                   const struct menu_item_ex *this_item,
+                                   struct gui_synclist *this_list)
+{
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && control_center_shows()
+        && root_menu_db_lists_open() && !tree_db_lists_shown())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+#else
+#define music_menu_row_callback NULL
+#endif
 MENUITEM_FUNCTION(music_menu_row, MENU_FUNC_CHECK_RETVAL, ID2P(LANG_MUSIC_MENU),
-                  music_menu_open, NULL, Icon_NOICON);
+                  music_menu_open, music_menu_row_callback, Icon_NOICON);
 
 #endif
 
@@ -553,8 +566,13 @@ MAKE_MENU(keyclick_menu, ID2P(LANG_KEYCLICK), 0, Icon_NOICON,
            &keyclick, &keyclick_repeats);
 #endif
 
-/* The clicker of the iPod settings, without the repeats setting */
-#ifdef HAVE_HARDWARE_CLICK
+/* The clicker of the iPod settings, without the repeats setting; Hold
+   Clicks last */
+#ifdef HAVE_HOLD_CLICKS
+MENUITEM_SETTING(hold_clicks_item, &global_settings.hold_clicks, NULL);
+MAKE_MENU(ipod_keyclick_menu, ID2P(LANG_KEYCLICK), 0, Icon_NOICON,
+          &keyclick, &keyclick_hardware, &hold_clicks_item);
+#elif defined(HAVE_HARDWARE_CLICK)
 MAKE_MENU(ipod_keyclick_menu, ID2P(LANG_KEYCLICK), 0, Icon_NOICON,
           &keyclick, &keyclick_hardware);
 #else

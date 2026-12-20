@@ -9,9 +9,12 @@
 # (themes/iClassic-Square/.rockbox/wps) laid out for it, with the same pictures
 # at their own sizes (themes/tools/make_classic_220x176.py). The pane is beside
 # the main menu alone and shows by the row selected, as on the Video: the iPod
-# and its disk for Settings and Extras, the photos for Photos, the music for
-# the rest; every other list takes the screen's width, as does the main menu
-# with Cover Beside Menu off (the firmware's %LW).
+# and its disk for Settings, the clock for Extras, the photos for Photos, the
+# albums' pictures for Music, the shuffle sign for Shuffle Songs, the song
+# playing for the rest, at the Video's places at 11/15 (their pictures
+# themes/tools/make_pane_art_220x176.py's); every other list takes the
+# screen's width, as does the main menu with Cover Beside Menu off (the
+# firmware's %LW).
 #
 # SBS File
 #
@@ -19,41 +22,45 @@
 %Fl(2,14-Inter-SemiBold.fnt,512)
 %Fl(3,14-Inter-Bold.fnt,512)
 %?LW<%VI(wide)%?St(battery percentage)<%?nN<%Vd(ptitlen)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pnight1i)|%Vd(pnight1)>|%?if(%bl, <, 20)<%Vd(pnight2i)|%?if(%bl, <, 100)<%Vd(pnight2)|%Vd(pnight)>>>|%Vd(ptitle)>%Vd(bat)%Vd(ppct)%?if(%bl, <, 10)<%?if(%bl, =, 1)<%Vd(pplay1i)|%Vd(pplay1)>|%?if(%bl, <, 20)<%Vd(pplay2i)|%?if(%bl, <, 100)<%Vd(pplay2)|%Vd(pplay)>>>|%?nN<%Vd(titlen)%Vd(night)|%Vd(title)>%Vd(bat)%Vd(play)>|%VI(half)%?St(battery percentage)<%?nN<%Vd(tn)|%Vd(pt)>%?mh<%Vd(phhold)|%?nN<%Vd(phnight)|%Vd(phpct)>>%Vd(hbat)|%?nN<%Vd(tn)%Vd(hnight)|%Vd(t)>%Vd(hbat)%Vd(hplay)>>
-# beside the main menu, its pane by the row selected: Settings or Extras, the
-# iPod and its disk; Photos, their collage; the rest, the song's cover, or
-# the note in the backdrop and under it the library's count or the track
-%?LW<|%?LS<%Vd(about)%Vd(name)|%Vd(about)%Vd(name)|%?nP<%Vd(collage)%Vd(photocount)|%Vd(nophotos)%Vd(photocaption)>|%Vd(radiopane)|%?C<%Vd(a)|%?mp<%Vd(stopped)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(normal)|%Vd(stopped)|%Vd(stopped)>>>>
-# the cover fills the pane, as on the Video: Finder's 176 px, its middle 110
-# columns. It is drawn from 33 columns before the pane, which are the menu's,
-# drawn after it
-%Cl(0,0,176,176,c,c)
-%Vl(a,77,0,143,176,-)
-%Cd
-%Vl(a,77,0,33,176,-)
+# beside the main menu, its pane by the row selected, as Classic (7G)'s on
+# the Video: Settings, the iPod and its disk; Extras' clock; Photos, their
+# slideshow (their icon and count without it); Music's slideshow (the note
+# in the backdrop and the library's songs without its pictures); Shuffle
+# Songs; any other row the song playing, or the note and the library's
+# songs. The fourth option, the radio's, and radiopane below are kept
+# unused, for enum menu_panel's order: the iPod photo has no radio
+%?LW<|%?LS<%Vd(about)%Vd(name)|%Vd(paneclock)%Vd(date)|%?nP<%?LP<%Vd(slideshow)|%Vd(nophotos)%Vd(photocaption)>|%Vd(nophotos)%Vd(photocaption)>|%Vd(radiopane)|%?LP<%Vd(slideshow)|%Vd(stopped)>|%Vd(name)%Vd(shuficon)%Vd(shufcount)|%?mp<%Vd(stopped)|%?C<%Vd(card)%Vd(np)|%Vd(np)>|%?C<%Vd(card)%Vd(np)|%Vd(np)>|%?C<%Vd(card)%Vd(np)|%Vd(np)>|%?C<%Vd(card)%Vd(np)|%Vd(np)>|%?C<%Vd(card)%Vd(np)|%Vd(np)>|%?C<%Vd(card)%Vd(np)|%Vd(np)>|%Vd(stopped)|%Vd(stopped)>>>
+# Music: the albums' pictures one after another, drawn by the firmware into
+# the viewport labelled slideshow (menu_slideshow.c), under the list's
+# shadow as all of the pane is; Photos: the photos so, black until the
+# first is read, or with none to come their icon and count
+%Vl(slideshow,110,0,110,176,-)
 # the lists, under the status bar: half the width beside the pane, or a
 # screen that takes it all, which has the Wide Backdrop
 %Vi(wide,0,16,220,160,1)%Vf(F2F2F6)%Vb(121214)
 %Vi(half,0,16,110,160,1)%Vf(F2F2F6)%Vb(121214)
 %XW(Wide Backdrop.bmp)
-# Settings or Extras selected in the main menu: the iPod and its disk, as on a stock iPod
+# Settings selected in the main menu: the iPod and its disk, as on a stock iPod; Extras has it
+# too, under its clock's picture
 %XS(About Backdrop.bmp)
-# the title of the list; in the main menu the time; shorter beside the moon
+# the title of the list; in the main menu the time, with Time in Title, or
+# "iPod"; shorter beside the moon
 # of Night Mode, and beside the pane
 %Vl(title,6,1,161,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%al%?if(%Li, =, 33)<%?St(time in title)<%?cf<%cH:%cM|%cl:%cM>|iPod>|%s%Lt>
 %Vl(titlen,6,1,144,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%al%?if(%Li, =, 33)<%?St(time in title)<%?cf<%cH:%cM|%cl:%cM>|iPod>|%s%Lt>
 %Vl(t,6,1,60,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%al%?if(%Li, =, 33)<%?St(time in title)<%?cf<%cH:%cM|%cl:%cM>|iPod>|%s%Lt>
 %Vl(tn,6,1,44,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%al%?if(%Li, =, 33)<%?St(time in title)<%?cf<%cH:%cM|%cl:%cM>|iPod>|%s%Lt>
 # with Battery Percentage: the titles shorter by the level's box and its gap
 %Vl(ptitle,6,1,126,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%al%?if(%Li, =, 33)<%?St(time in title)<%?cf<%cH:%cM|%cl:%cM>|iPod>|%s%Lt>
 %Vl(ptitlen,6,1,109,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%al%?if(%Li, =, 33)<%?St(time in title)<%?cf<%cH:%cM|%cl:%cM>|iPod>|%s%Lt>
 %Vl(pt,6,1,39,14,3)%Vf(F2F2F6)
-%al%?if(%Li, =, 33)<%?cf<%cH:%cM|%cl:%cM>|%s%Lt>
+%al%?if(%Li, =, 33)<%?St(time in title)<%?cf<%cH:%cM|%cl:%cM>|iPod>|%s%Lt>
 %xl(N,Status Night.bmp,0,0)
 %Vl(night,154,0,16,16,-)
 %xd(N)
@@ -104,8 +111,6 @@
 # beside the pane with Battery Percentage: Hold's padlock in the level's place
 %Vl(phhold,68,1,16,13,-)
 %xd(h)
-# nothing playing: the library under the note, as on a stock iPod; a track
-# without a cover: its title, artist and album, as on the Video
 # Radio selected (with the Radio Remote attached): the frequency, "MHz", the station
 # and its text, over the pane without the note; the firmware draws them into radiopane
 # (apps/radio/radio_skin.c), each line in the middle of its viewport's box, in its font
@@ -115,31 +120,50 @@
 %Vl(paneunit,113,74,104,16,2)%Vf(ebeced)
 %Vl(panestation,113,112,104,16,3)%Vf(ebeced)
 %Vl(panetext,113,133,104,16,2)%Vf(ebeced)
+# nothing playing: the library under the note, as on a stock iPod
 %Vl(stopped,113,112,104,20,1)%Vf(ebeced)
 %ac%ns
-%Vl(normal,113,112,104,20,1)%Vf(ebeced)
-%t(6)%s%ac%?it<%it|%?fn<%fn|>>;%t(12)%ac%?it<%it|%?fn<%fn|>>
-%Vl(normal,113,133,104,16,2)%Vf(ebeced)
-%t(6)%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>;%t(6)%s%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>;%t(6)%ac%?fn<%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>|>
-%Vl(normal,113,149,104,16,2)%Vf(ebeced)
-%t(12)%ac%?fn<%?id<%id|%Sx(Unknown Album)>|>;%t(6)%s%ac%?fn<%?id<%id|%Sx(Unknown Album)>|>
-# Settings or Extras: the name given in Finder, in whole letters and an
-# ellipsis if it is wider than the pane; the disk's use in the backdrop's
-# trough (make_classic_220x176.py) and what is free
+# a song playing, as the Video's: its cover across the pane's top, 110 px, or
+# the note in the backdrop; its name, artist and album under it, each on a
+# line cut with an ellipsis where it is wider than the pane
+%Cl(0,0,110,110,c,c)
+%Vl(card,110,0,110,110,-)
+%Cd
+%Vl(np,113,112,104,20,1)%Vf(ebeced)
+%ac%nx%?it<%it|%?fn<%fn|>>
+%Vl(np,113,133,104,16,2)%Vf(ebeced)
+%ac%nx%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
+%Vl(np,113,149,104,16,2)%Vf(ebeced)
+%ac%nx%?id<%id|%Sx(Unknown Album)>
+# Settings: the name given in Finder, in whole letters and an ellipsis if it
+# is wider than the pane, which Shuffle Songs has too; the disk's use in the
+# backdrop's trough (make_classic_220x176.py) and what is free
 %Vl(about,110,0,110,176,-)
 %nu(11,128,94,8,Disk Fill.bmp)
 %Vl(name,111,10,108,16,3)%Vf(dde1e6)
 %ac%ne
 %Vl(about,113,141,104,20,1)%Vf(eceef0)
 %s%ac%nf
-# Photos: four rows of three of them, made at Updating Library
-# (photos_panel.c), and their count under them; without any, their icon over
-# the note and "No Photos"
-%Vl(collage,110,12,110,132,-)
-%xl(Q,/.rockbox/photos_panel.bmp,0,0)
-%xd(Q)
-%Vl(photocount,113,148,104,20,1)%Vf(eceef0)
-%s%ac%nP
+# Extras, as Classic (7G)'s: its map and its clock's face on the pane's
+# ground, over the About Backdrop's iPod and disk (themes/tools/
+# make_pane_art_220x176.py), the hands over it drawn by the firmware into the
+# viewport labelled paneclock (apps/gui/skin_engine/pane_clock.c); the date,
+# its day unpadded, none with the clock never set
+%xl(map,Extras.bmp,0,0)
+%Vl(paneclock,110,29,110,113,-)
+%xd(map)
+%Vl(date,113,148,104,20,1)%Vf(ebeced)
+%ac%?cb<%cb %?cd<2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|1> %cY|>
+# Shuffle Songs: the iPod's name over the shuffle sign, on a ground that hides
+# the note, the library's songs under it
+%xl(shuf,Shuffle Pane.bmp,0,0)
+%Vl(shuficon,132,28,75,83,-)
+%xd(shuf)
+%Vl(shufcount,113,137,104,20,1)%Vf(ebeced)
+%ac%ns
+# Photos with no photo to come for the main menu's slideshow: their icon
+# over the note, and their count or "No Photos" (Photos' own menu takes the
+# whole width of this screen)
 %Vl(nophotos,110,24,110,80,-)
 %xl(I,Photos Icon.bmp,0,0)
 %xd(I)

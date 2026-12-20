@@ -27,6 +27,7 @@
 #include "pcm_sampr.h"
 #include "dsp-util.h"
 #include "dac_standby.h"
+#include "events.h"
 
 /* Channels use standard-style PCM callback interface but a latency of one
    frame by double-buffering is introduced in order to facilitate mixing and
@@ -485,7 +486,9 @@ void mixer_channel_stop(enum pcm_mixer_channel channel)
     pcm_play_unlock();
 }
 
-/* Switch playback sink */
+/* Switch playback sink. Every switch comes here, and is announced once
+   made (SYS_EVENT_PCM_SINK_CHANGED): what's played goes on from the
+   buffer, to the new sink */
 bool mixer_switch_sink(enum pcm_sink_ids sink)
 {
     if(pcm_current_sink() == sink)
@@ -495,6 +498,7 @@ bool mixer_switch_sink(enum pcm_sink_ids sink)
         return false;
 
     mixer_handle_sampr_change(SAMPR_NUM(pcm_get_frequency()));
+    send_event(SYS_EVENT_PCM_SINK_CHANGED, (void *)(intptr_t)sink);
     return true;
 }
 

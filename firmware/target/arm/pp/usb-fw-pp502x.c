@@ -30,6 +30,8 @@
 #include "string.h"
 #include "usb_core.h"
 #include "usb_drv.h"
+#include "restart_mark.h"
+#include "bounded_wait.h"
 
 #if defined(IPOD_4G) || defined(IPOD_COLOR) \
  || defined(IPOD_MINI) || defined(IPOD_MINI2G)
@@ -114,7 +116,10 @@ static void usb_reset_controller(void)
 
     DEV_INIT2 |= INIT_USB;
 
-    while ((inl(0x70000028) & 0x80) == 0);
+    /* the PHY's ready bit, as in usb_drv_reset(): given up after 500 ms, the
+       block still reset and switched off below */
+    if (!BOUNDED_WAIT(inl(0x70000028) & 0x80, 500000))
+        usb_drv_wait_given_up();
     outl(inl(0x70000028) | 0x2, 0x70000028);
     udelay(100000);
     XMB_RAM_CFG |= 0x47A;
@@ -175,6 +180,7 @@ void usb_init_device(void)
 void usb_enable(bool on)
 {
     if (on) {
+        restart_mark_usb_step(RESTART_STEP_ON);
         /* if USB is detected, re-enable the USB-devices, otherwise make sure it's disabled */
         DEV_EN |= DEV_USB0;
         DEV_EN |= DEV_USB1;
@@ -182,9 +188,12 @@ void usb_enable(bool on)
         usb_core_init();
     }
     else {
+        restart_mark_usb_step(RESTART_STEP_CORE_EXIT);
         usb_core_exit();
+        restart_mark_usb_step(RESTART_STEP_CONTROLLER);
         /* Disable USB devices */
         usb_reset_controller();
+        restart_mark_usb_step(RESTART_STEP_OFF);
     }
 }
 
@@ -212,6 +221,8 @@ void usb_insert_int(void)
     static struct timeout usb_oneshot;
     unsigned long val = USB_GPIO_INPUT_VAL & USB_GPIO_MASK;
     usb_status = (val == USB_GPIO_VAL) ? USB_INSERTED : USB_EXTRACTED;
+    restart_mark_flag(val == USB_GPIO_VAL ? RESTART_F_EDGE_IN
+                                          : RESTART_F_EDGE_OUT, true);
     GPIO_WRITE_BITWISE(USB_GPIO_INT_LEV, val ^ USB_GPIO_MASK, USB_GPIO_MASK);
     USB_GPIO_INT_CLR = USB_GPIO_MASK;
     timeout_register(&usb_oneshot, usb_timeout_event, HZ/5, val);

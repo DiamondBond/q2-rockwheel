@@ -59,6 +59,8 @@ static enum radio_view radio_view = RADIO_VIEW_DIAL;
 
 static int search_dir = 0;
 static int search_steps = 0; /* of the search, to stop it once round the band */
+static bool tuned;           /* ever, since the start: then at tuned_tick */
+static long tuned_tick;
 static int radio_status = FMRADIO_OFF;
 static bool in_screen = false;
 
@@ -255,8 +257,21 @@ static void remember_frequency(void)
     status_save(false);
 }
 
+static void note_tuning(void)
+{
+    tuned = true;
+    tuned_tick = current_tick;
+}
+
+bool radio_tuned_within(long ticks)
+{
+    return search_dir != 0
+           || (tuned && TIME_BEFORE(current_tick, tuned_tick + ticks));
+}
+
 void radio_tune(int freq)
 {
+    note_tuning();
     curr_freq = freq;
     /* in standby the tuner is off: radio_start() sets what is kept */
     if (radio_status == FMRADIO_PLAYING)
@@ -502,6 +517,7 @@ void radio_screen(void)
             const struct fm_region_data * const fmr =
                 &fm_region_data[global_settings.fm_region];
             curr_freq = step_freq(curr_freq, search_dir);
+            note_tuning();
             update_type = SKIN_REFRESH_ALL;
 
             if(tuner_set(RADIO_SCAN_FREQUENCY, curr_freq))

@@ -23,6 +23,17 @@
 #define ICODE_ATTR_TREMOR_NOT_MDCT ICODE_ATTR
 #endif
 
+/* The codebook decoders (codebook.c) join the rest of the decode in IRAM on
+   the iPod Video's PP5022 and the classic's S5L8702, whose codec IRAM was
+   measured to hold them; elsewhere they stay in DRAM, as nothing has checked
+   that their IRAM holds them too, and so does any target that defines
+   ICODE_ATTR_TREMOR_NOT_MDCT empty. codebook_arm.S follows the same rule. */
+#if (CONFIG_CPU == PP5022) || (CONFIG_CPU == S5L8702)
+#define ICODE_ATTR_TREMOR_CODEBOOK ICODE_ATTR_TREMOR_NOT_MDCT
+#else
+#define ICODE_ATTR_TREMOR_CODEBOOK
+#endif
+
 /* Enable special handling of buffers in faster ram, not usefull when no
    such different ram is available. There are 3 different memory configurations
    * No special iram, uses double buffers to avoid copying data

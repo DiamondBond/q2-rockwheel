@@ -37,8 +37,19 @@ void night_mode_boot(void);
 void night_mode_settings_loading(void);
 
 /* From the action loop of the UI. True if the screen has to be drawn again, as the mode
-   has just changed by its schedule. It only does in a context that can draw again. */
+   has just changed by its schedule, or a change held has been made. It only does in a
+   context that can draw again. */
 bool night_mode_poll(int context);
+/* the theme can change on the screen whose context that is, at its top level, and isn't
+   held */
+bool night_mode_theme_can_change(int context);
+/* While the Control Center shows over a screen that can't take a change of the theme
+   (control_center.c): one made meanwhile, by Dark Theme, Night Mode or the schedule,
+   waits for a screen that can (night_mode_poll()) */
+void night_mode_hold_theme(bool hold);
+/* the theme's files loaded anew, or its colours changed (night_mode_colours_changed()),
+   so many times: a change of either, as one in the Control Center, seen */
+unsigned int night_mode_theme_serial(void);
 
 /* Callbacks of the settings */
 void dark_theme_changed(bool dark);
@@ -85,10 +96,6 @@ const char *night_choice_hint(int choice);
    as Starts and Ends show them; NULL otherwise */
 const char *night_hours_hint(void);
 #endif
-
-/* The mode from the menu over Now Playing */
-void dark_theme_toggle(void);
-void night_mode_toggle(void);
 
 /* What the theme's change means for Now Playing, once: true if it has to be set up again */
 bool night_mode_theme_changed(void);

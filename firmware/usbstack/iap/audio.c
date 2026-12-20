@@ -64,6 +64,8 @@ static uint8_t        packet_count;
 static bool enabled;
 static bool exhausted;
 static bool track_attrs_sent;
+/* held by the PCM lock (pcm_play_lock(), pcm_switch_sink()) */
+static volatile unsigned int lock_count;
 
 extern struct pcm_sink iap_pcm_sink;
 
@@ -177,7 +179,7 @@ static void batch_get_more(const void** ptr, size_t* len) {
 #endif
 
 start:
-    if(exhausted || cur_freq != set_freq) {
+    if(lock_count || exhausted || cur_freq != set_freq) {
         *ptr = silent_packet;
         *len = packet_size;
         packet_count = (packet_count + 1) % 10;
@@ -256,7 +258,39 @@ static void sink_play(const void* addr, size_t size) {
 static void sink_stop(void) {
     LOG("stop");
     /* we don't call usb_drv_batch_stop() here,
-     * because we need to send something, even not playing. */
+     * because we need to send something, even not playing.
+     * The USB interrupt sends silence from now on: left to pull from the
+     * mixer, it would go on feeding from it and stopping whichever sink is
+     * current, the built-in one after a switch to it. */
+    const int oldlevel = disable_irq_save();
+    exhausted         = true;
+    pulled_buf        = NULL;
+    pulled_buf_size   = 0;
+    pulled_buf_cursor = 0;
+    staging_buffers[staging_buffer_index].cursor = 0;
+    restore_irq(oldlevel);
+}
+
+/* While it is held the USB interrupt sends silence instead of taking from
+ * the mixer, which a thread is changing. Interrupts stay on: the holder may
+ * take the iAP mutex, for a rate change or a start, and wait for USB. */
+static void sink_lock(void) {
+    const int oldlevel = disable_irq_save();
+    lock_count++;
+    restore_irq(oldlevel);
+}
+
+static void sink_unlock(void) {
+    const int oldlevel = disable_irq_save();
+    /* one too many mustn't wrap the count and leave the car silent */
+    const bool locked = lock_count > 0;
+    if(locked) {
+        lock_count--;
+    }
+    restore_irq(oldlevel);
+    if(!locked) {
+        LOG("unlock: not locked");
+    }
 }
 
 static void sink_nop(void) {
@@ -273,8 +307,8 @@ struct pcm_sink iap_pcm_sink = {
         .init     = sink_nop,
         .postinit = sink_nop,
         .set_freq = sink_set_freq,
-        .lock     = sink_nop,
-        .unlock   = sink_nop,
+        .lock     = sink_lock,
+        .unlock   = sink_unlock,
         .play     = sink_play,
         .stop     = sink_stop,
     },

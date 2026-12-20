@@ -50,6 +50,13 @@ int album_header_open_playlist(struct gui_synclist *list, const char *name,
                                const int32_t *collage, int rows_after);
 /* gui_synclist's block: the header with its top at y of the list's viewport */
 void album_header_draw(struct screen *display, int y, void *data);
+/* An album's copyright under its songs, as iOS's Music has it, from Updating
+   Library's files (album_copyright.h), read by the cover's reader as the
+   album opens: the rows it takes at the list's end, as wrapped now for the
+   list, 0 for none or none yet (album_header_cover_came() says it came);
+   and gui_synclist's foot, with its top at y of the list's viewport */
+int album_header_foot_rows(struct gui_synclist *list);
+void album_header_draw_foot(struct screen *display, int y, void *data);
 /* Its cover is still being read, the note in its place meanwhile; and it
    came, read or found to be none, to be drawn again: true once */
 bool album_header_cover_reading(void);
@@ -85,7 +92,7 @@ int album_header_find_art(int32_t song, struct itunesdb_art *art);
 int album_header_song_cover(int32_t song);
 /* The song whose cover is the album's, of the table of years
    (album_years.h), as its header, its row and Cover Flow show it: of a
-   name's compilations, one album, the first of them's. The album's first
+   name's merged compilations, one album, the first of them's. The album's first
    song in the database, which the rows and Cover Flow always went by, unless
    Updating Library found that it has no cover and another of its first 8
    songs in its own order, by disc and track, has one: that one then, from

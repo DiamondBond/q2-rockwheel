@@ -237,11 +237,159 @@ static void test_song_find(void)
     CHECK_EQ(COVERS_REASON_OF(COVERS_WORD(26000, 0, 0)), 0);
 }
 
+/* The albums' rounds as pictureflow.c's prepare_covers() takes them, over a
+   covers.dat of file keys and a database of db keys, a round of room
+   entries of covers.dat and albums at most as itunesdb.c's round_load()
+   has it (one of none always fits), the albums collected room - 1 at a time
+   at most, as itunesdb_covers_round_room() says, or job_room if fewer. True
+   if every album went in one round, each round further on. */
+static int cmp_key(const void *a, const void *b)
+{
+    const uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return (x > y) - (x < y);
+}
+
+static bool rounds_take(const uint64_t *file, int file_n, const uint64_t *db,
+                        int db_n, int room, int job_room, int *rounds)
+{
+    const int jobs_room = job_room < room - 1 ? job_room : room - 1;
+    uint64_t jobs[512];
+    static char made[1 << 14];
+    if (jobs_room > (int)(sizeof(jobs) / sizeof(jobs[0]))
+        || db_n > (int)sizeof(made))
+        return false;
+    memset(made, 0, db_n);
+    *rounds = 0;
+    for (uint64_t from = 0;;)
+    {
+        /* collected, the room halved when full, as collect_song() */
+        uint64_t to = 0;
+        int count = 0;
+        for (int i = 0; i < db_n; i++)
+        {
+            const uint64_t key = db[i];
+            if (key < from || (to && key >= to))
+                continue;
+            if (count >= jobs_room)
+            {
+                qsort(jobs, count, sizeof(jobs[0]), cmp_key);
+                const int kept = covers_round_halve(count, from, &to,
+                                                    jobs[count / 2]);
+                if (kept < 0)
+                    continue;
+                count = kept;
+                if (key >= to)
+                    continue;
+            }
+            jobs[count++] = key;
+        }
+        /* made smaller until it fits */
+        for (;;)
+        {
+            int in = 0;
+            for (int i = 0; i < file_n; i++)
+                in += file[i] >= from && (!to || file[i] < to);
+            if (!count || in + count < room)
+                break;
+            qsort(jobs, count, sizeof(jobs[0]), cmp_key);
+            count = covers_round_halve(count, from, &to,
+                                       count ? jobs[count / 2] : 0);
+            if (count < 0)
+                return false;
+        }
+        for (int k = 0; k < count; k++)
+        {
+            const uint64_t *at = bsearch(&jobs[k], db, db_n, sizeof(db[0]),
+                                         cmp_key);
+            if (!at || made[at - db] || jobs[k] < from || (to && jobs[k] >= to))
+                return false;
+            made[at - db] = 1;
+        }
+        if (++*rounds > 4 * (db_n + file_n) + 64)
+            return false;
+        if (!to)
+            break;
+        if (to <= from)
+            return false;
+        from = to;
+    }
+    for (int i = 0; i < db_n; i++)
+    {
+        if (!made[i])
+            return false;
+    }
+    return true;
+}
+
+static void test_rounds(void)
+{
+    /* the round made smaller */
+    uint64_t to = 0;
+    CHECK_EQ(covers_round_halve(4, 10, &to, 30), 2);
+    CHECK_EQ(to, 30);
+    to = 50;
+    CHECK_EQ(covers_round_halve(1, 10, &to, 20), 0);
+    CHECK_EQ(to, 20);
+    to = 50;
+    CHECK_EQ(covers_round_halve(1, 20, &to, 20), 1);
+    CHECK_EQ(to, 21);
+    CHECK_EQ(covers_round_halve(1, 20, &to, 20), -1);
+    CHECK_EQ(covers_round_halve(0, 20, &to, 0), -1);
+    to = 0;
+    CHECK_EQ(covers_round_halve(1, UINT64_MAX, &to, UINT64_MAX), -1);
+
+    /* more of covers.dat's entries between two albums than a round holds:
+       albums no longer collected, moved to Finder or deleted */
+    enum { FILE_N = 700, ROOM = 256 };
+    static uint64_t file[4000], db[600];
+    for (int i = 0; i < FILE_N; i++)
+        file[i] = 1000 + 10 * (uint64_t)i;
+    int rounds;
+    db[0] = file[0];
+    db[1] = file[FILE_N - 1];
+    CHECK(rounds_take(file, FILE_N, db, 2, ROOM, 64, &rounds));
+    CHECK(rounds <= 6);
+    /* the albums new, between and around the file's */
+    db[0] = file[3] + 1;
+    db[1] = file[FILE_N - 2] + 1;
+    CHECK(rounds_take(file, FILE_N, db, 2, ROOM, 64, &rounds));
+    db[0] = 0;
+    db[1] = UINT64_MAX;
+    CHECK(rounds_take(file, FILE_N, db, 2, ROOM, 64, &rounds));
+    CHECK(rounds_take(file, FILE_N, db, 0, ROOM, 64, &rounds));
+    CHECK_EQ(rounds, 1);
+
+    /* at random: few and many albums, the least rooms, collected one at a
+       time too */
+    for (int t = 0; t < 200; t++)
+    {
+        const int file_n = rnd() % 4000, db_n = rnd() % 600;
+        for (int i = 0; i < file_n; i++)
+            file[i] = (uint64_t)rnd() << 33 ^ (uint64_t)rnd() << 2 ^ rnd();
+        for (int i = 0; i < db_n; i++)
+            db[i] = rnd() % 3 && file_n ? file[rnd() % file_n] + (rnd() & 1)
+                  : (uint64_t)rnd() << 33 ^ rnd();
+        qsort(file, file_n, sizeof(file[0]), cmp_key);
+        qsort(db, db_n, sizeof(db[0]), cmp_key);
+        int fn = 0, dn = 0;
+        for (int i = 0; i < file_n; i++)
+            if (!fn || file[i] != file[fn - 1])
+                file[fn++] = file[i];
+        for (int i = 0; i < db_n; i++)
+            if (!dn || db[i] != db[dn - 1])
+                db[dn++] = db[i];
+        static const int rooms[] = { 3, 4, 16, 256 };
+        const int room = rooms[rnd() % 4];
+        const int job_room = rnd() & 1 ? 1 : 512;
+        CHECK(rounds_take(file, fn, db, dn, room, job_room, &rounds));
+    }
+}
+
 static void test_pictures(void)
 {
     enum { N = 3000 };
     const size_t room = covers_pictures_room(N);
-    CHECK(room >= 2 * N);
+    CHECK(room - room / 5 >= N);
     CHECK((room & (room - 1)) == 0);
     struct covers_picture *t = calloc(room, sizeof(*t));
     static uint32_t crc[N], adler[N], size[N];
@@ -681,6 +829,7 @@ int main(void)
     test_file_check();
     test_song_find();
     test_pictures();
+    test_rounds();
     test_fit();
     test_area_scale();
     test_slide_fit();

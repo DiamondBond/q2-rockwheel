@@ -1,8 +1,8 @@
-# The plugins the iPod Video and Photo builds (RockWheel) install, by name as in
-# CATEGORIES; a file of data goes with its plugin when its name starts with
-# the plugin's, as pictureflow_splash.bmp. RockWheel's menus
-# open only these: Extras and its games, Photos, the playing time of the
-# playlist, the track info and a long tag of it, Cover Flow of the Music menu.
+# The plugins the iPod Video, Photo and classic builds (RockWheel) install, by
+# name as in CATEGORIES; a file of data goes with its plugin when its name
+# starts with the plugin's, as pictureflow_splash.bmp. RockWheel's menus open
+# only these: Extras and its games, Photos, the playing time of the playlist,
+# the track info and a long tag of it, Cover Flow of the Music menu.
 # Each reads a button at least every few seconds while it works, or in a
 # bounded step calls rb->hang_ui_alive(); else the hang catcher calls the iPod
 # hung after 20 s (firmware/export/hang.h).

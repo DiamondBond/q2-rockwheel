@@ -314,9 +314,49 @@ static bool compilation_text(const unsigned char *text, int len)
     return value != 0;
 }
 
+/* METADATA_ALL_GENRES: the frame's values (ID3v2.4's list is 0-separated,
+   and taggers write one so in ID3v2.3 too) after those of the frames before
+   it, as they are, "(17)Rock" and "17" too, for apps/genres.c to split. They
+   go to the buffer's end first, so that genre_string can grow from tag over
+   them. bufferpos is past the frame's text and its 0. */
+static int parseallgenres(struct mp3entry *entry, char *tag, int bufferpos)
+{
+    char *const buffer = entry->id3v2buf;
+    char *const end = buffer + sizeof(entry->id3v2buf)
+        + sizeof(entry->id3v1buf);
+    char *const text_end = buffer + bufferpos - 1;
+    /* read_frames() makes the first frame's text the genre */
+    if (entry->genre_string == tag)
+        entry->genre_string = NULL;
+    char *o = tag;
+    for (char *v = tag; v < text_end; )
+    {
+        const size_t n = strlen(v);
+        if (n)
+        {
+            memmove(o, v, n + 1);
+            o += n + 1;
+        }
+        v += n + 1;
+    }
+    char *const values = end - (o - tag);
+    memmove(values, tag, o - tag);
+    char *buf = tag;
+    for (char *v = values; v < end; )
+    {
+        const size_t n = strlen(v);
+        buf += add_genre(entry, v, n, buf, v + n + 1 - buf);
+        v += n + 1;
+    }
+    return buf - buffer;
+}
+
 /* parse numeric genre from string, version 2.2 and 2.3 */
 static int parsegenre( struct mp3entry* entry, char* tag, int bufferpos )
 {
+    if (entry->read_all_genres)
+        return parseallgenres(entry, tag, bufferpos);
+
     /* Use bufferpos to hold current position in entry->id3v2buf. */
     bufferpos = tag - entry->id3v2buf;
 
@@ -397,6 +437,50 @@ static int parselyrics( struct mp3entry* entry, char* tag, int bufferpos )
     entry->has_embedded_lyrics = lyrics->size > 0;
     /* the main loop takes back the frame's room in id3v2buf */
     return bufferpos;
+}
+
+/* Where the text of the Comments Music shows is (embedded_comment), from
+ * the start of a COMM frame (COM in ID3v2.2): n bytes of it in tag, as
+ * read, of its totlen bytes from pos in the file. The first whose
+ * description is empty, as Music writes it: iTunes' own frames (iTunNORM,
+ * iTunSMPB, iTunPGAP) name themselves in it. Read when shown, so placed
+ * only for a frame read straight from the file, without unsynchronisation.
+ */
+static void comment_place(struct mp3entry *entry, const unsigned char *tag,
+                          int n, off_t pos, long totlen)
+{
+    struct embedded_lyrics *comment = &entry->embedded_comment;
+    const unsigned char enc = tag[0];
+    const bool utf16 = enc == 0x01 || enc == 0x02;
+    const int unit = utf16 ? 2 : 1;
+    int at = 4; /* the encoding and the language */
+    bool le = false;
+
+    if (comment->size > 0 || enc > 0x03)
+        return;
+    /* the description: no character before its end, its mark too */
+    if (enc == 0x01 && n >= at + 2 && utf16_has_bom(tag + at, &le))
+        at += 2;
+    if (n < at + unit || tag[at] || (utf16 && tag[at + 1]))
+        return;
+    at += unit;
+    if (enc == 0x01 && totlen >= at + 2)
+    {
+        /* the text's own mark, which the start read must hold */
+        if (n < at + 2)
+            return;
+        if (utf16_has_bom(tag + at, &le))
+            at += 2;
+    }
+    if (totlen <= at)
+        return;
+
+    comment->encoding = enc == 0x00 ? CHAR_ENC_ISO_8859_1
+                      : enc == 0x03 ? CHAR_ENC_UTF_8
+                      : enc == 0x01 && le ? CHAR_ENC_UTF_16_LE
+                      : CHAR_ENC_UTF_16_BE;
+    comment->pos = pos + at;
+    comment->size = totlen - at;
 }
 
 #ifdef HAVE_ALBUMART
@@ -524,6 +608,9 @@ static int parseuser( struct mp3entry* entry, char* tag, int bufferpos )
             length = strlen(value) + 1;
             strlcpy(tag, value, length);
             entry->albumartist = tag;
+        } else if (!strcasecmp(tag, "ITUNESADVISORY")) {
+            /* iTunes' content advisory: "1" explicit, "2" clean */
+            entry->advisory = id3_advisory_of(atoi(value));
         } else {
             /* Call parse_replaygain(). */
             parse_replaygain(tag, value, entry);
@@ -667,6 +754,9 @@ static const struct tag_resolver taglist[] = {
     { "TST",  3, offsetof(struct mp3entry, title_sort), NULL, false },
     { "TSOC", 4, offsetof(struct mp3entry, composer_sort), NULL, false },
     { "TSC",  3, offsetof(struct mp3entry, composer_sort), NULL, false },
+    /* the copyright, for the database only */
+    { "TCOP", 4, offsetof(struct mp3entry, copyright), NULL, false },
+    { "TCR",  3, offsetof(struct mp3entry, copyright), NULL, false },
 #ifdef HAVE_ALBUMART
     { "APIC", 4, 0, &parsealbumart, true },
     { "PIC",  3, 0, &parsealbumart, true },
@@ -881,6 +971,25 @@ void id3_read_chapters(int fd, int size, bool v24, chapter_add_fn *add,
     }
 }
 
+int id3_read_synced_lyrics(int fd, const struct mp3entry *id3, void *buf,
+                           int size)
+{
+    const struct embedded_synced_lyrics *lyrics = &id3->synced_lyrics;
+    if (lyrics->size <= 0 || size <= 0
+        || lseek(fd, lyrics->pos, SEEK_SET) != lyrics->pos)
+        return -1;
+    /* the tag's unsynchronisation: the frame's size is of its bytes undone,
+       which take more of the file, and those undone past it are the next
+       frame's. The frame's own: its size is of the file's bytes */
+    const bool tag = lyrics->unsync == SYNCED_LYRICS_UNSYNC_TAG;
+    int n = read(fd, buf, tag ? size : MIN(size, lyrics->size));
+    if (n <= 0)
+        return -1;
+    if (lyrics->unsync != SYNCED_LYRICS_PLAIN)
+        n = unsynchronize_frame(buf, n);
+    return MIN(n, lyrics->size);
+}
+
 /*
  * Sets the title of an MP3 entry based on its ID3v1 tag.
  *
@@ -1041,6 +1150,7 @@ static void read_frames(int fd, struct mp3entry *entry, char **tdat)
     bool itunes_gapless = false;
     int chapters = 0;
     off_t chapters_pos = 0;
+    bool synced_lyrics_type = false; /* the SYLT kept is of lyrics */
 
 #ifdef HAVE_ALBUMART
     entry->has_embedded_albumart = false;
@@ -1134,8 +1244,13 @@ retry_with_limit:
         lseek(fd, initial_pos, SEEK_SET);
         memset(buffer, 0, buffersize);
         *tdat = NULL;
+        /* the values joined so far are gone with the buffer */
+        if (entry->read_all_genres)
+            entry->genre_string = NULL;
         chapters = 0;
         entry->embedded_chapters.source = CHAPTERS_NONE;
+        entry->synced_lyrics.size = 0;
+        synced_lyrics_type = false;
     }
 
     /*
@@ -1221,7 +1336,11 @@ retry_with_limit:
 
             if(flags & 0x000c) /* Compression or encryption */
             {
-                /* Skip it */
+                /* Skip it. A length past the tag's end ends the walk: on
+                   the iPod one of 2 GB or more is negative, and would seek
+                   backwards */
+                if (framelen < 0 || framelen > size)
+                    return;
                 size -= framelen;
                 lseek(fd, framelen, SEEK_CUR);
                 continue;
@@ -1262,6 +1381,54 @@ retry_with_limit:
             framelen = ID3V2_MAX_ITEM_SIZE;
 
         logf("id3v2 frame: %.4s", header);
+
+        /* Synced lyrics, SYLT (SLT in ID3v2.2): only where the frame is,
+           read when shown (id3_read_synced_lyrics()), and nothing of the
+           buffer taken. The first whose content type is lyrics (1), else
+           the first; not one compressed or encrypted, which ID3v2.3 marks
+           with bits other than ID3v2.4's 0x000c above. Its first bytes read
+           for the content type: 12 of the file's are 6 at least once their
+           unsynchronisation is undone */
+        if (version == ID3_VER_2_2 ? !memcmp(header, "SLT", 3)
+                                   : !memcmp(header, "SYLT", 4))
+        {
+            /* said longer than the rest of the tag, which would end the
+               walk after it as it is passed over: it ends here */
+            if (totframelen > size)
+                return;
+            unsigned char head[12];
+            const bool tag_unsynched = global_unsynch && version <= ID3_VER_2_3;
+            const bool frame_unsynched = version >= ID3_VER_2_4
+                                         && (unsynch || global_unsynch);
+            /* where a stuffed nil after the header's last byte would be */
+            const bool tag_ff = tag_unsynched && global_ff_found;
+            const off_t pos = lseek(fd, 0, SEEK_CUR);
+            const int n = MIN(totframelen, tag_unsynched ? 6 : (long)sizeof(head));
+            if ((tag_unsynched ? read_unsynched(fd, head, n)
+                               : read(fd, head, n)) != n)
+                return;
+            const int len = frame_unsynched ?
+                            unsynchronize_frame((char *)head, n) : n;
+            if (len >= 6 && !tag_ff
+                && !(version == ID3_VER_2_3 && (flags & 0x00c0))
+                && (entry->synced_lyrics.size == 0
+                    || (head[5] == 1 && !synced_lyrics_type)))
+            {
+                entry->synced_lyrics.pos = pos;
+                entry->synced_lyrics.size = totframelen;
+                entry->synced_lyrics.unsync =
+                    tag_unsynched ? SYNCED_LYRICS_UNSYNC_TAG :
+                    frame_unsynched ? SYNCED_LYRICS_UNSYNC_FRAME :
+                                      SYNCED_LYRICS_PLAIN;
+                synced_lyrics_type = head[5] == 1;
+            }
+            if (tag_unsynched)
+                skip_unsynched(fd, totframelen - n);
+            else if (lseek(fd, totframelen - n, SEEK_CUR) == -1)
+                return;
+            size -= totframelen;
+            continue;
+        }
 
         /* The mark of a compilation (compilation_text()): its few bytes read
            apart from the buffer, which it takes no room of, and the frame
@@ -1319,13 +1486,17 @@ retry_with_limit:
                 || ((version > ID3_VER_2_2) && (tr->tag_length != 4))) {
                 continue;
             }
-            /* a Sort field, whose pointers are the last of the entry's, only
-               as it asks for them, and with room for it: met with the buffer
+            /* a Sort field or the copyright, whose pointers are after
+               read_sort_fields, only as the entry asks for them
+               (read_copyright for the copyright), and with room for it: met
+               with the buffer
                full it's passed over, as without them, rather than starting
                the tag again with each item cut short, which would read the
                rest, the picture's frame too, otherwise than playback does */
             if (tr->offset > offsetof(struct mp3entry, read_sort_fields)
-                && (!entry->read_sort_fields || bufferpos >= buffersize - 1))
+                && (!(tr->offset == offsetof(struct mp3entry, copyright) ?
+                      entry->read_copyright : entry->read_sort_fields)
+                    || bufferpos >= buffersize - 1))
                 continue;
 
             if( !memcmp( header, tr->tag, tr->tag_length ) ) {
@@ -1341,6 +1512,10 @@ retry_with_limit:
 
                 /* found a tag matching one in tagList */
                 tag = buffer + bufferpos;
+                /* where a COMM frame starts, for comment_place() */
+                const off_t comment_pos =
+                    tr->offset == offsetof(struct mp3entry, comment) ?
+                    lseek(fd, 0, SEEK_CUR) : -1;
 #ifdef HAVE_ALBUMART
                 /* where the frame starts: what read_unsynched() reads of
                    the file can be longer than the framelen it returns */
@@ -1387,6 +1562,13 @@ retry_with_limit:
                     int offset;
                     if (buffersize - bufferpos <= 4)
                         return; /* Error ?? */
+
+                    /* not one compressed or encrypted, which ID3v2.3 marks
+                       with bits other than ID3v2.4's 0x000c above */
+                    if (!unsynch && !global_unsynch && comment_pos >= 0
+                        && !(version == ID3_VER_2_3 && (flags & 0x00c0)))
+                        comment_place(entry, (const unsigned char *)tag,
+                                      bytesread, comment_pos, totframelen);
 
                     if(bytesread >= 8 && !strncmp(tag+4, "iTun", 4)) {
                         /* check for iTunes gapless information */

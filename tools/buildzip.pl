@@ -393,6 +393,8 @@ sub make_install {
     foreach my $file (grep (/[a-zA-Z]+\.(txt|config|ignore|sh)/,@files)) {
         glob_install("$src/$file", "$userdir/");
     }
+    # Listening History's genre table, as the zip has it
+    glob_install("$src/genre-table.dat", "$userdir/");
     return 1;
 }
 
@@ -618,6 +620,11 @@ sub buildzip {
 
     glob_move('*.cp', "$temp_dir/codepages/");
 
+    # Listening History's genre table, from the text one in the tree
+    system("$ROOT/tools/genretable", "$ROOT/tools/genres/genre-table.txt",
+           "$temp_dir/genre-table.dat") == 0
+        or die "genretable failed\n";
+
     if($bitmap && $depth > 1) {
         glob_mkdir("$temp_dir/backdrops");
     }
@@ -779,10 +786,10 @@ sub buildzip {
 
     }
 
-    # RockWheel, the iPod Video and Photo builds: only the plugins its menus
-    # open, with their data, and the viewers of those; or, for its second
-    # archive, only Rockbox's games of ROCKWHEEL_GAMES
-    if ($modelname =~ /\b(ipodvideo|ipodcolor|shanlingq2)\b/ && -e "$ROOT/apps/plugins/ROCKWHEEL") {
+    # RockWheel, the iPod Video, Photo, classic and Q2 builds: only the plugins
+    # its menus open, with their data, and the viewers of those; or, for its
+    # second archive, only Rockbox's games of ROCKWHEEL_GAMES
+    if ($modelname =~ /\b(ipodvideo|ipodcolor|ipod6g|shanlingq2)\b/ && -e "$ROOT/apps/plugins/ROCKWHEEL") {
         my $list = sub {
             open my $fh, "$ROOT/apps/plugins/$_[0]" or die "can't open $_[0]";
             my @names = grep { /\S/ && !/^#/ } map { s/\s+//gr } <$fh>;
@@ -911,26 +918,52 @@ sub buildzip {
 
     # the stock iPod themes from themes/ and their fonts, made for 320x240;
     # for the iPod photo's 220x176 each theme's skins of that screen
-    # (themes/<theme>/220x176/.rockbox), and only the fonts those and
-    # apps/gui/ui_theme.c take there, of the themes' fonts; for the Shanling
-    # Q2's 375x320 the themes' skins of that screen, Classic's alone, and all
-    # the fonts, as the Video's
+    # (themes/<theme>/220x176/.rockbox, its own fonts' themes/fonts/220x176
+    # too), and only the fonts those and apps/gui/ui_theme.c take there, of
+    # the themes' fonts. Not iClassic Square's, which Classic had before it
+    # took Classic (7G)'s look: themes/iClassic-Square stays, as the source
+    # the other themes' tools read (themes/README.md). Of it only its About
+    # Backdrop, .rockbox/wps/iClassic-Square/About Backdrop.bmp, RockWheel's
+    # marker before rockbox-info.txt said "Distribution: RockWheel"
+    # (tools/mkinfo.pl): the RockWheel app 1.1.0 and the install.sh and
+    # install.ps1 of 2.2.1 and before tell RockWheel from another Rockbox by
+    # that file alone, the later ones by either. Without it those offer a
+    # first install, and the next one moves .rockbox aside as
+    # .rockbox-old-<date>, settings and database with it. It is packaged as
+    # 2.2.1 packaged it, dithered as the backdrop its skins named, so an
+    # update writes the same bytes; no theme names iClassic Square's skins
+    # (apps/gui/ui_theme.c). tools/check_rockwheel_zip.pl fails make zip on
+    # a zip without it
     my @themedirs;
     my %fonts_taken;
+    my $installed = sub { grep { !m{/themes/iClassic-Square/} } @_ };
+    my $marker = "wps/iClassic-Square/About Backdrop.bmp";
+    my $marker_from;
     if ($bitmap && $depth >= 16 && $width == 320 && $height == 240) {
-        @themedirs = glob("$ROOT/themes/*/.rockbox");
+        @themedirs = $installed->(glob("$ROOT/themes/*/.rockbox"));
+        $marker_from = "$ROOT/themes/iClassic-Square/.rockbox";
     } elsif ($bitmap && $depth >= 16 && $width == 220 && $height == 176) {
-        @themedirs = (glob("$ROOT/themes/*/220x176/.rockbox"),
+        @themedirs = ($installed->(glob("$ROOT/themes/*/220x176/.rockbox")),
                       "$ROOT/themes/fonts/.rockbox");
+        $marker_from = "$ROOT/themes/iClassic-Square/220x176/.rockbox";
         %fonts_taken = map { $_ => 1 } qw(12-Inter-SemiBold 14-Inter-Bold
             14-Inter-Medium 14-Inter-SemiBold 15-Inter-Medium 15-Inter-SemiBold
             17-Inter-Bold 53-Inter-Letters 16-GNU-Unifont
-            64-Inter-Digits 25-Inter-Unit);
+            64-Inter-Digits 25-Inter-Unit 38-Inter-Time
+            19-RockWheel-Sans-Bold 36-RockWheel-Sans-Letters
+            28-Inter-Bold-Lyrics);
+        # The Q2 keeps iClassic Square's own skins and all the fonts.
     } elsif ($bitmap && $depth >= 16 && $width == 375 && $height == 320) {
         @themedirs = (glob("$ROOT/themes/*/375x320/.rockbox"),
                       "$ROOT/themes/fonts/.rockbox");
     }
     theme_install($temp_dir, $width, $height, \%fonts_taken, @themedirs);
+    if (defined($marker_from)) {
+        glob_mkdir("$temp_dir/wps/iClassic-Square");
+        copy("$marker_from/$marker", "$temp_dir/$marker")
+            or die "can't copy $marker_from/$marker: $!\n";
+        theme_bmp_for_screen("$temp_dir/$marker", 1);
+    }
 
     # and the info file
     copy("rockbox-info.txt", "$temp_dir/rockbox-info.txt");

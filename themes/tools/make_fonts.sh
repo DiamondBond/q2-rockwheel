@@ -9,8 +9,11 @@
 # a python3 with it) for Classic's digits and the font of Quick Scroll. The
 # fonts are anti-aliased and named after their line height, like the fonts
 # they replace. Run make_script_fonts.sh after it, which gives all but the 12,
-# 29 and 53 px ones and the radio's the other alphabets, and font_coverage.py
-# to see what each file has.
+# 29 and 53 px ones, the radio's and Large Lyrics' the other alphabets, and
+# font_coverage.py to see what each file has. Large Lyrics' two,
+# 37-Inter-Bold-Lyrics.fnt and the photo's 28 px one, keep Inter's own
+# letters alone: a song with a letter of another alphabet keeps the theme's
+# lyrics.
 set -e
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -98,14 +101,37 @@ unset small
 # Quick Scroll's letter over a list (apps/gui/bitmap/list.c), 52 px with
 # capitals 32 px tall: Inter Bold cut to what it shows first, the capitals of
 # Latin, Greek and Cyrillic, the digits of years and "#", as convttf would make
-# every glyph of the range in that size; and the point, for the radio's
-# frequency beside Classic's main menu. The firmware keeps it whole in memory.
-# Its digits are the tabular ones, a year's evenly spaced.
-"${PYTHON:-python3}" -m fontTools.subset "$tabular/Inter-Bold.ttf" \
-    --unicodes=20,23,2E,30-39,41-5A,DE,391-3A1,3A3-3A9,402,404,406-40B,40E-42F,490 \
+# every glyph of the range in that size; the point, for the radio's
+# frequency beside Classic's main menu; the comma and the no-break space
+# that group a count's digits, with the point, as Listening History's minutes
+# are (history_screen.c); and the colon of the time beside Modern's and Neo's
+# main menu (Extras), Inter's raised one between digits (--case-colon). The
+# firmware keeps it whole in memory. Its digits are the tabular ones, a year's
+# evenly spaced, a time's too.
+"${PYTHON:-python3}" "$here/tabular_digits.py" --case-colon "$ttf/Inter-Bold.ttf" "$build/Letters-tnum.ttf"
+"${PYTHON:-python3}" -m fontTools.subset "$build/Letters-tnum.ttf" \
+    --unicodes=20,23,2C,2E,30-3A,41-5A,A0,DE,391-3A1,3A3-3A9,402,404,406-40B,40E-42F,490 \
     --layout-features='' --output-file="$build/Letters.ttf"
 "$build/convttf" -s 32 -l 1168 -w -A -p 52 -o "$out/53-Inter-Letters.fnt" \
     "$build/Letters.ttf" > /dev/null
+# and the iPod photo's time beside its main menu's pane of 110 px (Extras,
+# in Modern and Neo): the same digits and colon, smaller as the pane is, its
+# widest time 86 px of the Video's 126. In the photo's own folder, which only
+# its zip takes (tools/buildzip.pl)
+photo="$here/../fonts/220x176/.rockbox/fonts"
+mkdir -p "$photo"
+"${PYTHON:-python3}" -m fontTools.subset "$build/Letters-tnum.ttf" \
+    --unicodes=20,30-3A --layout-features='' --output-file="$build/Time.ttf"
+"$build/convttf" -s 32 -l 58 -w -A -p 36 -o "$photo/38-Inter-Time.fnt" \
+    "$build/Time.ttf" > /dev/null
+
+# Large Lyrics' synced lyrics on Now Playing (apps/gui/lyrics.c), far larger
+# than the lists': the range font() makes, Inter's own digits, no stars to
+# fit. 37 px on the 320x240 screens, 28 px in the photo's folder
+"$build/convttf" -s 32 -l 9839 -w -A -p 35 -o "$out/37-Inter-Bold-Lyrics.fnt" \
+    "$ttf/Inter-Bold.ttf" > /dev/null
+"$build/convttf" -s 32 -l 9839 -w -A -p 27 -o "$photo/28-Inter-Bold-Lyrics.fnt" \
+    "$ttf/Inter-Bold.ttf" > /dev/null
 
 # the radio's frequency
 "$here/make_radio_fonts.sh" "$ttf"

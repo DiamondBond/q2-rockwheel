@@ -61,6 +61,19 @@
 #define HAVE_USB_FALLBACK
 #endif
 
+/* An iPod with no Apple's disk mode to restart into (the classic) whose
+ * SysCfg gives no GUID and serial number (usb_storage_ipod_identity()) has
+ * no description to give: it is the plain drive for every connection, its
+ * IDs and names and no iAP, whatever Car is, never Apple's IDs with no GUID
+ * or another's. */
+#if defined(USB_IPOD_IDENTITY) && !defined(USB_APPLE_DISK_MODE) \
+    && !defined(BOOTLOADER) && !defined(SIMULATOR)
+#ifndef HAVE_USB_FALLBACK
+#error "an iPod without its GUID needs the plain drive"
+#endif
+#define USB_PLAIN_WITHOUT_IDENTITY
+#endif
+
 /* The plain drive's IDs: a common USB 2.0 stick's, SanDisk's Cruzer
  * Blade, which car stereos that read sticks take and Linux has no quirk
  * for. One pair, to be swapped if a car needs another. */

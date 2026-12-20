@@ -31,6 +31,7 @@
 #include "libiap/spec/hid.h"
 #include "libiap/spec/iap.h"
 #include "libiap/spec/lingoes/general/set-internal-battery-charging-state.h"
+#include "iap-index.h"
 
 #include "../lib/check.h"
 
@@ -232,19 +233,31 @@ IAPBool iap_platform_get_shuffle_setting(struct IAPContext* iap_ctx,
     return iap_true;
 }
 
+static int     last_shuffle_status = -1;
+static IAPBool last_shuffle_roe;
+static int     shuffle_advances;
+
 IAPBool iap_platform_set_shuffle_setting(struct IAPContext* iap_ctx,
                                          uint8_t            status,
                                          IAPBool            restore_on_exit) {
     (void)iap_ctx;
-    (void)status;
-    (void)restore_on_exit;
+    last_shuffle_status = status;
+    last_shuffle_roe    = restore_on_exit;
     return iap_true;
 }
+
+IAPBool iap_platform_advance_shuffle_setting(struct IAPContext* iap_ctx) {
+    (void)iap_ctx;
+    shuffle_advances++;
+    return iap_true;
+}
+
+static uint8_t mock_repeat_state = IAPIPodStateRepeatSettingState_Off;
 
 IAPBool iap_platform_get_repeat_setting(struct IAPContext* iap_ctx,
                                         uint8_t*           status) {
     (void)iap_ctx;
-    *status = IAPIPodStateRepeatSettingState_Off;
+    *status = mock_repeat_state;
     return iap_true;
 }
 
@@ -1084,6 +1097,94 @@ static void test_album_and_playlist_skip_controls(void) {
     iap_deinit_ctx(&ctx);
 }
 
+/* A Simple Remote's Shuffle and Repeat Setting Advance, each on its release;
+ * SetShuffle and SetRepeat with and without their Restore on Exit byte */
+static void test_shuffle_and_repeat_settings(void) {
+    check_case = "shuffle_and_repeat_settings";
+    struct IAPContext    ctx;
+    struct mock_platform mp;
+    enter_authed_session(&ctx, &mp);
+
+    uint16_t tid = 0x0200;
+    /* the shuffle's next mode is the platform's, which knows its own modes */
+    shuffle_advances    = 0;
+    last_shuffle_status = -1;
+    press_and_release_ctx_btn(&ctx, &mp, &tid, 0,
+                              IAPContextButtonStatusButtons_ShuffleSettingAdvance);
+    CHECK_EQ(shuffle_advances, 1);
+    CHECK_EQ(last_shuffle_status, -1);
+
+    /* repeat: Off, All, One and Off again, as the iPod's Settings go */
+    {
+        static const uint8_t from[] = {IAPIPodStateRepeatSettingState_Off,
+                                       IAPIPodStateRepeatSettingState_All,
+                                       IAPIPodStateRepeatSettingState_One};
+        static const uint8_t to[]   = {IAPIPodStateRepeatSettingState_All,
+                                       IAPIPodStateRepeatSettingState_One,
+                                       IAPIPodStateRepeatSettingState_Off};
+        const struct IAPButtonStatusPayload press = {
+            .bits3 = IAPContextButtonStatusButtons_RepeatSettingAdvance};
+        const struct IAPButtonStatusPayload rel = {0, 0, 0, 0};
+        for(size_t i = 0; i < ARRAYLEN(from); i++) {
+            mock_repeat_state  = from[i];
+            last_repeat_status = -1;
+            send_pkt(&ctx, &mp, IAPLingoID_SimpleRemote,
+                     IAPSimpleRemoteCommandID_ContextButtonStatus, true, tid++,
+                     &press, sizeof(press));
+            complete_pending_tx(&ctx);
+            CHECK_EQ(last_repeat_status, -1);
+            send_pkt(&ctx, &mp, IAPLingoID_SimpleRemote,
+                     IAPSimpleRemoteCommandID_ContextButtonStatus, true, tid++,
+                     &rel, sizeof(rel));
+            complete_pending_tx(&ctx);
+            CHECK_EQ(last_repeat_status, to[i]);
+            CHECK_EQ(last_repeat_roe, iap_false);
+        }
+        mock_repeat_state = IAPIPodStateRepeatSettingState_Off;
+    }
+
+    /* the mode alone lasts; with the byte set, it is the session's; with no
+     * mode at all, Bad Parameter and nothing set */
+    {
+        static const struct {
+            uint16_t command;
+            uint8_t  bytes[2];
+            size_t   len;
+            uint8_t  status;
+            IAPBool  roe;
+        } reqs[] = {
+            {IAPExtendedInterfaceCommandID_SetShuffle,
+             {IAPIPodStateShuffleSettingState_Albums}, 1, IAPAckStatus_Success, iap_false},
+            {IAPExtendedInterfaceCommandID_SetShuffle,
+             {IAPIPodStateShuffleSettingState_Tracks, 1}, 2, IAPAckStatus_Success, iap_true},
+            {IAPExtendedInterfaceCommandID_SetShuffle,
+             {0}, 0, IAPAckStatus_EBadParameter, iap_false},
+            {IAPExtendedInterfaceCommandID_SetRepeat,
+             {IAPIPodStateRepeatSettingState_One}, 1, IAPAckStatus_Success, iap_false},
+            {IAPExtendedInterfaceCommandID_SetRepeat,
+             {0}, 0, IAPAckStatus_EBadParameter, iap_false},
+        };
+        for(size_t i = 0; i < ARRAYLEN(reqs); i++) {
+            const bool shuffle = reqs[i].command == IAPExtendedInterfaceCommandID_SetShuffle;
+            last_shuffle_status = last_repeat_status = -1;
+            send_pkt(&ctx, &mp, IAPLingoID_ExtendedInterface, reqs[i].command,
+                     true, tid++, reqs[i].bytes, reqs[i].len);
+            CHECK_EQ(mp.tx_packets[0].command, IAPExtendedInterfaceCommandID_IPodAck);
+            CHECK_EQ(mp.tx_packets[0].payload[0], reqs[i].status);
+            const int set = shuffle ? last_shuffle_status : last_repeat_status;
+            if(reqs[i].status == IAPAckStatus_Success) {
+                CHECK_EQ(set, reqs[i].bytes[0]);
+                CHECK_EQ(shuffle ? last_shuffle_roe : last_repeat_roe, reqs[i].roe);
+            } else {
+                CHECK_EQ(set, -1);
+            }
+            complete_pending_tx(&ctx);
+        }
+    }
+
+    iap_deinit_ctx(&ctx);
+}
+
 static uint64_t read_u64_be(const uint8_t* p) {
     uint64_t raw = 0;
     memcpy(&raw, p, sizeof(raw));
@@ -1754,6 +1855,43 @@ static void test_audio_attributes_ack(void) {
     iap_deinit_ctx(&ctx);
 }
 
+/* an accessory's 32 bits at the edges of a queue of ten songs, of the int's
+ * range and of the wire's, 0xFFFFFFFF its "none" */
+static const uint32_t edge_indices[] = {0, 9, 10, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFEu, 0xFFFFFFFFu};
+
+/* as an int, half of them are below zero, and none of those is a song */
+static void test_queue_index(void) {
+    check_case = "an index in the queue";
+    for(size_t i = 0; i < ARRAYLEN(edge_indices); i++) {
+        const uint32_t v  = edge_indices[i];
+        const bool     in = v < 10;
+        CHECK_EQ(iap_index_in_queue(v, 10), in);
+        CHECK_EQ(iap_new_queue_start(v, 10), in ? (int)v : 0);
+        CHECK(!iap_index_in_queue(v, 0));
+        CHECK(!iap_index_in_queue(v, -1));
+        CHECK_EQ(iap_new_queue_start(v, 0), 0);
+        CHECK_EQ(iap_index_in_queue(v, INT32_MAX), v < 0x7FFFFFFFu);
+    }
+    check_case = NULL;
+}
+
+/* a record's number as platform.c's lists take it, where one below zero
+ * counts the list; and the playing song's place, -1 for none */
+static void test_record_index(void) {
+    check_case = "a record's index";
+    for(size_t i = 0; i < ARRAYLEN(edge_indices); i++) {
+        const uint32_t v      = edge_indices[i];
+        int32_t        target = -7;
+        CHECK_EQ(iap_record_target(v, &target), v <= 0x7FFFFFFFu);
+        CHECK_EQ(target, v <= 0x7FFFFFFFu ? (int32_t)v : -7);
+        CHECK_EQ(iap_index_is(v, 9), v == 9);
+        CHECK_EQ(iap_index_is(v, 0), v == 0);
+        CHECK(!iap_index_is(v, -1));
+        CHECK(!iap_index_is(v, -2));
+    }
+    check_case = NULL;
+}
+
 int main(void) {
     check_time_limit(30);
     test_identify_lingoes_auth_modes();
@@ -1761,10 +1899,13 @@ int main(void) {
     test_idps_fid_tokens_and_deferred_auth();
     test_database_browsing_and_streaming();
     test_album_and_playlist_skip_controls();
+    test_shuffle_and_repeat_settings();
     test_vehicle_protocol_completeness();
     test_request_during_multi_report_response();
     test_reidentify_auth_bits_and_log();
     test_artwork_transfer_ends();
     test_audio_attributes_ack();
+    test_queue_index();
+    test_record_index();
     return check_done("iap");
 }

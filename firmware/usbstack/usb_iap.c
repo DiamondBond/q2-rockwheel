@@ -374,18 +374,16 @@ bool iap_session_live(unsigned int gen) {
 }
 
 /* the music due to resume as an accessory's session begins: at the
- * connection's first, or after a bus reset's end of a session paused it, as
- * iap_platform_tick() has it for iAP1; told once */
+ * connection's first, or after a bus reset's end of a session paused it;
+ * told once, for iAP1 (iap_platform_tick()) and iAP2 alike. The pause is
+ * taken at the first too, which resumes anyway, so that the next tick
+ * doesn't act on it again. */
 bool iap_worker_autoplay_due(void) {
     const bool first       = !platform.autoplay_done;
     platform.autoplay_done = true;
-    return iap_worker_take_detach_pause() || first;
-}
-
-bool iap_worker_take_detach_pause(void) {
-    const bool was   = paused_by_detach;
-    paused_by_detach = false;
-    return was;
+    const bool paused      = paused_by_detach;
+    paused_by_detach       = false;
+    return paused || first;
 }
 
 enum iap_usb_state iap_usb_state(void) {
@@ -560,10 +558,9 @@ static void NORETURN_ATTR iap_worker(void) {
              * disk is back. The wakes meanwhile are of no session.
              * The handover waits for this, with no time limit
              * (usb_request_exclusive_storage()): a step waiting on the
-             * playlist's lock, held by a shown Resume Playback that is
-             * itself in the USB screen, holds the mount until unplugged. That
-             * needs Resume Playback pressed on the iPod while a car polls,
-             * then a computer within its load; a write under the handover
+             * playlist's lock, held by a load or an insert on the UI's
+             * thread, holds it until that ends, as the UI answers USB only
+             * then too (action_userabort_busy()); a write under the handover
              * would be worse. */
             usb_acknowledge(SYS_USB_CONNECTED_ACK, ev.data);
             usb_wait_for_disconnect(&worker_queue);
@@ -668,7 +665,7 @@ static int usb_iap_init_connection(void) {
 
     /* prepare artwork */
     struct dim dim   = {IAP_ARTWORK_WIDTH, IAP_ARTWORK_HEIGHT};
-    platform.aa_slot = playback_claim_aa_slot(&dim);
+    platform.aa_slot = playback_claim_aa_slot(&dim, false);
     if(platform.aa_slot < 0) {
         ERROR("failed to claim albumart slot");
     }
@@ -731,7 +728,7 @@ static void usb_iap_disconnect(void) {
     audio_pause();
     mixer_switch_sink(PCM_SINK_BUILTIN);
     if(platform.aa_slot >= 0) {
-        playback_release_aa_slot(platform.aa_slot);
+        playback_release_aa_slot(platform.aa_slot, false);
         platform.aa_slot = -1;
     }
     check_act(iap_audio_deinit(), );

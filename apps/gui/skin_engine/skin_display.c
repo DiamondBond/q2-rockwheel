@@ -41,6 +41,8 @@
 #include "scrollbar.h"
 #include "screen_access.h"
 #include "line.h"
+#include "stepped_div.h"
+#include "glass.h"
 #include "gui/ui_theme.h"
 #include "playlist.h"
 #include "audio.h"
@@ -76,6 +78,7 @@
 #include "skin_display.h"
 #include "menu_cover.h"
 #include "skin_ratio.h"
+#include "health_log.h"
 #include "fixedpoint.h"
 
 static bool dirty[NB_SCREENS];
@@ -95,33 +98,6 @@ bool skin_is_dirty(enum screen_type screen)
 void skin_mark_dirty(enum screen_type screen)
 {
     dirty[screen] = true;
-}
-
-/* Photos' collage in the status bar's skin takes these pixels, for an album's
-   in Photos' menu: the picture the skin loaded, of this size, in its own
-   memory. False if the skin has none such. The theme is to be drawn after. */
-bool skin_photos_panel_put(const fb_data *pixels, int width, int height)
-{
-    struct wps_data *data = skin_get_gwps(CUSTOM_STATUSBAR, SCREEN_MAIN)->data;
-    if (!data->wps_loaded)
-        return false;
-    char *skin_buffer = get_skin_buffer(data);
-    for (struct skin_token_list *list = SKINOFFSETTOPTR(skin_buffer, data->images);
-         list; list = SKINOFFSETTOPTR(skin_buffer, list->next))
-    {
-        const struct wps_token *token = SKINOFFSETTOPTR(skin_buffer, list->token);
-        if (!token)
-            continue;
-        const struct gui_img *img = SKINOFFSETTOPTR(skin_buffer, token->value.data);
-        if (!img || !img->loaded || !img->photos_panel || img->buflib_handle <= 0
-            || img->bm.width != width || img->bm.height != height
-            || img->bm.format == FORMAT_MONO || img->bm.alpha_offset > 0)
-            continue;
-        memcpy(core_get_data(img->buflib_handle), pixels,
-               width * height * sizeof(fb_data));
-        return true;
-    }
-    return false;
 }
 
 const struct bitmap *skin_image(const char *label)
@@ -161,11 +137,62 @@ const fb_data *skin_status_backdrop(void)
    put all of it on the screen again. Nor the cover beside the menus as it
    pans: its steps put it on the screen themselves. False in *known if the
    skin draws into its backdrop instead. */
+/* row[from, to): two pixels a word, a row starting on a word as the frame
+   buffer does. A multiply carries only upward, so each word's step folds the
+   upper half down: a change of a word's upper pixel alone reaches all of h. */
 static uint32_t hash_span(uint32_t h, const fb_data *row, int from, int to)
 {
-    for (int x = from; x < to; x++)
-        h = (h ^ FB_UNPACK_SCALAR_LCD(row[x])) * 16777619u;
+    if (from >= to)
+        return h;
+    if (from & 1)
+        h = (h ^ FB_UNPACK_SCALAR_LCD(row[from++])) * 16777619u;
+    const uint32_t *word = (const uint32_t *)(row + from);
+    for (; from + 1 < to; from += 2)
+    {
+        h = (h ^ *word++) * 16777619u;
+        h ^= h >> 16;
+    }
+    if (from < to)
+        h = (h ^ FB_UNPACK_SCALAR_LCD(row[from])) * 16777619u;
     return h;
+}
+
+/* a viewport of the status bar's that skin_pixels() takes */
+static bool bar_vp_hashed(const struct skin_viewport *svp)
+{
+    return svp && !svp->is_infovp && svp->label != VP_DEFAULT_LABEL
+           && !(svp->hidden_flags & (VP_NEVER_VISIBLE | VP_DRAW_HIDDEN));
+}
+
+/* the screen's part of a viewport */
+struct screen_box { int x0, y0, x1, y1; };
+static struct screen_box vp_on_screen(const struct viewport *vp)
+{
+    return (struct screen_box){
+        MAX(vp->x, 0), MAX(vp->y, 0),
+        MIN(vp->x + vp->width, LCD_WIDTH), MIN(vp->y + vp->height, LCD_HEIGHT)
+    };
+}
+
+/* whether a viewport before this one, taken too, has all of it: its pixels
+   are in the hash then, as are the list's and the cover's parts it leaves
+   out */
+static bool bar_vp_covered(char *buffer, struct skin_element *viewport,
+                           struct skin_element *upto,
+                           const struct screen_box *box)
+{
+    for (; viewport != upto;
+         viewport = SKINOFFSETTOPTR(buffer, viewport->next))
+    {
+        const struct skin_viewport *svp = SKINOFFSETTOPTR(buffer, viewport->data);
+        if (!bar_vp_hashed(svp))
+            continue;
+        const struct screen_box b = vp_on_screen(&svp->vp);
+        if (b.x0 <= box->x0 && b.y0 <= box->y0
+            && b.x1 >= box->x1 && b.y1 >= box->y1)
+            return true;
+    }
+    return false;
 }
 
 static uint32_t skin_pixels(struct gui_wps *gwps, enum skinnable_screens skin,
@@ -222,13 +249,11 @@ static uint32_t skin_pixels(struct gui_wps *gwps, enum skinnable_screens skin,
         }
         return h;
     }
+    struct skin_element *const first = viewport;
     for (int n = 0; viewport; viewport = SKINOFFSETTOPTR(buffer, viewport->next), n++)
     {
         const struct skin_viewport *svp = SKINOFFSETTOPTR(buffer, viewport->data);
-        if (!svp || svp->is_infovp
-            || (skin == CUSTOM_STATUSBAR && svp->label == VP_DEFAULT_LABEL))
-            continue;
-        if (svp->hidden_flags & (VP_NEVER_VISIBLE | VP_DRAW_HIDDEN))
+        if (!bar_vp_hashed(svp))
             continue;
         if (svp->output_to_backdrop_buffer)
         {
@@ -236,9 +261,10 @@ static uint32_t skin_pixels(struct gui_wps *gwps, enum skinnable_screens skin,
             return 0;
         }
         h = (h ^ (uint32_t)n) * 16777619u; /* that it shows */
-        const int x0 = MAX(svp->vp.x, 0), y0 = MAX(svp->vp.y, 0);
-        const int x1 = MIN(svp->vp.x + svp->vp.width, LCD_WIDTH);
-        const int y1 = MIN(svp->vp.y + svp->vp.height, LCD_HEIGHT);
+        const struct screen_box box = vp_on_screen(&svp->vp);
+        if (bar_vp_covered(buffer, first, viewport, &box))
+            continue;
+        const int x0 = box.x0, y0 = box.y0, x1 = box.x1, y1 = box.y1;
         for (int y = y0; y < y1; y++)
         {
             /* the row but for the list's part and the cover's, a before b */
@@ -320,6 +346,20 @@ void skin_update(enum skinnable_screens skin, enum screen_type screen,
         if (skin == CUSTOM_STATUSBAR)
             lcd_update_filter_rect(0, 0, LCD_WIDTH, LCD_HEIGHT);
 #endif
+        /* Now Playing drawn whole as this update found it due, its
+           viewport left dirty (as for a view's slide) or its kept cover
+           expired, all of it shown: not hashed now, 7 ms before a slide,
+           but at its next update, which then shows all of it once more.
+           Not so the status bar, drawn whole as the menus change: its next
+           update would show all of the screen again each time. Nor one
+           asked for that Now Playing's loop takes with its own
+           skin_do_full_update() (wps.c): it comes here as not full */
+        if (full && skin == WPS)
+        {
+            shown_known[skin] = false;
+            skin_mark_dirty(screen);
+            return;
+        }
         bool known;
         const uint32_t now = skin_pixels(gwps, skin, &known);
         const bool same = !full && known && shown_known[skin]
@@ -337,7 +377,7 @@ void skin_update(enum skinnable_screens skin, enum screen_type screen,
    the wheel turns it. All of Now Playing drawn for each step, and all of the
    screen put on it, the bar went by fits and starts. Not shown, as on the
    first step after a while, all that changes is drawn, which shows it. */
-void skin_update_volume(enum skinnable_screens skin, enum screen_type screen)
+static void volume_update(enum skinnable_screens skin, enum screen_type screen)
 {
     struct gui_wps *gwps = skin_get_gwps(skin, screen);
     int x, y, width, height;
@@ -362,6 +402,14 @@ void skin_update_volume(enum skinnable_screens skin, enum screen_type screen)
         }
     }
     skin_update(skin, screen, SKIN_REFRESH_NON_STATIC);
+}
+
+void skin_update_volume(enum skinnable_screens skin, enum screen_type screen)
+{
+    const unsigned long since = health_usec();
+    volume_update(skin, screen);
+    if (skin == WPS && screen == SCREEN_MAIN)
+        health_step_time("Now Playing's volume steps drawn", since);
 }
 
 /* what an update of the lamps alone changed, on the screen: the boxes of
@@ -845,8 +893,19 @@ static bool in_cover_colours(const struct gui_wps *gwps, const struct bitmap *bm
         && !ui_theme_current()->cover_tone;
 }
 
+/* The columns of a picture's line that a part of it from src_x, width wide,
+   draws, the only ones the screen's bitmap functions read of it as they
+   clip it: from *from, *to - *from of them, 0 or fewer for none */
+static void part_columns(const struct bitmap *bm, int src_x, int width,
+                         int *from, int *to)
+{
+    *from = MAX(src_x, 0);
+    *to = MIN(src_x + width, bm->width);
+}
+
 /* A part of a picture of a theme with a tone whose shape is in its alpha, as
-   its stars and glyphs: each pixel's colour by cover_palette_mark_colour(),
+   its stars and glyphs, or of any theme's on the lists' status line in a
+   page's colours: each pixel's colour by cover_palette_mark_colour(),
    its alpha kept. A line at a time, the line's alpha after its pixels;
    nothing is taken for it. No wider than the screen */
 static void draw_marks_part(struct screen *display, const struct bitmap *bm,
@@ -861,12 +920,14 @@ static void draw_marks_part(struct screen *display, const struct bitmap *bm,
     fb_data *const pixels = (fb_data *)line;
     struct bitmap line_bm = *bm;
 
+    int from, to;
+    part_columns(bm, src_x, width, &from, &to);
     line_bm.data = (void *)line;
     line_bm.height = 1;
     line_bm.alpha_offset = bm->width * sizeof(fb_data);
     for (int i = 0; i < height; i++, row += bm->width, alpha += alpha_stride)
     {
-        for (int c = 0; c < bm->width; c++)
+        for (int c = from; c < to; c++)
             pixels[c] = FB_SCALARPACK(
                 cover_palette_mark_colour(FB_UNPACK_SCALAR_LCD(row[c]), status));
         memcpy((unsigned char *)line + line_bm.alpha_offset, alpha, alpha_stride);
@@ -874,14 +935,56 @@ static void draw_marks_part(struct screen *display, const struct bitmap *bm,
     }
 }
 
-/* whether a picture of Now Playing is drawn so: any with alpha once a theme
-   with a tone has the screen filled with the cover's colour */
-static bool in_tone_fill(const struct gui_wps *gwps, const struct bitmap *bm)
+/* Whether a picture of a progress bar of Now Playing, its fill or its knob,
+   takes the cover's colour a line at a time (cover_palette_bar_tinted()) */
+static bool bar_in_cover_tint(const struct gui_wps *gwps, const struct bitmap *bm)
 {
-    return bm->alpha_offset > 0 && bm->format != FORMAT_MONO && bm->width <= LCD_WIDTH
+    return bm->format != FORMAT_MONO && bm->width <= LCD_WIDTH
         && gwps->display->screen_type == SCREEN_MAIN
         && gwps->data == skin_get_gwps(WPS, SCREEN_MAIN)->data
-        && cover_palette_tone_filled(NULL);
+        && cover_palette_bar_tinted();
+}
+
+/* A part of such a picture, a line at a time, any alpha after the line's
+   pixels; nothing is taken for it */
+static void draw_cover_bar_part(struct screen *display, const struct bitmap *bm,
+                                int src_x, int src_y, int x, int y, int width,
+                                int height)
+{
+    static uint32_t line[(LCD_WIDTH * sizeof(fb_data) + LCD_WIDTH / 2) / 4 + 2];
+    const int alpha_stride = (bm->width + 1) / 2;
+    const fb_data *row = (const fb_data *)bm->data + bm->width * src_y;
+    const unsigned char *alpha = bm->data + bm->alpha_offset + src_y * alpha_stride;
+    fb_data *const pixels = (fb_data *)line;
+    struct bitmap line_bm = *bm;
+
+    int from, to;
+    part_columns(bm, src_x, width, &from, &to);
+    line_bm.data = (void *)line;
+    line_bm.height = 1;
+    if (bm->alpha_offset > 0)
+        line_bm.alpha_offset = bm->width * sizeof(fb_data);
+    for (int i = 0; i < height; i++, row += bm->width, alpha += alpha_stride)
+    {
+        cover_palette_bar_line(row + from, pixels + from, to - from);
+        if (bm->alpha_offset > 0)
+            memcpy((unsigned char *)line + line_bm.alpha_offset, alpha, alpha_stride);
+        display->bmp_part(&line_bm, src_x, 0, x, y + i, width, 1);
+    }
+}
+
+/* whether a picture of Now Playing is drawn so: any with alpha once a theme
+   with a tone has the screen filled with the cover's colour; and of the
+   lists' status line while it has a page's (cover_palette_status_fill()) */
+static bool in_tone_fill(const struct gui_wps *gwps, const struct bitmap *bm)
+{
+    if (bm->alpha_offset <= 0 || bm->format == FORMAT_MONO || bm->width > LCD_WIDTH
+        || gwps->display->screen_type != SCREEN_MAIN)
+        return false;
+    if (gwps->data == skin_get_gwps(WPS, SCREEN_MAIN)->data)
+        return cover_palette_tone_filled(NULL);
+    return gwps->data == skin_get_gwps(CUSTOM_STATUSBAR, SCREEN_MAIN)->data
+        && cover_palette_status_filled();
 }
 #endif
 
@@ -910,20 +1013,25 @@ static struct bitmap *tinted_bar_bitmap(const struct gui_wps *gwps, struct bitma
 
 /* the image being drawn keeps its own colours, as the battery does */
 static bool keep_own_colours;
+/* and is a progress bar's own track (%pb's backdrop) */
+static bool bar_track;
 /* and is in the theme's accent (%xA) */
 static bool accent_image;
+/* and is a progress bar's fill or its knob, in the cover's colour under Text
+   and Stars where it has one (bar_in_cover_tint()) */
+static bool bar_part;
 
 #if LCD_DEPTH >= 16
 /* A line of a picture that takes Classic's colour, in it if it has one (as
    it has a line of the screen's width at most): the line at the screen's
-   row y, whose pale tints are the status line's own there; else the
-   picture's own */
+   row y, whose pale tints are the status line's own there (the theme's
+   rows of it, Classic (7G)'s 20); else the picture's own */
 static const fb_data *accent_row(bool accent, const fb_data *row, int count, int y)
 {
     static fb_data line[LCD_WIDTH];
     if (!accent)
         return row;
-    const bool status = y < UI_CLASSIC_STATUS_ROWS;
+    const bool status = y < ui_theme_status_rows();
     fb_data from = 0, to = 0;
     for (int i = 0; i < count; i++)
     {
@@ -981,8 +1089,9 @@ static void draw_bmp_part(struct gui_wps *gwps, const struct bitmap *bm,
         if (bm->alpha_offset > 0)
         {
             /* Its alpha channel comes after its pixels, in whole bytes a row, so a line
-               of each with the line's alpha after it. The width it's tinted in is all
-               of the bitmap's, so its alpha and its pixels stay in step. */
+               of each with the line's alpha after it. The line is laid out at all of
+               the bitmap's width, so its alpha and its pixels stay in step; only the
+               part's columns are tinted (part_columns()). */
             static uint32_t alpha_line[(LCD_WIDTH * sizeof(fb_data) + LCD_WIDTH / 2) / 4 + 2];
             fb_data *const pixels = (fb_data *)alpha_line;
             const int alpha_stride = (bm->width + 1) / 2;
@@ -993,18 +1102,22 @@ static void draw_bmp_part(struct gui_wps *gwps, const struct bitmap *bm,
                 return;
             }
             row -= src_x;
+            int from, to;
+            part_columns(bm, src_x, width, &from, &to);
             line_bm.data = (void *)alpha_line;
             line_bm.height = 1;
             line_bm.alpha_offset = bm->width * sizeof(fb_data);
             for (int i = 0; i < height; i++, row += bm->width, alpha += alpha_stride)
             {
-                cover_palette_tint_line(row, pixels, bm->width, top + i);
+                cover_palette_tint_line(row + from, pixels + from, to - from, top + i);
                 if (own_ink)
-                    cover_palette_keep_ink(accent_row(accent, row, bm->width, top + i),
-                                           pixels, bm->width);
+                    cover_palette_keep_ink(accent_row(accent, row + from, to - from,
+                                                      top + i),
+                                           pixels + from, to - from);
                 else if (keep_own_colours)
-                    cover_palette_keep_colours(accent_row(accent, row, bm->width, top + i),
-                                               pixels, bm->width);
+                    cover_palette_keep_colours(accent_row(accent, row + from, to - from,
+                                                          top + i),
+                                               pixels + from, to - from);
                 memcpy((unsigned char *)alpha_line + line_bm.alpha_offset, alpha, alpha_stride);
                 gwps->display->bmp_part(&line_bm, src_x, 0, x, y + i, width, 1);
             }
@@ -1014,8 +1127,16 @@ static void draw_bmp_part(struct gui_wps *gwps, const struct bitmap *bm,
         line_bm.data = (void *)line;
         line_bm.width = width;
         line_bm.height = 1;
+        /* under Fill a bar's track as Classic's trough is there */
+        const bool track = bar_track && cover_palette_filled();
         for (int i = 0; i < height; i++, row += bm->width)
         {
+            if (track)
+            {
+                cover_palette_track_line(bm, src_x, src_y + i, line, width);
+                gwps->display->bmp_part(&line_bm, 0, 0, x, y + i, width, 1);
+                continue;
+            }
             cover_palette_tint_line(row, line, width, top + i);
             if (own_ink)
                 cover_palette_keep_ink(accent_row(accent, row, width, top + i), line, width);
@@ -1024,6 +1145,13 @@ static void draw_bmp_part(struct gui_wps *gwps, const struct bitmap *bm,
                                            line, width);
             gwps->display->bmp_part(&line_bm, 0, 0, x, y + i, width, 1);
         }
+        return;
+    }
+    /* under Text and Stars a bar's fill and knob in the cover's colour, not
+       Classic's: as Whole Screen has them (the owner, 2026-12-07) */
+    if (bar_part && bar_in_cover_tint(gwps, bm))
+    {
+        draw_cover_bar_part(gwps->display, bm, src_x, src_y, x, y, width, height);
         return;
     }
 #endif
@@ -1036,14 +1164,18 @@ static void draw_bmp_part(struct gui_wps *gwps, const struct bitmap *bm,
         const fb_data *row = (const fb_data *)bm->data + src_y * bm->width;
         const int alpha_stride = (bm->width + 1) / 2;
         const unsigned char *alpha = bm->data + bm->alpha_offset + src_y * alpha_stride;
+        int from, to;
+        part_columns(bm, src_x, width, &from, &to);
         line_bm.data = (void *)accent_line;
         line_bm.height = 1;
         if (bm->alpha_offset > 0)
             line_bm.alpha_offset = bm->width * sizeof(fb_data);
         for (int i = 0; i < height; i++, row += bm->width, alpha += alpha_stride)
         {
-            memcpy(accent_line, accent_row(true, row, bm->width, top + i),
-                   bm->width * sizeof(fb_data));
+            if (to > from)
+                memcpy((fb_data *)accent_line + from,
+                       accent_row(true, row + from, to - from, top + i),
+                       (to - from) * sizeof(fb_data));
             if (bm->alpha_offset > 0)
                 memcpy((unsigned char *)accent_line + line_bm.alpha_offset, alpha,
                        alpha_stride);
@@ -1056,15 +1188,17 @@ static void draw_bmp_part(struct gui_wps *gwps, const struct bitmap *bm,
 }
 
 /* A bar's fill that takes Classic's colour, in it as gui_bitmap_scrollbar_draw()
-   draws the picture: false if it isn't drawn so. Not in the cover's colours, whose
-   bar is the picture's own tinted (tinted_bar_bitmap()) */
-static bool draw_accent_bar(struct gui_wps *gwps, struct gui_img *img, int x, int y,
-                            int width, int height, int items, int max_shown,
-                            unsigned flags)
+   draws the picture; with cover, in the cover's colour instead, under Text and
+   Stars (bar_in_cover_tint()): false if it isn't drawn so. Not under Whole
+   Screen or Fill, whose bar is the picture's own tinted (tinted_bar_bitmap()) */
+static bool draw_accent_bar(struct gui_wps *gwps, struct gui_img *img, bool cover,
+                            int x, int y, int width, int height, int items,
+                            int max_shown, unsigned flags)
 {
 #if LCD_DEPTH >= 16
     struct screen *const display = gwps->display;
-    if (!img->accent || !ui_theme_accent_shown() || display->screen_type != SCREEN_MAIN)
+    if (!cover && (!img->accent || !ui_theme_accent_shown()
+                   || display->screen_type != SCREEN_MAIN))
         return false;
 #ifdef HAVE_ALBUMART
     if (in_cover_colours(gwps, &img->bm))
@@ -1081,13 +1215,15 @@ static bool draw_accent_bar(struct gui_wps *gwps, struct gui_img *img, int x, in
                               flags, &src_x, &src_y);
     if (width > 0 && height > 0)
     {
-        accent_image = true;
+        accent_image = !cover;
+        bar_part = cover;
         draw_bmp_part(gwps, &img->bm, src_x, src_y, x, y, width, height);
         accent_image = false;
+        bar_part = false;
     }
     return true;
 #else
-    (void)gwps; (void)img; (void)x; (void)y; (void)width; (void)height;
+    (void)gwps; (void)img; (void)cover; (void)x; (void)y; (void)width; (void)height;
     (void)items; (void)max_shown; (void)flags;
     return false;
 #endif
@@ -1178,6 +1314,7 @@ struct volume_bar_parts
     const struct bitmap *bm, *track;
     const fb_data *backdrop;
     int x, y, rows;
+    int track_width; /* of the track picture, or of the bar's place in the backdrop */
 };
 
 static bool volume_bar_parts(struct volume_bar_parts *p, int width)
@@ -1192,14 +1329,18 @@ static bool volume_bar_parts(struct volume_bar_parts *p, int width)
     p->track = loaded_bitmap(p->buf, p->pb->backdrop);
     if (p->track && p->track->width < 2)
         return false;
-    /* the track in Now Playing's backdrop where its bar stands, as Classic's */
+    /* the track in Now Playing's backdrop where its bar stands, as Classic's:
+       only its own columns, which Classic (5G)'s fill is wider than */
     p->backdrop = p->track ? NULL : skin_backdrop_buffer(data->backdrop_id);
     p->x = svp->vp.x + p->pb->x;
     p->y = svp->vp.y + MAX(p->pb->y, 0);
     p->rows = p->bm->height;
+    p->track_width = p->track ? p->track->width
+                     : p->pb->width > 0 ? p->pb->width : p->bm->width;
     if (p->track)
         p->rows = MIN(p->rows, p->track->height);
-    else if (!p->backdrop || p->x < 0 || p->x + p->bm->width > LCD_WIDTH
+    else if (!p->backdrop || p->track_width < 2 || p->x < 0
+             || p->x + p->track_width > LCD_WIDTH
              || p->y < 0 || p->y + p->rows > LCD_HEIGHT)
         return false;
     return true;
@@ -1266,6 +1407,9 @@ bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill)
     const int bar_x = p.x, bar_y = p.y;
     rows = MIN(rows, p.rows);
     fill = MAX(MIN(fill, width), 0);
+    /* the rows on the screen, for the loops that write the framebuffer
+       themselves, clipped as the pictures' drawing clips */
+    const int row_from = MAX(-y, 0), row_to = MIN(rows, LCD_HEIGHT - y);
 
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(NULL);
@@ -1275,7 +1419,7 @@ bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill)
 
     /* the track, after the fill: a column at a time of the middle that
        repeats one */
-    n = bar_runs(track ? track->width : bm->width, width, fill, width, run);
+    n = bar_runs(p.track_width, width, fill, width, run);
     for (int i = 0; i < n; i++)
     {
         for (int c = 0; c < (run[i].repeat ? run[i].width : 1); c++)
@@ -1284,10 +1428,12 @@ bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill)
             const int w = run[i].repeat ? 1 : run[i].width;
             if (!track)
             {
-                for (int r = 0; r < rows; r++)
-                    memcpy(FBADDR(x + dst, y + r),
-                           backdrop + (bar_y + r) * LCD_WIDTH + bar_x + src,
-                           w * sizeof(fb_data));
+                const int skip = MAX(-(x + dst), 0);
+                const int cols = MIN(w, LCD_WIDTH - (x + dst)) - skip;
+                for (int r = row_from; cols > 0 && r < row_to; r++)
+                    memcpy(FBADDR(x + dst + skip, y + r),
+                           backdrop + (bar_y + r) * LCD_WIDTH + bar_x + src
+                           + skip, cols * sizeof(fb_data));
                 continue;
             }
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
@@ -1342,11 +1488,13 @@ bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill)
                turned to Classic's colour, a run of one colour at a time */
             if (accent && bm->alpha_offset == 0)
             {
-                for (int r = 0; r < rows; r++)
+                const int skip = MAX(-(x + dst), 0);
+                const int cols = MIN(w, LCD_WIDTH - (x + dst)) - skip;
+                for (int r = row_from; cols > 0 && r < row_to; r++)
                 {
-                    fb_data *px = FBADDR(x + dst, y + r);
+                    fb_data *px = FBADDR(x + dst + skip, y + r);
                     fb_data from = 0, to = 0;
-                    for (int k = 0; k < w; k++)
+                    for (int k = 0; k < cols; k++)
                     {
                         if (k == 0 || px[k] != from)
                         {
@@ -1578,6 +1726,24 @@ static void draw_speed_view_mark(struct gui_wps *gwps, const struct progressbar 
 }
 #endif
 
+#if defined(HAVE_ALBUMART) && LCD_DEPTH >= 16
+/* whether the fill's pixels are the track's, of two pictures of a size: read
+   once both are loaded, as they stay so while the skin is */
+static bool bar_fill_same(struct progressbar *pb, const struct gui_img *img,
+                          const struct gui_img *track)
+{
+    if (pb->fill_same != FILL_SAME_UNKNOWN)
+        return pb->fill_same == FILL_SAME_YES;
+    const bool same = !memcmp(core_get_data(img->buflib_handle),
+                              core_get_data(track->buflib_handle),
+                              img->bm.width * img->bm.height * sizeof(fb_data));
+    if (img->loaded && track->loaded
+        && img->buflib_handle > 0 && track->buflib_handle > 0)
+        pb->fill_same = same ? FILL_SAME_YES : FILL_SAME_NO;
+    return same;
+}
+#endif
+
 void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
                       int line, struct progressbar *pb)
 {
@@ -1779,11 +1945,13 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
         /* The ends of the place as the screen is beside it: from the backdrop,
            whole patterns of its dither away (16 px), which has the empty bar
            here. Without one the clears above and the bar's own leave them
-           plain. */
+           plain, as they do where the bar draws its own track (Classic
+           (7G)'s, over a reflection the backdrop has there). */
         const fb_data *backdrop = lcd_get_backdrop();
         const int away = (inset + 15) & ~15;
         const int top = vp->y + y, left = vp->x + pb->x;
-        if (backdrop && left >= away && left + pb->width + away <= LCD_WIDTH)
+        if (backdrop && !SKINOFFSETTOPTR(get_skin_buffer(gwps->data), pb->backdrop)
+            && left >= away && left + pb->width + away <= LCD_WIDTH)
         {
             display->bitmap_part(backdrop, left - away, top,
                                  STRIDE(SCREEN_MAIN, LCD_WIDTH, LCD_HEIGHT),
@@ -1840,10 +2008,12 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
         else
 #endif
         {
+            bar_track = true;
             draw_bmp_part(gwps, &img->bm, 0, 0, x, y, first, height);
             if (second > 0)
                 draw_bmp_part(gwps, &img->bm, img->bm.width - second, 0,
                               x + first, y, second, height);
+            bar_track = false;
         }
         flags |= DONT_CLEAR_EXCESS;
     }
@@ -1851,7 +2021,29 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
     if (!pb->nobar)
     {
         struct gui_img *img = SKINOFFSETTOPTR(get_skin_buffer(gwps->data), pb->image);
-        if (img)
+        bool fill_is_track = false, cover_fill = false;
+#if defined(HAVE_ALBUMART) && LCD_DEPTH >= 16
+        /* A fill that is the track's own picture, as Classic (7G)'s
+           scrubber's, which shows no fill: under Fill the track as drawn
+           there, as it would otherwise come out in the bar's colour
+           (cover_palette_bar()); under Text and Stars drawn as it is, so
+           the scrubber still shows no fill. Any other fill takes the
+           cover's colour under Text and Stars (cover_fill) */
+        const struct gui_img *track = SKINOFFSETTOPTR(get_skin_buffer(gwps->data),
+                                                      pb->backdrop);
+        const bool cover_bar = img && bar_in_cover_tint(gwps, &img->bm);
+        const bool fill_same = img && track && !ui_theme_current()->cover_tone
+            && (cover_palette_filled() || cover_bar)
+            && img->bm.width == track->bm.width && img->bm.height == track->bm.height
+            && img->bm.format != FORMAT_MONO && track->bm.format != FORMAT_MONO
+            && img->bm.alpha_offset == 0 && track->bm.alpha_offset == 0
+            && bar_fill_same(pb, img, track);
+        fill_is_track = fill_same && cover_palette_filled();
+        cover_fill = cover_bar && !fill_same;
+#endif
+        if (fill_is_track)
+            ; /* nothing over the track */
+        else if (img)
         {
             char *img_data = core_get_data(img->buflib_handle);
             img->bm.data = img_data;
@@ -1894,7 +2086,8 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
             }
             else
 #endif
-            if (!draw_accent_bar(gwps, img, x, y, width, height, length, end, flags))
+            if (!draw_accent_bar(gwps, img, cover_fill, x, y, width, height, length, end,
+                                 flags))
             {
                 struct bitmap *bm = tinted_bar_bitmap(gwps, &img->bm);
                 gui_bitmap_scrollbar_draw(display, bm, x, y, width, height,
@@ -2034,17 +2227,27 @@ void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
         }
         else
 #endif
-        if (pb->slider_centre || pb->fill_under)
         {
-            /* over the end of the fill, which shows through the corners
-               of the image rather than the backdrop; so does the fill
-               under a slider not centred (fillunder: Dieter's needle) */
-            display->set_drawmode(DRMODE_FG);
-            draw_bmp_part(gwps, &img->bm, 0, 0, x + xoff, y + yoff, w, h);
-            display->set_drawmode(DRMODE_SOLID);
+            /* in Classic's colour if it takes it (%xA), as the fill, and in
+               the cover's under Text and Stars, as the fill there */
+            accent_image = img->accent;
+#if defined(HAVE_ALBUMART) && LCD_DEPTH >= 16
+            bar_part = bar_in_cover_tint(gwps, &img->bm);
+#endif
+            if (pb->slider_centre || pb->fill_under)
+            {
+                /* over the end of the fill, which shows through the corners
+                   of the image rather than the backdrop; so does the fill
+                   under a slider not centred (fillunder: Dieter's needle) */
+                display->set_drawmode(DRMODE_FG);
+                draw_bmp_part(gwps, &img->bm, 0, 0, x + xoff, y + yoff, w, h);
+                display->set_drawmode(DRMODE_SOLID);
+            }
+            else
+                draw_bmp_part(gwps, &img->bm, 0, 0, x + xoff, y + yoff, w, h);
+            accent_image = false;
+            bar_part = false;
         }
-        else
-            draw_bmp_part(gwps, &img->bm, 0, 0, x + xoff, y + yoff, w, h);
     }
 
 #ifdef HAVE_PITCHCONTROL
@@ -2109,14 +2312,35 @@ void clear_image_pos(struct gui_wps *gwps, struct gui_img *img)
 }
 
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-/* a line at a time, as only the shade of each pixel matters */
+/* a line at a time, as only the shade of each pixel matters; a picture
+   with alpha, as Classic (5G)'s and Classic (7G)'s stars, keeps it: a line
+   of its pixels with the line's alpha after them */
 static void draw_cover_tinted_image(struct screen *display, const struct gui_img *img,
                                     int subimage, const fb_data *shades)
 {
-    static fb_data line[LCD_WIDTH];
+    static uint32_t buf[(LCD_WIDTH * sizeof(fb_data) + LCD_WIDTH / 2) / 4 + 2];
+    fb_data *const line = (fb_data *)buf;
     const int width = MIN(img->bm.width, LCD_WIDTH);
     const fb_data *row = (const fb_data *)img->bm.data
                          + img->bm.width * img->subimage_height * subimage;
+    const bool dark = ui_theme_dark();
+    /* The dark theme's ground, which Classic's and Classic (5G)'s star
+       pictures have round their stars (the rating view's panel, the small
+       stars' row): a pixel no lighter stays as it is, as the light theme's
+       white does, so the panel is the ground beside it, not a box in a
+       shade near the ramp's dark end, in the cover's hue */
+    const unsigned ground = ui_theme_look(global_settings.dark_theme)
+                                ->colour[UI_COLOUR_GROUND];
+    const int ground_level = MAX(MAX(RGB_UNPACK_RED(ground), RGB_UNPACK_GREEN(ground)),
+                                 RGB_UNPACK_BLUE(ground));
+    const bool has_alpha = img->bm.alpha_offset > 0 && img->bm.width <= LCD_WIDTH;
+    const int alpha_stride = (img->bm.width + 1) / 2;
+    const unsigned char *alpha = img->bm.data + img->bm.alpha_offset
+                                 + img->subimage_height * subimage * alpha_stride;
+    struct bitmap line_bm = img->bm;
+    line_bm.data = (void *)buf;
+    line_bm.height = 1;
+    line_bm.alpha_offset = img->bm.width * sizeof(fb_data);
 
     for (int y = 0; y < img->subimage_height; y++, row += img->bm.width)
     {
@@ -2126,82 +2350,24 @@ static void draw_cover_tinted_image(struct screen *display, const struct gui_img
                has them light on dark, by its lightest part, as a coloured star
                has the green of a shade near the background */
             const unsigned px = FB_UNPACK_SCALAR_LCD(row[x]);
-            const int level = global_settings.dark_theme
+            const int level = dark
                 ? MAX(MAX(RGB_UNPACK_RED(px), RGB_UNPACK_GREEN(px)), RGB_UNPACK_BLUE(px))
                 : RGB_UNPACK_GREEN(px);
             const int shade = level >> 2;
             /* the dark theme's lightest shade is the stars themselves */
-            line[x] = shade < COVER_PALETTE_STAR_KEPT ? shades[shade]
-                : global_settings.dark_theme ? shades[COVER_PALETTE_STAR_KEPT - 1] : row[x];
+            line[x] = dark && level <= ground_level ? row[x]
+                : shade < COVER_PALETTE_STAR_KEPT ? shades[shade]
+                : dark ? shades[COVER_PALETTE_STAR_KEPT - 1] : row[x];
         }
-        display->bitmap_part(line, 0, 0, STRIDE(display->screen_type, width, 1),
-                             img->x, img->y + y, width, 1);
-    }
-}
-#endif
-
-#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT != VERTICAL_STRIDE
-/* Photos' collage is drawn without the colour of its ground, so that a
-   theme's pane shows round the thumbnails. Where the pane is a backdrop's
-   picture with something on it, as Classic's note, bits of that would show
-   in the gaps: there its place has the pane's plain ground first, a row at a
-   time. A row of the backdrop the same as the backdrop's row just under the
-   picture (over it, at the screen's foot) is plain already and is drawn as
-   it is: a pane alike from top to bottom keeps its floor and its walls, as
-   Dieter's shadow at its left. Any other row, as Classic's gradient, has the
-   backdrop's last 16 pixels repeated, each column the one of them at its
-   place in the period of a whole-screen backdrop's dither (tools/buildzip.pl's
-   at packaging, bmp.c's DITHERX for one loaded as 24 bit; a row of one colour
-   repeats in 16 too), so that a gradient is the backdrop's own. The pane's
-   right end is plain: Classic's note is in its middle, ending 13 columns
-   before those 16 on the iPod photo and 26 on the Video. Columns nearer its
-   left are not: in the photo's narrower pane the note begins 3 columns
-   right of the list's shadow, and on the Video at the 16th. A limit: where
-   the pane changes from row to row, or the row under (over) the picture
-   isn't its plain ground, or the picture is as tall as the screen, a wall
-   at its left goes. None of the four themes is such a one but for the
-   list's shadow over the pane (menu_cover_pane_shadow_width()), in the
-   backdrop's rows: its columns are the backdrop's own, with nothing else
-   there. */
-static void draw_photos_panel_ground(struct screen *display,
-                                     const struct gui_img *img)
-{
-    const fb_data *backdrop = lcd_get_backdrop();
-    const struct viewport *vp = *display->current_viewport;
-    const int left = vp->x + img->x, top = vp->y + img->y;
-    const int width = MIN(MIN(img->bm.width, vp->width - img->x), LCD_WIDTH - left);
-    const int height = MIN(img->bm.height, vp->height - img->y);
-    if (!backdrop || display->screen_type != SCREEN_MAIN || left < 0
-        || width <= 0 || height <= 0)
-        return;
-    /* the shadow's columns at the picture's left */
-    const int wall = MAX(0, MIN(width, ui_metric(UI_METRIC_PANE_LEFT)
-                                       + menu_cover_pane_shadow_width() - left));
-    const int plain_x = LCD_WIDTH - 16;
-    const int plain_y = top + height < LCD_HEIGHT ? top + height : top - 1;
-    const fb_data *plain = plain_y >= 0 && plain_y < LCD_HEIGHT
-                           ? backdrop + plain_y * LCD_WIDTH + left : NULL;
-    static fb_data line[LCD_WIDTH];
-    for (int row = 0; row < height; row++)
-    {
-        if (top + row < 0 || top + row >= LCD_HEIGHT)
-            continue;
-        const fb_data *edge = backdrop + (top + row) * LCD_WIDTH + left;
-        int same = 0;
-        if (plain)
-            while (same < width && edge[same] == plain[same])
-                same++;
-        if (same == width)
+        if (has_alpha)
         {
-            display->bitmap_part(backdrop, left, top + row, LCD_WIDTH,
-                                 img->x, img->y + row, width, 1);
-            continue;
+            memcpy((unsigned char *)buf + line_bm.alpha_offset, alpha, alpha_stride);
+            alpha += alpha_stride;
+            display->bmp_part(&line_bm, 0, 0, img->x, img->y + y, width, 1);
         }
-        const fb_data *end = backdrop + (top + row) * LCD_WIDTH + plain_x;
-        for (int x = 0; x < width; x++)
-            line[x] = x < wall ? edge[x]
-                               : end[(unsigned)(left + x - plain_x) & 15];
-        display->bitmap_part(line, 0, 0, width, img->x, img->y + row, width, 1);
+        else
+            display->bitmap_part(line, 0, 0, STRIDE(display->screen_type, width, 1),
+                                 img->x, img->y + y, width, 1);
     }
 }
 #endif
@@ -2212,28 +2378,29 @@ void wps_draw_image(struct gui_wps *gwps, struct gui_img *img,
     struct screen *display = gwps->display;
     img->bm.data = core_get_data(img->buflib_handle);
     display->set_drawmode(DRMODE_SOLID);
-#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT != VERTICAL_STRIDE
-    if (img->photos_panel)
-        draw_photos_panel_ground(display, img);
-#endif
 
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
     const struct cover_palette *palette = img->cover_tint ? cover_palette_get() : NULL;
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
-    /* A note: its place in the viewport's ground, then its mask blended over
-       that in the theme's two colours for a note, so that drawn again it is
-       the same. It is shown only as its viewport is drawn whole (%xd) */
-    if (img->note && img->bm.alpha_offset > 0 && img->bm.format != FORMAT_MONO
-        && display->screen_type == SCREEN_MAIN)
+    /* A note, or a large sign: its place in the viewport's ground, then
+       the picture's alpha blended over that in the theme's colours for a
+       note or in the signs' paint (glass.h), so that drawn again it is the
+       same. It is shown only as its viewport is drawn whole (%xd) */
+    if ((img->note || img->glass) && img->bm.alpha_offset > 0
+        && img->bm.format != FORMAT_MONO && display->screen_type == SCREEN_MAIN)
     {
         const unsigned fg = display->get_foreground();
         const int stride = ALIGN_UP(img->bm.width, 2);
         display->set_drawmode(DRMODE_SOLID | DRMODE_INVERSEVID);
         display->fillrect(img->x, img->y, img->bm.width, img->subimage_height);
-        line_draw_note_rows(img->bm.data + img->bm.alpha_offset
-                            + img->subimage_height * subimage * (stride / 2),
-                            stride, img->bm.width, img->subimage_height,
-                            img->x, img->y);
+        if (img->glass)
+            glass_draw_bitmap(&img->bm, img->subimage_height * subimage,
+                              img->subimage_height, img->x, img->y);
+        else
+            line_draw_note_rows(img->bm.data + img->bm.alpha_offset
+                                + img->subimage_height * subimage * (stride / 2),
+                                stride, img->bm.width, img->subimage_height,
+                                img->x, img->y);
         display->set_foreground(fg);
         display->set_drawmode(DRMODE_SOLID);
     }
@@ -2286,6 +2453,8 @@ static struct {
 #ifdef ITUNESDB_HAVE_ART
     uint32_t offset;
     char path[sizeof(((struct itunesdb_art *)0)->path)];
+    /* the space it was read to fit: a skin's of another size has it read again */
+    short asked_width, asked_height;
     uint32_t colour;
 #endif
     bool had_cover; /* it had one when last looked at */
@@ -2354,7 +2523,8 @@ static void keep_album_art(int index, int handle)
    With Angled Cover it's turned a little away from the text, as an iPod
    classic shows it, and larger than the space: its left edge taller and nearer
    the screen's edge, the right one further and shorter, its top and bottom
-   edges smoothed. The reflection ends where the space's would. */
+   edges smoothed and its picture filtered as Cover Flow's covers at rest.
+   The reflection ends where the space's would. */
 /* As measured on a photo of an iPod classic taken straight on, in its screen's
    pixels: the left edge 142 high from 11 px off the screen's edge, the right one
    0.87 of it, 0.96 of the left edge's height wide, its middle 2 px below the
@@ -2367,8 +2537,20 @@ static void keep_album_art(int index, int handle)
 #define ART_SPILL   12  /* how far past the space a cover can go */
 
 #if LCD_DEPTH == 16
+/* for a theme whose ui_theme.cover_angle is NULL: Modern and Neo */
+static const struct ui_cover_angle classic_angle = {
+    .near = ANGLE_NEAR, .far = ANGLE_FAR, .width = ANGLE_WIDTH,
+    .left = ANGLE_LEFT, .drop = ANGLE_DROP, .slope = 0,
+};
+
+static const struct ui_cover_angle *cover_angle(void)
+{
+    const struct ui_cover_angle *angle = ui_theme_current()->cover_angle;
+    return angle ? angle : &classic_angle;
+}
+
 /* a of 256 of one, the rest of the other */
-static fb_data mix_pixel(fb_data one, fb_data other, int a)
+static FORCE_INLINE fb_data mix_pixel(fb_data one, fb_data other, int a)
 {
     return LCD_RGBPACK_LCD(
         (RGB_UNPACK_RED_LCD(one) * a + RGB_UNPACK_RED_LCD(other) * (256 - a)) >> 8,
@@ -2376,71 +2558,522 @@ static fb_data mix_pixel(fb_data one, fb_data other, int a)
         (RGB_UNPACK_BLUE_LCD(one) * a + RGB_UNPACK_BLUE_LCD(other) * (256 - a)) >> 8);
 }
 
+/* The turned cover's picture filtered as Cover Flow's covers at rest
+   (pictureflow.c smooth_lerp(), smooth_at()): a pixel spread with room above
+   each of its channels, and from a towards b by f in 32nds, every channel at
+   once, rounded */
+static FORCE_INLINE uint32_t cover_spread(fb_data c)
+{
+#if LCD_PIXELFORMAT == RGB565SWAPPED
+    c = swap16(c);
+#endif
+    return ((uint32_t)c | ((uint32_t)c << 16)) & 0x07e0f81fu;
+}
+
+static FORCE_INLINE fb_data cover_unspread(uint32_t w)
+{
+    const fb_data c = (w & 0xf81fu) | ((w >> 16) & 0x07e0u);
+#if LCD_PIXELFORMAT == RGB565SWAPPED
+    return swap16(c);
+#else
+    return c;
+#endif
+}
+
+static FORCE_INLINE uint32_t cover_lerp(uint32_t a, uint32_t b, unsigned f)
+{
+    return ((a * (32 - f) + b * f + 0x02008010u) >> 5) & 0x07e0f81fu;
+}
+
+/* The picture at v, in 16.16 of its rows from its top edge, in the column
+   col: the pixel v is in; or smooth, the four round it, each by how near v
+   falls to its middle, across from col's towards next's by fx 32nds */
+static FORCE_INLINE fb_data cover_at(const fb_data *col, const fb_data *next,
+                                     int stride, unsigned fx, bool smooth, int sh,
+                                     long v)
+{
+    if (!smooth)
+        return col[MAX(0, MIN((int)(v >> 16), sh - 1)) * stride];
+    const long w = v - 32768; /* from the middle of its first row */
+    int r = 0;
+    unsigned fy = 0;
+    if (w > 0)
+    {
+        r = w >> 16;
+        fy = (w >> 11) & 31;
+        if (r >= sh - 1)
+        {
+            r = sh - 1;
+            fy = 0;
+        }
+    }
+    col += r * stride;
+    next += r * stride;
+    if (!fx && !fy)
+        return *col;
+    const uint32_t top = cover_lerp(cover_spread(*col), cover_spread(*next), fx);
+    if (!fy)
+        return cover_unspread(top);
+    return cover_unspread(cover_lerp(top, cover_lerp(cover_spread(col[stride]),
+                                                     cover_spread(next[stride]), fx),
+                                     fy));
+}
+
 /* the background of each row of the area, as beside the cover */
 static fb_data cover_bg[LCD_HEIGHT];
 /* the reflection's strength of 256 at its top, of the cover being drawn */
 static int reflection_alpha;
+/* one that fades as a stock iPod classic's (%Cr's third number): its rows,
+   else 0 for the linear fade to the area's foot; its strength of 256 at
+   each whole row below a column's foot, none from the last on */
+static int reflection_fade;
+static int reflection_curve[SKIN_REFLECTION_ROWS_MAX + 2];
 
-/* A column of the cover in the area's column px, from the source column sx:
-   its top and height in 16.16 rows of the area, and its reflection under it,
-   as much shorter as the column is, down to the area's foot at most. A row of
-   the source is found with a multiply by the column's step: a 64-bit divide
-   for each pixel was 60 ms for the cover each time it was drawn. */
-static void draw_cover_column(const struct viewport *area, const fb_data *src,
-                              int stride, int sx, int sh, int px,
-                              long top, long col_h)
+/* (1 - t)^1.65 of 255 for t in 64ths: how a stock iPod classic's
+   reflection fades over its rows (measured in firmware 2.0.5's Now
+   Playing, 0.51 of the cover at its top) */
+static const unsigned char fade_curve[65] = {
+    255, 248, 242, 236, 229, 223, 217, 211, 205, 199, 193, 187, 181, 175, 170,
+    164, 159, 153, 148, 143, 137, 132, 127, 122, 117, 113, 108, 103, 99, 94,
+    90, 85, 81, 77, 73, 69, 65, 61, 58, 54, 51, 47, 44, 41, 37, 34, 31, 29,
+    26, 23, 21, 18, 16, 14, 12, 10, 8, 7, 5, 4, 3, 2, 1, 0, 0,
+};
+
+static void set_reflection_curve(int alpha, int fade)
 {
-    if (px < 0 || px >= area->width)
-        return;
-    const long bottom = top + col_h;
-    /* to the foot of the area, where the space's would end: none at the foot
-       of the screen */
-    const long fade = MAX(((long)area->height << 16) - bottom, 0);
-    const int first = MAX(0, (int)(top >> 16));
-    const int last = MIN(area->height - 1, (int)((bottom + fade - 1) >> 16));
-    if (first > last)
-        return;
-    /* rows of the source to one of the area's 16.16, in 32.32 */
-    const int64_t rows = ((int64_t)sh << 32) / col_h;
-    fb_data *fb = area->buffer->get_address_fn(area->x + px, area->y + first);
-    const ptrdiff_t step = area->buffer->stride;
-    for (int r = first; r <= last; r++, fb += step)
+    reflection_fade = fade;
+    for (int d = 0; d < (int)ARRAYLEN(reflection_curve); d++)
     {
-        const long from = (long)r << 16, to = from + 65536, mid = from + 32768;
-        const fb_data bg = cover_bg[r];
-        /* the reflection at this row, the cover upside down and fading */
-        fb_data under = bg;
-        if (to > bottom && fade > 0)
+        if (d >= fade)
         {
-            const long below = MAX(mid - bottom, 0);
-            int sy = sh - 1 - (int)(((int64_t)below * rows) >> 32);
-            sy = MAX(0, MIN(sy, sh - 1));
-            const int a = reflection_alpha * (fade - below) / fade;
-            if (a > 0)
-                under = mix_pixel(src[sy * stride + sx], bg, a);
+            reflection_curve[d] = 0;
+            continue;
         }
-        /* the cover over it, as much of the row as it covers */
-        const int cover = MAX(0, (int)((MIN(bottom, to) - MAX(top, from)) >> 8));
-        if (cover > 0)
-        {
-            int sy = (int)(((int64_t)(MIN(mid, bottom - 1) - top) * rows) >> 32);
-            sy = MAX(0, MIN(sy, sh - 1));
-            const fb_data pixel = src[sy * stride + sx];
-            /* above the cover, the background; below, the reflection */
-            const fb_data behind = from < top ? bg : under;
-            *fb = cover >= 256 ? pixel : mix_pixel(pixel, behind, cover);
-        }
-        else
-            *fb = under;
+        /* in 256ths of the table's steps */
+        const int pos = d * 64 * 256 / fade;
+        const int i = pos >> 8, f = pos & 255;
+        const int q = (fade_curve[i] * (256 - f) + fade_curve[i + 1] * f) >> 8;
+        reflection_curve[d] = alpha * q / 255;
     }
 }
 
-/* Angled Cover, where the theme's cover turns: never in a theme whose cover is
-   flat (ui_theme.flat_cover), whatever the setting says from another theme */
-static bool cover_angled(void)
+/* A column of the cover in the area's column px, from the source column sx,
+   or smooth from it towards the next by fx 32nds (cover_at()): its top and
+   height in 16.16 rows of the area, and its reflection under it, as much
+   shorter as the column is, down to the area's foot at most. A row of the
+   source is found with a multiply by the column's step at the cover's edges
+   and by an addition elsewhere; a 64-bit divide per pixel took 60 ms. */
+struct cover_column {
+    fb_data *fb;                /* its pixel in the next of its rows drawn */
+    const fb_data *col, *next;  /* its column of the source, and the next */
+    long top, bottom, fade;     /* in 16.16 rows of the area */
+    int64_t rows;               /* rows of the source to one of the area's */
+    int first, last;            /* the rows of the area it draws */
+    /* the rows it covers whole, and from the first wholly under its foot
+       those under it: in each of them the place in the source is the last
+       one's and rows more, and is kept so for the next of them, the cover's
+       v (a long, wrapping as cover_column_pixel()'s does), and the
+       reflection's up and below */
+    int whole_first, whole_last, under_first;
+    unsigned long whole_v;
+    int64_t up;
+    long below;
+    unsigned fx;
+    /* the linear fade's strength under the foot, reflection_at()'s
+       alpha * (fade - below) / fade, rounded down (the same where it's over
+       0, the only strength drawn) and stepped a row at a time; where no
+       product of it goes past 31 bits */
+    bool fade_stepped;
+    struct stepped_div fade_at;
+};
+
+/* Column k set out, its rows of the source to one of the area's 16.16 in
+   32.32 being (sh << 32) / col_h: false where none of it is in the area */
+static bool cover_column(const struct viewport *area, const fb_data *src, int sx,
+                         unsigned fx, int px, long top, long col_h, int64_t rows,
+                         struct cover_column *k)
 {
-    return global_settings.angled_cover && !ui_theme_current()->flat_cover;
+    if (px < 0 || px >= area->width)
+        return false;
+    k->top = top;
+    k->bottom = top + col_h;
+    /* to the foot of the area, where the space's would end: none at the foot
+       of the screen */
+    k->fade = MAX(((long)area->height << 16) - k->bottom, 0);
+    k->first = MAX(0, (int)(top >> 16));
+    k->last = MIN(area->height - 1, (int)((k->bottom + k->fade - 1) >> 16));
+    if (k->first > k->last)
+        return false;
+    k->rows = rows;
+    k->col = src + sx;
+    k->next = fx ? k->col + 1 : k->col;
+    k->fx = fx;
+    k->fb = area->buffer->get_address_fn(area->x + px, area->y + k->first);
+    k->whole_first = MAX(k->first, (int)((top + 65535) >> 16));
+    k->whole_last = MIN(k->last, (int)(k->bottom >> 16) - 1);
+    k->whole_v = (unsigned long)(long)(((int64_t)(((long)k->whole_first << 16)
+                                                  + 32768 - top) * k->rows) >> 16);
+    k->under_first = MAX(k->first, (int)((k->bottom + 65535) >> 16));
+    k->below = ((long)k->under_first << 16) + 32768 - k->bottom;
+    k->up = ((int64_t)k->below * k->rows) >> 16;
+    k->fade_stepped = !reflection_fade && k->fade > 0
+                      && (int64_t)reflection_alpha * k->fade <= INT32_MAX;
+    if (k->fade_stepped)
+        stepped_div_start(&k->fade_at, reflection_alpha * (k->fade - k->below),
+                          -((long)reflection_alpha << 16), k->fade);
+    return true;
 }
+
+/* the reflection's strength of 256 below the foot of a column whose fade is
+   that */
+static FORCE_INLINE int reflection_at(long below, long fade)
+{
+    if (reflection_fade)
+    {
+        const int i = below >> 16, f = (below >> 8) & 255;
+        return i > SKIN_REFLECTION_ROWS_MAX ? 0
+               : (reflection_curve[i] * (256 - f) + reflection_curve[i + 1] * f) >> 8;
+    }
+    return reflection_alpha * (fade - below) / fade;
+}
+
+/* Column k's pixel in the area's row r, whose background is bg */
+static NO_INLINE fb_data cover_column_pixel(const struct cover_column *k,
+                                            int stride, bool smooth, int sh, int r,
+                                            fb_data bg)
+{
+    const long from = (long)r << 16, to = from + 65536, mid = from + 32768;
+    /* the reflection at this row, the cover upside down and fading */
+    fb_data under = bg;
+    if (to > k->bottom && k->fade > 0)
+    {
+        const long below = MAX(mid - k->bottom, 0);
+        /* the place mirrored in the source: as far up from its foot as
+           the row's middle is below the column's foot, in 16.16 of its
+           rows; a 16.16 step less, so that one on the line between two
+           rows is in the upper one */
+        const int64_t up = ((int64_t)below * k->rows) >> 16;
+        const long v = (long)MAX(((int64_t)sh << 16) - 1 - up, -1);
+        const int a = reflection_at(below, k->fade);
+        if (a > 0)
+            under = mix_pixel(cover_at(k->col, k->next, stride, k->fx, smooth, sh, v),
+                              bg, a);
+    }
+    /* the cover over it, as much of the row as it covers */
+    const int cover = MAX(0, (int)((MIN(k->bottom, to) - MAX(k->top, from)) >> 8));
+    if (cover <= 0)
+        return under;
+    const long v = (long)(((int64_t)(MIN(mid, k->bottom - 1) - k->top) * k->rows) >> 16);
+    const fb_data pixel = cover_at(k->col, k->next, stride, k->fx, smooth, sh, v);
+    /* above the cover, the background; below, the reflection */
+    const fb_data behind = from < k->top ? bg : under;
+    return cover >= 256 ? pixel : mix_pixel(pixel, behind, cover);
+}
+
+/* Column k's pixel in the next of the rows it covers whole: its v as
+   cover_column_pixel() has it, taken on by its step */
+static FORCE_INLINE fb_data whole_pixel(struct cover_column *k, int stride,
+                                        bool smooth, int sh)
+{
+    const fb_data pixel = cover_at(k->col, k->next, stride, k->fx, smooth, sh,
+                                   (long)k->whole_v);
+    k->whole_v += (unsigned long)k->rows;
+    return pixel;
+}
+
+/* Column k's pixel in the next of the rows wholly under its foot, whose
+   background is bg: its reflection's, as cover_column_pixel() has it */
+static FORCE_INLINE fb_data under_pixel(struct cover_column *k, int stride,
+                                        bool smooth, int sh, fb_data bg)
+{
+    fb_data pixel = bg;
+    if (k->fade > 0)
+    {
+        const long v = (long)MAX(((int64_t)sh << 16) - 1 - k->up, -1);
+        const int a = k->fade_stepped ? (int)k->fade_at.q
+                                      : reflection_at(k->below, k->fade);
+        if (a > 0)
+            pixel = mix_pixel(cover_at(k->col, k->next, stride, k->fx, smooth, sh, v),
+                              bg, a);
+        if (k->fade_stepped)
+            stepped_div_next(&k->fade_at);
+    }
+    k->up += k->rows;
+    k->below += 65536;
+    return pixel;
+}
+
+/* Columns of the cover side by side, at most COVER_BAND of them set out in
+   cover_band[], drawn a row of them at a time: so that the pixels drawn one
+   after another, and those read for them in the source, are next to each
+   other in memory, not a row of each apart, as a column at a time has them.
+   Each pixel as cover_column_pixel() has it; in the rows a column covers
+   whole and those wholly under it, as whole_pixel() and under_pixel() find
+   it, and in the rows where every column of the band is in one of those,
+   without asking which for each */
+#define COVER_BAND 16
+static struct cover_column cover_band[COVER_BAND];
+
+static void draw_cover_band(const struct viewport *area, int n, int stride,
+                            bool smooth, int sh)
+{
+    if (n <= 0)
+        return;
+    int first = cover_band[0].first, last = cover_band[0].last;
+    int whole_first = cover_band[0].whole_first, whole_last = cover_band[0].whole_last;
+    int under_first = cover_band[0].under_first, under_last = cover_band[0].last;
+    for (int i = 1; i < n; i++)
+    {
+        const struct cover_column *k = &cover_band[i];
+        first = MIN(first, k->first);
+        last = MAX(last, k->last);
+        whole_first = MAX(whole_first, k->whole_first);
+        whole_last = MIN(whole_last, k->whole_last);
+        under_first = MAX(under_first, k->under_first);
+        under_last = MIN(under_last, k->last);
+    }
+    const ptrdiff_t step = area->buffer->stride;
+    struct cover_column *const end = cover_band + n;
+    for (int r = first; r <= last; r++)
+    {
+        const fb_data bg = cover_bg[r];
+        if (r >= whole_first && r <= whole_last)
+        {
+            for (struct cover_column *k = cover_band; k < end; k++)
+            {
+                *k->fb = whole_pixel(k, stride, smooth, sh);
+                k->fb += step;
+            }
+            continue;
+        }
+        if (r >= under_first && r <= under_last)
+        {
+            for (struct cover_column *k = cover_band; k < end; k++)
+            {
+                *k->fb = under_pixel(k, stride, smooth, sh, bg);
+                k->fb += step;
+            }
+            continue;
+        }
+        for (struct cover_column *k = cover_band; k < end; k++)
+        {
+            if (r < k->first || r > k->last)
+                continue;
+            if (r >= k->whole_first && r <= k->whole_last)
+                *k->fb = whole_pixel(k, stride, smooth, sh);
+            else if (r >= k->under_first)
+                *k->fb = under_pixel(k, stride, smooth, sh, bg);
+            else
+                *k->fb = cover_column_pixel(k, stride, smooth, sh, r, bg);
+            k->fb += step;
+        }
+    }
+}
+
+/* Column c of pw of a turned cover: across the columns the nearness goes
+   from 1 to the angle's far, and the place on the cover with it, as a plane
+   in perspective has them: s * far / near of the way across, its height
+   near of the left edge's, and its middle on the line from the left edge's
+   to the right one's. The place in the source, between its column sx and
+   the next, fx 32nds of the way; the column's top and height in 16.16 rows
+   of the area */
+static void angled_column(const struct ui_cover_angle *angle, int c, int pw,
+                          int near_h, long middle, int sw,
+                          int *sx, unsigned *fx, long *top, long *col_h)
+{
+    const long s16 = ((long)c << 16) / pw + (32768 / pw);
+    const long near = 65536 - (((256 - angle->far) * s16) >> 8);
+    /* in 16.16 of the source's columns, from the middle of its first */
+    const int64_t u = (((int64_t)s16 * angle->far * sw) << 16) / ((int64_t)near * 256)
+                      - 32768;
+    *sx = 0;
+    *fx = 0;
+    if (u > 0)
+    {
+        *sx = (int)(u >> 16);
+        *fx = (unsigned)(u >> 11) & 31;
+        if (*sx >= sw - 1)
+        {
+            *sx = sw - 1;
+            *fx = 0;
+        }
+    }
+    *col_h = (long)near_h * near;
+    *top = middle + ((angle->slope * s16) >> 4) - *col_h / 2;
+}
+
+#if LCD_STRIDEFORMAT != VERTICAL_STRIDE
+/* A reflection that runs on under the skin's other viewports (struct
+   skin_reflection_strip): drawn into the WPS's backdrop where that has its
+   ground's colour, so that the times' lines, the bar's and whatever else is
+   cleared there each second show it as the backdrop. The backdrop is the
+   one this skin alone loaded (a picture of its own), or the one Cover
+   Colours made of it in the cover's colours while that is shown instead
+   (strip->tinted), not in its status bar nor in Fill's trough. Its bits of
+   the ground are read once from the skin's, as that was loaded, and the
+   ground is put back in them where the cover goes: the viewport it is in
+   hidden, as by the lyrics view, or the cover cleared; and in the skin's
+   before Cover Colours reads it to make theirs (skin_cover_strips_clean()) */
+static bool strip_ground(const struct skin_reflection_strip *strip, int x, int y)
+{
+    return strip->mask[y][x >> 3] & (1 << (x & 7));
+}
+
+static struct skin_reflection_strip *cover_strip(struct gui_wps *gwps,
+                                                 const struct skin_albumart *aa)
+{
+    struct wps_data *data = gwps->data;
+    if (gwps->display->screen_type != SCREEN_MAIN
+        || data != skin_get_gwps(WPS, SCREEN_MAIN)->data)
+        return NULL;
+    return SKINOFFSETTOPTR(get_skin_buffer(data), aa->strip);
+}
+
+/* the backdrop's ground again, where it had it: in the cover's colours'
+   backdrop its ground there, if that is still made (else it goes, made
+   again from the skin's, which has none of the reflection in it) */
+static void strip_clear(struct gui_wps *gwps, struct skin_reflection_strip *strip)
+{
+    if (!strip || !strip->drawn)
+        return;
+    strip->drawn = false;
+    if (strip->tinted)
+    {
+#ifdef HAVE_ALBUMART
+        fb_data *tinted = cover_palette_backdrop(gwps->data->backdrop_id);
+        if (!tinted)
+            return;
+        for (int r = 0; r < strip->height; r++)
+        {
+            fb_data *row = tinted + (strip->y + r) * LCD_FBWIDTH + strip->x;
+            unsigned char ground[sizeof(strip->mask[0])];
+            memcpy(ground, strip->mask[r], sizeof(ground));
+            cover_palette_backdrop_grounds(strip->x, strip->y + r, strip->width, ground,
+                                           row);
+        }
+#endif
+        return;
+    }
+    fb_data *backdrop = (fb_data *)skin_backdrop_buffer(gwps->data->backdrop_id);
+    if (!backdrop)
+        return;
+    for (int r = 0; r < strip->height; r++)
+    {
+        fb_data *row = backdrop + (strip->y + r) * LCD_FBWIDTH + strip->x;
+        for (int c = 0; c < strip->width; c++)
+            if (strip_ground(strip, c, r))
+                row[c] = strip->ground[r];
+    }
+}
+
+/* The strip of the area from the screen's row y0 to the area's foot, ready
+   for the cover in vp: its bits, and the ground of its rows in cover_bg,
+   which its reflection is mixed with. NULL, the backdrop's ground put back,
+   where it can't be drawn into */
+static struct skin_reflection_strip *strip_ready(struct gui_wps *gwps,
+                                                 const struct skin_albumart *aa,
+                                                 const struct viewport *vp,
+                                                 const struct viewport *area,
+                                                 int y0, fb_data **backdrop)
+{
+    struct skin_reflection_strip *strip = cover_strip(gwps, aa);
+    if (!strip)
+        return NULL;
+    const int x = area->x, width = MIN(area->width, LCD_WIDTH - area->x);
+    const int y = MAX(y0, area->y);
+    const int height = MIN(area->y + area->height - y, SKIN_REFLECTION_ROWS_MAX);
+    /* the skin's backdrop, or the one in the cover's colours made of it
+       shown instead: its bits are the skin's either way */
+    fb_data *const own = skin_backdrop_own_buffer(gwps->data->backdrop_id);
+    fb_data *tinted = NULL;
+#ifdef HAVE_ALBUMART
+    tinted = cover_palette_backdrop(gwps->data->backdrop_id);
+#endif
+    const bool in_tinted = tinted && lcd_get_backdrop() == tinted;
+    *backdrop = in_tinted ? tinted : own;
+    if (width <= 0 || height <= 0 || !own || lcd_get_backdrop() != *backdrop)
+    {
+        strip_clear(gwps, strip);
+        return NULL;
+    }
+    if (strip->drawn && strip->tinted != in_tinted)
+        strip_clear(gwps, strip);
+    if (strip->built && (strip->x != x || strip->y != y || strip->width != width
+                         || strip->height != height))
+    {
+        /* elsewhere, as with Angled Cover set: its bits read anew */
+        strip_clear(gwps, strip);
+        strip->built = false;
+    }
+    if (!strip->built)
+    {
+        /* the ground as beside the cover, where cover_bg is read */
+        const int bx = MAX(x - 2, 1);
+        strip->x = x;
+        strip->y = y;
+        strip->width = width;
+        strip->height = height;
+        memset(strip->mask, 0, sizeof(strip->mask));
+        for (int r = 0; r < height; r++)
+        {
+            const fb_data *row = own + (y + r) * LCD_FBWIDTH;
+            strip->ground[r] = row[bx];
+            for (int c = 0; c < width; c++)
+                if (row[x + c] == strip->ground[r])
+                    strip->mask[r][c >> 3] |= 1 << (c & 7);
+        }
+        strip->built = true;
+    }
+    for (int r = 0; r < height; r++)
+    {
+        fb_data ground = strip->ground[r];
+#ifdef HAVE_ALBUMART
+        if (in_tinted)
+            cover_palette_backdrop_ground(MAX(x - 2, 1), y + r, &ground);
+#endif
+        cover_bg[y - area->y + r] = ground;
+    }
+    strip->tinted = in_tinted;
+    strip->vp_x = vp->x;
+    strip->vp_y = vp->y;
+    strip->vp_width = vp->width;
+    strip->vp_height = vp->height;
+    return strip;
+}
+
+/* the reflection just drawn in the strip's rows, into the backdrop where
+   that has its ground, and the backdrop's own pixels elsewhere, as the
+   bar's track */
+static void strip_store(struct skin_reflection_strip *strip, fb_data *backdrop,
+                        const struct viewport *area)
+{
+    for (int r = 0; r < strip->height; r++)
+    {
+        fb_data *fb = area->buffer->get_address_fn(strip->x, strip->y + r);
+        fb_data *bd = backdrop + (strip->y + r) * LCD_FBWIDTH + strip->x;
+        const unsigned char *bits = strip->mask[r];
+#ifdef HAVE_ALBUMART
+        /* in the cover's colours' backdrop, its ground where that has one */
+        unsigned char tinted[sizeof(strip->mask[0])];
+        if (strip->tinted)
+        {
+            memcpy(tinted, bits, sizeof(tinted));
+            cover_palette_backdrop_grounds(strip->x, strip->y + r, strip->width, tinted,
+                                           NULL);
+            bits = tinted;
+        }
+#endif
+        for (int c = 0; c < strip->width; c++)
+        {
+            if (bits[c >> 3] & (1 << (c & 7)))
+                bd[c] = fb[c];
+            else
+                fb[c] = bd[c];
+        }
+    }
+    strip->drawn = true;
+}
+#endif /* LCD_STRIDEFORMAT != VERTICAL_STRIDE */
 
 /* the reflection's room round the space (x, y, w, h) of vp: under the status
    line, whose hairline Neo's cover is 12 rows under */
@@ -2465,6 +3098,9 @@ static void draw_cover(struct gui_wps *gwps, struct skin_albumart *aa,
     if (aa->reflect && w > 1 && h > 1)
     {
         reflection_alpha = aa->reflect_alpha;
+        reflection_fade = 0;
+        if (aa->reflect_fade)
+            set_reflection_curve(aa->reflect_alpha, aa->reflect_fade);
         struct viewport *vp = display->set_viewport(NULL);
         display->set_viewport(vp);
         /* the space with room around it, and the reflection under it */
@@ -2476,6 +3112,36 @@ static void draw_cover(struct gui_wps *gwps, struct skin_albumart *aa,
         const int bx = MAX(area.x - 2, 1);
         for (int r = 0; r < area.height; r++)
             cover_bg[r] = *(fb_data *)vp->buffer->get_address_fn(bx, area.y + r);
+
+        const bool angled = ui_theme_angled_cover();
+        const struct ui_cover_angle *angle = cover_angle();
+        const int near_h = h * angle->near / 256;
+        const int pw = near_h * angle->width / 256;
+        const long middle = ((long)(ay + angle->drop) << 16) + ((long)h << 15);
+#if LCD_STRIDEFORMAT != VERTICAL_STRIDE
+        /* a reflection that runs on under the other viewports: from the
+           lowest foot of the cover's columns, the first or the last turned,
+           and not into the space, which a placeholder is read from */
+        struct skin_reflection_strip *strip = NULL;
+        fb_data *backdrop = NULL;
+        if (aa->reflect_fade)
+        {
+            long foot = (long)(ay + MIN(h, sh)) << 16;
+            if (angled && pw > 0)
+            {
+                int sx;
+                unsigned fx;
+                long top, col_h;
+                angled_column(angle, 0, pw, near_h, middle, sw, &sx, &fx, &top, &col_h);
+                foot = top + col_h;
+                angled_column(angle, pw - 1, pw, near_h, middle, sw, &sx, &fx, &top,
+                              &col_h);
+                foot = MAX(foot, top + col_h);
+            }
+            const int y0 = MAX(area.y + (int)((foot + 65535) >> 16), vp->y + y + h);
+            strip = strip_ready(gwps, aa, vp, &area, y0, &backdrop);
+        }
+#endif
         display->set_viewport(&area);
         for (int r = 0; r < area.height; r++)
         {
@@ -2483,38 +3149,52 @@ static void draw_cover(struct gui_wps *gwps, struct skin_albumart *aa,
             display->hline(0, area.width - 1, r);
         }
 
-        if (cover_angled())
+        int n = 0;
+        if (angled)
         {
-            const int near_h = h * ANGLE_NEAR / 256;
-            const int pw = near_h * ANGLE_WIDTH / 256;
-            const int left = ax - ANGLE_LEFT;
-            const long middle = ((long)(ay + ANGLE_DROP) << 16) + ((long)h << 15);
+            const int left = ax - angle->left;
             for (int c = 0; c < pw; c++)
             {
-                /* Across the columns the nearness goes from 1 to ANGLE_FAR,
-                   and the place on the cover with it, as a plane in
-                   perspective has them: s * ANGLE_FAR / near of the way
-                   across, its height near of the left edge's, in 16.16 */
-                const long s16 = ((long)c << 16) / pw + (32768 / pw);
-                const long near = 65536 - (((256 - ANGLE_FAR) * s16) >> 8);
-                const int sx = MIN((int)(((int64_t)s16 * ANGLE_FAR * sw)
-                                         / ((int64_t)near * 256)), sw - 1);
-                const long col_h = (long)near_h * near;
-                draw_cover_column(&area, src, stride, sx, sh, left + c,
-                                  middle - col_h / 2, col_h);
+                int sx;
+                unsigned fx;
+                long top, col_h;
+                angled_column(angle, c, pw, near_h, middle, sw, &sx, &fx, &top, &col_h);
+                if (cover_column(&area, src, sx, fx, left + c, top, col_h,
+                                 ((int64_t)sh << 32) / col_h, &cover_band[n])
+                    && ++n == COVER_BAND)
+                {
+                    draw_cover_band(&area, n, stride, true, sh);
+                    n = 0;
+                }
             }
+            draw_cover_band(&area, n, stride, true, sh);
         }
         else
         {
+            /* every column as high as the next */
+            const long col_h = (long)MIN(h, sh) << 16;
+            const int64_t rows = ((int64_t)sh << 32) / col_h;
             for (int c = 0; c < MIN(w, sw); c++)
-                draw_cover_column(&area, src, stride, c, sh, ax + c,
-                                  (long)ay << 16, (long)MIN(h, sh) << 16);
+            {
+                if (cover_column(&area, src, c, 0, ax + c, (long)ay << 16, col_h, rows,
+                                 &cover_band[n])
+                    && ++n == COVER_BAND)
+                {
+                    draw_cover_band(&area, n, stride, false, sh);
+                    n = 0;
+                }
+            }
+            draw_cover_band(&area, n, stride, false, sh);
             /* rounded at the top where the theme rounds its covers, square
                at the foot, which the reflection goes on from */
             area.bg_pattern = cover_bg[MAX(ay, 0)];
             line_round_top_corners(display, ax, ay, MIN(w, sw),
                                    ui_metric(UI_METRIC_COVER_RADIUS));
         }
+#if LCD_STRIDEFORMAT != VERTICAL_STRIDE
+        if (strip)
+            strip_store(strip, backdrop, &area);
+#endif
         display->set_foreground(vp->fg_pattern);
         display->set_viewport(vp);
         return;
@@ -2536,6 +3216,9 @@ static void clear_cover_reflection(struct gui_wps *gwps, struct skin_albumart *a
     struct screen *display = gwps->display;
     if (!aa->reflect)
         return;
+#if LCD_STRIDEFORMAT != VERTICAL_STRIDE
+    strip_clear(gwps, cover_strip(gwps, aa));
+#endif
     struct viewport *vp = display->set_viewport(NULL);
     struct viewport area;
     cover_area(vp, aa, x, y, w, h, &area);
@@ -2546,6 +3229,42 @@ static void clear_cover_reflection(struct gui_wps *gwps, struct skin_albumart *a
     display->set_viewport(vp);
 #else
     (void)gwps; (void)aa; (void)x; (void)y; (void)w; (void)h;
+#endif
+}
+
+void skin_cover_hidden(struct gui_wps *gwps, const struct viewport *vp)
+{
+#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT != VERTICAL_STRIDE
+    struct wps_data *data = gwps->data;
+    for (int i = 0; i < 2; i++)
+    {
+        struct skin_albumart *aa = SKINOFFSETTOPTR(get_skin_buffer(data),
+                                        i ? data->albumart2 : data->albumart);
+        struct skin_reflection_strip *strip = aa ? cover_strip(gwps, aa) : NULL;
+        if (strip && strip->drawn && strip->vp_x == vp->x && strip->vp_y == vp->y
+            && strip->vp_width == vp->width && strip->vp_height == vp->height)
+            strip_clear(gwps, strip);
+    }
+#else
+    (void)gwps; (void)vp;
+#endif
+}
+
+void skin_cover_strips_clean(void)
+{
+#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT != VERTICAL_STRIDE
+    struct gui_wps *gwps = skin_get_gwps(WPS, SCREEN_MAIN);
+    struct wps_data *data = gwps->data;
+    if (!data || !data->wps_loaded)
+        return;
+    for (int i = 0; i < 2; i++)
+    {
+        struct skin_albumart *aa = SKINOFFSETTOPTR(get_skin_buffer(data),
+                                        i ? data->albumart2 : data->albumart);
+        struct skin_reflection_strip *strip = aa ? cover_strip(gwps, aa) : NULL;
+        if (strip && strip->drawn && !strip->tinted)
+            strip_clear(gwps, strip);
+    }
 #endif
 }
 
@@ -2732,14 +3451,17 @@ static bool db_art_ready(const struct wps_data *data, int index, int handle)
     struct itunesdb_art art;
     if (!aa || !shown_db_art(handle, &art))
         return false;
+    const short width = MIN(aa->width, ART_KEPT_SIZE);
+    const short height = MIN(aa->height, ART_KEPT_SIZE);
     if (kept_art[index].width > 0 && kept_art[index].handle < 0
-        && kept_art[index].offset == art.offset && !strcmp(kept_art[index].path, art.path))
+        && kept_art[index].offset == art.offset && !strcmp(kept_art[index].path, art.path)
+        && kept_art[index].asked_width == width && kept_art[index].asked_height == height)
         return true;
 
     struct bitmap bm;
     memset(&bm, 0, sizeof(bm));
-    bm.width = MIN(aa->width, ART_KEPT_SIZE);
-    bm.height = MIN(aa->height, ART_KEPT_SIZE);
+    bm.width = width;
+    bm.height = height;
     bm.data = (unsigned char *)kept_art[index].pixels;
     kept_art[index].width = 0;
     if (itunesdb_load_art(&art, &bm, sizeof(bm) + sizeof(kept_art[index].pixels)) < 0)
@@ -2749,6 +3471,8 @@ static bool db_art_ready(const struct wps_data *data, int index, int handle)
     kept_art[index].handle = -1;
     kept_art[index].offset = art.offset;
     strcpy(kept_art[index].path, art.path);
+    kept_art[index].asked_width = width;
+    kept_art[index].asked_height = height;
     /* one whose album wasn't given its colour at an import */
     kept_art[index].colour = art.colour;
     if (art.colour == COVER_COLOUR_UNKNOWN && global_settings.cover_colours != COVER_COLOURS_OFF)
@@ -2807,6 +3531,291 @@ bool skin_art_available(int handle)
     return handle >= 0;
 }
 
+#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT != VERTICAL_STRIDE
+/* Now Playing's cover, flat, as its first %Cd has it: the buffer's picture,
+   else the copy shown until that is in (iTunes' own, or the last track's,
+   for its while); none with Album Art off. Read alone, nothing noted of it */
+static bool np_cover(const fb_data **pixels, int *width, int *height)
+{
+    const struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    if (data->playback_aa_slot < 0 || global_settings.album_art == AA_OFF)
+        return false;
+    const int handle = playback_current_aa_hid(data->playback_aa_slot);
+    struct bitmap *bmp;
+    if (handle >= 0 && bufgetdata(handle, 0, (void *)&bmp) > 0)
+    {
+        *pixels = (const fb_data *)bmp->data;
+        *width = bmp->width;
+        *height = bmp->height;
+        return *width > 0 && *height > 0;
+    }
+    if (kept_art[0].width > 0 && (kept_art[0].handle < 0 || kept_art[0].keeping))
+    {
+        *pixels = kept_art[0].pixels;
+        *width = kept_art[0].width;
+        *height = kept_art[0].height;
+        return true;
+    }
+    return false;
+}
+
+/* A picture sw x sh scaled down into the box (x, y, w, h) of the screen,
+   its middle in the box's, each pixel the mean of those it covers; only
+   what is within clip, of the screen */
+static void cover_in_box(const fb_data *pixels, int sw, int sh, int x, int y,
+                         int w, int h, const struct viewport *clip)
+{
+    int dw = w, dh = h;
+    if (sw * h > sh * w)
+        dh = MAX(1, sh * w / sw);
+    else
+        dw = MAX(1, sw * h / sh);
+    x += (w - dw) / 2;
+    y += (h - dh) / 2;
+    if (dw <= 0 || dh <= 0)
+        return;
+    /* ox * sw / dw and oy * sh / dh as they step; a pixel covers one of two
+       counts across and down, each mean divided by a reciprocal of its
+       count, exact for sums under 256 times a count of up to 4096 */
+    const int qx = sw / dw, rx = sw % dw, qy = sh / dh, ry = sh % dh;
+    const int nx0 = MAX(1, qx), ny0 = MAX(1, qy);
+    const bool by_recip = (nx0 + 1) * (ny0 + 1) <= 4096;
+    uint64_t recip[2][2] = { { 0, 0 }, { 0, 0 } };
+    if (by_recip)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            const uint64_t n = (ny0 + (i >> 1)) * (nx0 + (i & 1));
+            recip[i >> 1][i & 1] = ((1ull << 32) + n - 1) / n;
+        }
+    }
+    int y0 = 0, fy = 0;
+    for (int oy = 0; oy < dh; oy++)
+    {
+        int next_y = y0 + qy;
+        fy += ry;
+        if (fy >= dh)
+        {
+            fy -= dh;
+            next_y++;
+        }
+        const int py = y + oy, y1 = MAX(y0 + 1, next_y);
+        if (py < clip->y || py >= clip->y + clip->height || py < 0 || py >= LCD_HEIGHT)
+        {
+            y0 = next_y;
+            continue;
+        }
+        int x0 = 0, fx = 0;
+        for (int ox = 0; ox < dw; ox++)
+        {
+            int next_x = x0 + qx;
+            fx += rx;
+            if (fx >= dw)
+            {
+                fx -= dw;
+                next_x++;
+            }
+            const int px = x + ox, x1 = MAX(x0 + 1, next_x);
+            if (px < clip->x || px >= clip->x + clip->width || px < 0 || px >= LCD_WIDTH)
+            {
+                x0 = next_x;
+                continue;
+            }
+            int r = 0, g = 0, b = 0, n = 0;
+            for (int sy = y0; sy < y1; sy++)
+                for (int sx = x0; sx < x1; sx++)
+                {
+                    const unsigned c = FB_UNPACK_SCALAR_LCD(pixels[sy * sw + sx]);
+                    r += RGB_UNPACK_RED(c);
+                    g += RGB_UNPACK_GREEN(c);
+                    b += RGB_UNPACK_BLUE(c);
+                    n++;
+                }
+            if (by_recip)
+            {
+                const uint64_t m = recip[y1 - y0 - ny0][x1 - x0 - nx0];
+                *FBADDR(px, py) = FB_RGBPACK((unsigned)((r + n / 2) * m >> 32),
+                                             (unsigned)((g + n / 2) * m >> 32),
+                                             (unsigned)((b + n / 2) * m >> 32));
+            }
+            else
+                *FBADDR(px, py) = FB_RGBPACK((r + n / 2) / n, (g + n / 2) / n,
+                                             (b + n / 2) / n);
+            x0 = next_x;
+        }
+        y0 = next_y;
+    }
+}
+#endif
+
+int skin_lyrics_head(void)
+{
+    struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    struct skin_viewport *svp = skin_find_item("lyricshead", SKIN_FIND_VP, data);
+    return svp ? svp->vp.height : 0;
+}
+
+/* The header's viewport while a part of it draws. Not on the stack: the one
+   set last stays the LCD's current one into the call that sets clip again,
+   which the compiler may make after this function's frame has gone, and that
+   call clears the dirty flag of the one it leaves */
+static struct viewport head_vp;
+
+void skin_lyrics_head_draw(struct screen *display, struct viewport *clip, int dy)
+{
+    struct gui_wps *gwps = skin_get_gwps(WPS, SCREEN_MAIN);
+    struct wps_data *data = gwps->data;
+    const struct mp3entry *id3 = get_wps_state()->id3;
+    struct skin_viewport *svp;
+    if (!id3 || display->screen_type != SCREEN_MAIN)
+        return;
+#if LCD_DEPTH == 16 && LCD_STRIDEFORMAT != VERTICAL_STRIDE
+    const fb_data *pixels;
+    int width, height;
+    svp = skin_find_item("lyricscover", SKIN_FIND_VP, data);
+    if (svp && np_cover(&pixels, &width, &height))
+        cover_in_box(pixels, width, height, svp->vp.x, svp->vp.y + dy,
+                     svp->vp.width, svp->vp.height, clip);
+#endif
+    /* the album and the artist, as Now Playing names them, each in its
+       viewport's font and colour, across its width and within clip */
+    static const char *const labels[2] = { "lyricsalbum", "lyricsartist" };
+    for (int i = 0; i < 2; i++)
+    {
+        svp = skin_find_item(labels[i], SKIN_FIND_VP, data);
+        if (!svp)
+            continue;
+        const char *text = i == 0 ? id3->album : id3->artist;
+        if (i == 1 && (!text || !*text))
+            text = id3->albumartist;
+        if (!text || !*text)
+            text = (const char *)str(i == 0 ? LANG_UNKNOWN_ALBUM : LANG_UNKNOWN_ARTIST);
+        head_vp = *clip;
+        head_vp.x = MAX(svp->vp.x, clip->x);
+        head_vp.width = MIN(svp->vp.x + svp->vp.width, clip->x + clip->width) - head_vp.x;
+        if (head_vp.width <= 0)
+            continue;
+        head_vp.font = svp->vp.font;
+        head_vp.fg_pattern = svp->vp.fg_pattern;
+#if defined(HAVE_ALBUMART) && LCD_DEPTH >= 16
+        /* in the cover's colours, as the skin's texts are (skin_render.c) */
+        if (cover_palette_get())
+            head_vp.fg_pattern = cover_palette_text_colour(svp->vp.fg_pattern);
+#endif
+        display->set_viewport_ex(&head_vp, VP_FLAG_VP_SET_CLEAN);
+        display->set_drawmode(DRMODE_FG);
+        display->putsxy(svp->vp.x - head_vp.x, svp->vp.y + dy - head_vp.y, text);
+    }
+#ifdef HAVE_TAGCACHE
+    /* its stars, the skin's picture "R" at the song's rating, as Now Playing
+       has them, where they show whole: the header scrolls by the lyrics'
+       lines, between which they are all in or all out; none with Now
+       Playing's Rating at Never. Over the lyrics' ground (DRMODE_FG): drawn
+       solid, a picture's alpha is taken over the backdrop */
+    svp = skin_find_item("lyricsstars", SKIN_FIND_VP, data);
+    struct gui_img *img = skin_find_item("R", SKIN_FIND_IMAGE, data);
+    if (svp && img && img->loaded && img->buflib_handle > 0
+        && global_settings.np_rating != 2)
+    {
+        const int rating = tagcache_track_rating(id3);
+        head_vp = svp->vp;
+        head_vp.y += dy;
+        head_vp.buffer = NULL;
+        if (rating > 0 && rating < img->num_subimages
+            && head_vp.x >= clip->x && head_vp.x + head_vp.width <= clip->x + clip->width
+            && head_vp.y >= clip->y && head_vp.y + head_vp.height <= clip->y + clip->height)
+        {
+            display->set_viewport_ex(&head_vp, VP_FLAG_VP_SET_CLEAN);
+            display->set_drawmode(DRMODE_FG);
+            img->bm.data = core_get_data(img->buflib_handle);
+#if defined(HAVE_ALBUMART) && LCD_DEPTH >= 16
+            /* under Text and Stars in the cover's colours, as Now Playing's
+               stars are (wps_draw_image()) */
+            const struct cover_palette *palette = cover_palette_get();
+            if (img->cover_tint && palette && !palette->whole_screen
+                && !ui_theme_current()->cover_tone)
+                draw_cover_tinted_image(display, img, rating, palette->star);
+            else
+#endif
+            draw_bmp_part(gwps, &img->bm, 0, img->subimage_height * rating,
+                          img->x, img->y, img->bm.width, img->subimage_height);
+        }
+    }
+#endif
+    display->set_viewport_ex(clip, VP_FLAG_VP_SET_CLEAN);
+}
+
+bool skin_idle_clock(void)
+{
+    struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    return skin_find_item("idleclock", SKIN_FIND_VP, data) != NULL;
+}
+
+/* The clock's own viewport, all of the screen; static as head_vp */
+static struct viewport clock_vp;
+
+/* the skin's picture of that label, its columns from src_x on, width of
+   them at most, drawn at its place moved right by x; over what's there, its
+   ink by its alpha (DRMODE_FG) */
+static void idle_clock_part(struct screen *display, struct wps_data *data,
+                            const char *label, int src_x, int x, int width)
+{
+    struct gui_img *img = skin_find_item(label, SKIN_FIND_IMAGE, data);
+    if (!img || !img->loaded || img->buflib_handle <= 0 || src_x < 0)
+        return;
+    width = MIN(width, img->bm.width - src_x);
+    if (width <= 0)
+        return;
+    img->bm.data = core_get_data(img->buflib_handle);
+    display->bmp_part(&img->bm, src_x, 0, img->x + x, img->y, width,
+                      img->subimage_height);
+}
+
+/* the charge's last columns, its end, drawn at the level (classic7g_clock.py
+   END) */
+#define IDLE_CHARGE_END 5
+
+void skin_idle_clock_draw(struct screen *display, const char *time, int level)
+{
+    struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    struct skin_viewport *svp = skin_find_item("idleclock", SKIN_FIND_VP, data);
+    if (!svp || display->screen_type != SCREEN_MAIN)
+        return;
+    viewport_set_fullscreen(&clock_vp, SCREEN_MAIN);
+    struct viewport *last = display->set_viewport(&clock_vp);
+    /* the clock's ground, over the backdrop too */
+    display->set_foreground(svp->vp.bg_pattern);
+    display->set_drawmode(DRMODE_SOLID);
+    display->fillrect(0, 0, clock_vp.width, clock_vp.height);
+    display->set_foreground(svp->vp.fg_pattern);
+    display->set_drawmode(DRMODE_FG);
+    clock_vp.font = svp->vp.font;
+    int w, h;
+    display->getstringsize(time, &w, &h);
+    display->putsxy(svp->vp.x + (svp->vp.width - w) / 2, svp->vp.y, time);
+
+    idle_clock_part(display, data, "idleplay", 0, 0, LCD_WIDTH);
+    idle_clock_part(display, data, "idlebattery", 0, 0, LCD_WIDTH);
+    /* the charge to the level, an even number of its columns, so that its
+       end's checkerboard falls as the rest's; the room's outline from the
+       column before */
+    struct gui_img *charge = skin_find_item("idlecharge", SKIN_FIND_IMAGE, data);
+    const int full = charge ? charge->bm.width : 0;
+    int fill = MAX(0, MIN(level, 100)) * full / 100;
+    fill -= (full - fill) & 1;
+    if (fill > IDLE_CHARGE_END)
+    {
+        idle_clock_part(display, data, "idlecharge", 0, 0, fill - IDLE_CHARGE_END);
+        idle_clock_part(display, data, "idlecharge", full - IDLE_CHARGE_END,
+                        fill - IDLE_CHARGE_END, IDLE_CHARGE_END);
+    }
+    else if (fill > 0)
+        idle_clock_part(display, data, "idlecharge", full - fill, 0, fill);
+    const int room = MAX(fill - 1, 0);
+    idle_clock_part(display, data, "idleroom", room, room, full - room);
+    display->set_viewport(last);
+}
+
 bool skin_section_update(void)
 {
     if (!ui_theme_multicolor())
@@ -2847,6 +3856,24 @@ bool skin_art_colours_update(const struct wps_data *data)
                                     playback_current_cover_colour());
 #endif
     return cover_palette_update(handle, playback_current_cover_colour());
+}
+
+const fb_data *skin_db_art_pixels(int *width, int *height)
+{
+#if defined(ITUNESDB_HAVE_ART) && defined(AUDIO_FAST_SKIP_PREVIEW)
+    const struct wps_data *data = skin_get_gwps(WPS, SCREEN_MAIN)->data;
+    /* the copy skin_art_handle() has the cover drawn from */
+    if (data->playback_aa_slot < 0 || global_settings.album_art == AA_OFF
+        || !db_art_ready(data, 0, playback_current_aa_hid(data->playback_aa_slot)))
+        return NULL;
+    *width = kept_art[0].width;
+    *height = kept_art[0].height;
+    return kept_art[0].pixels;
+#else
+    (void)width;
+    (void)height;
+    return NULL;
+#endif
 }
 
 int skin_art_handle(const struct wps_data *data, int index, int handle)
@@ -3022,6 +4049,15 @@ int evaluate_conditional(struct gui_wps *gwps, int offset,
 }
 
 
+/* where a text centred alone goes with the speaker after it, room wide, in a
+   line width wide: in the middle as without it, or left of that as far as
+   it needs; -1 if the two don't fit */
+static int speaker_xpos(int width, int text_width, int room)
+{
+    const int x = MIN((width - text_width) / 2, width - text_width - room);
+    return x < 0 ? -1 : x;
+}
+
 /* Display a line appropriately according to its alignment format.
    format_align contains the text, separated between left, center and right.
    line is the index of the line on the screen.
@@ -3037,6 +4073,36 @@ void write_line(struct screen *display, struct align_pos *format_align,
     int string_height;
     int scroll_width;
     int viewport_width = display->getwidth();
+
+    /* an explicit song's name (%iE): the room of the badge after it, as
+       wide a text cut short or scrolling leaves it */
+    const int room = linedes->badge ?
+                     line_badge_room(display, *display->current_viewport) : 0;
+    /* the speaker after the list's title (line_desc.speaker): its room after
+       the text, which keeps its own place */
+    const int speaker = linedes->speaker ?
+                        line_speaker_room(display, *display->current_viewport) : 0;
+    /* That name alone on its line, at the left or centred, is measured, cut
+       and drawn without the spaces at its end, which MP4, Vorbis and APE
+       tags keep: they alone would have it cut short or scroll, where
+       put_text() has the badge after its ink. They go in the line's own
+       buffer. A line of more than one text keeps them: a merge below joins
+       its texts at their separators, and a cut inside one would end the
+       joined text there */
+    if (room > 0 || speaker > 0)
+    {
+        const bool no_left = !format_align->left || !*format_align->left;
+        const bool no_center = !format_align->center || !*format_align->center;
+        const bool no_right = !format_align->right || !*format_align->right;
+        char *only = !no_right ? NULL
+                   : no_center ? (no_left ? NULL : format_align->left)
+                   : no_left ? format_align->center : NULL;
+        size_t len = only ? strlen(only) : 0;
+        while (len > 0 && only[len - 1] == ' ')
+            len--;
+        if (len > 0)
+            only[len] = '\0';
+    }
 
     /* calculate different string sizes and positions */
     display->getstringsize((unsigned char *)" ", &space_width, &string_height);
@@ -3056,7 +4122,19 @@ void write_line(struct screen *display, struct align_pos *format_align,
     }
 
     right_xpos = (viewport_width - right_width);
-    center_xpos = (viewport_width - center_width) / 2;
+    /* the name centred alone is centred with the badge after it, and with
+       it wider than the line goes to the left as below */
+    const int center_room = left_width == 0 && right_width == 0 ? room : 0;
+    center_xpos = (viewport_width - center_width - center_room) / 2;
+    /* 1 px too wide halves to 0, not below it */
+    if (center_room && center_width + center_room > viewport_width)
+        center_xpos = -1;
+    /* the name centred alone with the speaker after it: in the middle as
+       without it, moved left only as far as the speaker needs; with no room
+       for both, to the left as below, cut short there */
+    const int center_speaker = left_width == 0 && right_width == 0 ? speaker : 0;
+    if (center_speaker)
+        center_xpos = speaker_xpos(viewport_width, center_width, center_speaker);
 
     scroll_width = viewport_width;
 
@@ -3165,12 +4243,15 @@ void write_line(struct screen *display, struct align_pos *format_align,
         }
     } /* (center_width == 0 && right_width != 0)*/
 
+    /* the badge goes after the first text drawn (print_line()): the left
+       one, which a centred one alone may have become above */
+    const int badge_room = left_width ? room + speaker : 0;
     if (cut && !scroll)
     {
         /* the one text of the line that is wider than the viewport (%nx);
            a line is drawn by the UI's thread alone */
         static char fitted[160];
-        int *width = left_width > viewport_width ? &left_width
+        int *width = left_width + badge_room > viewport_width ? &left_width
                    : center_width > viewport_width ? &center_width
                    : right_width > viewport_width ? &right_width : NULL;
         if (width)
@@ -3180,13 +4261,14 @@ void write_line(struct screen *display, struct align_pos *format_align,
                         : &format_align->right;
             const size_t len = strlcpy(fitted, *text, sizeof(fitted));
             skin_fit_with_ellipsis(fitted, MIN(len, sizeof(fitted) - 1), sizeof(fitted),
-                                   (*display->current_viewport)->font, viewport_width);
+                                   (*display->current_viewport)->font,
+                                   viewport_width - (width == &left_width ? badge_room : 0));
             *text = fitted;
             display->getstringsize((unsigned char *)fitted, width, &string_height);
         }
     }
 
-    if (scroll && ((left_width > scroll_width) ||
+    if (scroll && ((left_width + badge_room > scroll_width) ||
                    (center_width > scroll_width) ||
                    (right_width > scroll_width)))
     {
@@ -3207,7 +4289,11 @@ void write_line(struct screen *display, struct align_pos *format_align,
         which will reset the scroller for that line */
         display->puts_scroll(0, line, (unsigned char *)"");
         line *= string_height;
-        center_xpos = (viewport_width-center_width)/2;
+        center_xpos = (viewport_width - center_width
+                       - (center_width ? center_room : 0)) / 2;
+        if (center_width && center_speaker)
+            center_xpos = speaker_xpos(viewport_width, center_width,
+                                       center_speaker);
         right_xpos = viewport_width-right_width;
         /* print aligned strings. print whole line at once so that %Vs works
          * across the full viewport width */
@@ -3470,6 +4556,11 @@ static inline fb_data glass_pixel(fb_data p, int dark, int light)
    Moving Cover, the pane's (menu_cover_glass()) */
 void cover_glass(int x0, int y0, int w, int h, unsigned flags)
 {
+    cover_glass_part(x0, y0, w, h, flags, LCD_HEIGHT);
+}
+
+void cover_glass_part(int x0, int y0, int w, int h, unsigned flags, int y_end)
+{
     if (!ui_metric(UI_METRIC_COVER_GLASS) || w < 2 || h < 2)
         return;
     const int look = global_settings.dark_theme ? 1 : 0;
@@ -3496,6 +4587,8 @@ void cover_glass(int x0, int y0, int w, int h, unsigned flags)
     for (int y = 0; y < h; y++, uy16 += uy_step)
     {
         const int sy = y0 + y;
+        if (sy >= y_end)
+            break;
         if (sy < 0 || sy >= LCD_HEIGHT)
             continue;
         const int uy = uy16 >> 16;
@@ -3580,6 +4673,11 @@ void draw_speed_view_knob(struct gui_wps *gwps, const struct speed_knob *sk)
 void cover_glass(int x0, int y0, int w, int h, unsigned flags)
 {
     (void)x0; (void)y0; (void)w; (void)h; (void)flags;
+}
+
+void cover_glass_part(int x0, int y0, int w, int h, unsigned flags, int y_end)
+{
+    (void)x0; (void)y0; (void)w; (void)h; (void)flags; (void)y_end;
 }
 #endif
 
@@ -3748,20 +4846,28 @@ bool skin_has_sbs(struct gui_wps *gwps)
 }
 
 /* Enter button loop updating peak meter at a high refresh rate */
-int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout)
+int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout,
+                         bool (*click)(int action, void *data),
+                         void *click_data)
 {
     /* Skip updates if peak meter disabled. */
     bool peak_meter_enabled = false;
     FOR_NB_SCREENS(i)
         peak_meter_enabled |= skin_get_gwps(skin, i)->data->peak_meter_enabled;
+    /* the caller's click callback set before each get_action(), which
+       clears it */
     if (!peak_meter_enabled && !volume_pending)
+    {
+        keyclick_set_callback(click, click_data);
         return get_action(context, timeout);
+    }
 
     long next_refresh = current_tick;
     long timeout_tick = current_tick + timeout;
 
     while (true)
     {
+        keyclick_set_callback(click, click_data);
         int action = get_action(context, TIMEOUT_NOBLOCK);
         if (action != ACTION_NONE || !(TIME_BEFORE(current_tick, timeout_tick)))
             return action;
@@ -3780,8 +4886,11 @@ int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout)
                     skin_update_volume(skin, i);
         }
         if (!peak_meter_enabled && !volume_pending)
+        {
+            keyclick_set_callback(click, click_data);
             return get_action(context, TIME_BEFORE(current_tick, timeout_tick)
                                        ? timeout_tick - current_tick : 0);
+        }
 
         if (!peak_meter_enabled || TIME_BEFORE(current_tick, next_refresh))
             continue;

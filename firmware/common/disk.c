@@ -197,13 +197,19 @@ bool disk_init(IF_MD_NONVOID(int drive))
 
     bool init = false;
 
+    /* For each drive, start at a different position. Cleared, with the
+       multiplier back to 1, before the boot sector is looked at: a disk
+       whose table is gone is then described as having none, not as the last
+       mount found it. On disk_mount()'s writer lock. */
+    struct partinfo *pinfo = &part[IF_MD_DRV(drive)*MAX_PARTITIONS_PER_DRIVE];
+    memset(pinfo, 0, sizeof(*pinfo)*MAX_PARTITIONS_PER_DRIVE);
+#ifdef MAX_VIRT_SECTOR_SIZE
+    disk_sector_multiplier[IF_MD_DRV(drive)] = 1;
+#endif
+
     /* check that the boot sector is initialized */
     if (BYTES2INT16(sector, 510) == 0xaa55)
     {
-        /* For each drive, start at a different position, in order not to
-           destroy the first entry of drive 0. That one is needed to calculate
-           config sector position. */
-        struct partinfo *pinfo = &part[IF_MD_DRV(drive)*MAX_PARTITIONS_PER_DRIVE];
 	uint8_t is_gpt = 0;
 
         disk_writer_lock();
@@ -378,6 +384,267 @@ reload:
     return init;
 }
 
+#ifdef IPOD_6G
+/* FAT32 where a computer puts it on an iPod classic in Apple's disk mode, for
+   a disk on whose own partition table nothing mounted. Apple's disk mode shows
+   a computer the disk after Apple's firmware partition (type 0x3f) as a disk
+   of its own, the window. Apple's table on the disk itself has its data
+   partition 63 sectors into it, and the loop in disk_mount() finds that.
+   Formatted in the window by Disk Utility or Windows, the disk has instead
+   - a table at the window's start with one FAT32 partition, counted from
+     there;
+   - or FAT32 at the window's start;
+   - or, that table lost, FAT32 2048 sectors in, taken only if its boot sector
+     equals its backup and the window's start and the data partition's first
+     sector are blank.
+   The tables count in 512 to 4096 bytes: a layout is taken only if one unit
+   alone finds a volume, and each sector only if read twice the same. Only
+   a drive of 512-byte logical sectors is searched: on a CE-ATA drive, whose
+   sectors are 4096 bytes, such a layout still gives "No partition found".
+   Sectors count in 32 bits, as the tables do, to keep the bootloader small:
+   the disk is taken as 2^32 - 1 sectors long at most, and every sum and
+   product is checked against what is left of it, by subtraction and
+   division, before it is made. After RepriseOS's
+   patches/rockbox/0002-nested-fat32.patch by lgreitis (GPL-2.0-or-later). */
+#ifndef MAX_VIRT_SECTOR_SIZE
+#error "the window's FAT32 sets the drive's sector multiplier"
+#endif
+#define WIN_SECTOR 512
+#if DC_CACHE_BUFSIZE < 4 * WIN_SECTOR
+#error "the window's search reads into four sectors of one cache buffer"
+#endif
+
+/* a sector read twice the same */
+static bool window_read(IF_MD(int drive,) uint32_t lba, uint8_t *out,
+                        uint8_t *again)
+{
+    return !storage_read_sectors(IF_MD(drive,) lba, 1, out)
+        && !storage_read_sectors(IF_MD(drive,) lba, 1, again)
+        && !memcmp(out, again, WIN_SECTOR);
+}
+
+static bool window_signed(const uint8_t *s)
+{
+    return s[510] == 0x55 && s[511] == 0xaa;
+}
+
+static bool window_blank(const uint8_t *s)
+{
+    for (int i = 0; i < WIN_SECTOR; i++)
+        if (s[i])
+            return false;
+    return true;
+}
+
+/* a FAT32 boot sector of sectors of 512 << shift bytes that says it starts
+   relative sectors into its disk and is count long. Its FATs fit in count
+   after the reserved sectors, and hold an entry, 128 << shift a sector, for
+   each cluster and the two before them. */
+static bool window_fat32(const uint8_t *v, unsigned int shift,
+                         uint32_t relative, uint32_t count)
+{
+    const unsigned int cluster = v[13];
+    const unsigned int reserved = BYTES2INT16(v, 14);
+    const unsigned int fats = v[16];
+    const uint32_t fat = BYTES2INT32(v, 36);
+    const uint32_t root = BYTES2INT32(v, 44);
+
+    if (!window_signed(v) || BYTES2INT16(v, 11) != WIN_SECTOR << shift
+        || !cluster || (cluster & (cluster - 1)) || !reserved || !fats
+        || fats > 2 || !fat || BYTES2INT32(v, 28) != relative
+        || BYTES2INT32(v, 32) != count || reserved >= count
+        || fat > (count - reserved - 1) / fats
+        || v[17] || v[18] || v[19] || v[20] || v[22] || v[23]
+        || v[42] || v[43])
+        return false;
+
+    const uint32_t clusters = (count - reserved - fats * fat) / cluster;
+    return clusters >= 65525 && clusters < 0x0ffffff5
+        && fat > (clusters + 1) >> (7 + shift)
+        && root >= 2 && root < clusters + 2;
+}
+
+/* the one FAT32 partition of a table, where it starts and its length, in
+   the table's units */
+static bool window_entry(const uint8_t *mbr, uint32_t *relative,
+                         uint32_t *count)
+{
+    const uint8_t *entry = NULL;
+    for (int i = 0; i < 4; i++)
+    {
+        const uint8_t *p = mbr + 0x1be + 16*i;
+        if (!p[4] && !BYTES2INT32(p, 8) && !BYTES2INT32(p, 12))
+            continue;
+        if (entry || (p[4] != 0x0b && p[4] != 0x0c)
+            || (p[0] != 0 && p[0] != 0x80))
+            return false;
+        entry = p;
+    }
+    if (!entry)
+        return false;
+    *relative = BYTES2INT32(entry, 8);
+    *count = BYTES2INT32(entry, 12);
+    return *relative && *count;
+}
+
+/* FAT32 at start, 2048 sectors into the window and below total, the data
+   partition's first sector (declared) blank: in sector units of 4096 bytes,
+   its hidden sectors none, those 2048 or its start, its boot sector its
+   backup's */
+static bool window_displaced(IF_MD(int drive,) uint32_t start,
+                             uint32_t declared, uint32_t total, uint8_t *boot,
+                             uint8_t *again, uint8_t *backup)
+{
+    const unsigned int shift = 3;
+    if (declared >= start
+        || !window_read(IF_MD(drive,) declared, boot, again)
+        || !window_blank(boot)
+        || !window_read(IF_MD(drive,) start, boot, again))
+        return false;
+
+    const uint32_t hidden = BYTES2INT32(boot, 28);
+    const uint32_t count = BYTES2INT32(boot, 32);
+    if ((hidden && hidden != 2048 >> shift && hidden != start >> shift)
+        || count > (total - start) >> shift
+        || !window_fat32(boot, shift, hidden, count))
+        return false;
+
+    /* the copy is within the reserved sectors, so within count */
+    const unsigned int reserved = BYTES2INT16(boot, 14);
+    const unsigned int copy = BYTES2INT16(boot, 50);
+    return copy && copy < reserved
+        && window_read(IF_MD(drive,) start + (copy << shift), backup, again)
+        && window_signed(backup) && !memcmp(boot + 11, backup + 11, 79);
+}
+
+/* the volume in the window, if one unit alone finds it: its first sector and
+   length in 512-byte sectors, the unit as a shift, and the outer table's
+   slot */
+static bool window_find(IF_MD(int drive,) uint32_t total, uint8_t *buf,
+                        uint32_t *start_out, uint32_t *size_out,
+                        unsigned int *shift_out, int *slot_out)
+{
+    uint8_t *outer = buf, *sector = buf + WIN_SECTOR;
+    uint8_t *again = buf + 2*WIN_SECTOR, *backup = buf + 3*WIN_SECTOR;
+
+    if (!window_read(IF_MD(drive,) 0, outer, again) || !window_signed(outer))
+        return false;
+
+    const uint8_t *fw = NULL, *data = NULL;
+    int slot = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        const uint8_t *p = outer + 0x1be + 16*i;
+        if (!p[4] && !BYTES2INT32(p, 8) && !BYTES2INT32(p, 12))
+            continue;
+        if ((p[0] != 0 && p[0] != 0x80) || !BYTES2INT32(p, 8)
+            || !BYTES2INT32(p, 12))
+            return false;
+        if (p[4] == 0x3f && !fw)
+            fw = p;
+        else if ((p[4] == 0x0b || p[4] == 0x0c) && !data)
+        {
+            data = p;
+            slot = i;
+        }
+        else
+            return false;
+    }
+    if (!fw || !data)
+        return false;
+
+    const uint32_t fw_start = BYTES2INT32(fw, 8);
+    const uint32_t fw_count = BYTES2INT32(fw, 12);
+    const uint32_t data_start = BYTES2INT32(data, 8);
+    const uint32_t data_count = BYTES2INT32(data, 12);
+    if (fw_start > data_start || fw_count > data_start - fw_start
+        || data_count > UINT32_MAX - data_start)
+        return false;
+    const uint32_t fw_end = fw_start + fw_count;
+    const uint32_t data_end = data_start + data_count;
+
+    int found = 0;
+    for (unsigned int shift = 0; shift <= 3; shift++)
+    {
+        /* the window's start: below data_end, and so, once data_end is
+           within total, below total */
+        const uint32_t base = fw_end << shift;
+        if (data_end > total >> shift
+            || !window_read(IF_MD(drive,) base, sector, again))
+            continue;
+
+        uint32_t start = base;
+        uint32_t count = BYTES2INT32(sector, 32);
+        if (!window_signed(sector))
+        {
+            /* the table lost: FAT32 2048 sectors in */
+            const uint32_t declared = data_start << shift;
+            if (shift != 3 || declared == base || !window_blank(sector)
+                || total - base <= 2048
+                || !window_displaced(IF_MD(drive,) base + 2048, declared,
+                                     total, sector, again, backup))
+                continue;
+            start = base + 2048;
+            count = BYTES2INT32(sector, 32);
+        }
+        else if (!window_fat32(sector, shift, 0, count))
+        {
+            /* a table at the window's start */
+            uint32_t relative;
+            if (!window_entry(sector, &relative, &count)
+                || relative > (total - base - 1) >> shift)
+                continue;
+            start += relative << shift;
+            if (!window_read(IF_MD(drive,) start, sector, again)
+                || !window_fat32(sector, shift, relative, count))
+                continue;
+        }
+
+        /* start is below total */
+        if (count > (total - start) >> shift)
+            continue;
+        if (++found > 1)
+            return false;
+        *start_out = start;
+        *size_out = count << shift;
+        *shift_out = shift;
+        *slot_out = slot;
+    }
+    return found == 1;
+}
+
+/* mounts the window's FAT32 on volume, as disk_mount()'s loop mounts a
+   partition: the slot's start and length in 512-byte sectors */
+static bool mount_window(int drive, int volume, struct partinfo *pinfo)
+{
+    struct storage_info info;
+    storage_get_info(drive, &info);
+    if (info.sector_size != WIN_SECTOR)
+        return false;
+
+    uint8_t *buf = dc_get_buffer();
+    if (!buf)
+        return false;
+    const uint32_t total = info.num_sectors < UINT32_MAX ?
+                           info.num_sectors : UINT32_MAX;
+    uint32_t start, size;
+    unsigned int shift;
+    int slot;
+    const bool found = window_find(IF_MD(drive,) total, buf, &start, &size,
+                                   &shift, &slot);
+    dc_release_buffer(buf);
+
+    if (!found || fat_mount(IF_MV(volume,) IF_MD(drive,) start))
+        return false;
+
+    pinfo[slot].start = start;
+    pinfo[slot].size = size;
+    disk_sector_multiplier[IF_MD_DRV(drive)] = 1 << shift;
+    init_volume(&volumes[volume], drive, slot);
+    return true;
+}
+#endif /* IPOD_6G */
+
 bool disk_partinfo(int partition, struct partinfo *info)
 {
     if (partition < 0 || partition >= (int)ARRAYLEN(part) || !info)
@@ -411,9 +678,6 @@ int disk_mount(int drive)
     }
 
     struct partinfo *pinfo = &part[IF_MD_DRV(drive)*MAX_PARTITIONS_PER_DRIVE];
-#ifdef MAX_VIRT_SECTOR_SIZE
-    disk_sector_multiplier[IF_MD_DRV(drive)] = 1;
-#endif
 
     /* try "superfloppy" mode */
     DEBUGF("Trying to mount sector 0.\n");
@@ -482,6 +746,14 @@ int disk_mount(int drive)
             }
 #endif /* MAX_VIRT_SECTOR_SIZE */
         }
+
+#ifdef IPOD_6G
+        if (!mounted && mount_window(drive, volume, pinfo))
+        {
+            mounted = 1;
+            volume_onmount_internal(IF_MV(volume));
+        }
+#endif
 
 #if defined(MAX_VIRT_SECTOR_SIZE) && defined(MAX_PHYS_SECTOR_SIZE)
 #if (CONFIG_STORAGE & STORAGE_ATA)
@@ -615,6 +887,18 @@ int volume_recount_free(IF_MV(int volume,) void *buf, unsigned long size,
     int rc = fat_recount_free(IF_MV(volume,) buf, size, r);
     disk_writer_unlock();
     return rc;
+}
+
+/* a reader of the volume, as a file's read of the FAT is */
+bool volume_host_marks(IF_MV(int volume,) struct fat_host_marks *m)
+{
+    if (!CHECK_VOL(volume))
+        return false;
+
+    disk_reader_lock();
+    bool ok = fat_host_marks(IF_MV(volume,) m);
+    disk_reader_unlock();
+    return ok;
 }
 #endif
 

@@ -370,6 +370,22 @@ static int fill_ipod_vpd(int page);
 static void send_and_read_next(void);
 static bool ejected[NUM_DRIVES];
 static bool locked[NUM_DRIVES];
+/* WRITE commands with blocks taken in, since boot (usb_storage_writes()) */
+static unsigned long writes_taken;
+
+unsigned long usb_storage_writes(void)
+{
+    return writes_taken;
+}
+
+/* Bulk-Only Mass Storage Resets the computers asked for, since boot
+   (usb_storage_bot_resets()): each a command they gave up on */
+static unsigned int bot_resets;
+
+unsigned int usb_storage_bot_resets(void)
+{
+    return bot_resets;
+}
 
 #ifdef USB_IPOD_IDENTITY
 /* The host has ejected all it was shown, so it's OK to disconnect */
@@ -379,6 +395,15 @@ bool usb_storage_ejected(void)
         if(!ejected[i])
             return false;
     return true;
+}
+
+/* the last READ or WRITE of a drive's blocks */
+static bool moved;
+static long moved_tick;
+
+bool usb_storage_moved_within(long ticks)
+{
+    return moved && !TIME_AFTER(current_tick, moved_tick + ticks);
 }
 #endif
 
@@ -1045,14 +1070,17 @@ static bool usb_storage_control_request(struct usb_ctrlrequest* req, uint8_t* re
 
         case USB_BULK_RESET_REQUEST:
             logf("ums: bulk reset");
-#if CONFIG_USBOTG == USBOTG_ARC
+            bot_resets++;
+#if CONFIG_USBOTG == USBOTG_ARC \
+    || (CONFIG_USBOTG == USBOTG_DESIGNWARE && defined(IPOD_6G))
             /* BOT 3.1: ready for the next CBW. The host gave up on the
              * command: the blocks it was sending or being sent and a CSW it
              * hasn't taken are dropped, else the next CBW comes into a write
              * slot, and a CSW or blocks go out as the next command's answer,
              * and only a bus reset would help. Those of the blocks that came
              * in still go to the disk. The ARC's flush keeps the data
-             * toggles and halts, as BOT 3.1 wants. */
+             * toggles and halts, as BOT 3.1 wants, and so does the
+             * DesignWare's (usb-designware.c), on the iPod classic. */
             if(receiving_commands()) {
                 usb_drv_reset_endpoint(EP_IN, true);
                 usb_drv_reset_endpoint(EP_OUT, false);
@@ -1226,6 +1254,22 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
             send_csw(UMS_STATUS_FAIL);
             return;
         }
+    }
+#endif
+
+#ifdef USB_IPOD_IDENTITY
+    switch (cbw->command_block[0]) {
+        case SCSI_READ_10:
+        case SCSI_WRITE_10:
+#ifdef STORAGE_64BIT_SECTOR
+        case SCSI_READ_16:
+        case SCSI_WRITE_16:
+#endif
+            if(lun_present) {
+                moved = true;
+                moved_tick = current_tick;
+            }
+            break;
     }
 #endif
 
@@ -1558,6 +1602,9 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
             logf("scsi read_capacity16 %d",lun);
 
             if(lun_present) {
+                /* The buffer holds what an earlier command left, and not every
+                   byte of the reply is written below */
+                memset(tb.capacity_data_16, 0, sizeof(struct capacity_16));
                 /* "block count" actually means "number of last block" */
 #ifdef STORAGE_64BIT_SECTOR
                     tb.capacity_data_16->block_count[2] =
@@ -1576,15 +1623,6 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                         ((bcount-1) & 0x0000ff00)>>8;
                     tb.capacity_data_16->block_count[7] =
                         ((bcount-1) & 0x000000ff);
-
-                    tb.ms_data_10->block_descriptor.block_size[0] =
-                        (bsize & 0xff000000)>>24;
-                    tb.ms_data_10->block_descriptor.block_size[1] =
-                        (bsize & 0x00ff0000)>>16;
-                    tb.ms_data_10->block_descriptor.block_size[2] =
-                        (bsize & 0x0000ff00)>>8;
-                    tb.ms_data_10->block_descriptor.block_size[3] =
-                        (bsize & 0x000000ff);
 
                 tb.capacity_data_16->block_size[0] = (bsize & 0xff000000)>>24;
                 tb.capacity_data_16->block_size[1] = (bsize & 0x00ff0000)>>16;
@@ -1750,6 +1788,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                 answer_no_blocks(cbw);
             }
             else {
+                writes_taken++;
 #ifdef WRITE_BEHIND
                 cur_cmd.force_unit_access = cbw->command_block[1] & 0x08;
                 receive_block_data(write_slot(),
@@ -1807,6 +1846,7 @@ static void handle_scsi_ready(struct command_block_wrapper* cbw)
                 answer_no_blocks(cbw);
             }
             else {
+                writes_taken++;
 #ifdef WRITE_BEHIND
                 cur_cmd.force_unit_access = cbw->command_block[1] & 0x08;
                 receive_block_data(write_slot(),
@@ -2030,7 +2070,9 @@ static void send_csw(int status)
 /* Apple's firmware describes the iPod in XML, which a computer reads as
    pages of vital product data: 0xc0 lists the pages, from 0xc2 on, and each
    holds the next part. The description Apple's firmware gave is kept on the
-   disk, and given the same way. */
+   disk, and given the same way when it is this iPod's; on the iPod Video
+   only when it lists the photo format 1024 in Apple's shape as well
+   (ipod_description.h). */
 #define IPOD_XML_FILE       "/iPod_Control/Device/SysInfoExtended"
 #define IPOD_XML_PAGE       0xf8 /* bytes of XML in a page */
 #define IPOD_XML_FIRST_PAGE 0xc2
@@ -2040,12 +2082,18 @@ static char ipod_xml[IPOD_XML_PAGE * IPOD_XML_PAGES + 1];
 static int ipod_xml_size;
 static char ipod_revision[5] = "1.62";
 
-#if defined(IPOD_VIDEO) || defined(IPOD_COLOR)
+#if defined(IPOD_VIDEO) || defined(IPOD_COLOR) || defined(IPOD_6G)
 #ifdef IPOD_VIDEO
 #include "ipod_sysinfo_5g.h"
-#else
+#include "ipod_description.h"
+_Static_assert(IPOD_DESCRIPTION_MAX == IPOD_XML_PAGE * IPOD_XML_PAGES,
+               "the description's rule and its pages disagree");
+#elif defined(IPOD_COLOR)
 #include "ipod_sysinfo_photo.h"
 #include "hwcompat.h"
+#else
+#include "ipod_sysinfo_6g.h"
+#include "norboot-target.h"
 #endif
 
 /* Apple's SysCfg in the flash: "SCfg", the number of entries at 0x14, and
@@ -2053,9 +2101,44 @@ static char ipod_revision[5] = "1.62";
    read backwards */
 #ifdef IPOD_VIDEO
 #define IPOD_SYSCFG ((const unsigned char *)0x20004000)
-#else
+#elif defined(IPOD_COLOR)
 /* the iPod photo's: its hardware revision is at 0x84 of it (hwcompat.h) */
 #define IPOD_SYSCFG ((const unsigned char *)0x20002000)
+#else
+/* The classic's is at the start of its SPI flash, which isn't mapped:
+   syscfg_read() copies it, the same layout, the entries it holds no more
+   than SYSCFG_MAX_ENTRIES. Read once, with interrupts off, as the piezo's
+   interrupt changes the pins' register that the SPI's setup changes too;
+   about a millisecond. A SysCfg not read whole is none: no GUID, and the
+   computer gets the plain drive (usb_fallback.h). */
+static struct SysCfg ipod_syscfg_copy;
+
+static const unsigned char *ipod_syscfg(void)
+{
+    static bool read_once;
+    if(!read_once) {
+        const int oldlevel = disable_irq_save();
+        const ssize_t result = syscfg_read(&ipod_syscfg_copy);
+        restore_irq(oldlevel);
+        if(result != 0)
+            memset(&ipod_syscfg_copy, 0, sizeof(ipod_syscfg_copy));
+        else if(ipod_syscfg_copy.header.num_entries > SYSCFG_MAX_ENTRIES)
+            ipod_syscfg_copy.header.num_entries = SYSCFG_MAX_ENTRIES;
+        read_once = true;
+    }
+    return (const unsigned char *)&ipod_syscfg_copy;
+}
+#define IPOD_SYSCFG ipod_syscfg()
+#endif
+
+/* the RAM its description is made with, where it has the key (@RAM@): the
+   photo's has none */
+#ifdef IPOD_VIDEO
+#define IPOD_XML_RAM probed_ramsize
+#elif defined(IPOD_COLOR)
+#define IPOD_XML_RAM 0
+#elif defined(IPOD_6G)
+#define IPOD_XML_RAM MEMORYSIZE
 #endif
 
 static const unsigned char *syscfg_entry(const unsigned char *cfg,
@@ -2089,14 +2172,19 @@ bool usb_storage_ipod_syscfg_text(const char *tag, char *text, size_t size)
     return n > 0;
 }
 
-#ifdef IPOD_COLOR
+#if defined(IPOD_COLOR) || defined(IPOD_6G)
 /* The FireWire GUID, as Apple's flash makes it of "FwId" (code at 0xee2c of
    an iPod Video's flash, which has both forms): where its fourth byte is 0,
    as on the iPod photo, its first three are the GUID's low 24 bits, under
    Apple's 0x000A270002; otherwise the eight from its fifth on are the whole
-   GUID, as on the iPod Video. False when that isn't Apple's, or is blank. */
+   GUID, as on the iPod Video. False when that isn't Apple's, or is blank.
+   The classic's is the whole form, as its disk mode's serial number is
+   (iPod classic 2.0.1); the short one, which no classic is known to have,
+   isn't taken there: a GUID made by guess would have Finder's database
+   refused by Apple's firmware (hash58). */
 static bool ipod_guid(const unsigned char *fw, uint32_t *high, uint32_t *low)
 {
+#ifndef IPOD_6G
     if(fw[3] == 0) {
         *low = fw[0] | fw[1] << 8 | (uint32_t)fw[2] << 16;
         if(*low == 0 || *low == 0xffffff)
@@ -2105,6 +2193,7 @@ static bool ipod_guid(const unsigned char *fw, uint32_t *high, uint32_t *low)
         *high = 0x000a2700;
         return true;
     }
+#endif
     *low = fw[4] | fw[5] << 8 | fw[6] << 16 | (uint32_t)fw[7] << 24;
     *high = fw[8] | fw[9] << 8 | fw[10] << 16 | (uint32_t)fw[11] << 24;
     return (*high & 0xffffff00) == 0x000a2700
@@ -2114,33 +2203,77 @@ static bool ipod_guid(const unsigned char *fw, uint32_t *high, uint32_t *low)
 /* The USB serial number as Apple's disk mode gives it on the iPod photo:
    "000000" and the GUID's low 24 bits where the flash keeps only those
    (Finder takes 0x000A270002 for the rest), else the whole GUID's 16 hex
-   digits. Into serial[17]; false without a GUID, and then the computer gets
-   Apple's disk mode, never a serial number of zeros. */
+   digits, as on the classic. Into serial[17]; false without a GUID, and
+   then the computer gets Apple's disk mode, or on the classic the plain
+   drive, never a serial number of zeros. */
 bool usb_storage_ipod_serial(char *serial)
 {
     const unsigned char *fw = syscfg_entry(IPOD_SYSCFG, "dIwF");
     uint32_t high, low;
     if(!fw || !ipod_guid(fw, &high, &low))
         return false;
+#ifndef IPOD_6G
     if(fw[3] == 0)
         snprintf(serial, 17, "000000%06lX", (unsigned long)(low & 0xffffff));
     else
+#endif
         snprintf(serial, 17, "%08lX%08lX", (unsigned long)high,
                  (unsigned long)low);
     return true;
 }
-#endif /* IPOD_COLOR */
+#endif /* IPOD_COLOR || IPOD_6G */
+
+#ifdef IPOD_6G
+/* What Apple's firmware describes the classic by: a GUID and a serial
+   number in its SysCfg. Without, no description can be made, and the
+   computer gets the plain drive (usb_fallback.h); so too while the
+   template is a provisional one, not made from a classic's own */
+bool usb_storage_ipod_identity(void)
+{
+#ifdef IPOD_SYSINFO_PROVISIONAL
+    return false;
+#else
+    char text[17];
+    return usb_storage_ipod_serial(text)
+           && usb_storage_ipod_syscfg_text("SrNm", text, sizeof(text));
+#endif
+}
+#endif
+
+/* The FireWire GUID this iPod's description gives, as 16 hex digits into
+   guid[17]: Apple's (ipod_guid()), or on the iPod Video the two words of
+   "FwId" its USB serial number is made of; false without one */
+static bool ipod_guid_text(const unsigned char *cfg, char *guid)
+{
+    const unsigned char *fw = syscfg_entry(cfg, "dIwF");
+    uint32_t high, low;
+    if(!fw)
+        return false;
+#if defined(IPOD_COLOR) || defined(IPOD_6G)
+    if(!ipod_guid(fw, &high, &low))
+        return false;
+#else
+    low = fw[4] | fw[5] << 8 | fw[6] << 16 | (uint32_t)fw[7] << 24;
+    high = fw[8] | fw[9] << 8 | fw[10] << 16 | (uint32_t)fw[11] << 24;
+#endif
+    snprintf(guid, 17, "%08lX%08lX", (unsigned long)high, (unsigned long)low);
+    return true;
+}
 
 /* Without the file Apple's firmware gave, as on an iPod RockWheel was put on
    from scratch: the description of a 5.5G with this iPod's own serial
    number, FireWire GUID and RAM, which is all that differs between them.
    On the iPod photo, of an iPod photo with its serial number and FireWire
-   GUID, and the updater family Apple's firmware gives its revision. */
+   GUID, and the updater family Apple's firmware gives its revision; on the
+   classic, of an iPod classic with its serial number and GUID. */
+/* the template within the pages, with room for the iPod's values, which
+   are longer than their tokens (tools/ipod_sysinfo_template.py) */
+_Static_assert(sizeof(ipod_xml_template) + 64 <= sizeof(ipod_xml),
+               "the description is too long for its pages");
 static bool make_ipod_xml(const unsigned char *cfg, int ram_mb)
 {
     const unsigned char *sn = syscfg_entry(cfg, "mNrS");
-    const unsigned char *fw = syscfg_entry(cfg, "dIwF");
-    if(!sn || !fw)
+    if(!sn)
         return false;
 
     char serial[17], guid[17], ram[8];
@@ -2150,21 +2283,9 @@ static bool make_ipod_xml(const unsigned char *cfg, int ram_mb)
     serial[i] = '\0';
     if(i == 0)
         return false;
-#ifdef IPOD_COLOR
     /* the GUID the USB serial number is made of */
-    uint32_t high, low;
-    if(!ipod_guid(fw, &high, &low))
+    if(!ipod_guid_text(cfg, guid))
         return false;
-    snprintf(guid, sizeof(guid), "%08lX%08lX", (unsigned long)high,
-             (unsigned long)low);
-#else
-    /* as the USB serial, from the same two words */
-    snprintf(guid, sizeof(guid), "%08lX%08lX",
-             (unsigned long)(fw[8] | fw[9] << 8 | fw[10] << 16
-                             | (uint32_t)fw[11] << 24),
-             (unsigned long)(fw[4] | fw[5] << 8 | fw[6] << 16
-                             | (uint32_t)fw[7] << 24));
-#endif
     snprintf(ram, sizeof(ram), "%d", ram_mb);
 #ifdef IPOD_COLOR
     /* from revision 0x60004 on, as Apple's firmware 1.2.1 has it */
@@ -2198,20 +2319,15 @@ static bool make_ipod_xml(const unsigned char *cfg, int ram_mb)
     return true;
 }
 
-#ifdef IPOD_COLOR
 /* Whether the description read from the file is this iPod's: its
    FireWireGUID the one the USB serial number is made of. Another iPod's,
    copied or restored from a backup, would have Finder hang at Loading. */
 static bool ipod_xml_is_ours(void)
 {
     static const char key[] = "<key>FireWireGUID</key>";
-    const unsigned char *fw = syscfg_entry(IPOD_SYSCFG, "dIwF");
-    uint32_t high, low;
     char guid[17];
-    if(!fw || !ipod_guid(fw, &high, &low))
+    if(!ipod_guid_text(IPOD_SYSCFG, guid))
         return false;
-    snprintf(guid, sizeof(guid), "%08lX%08lX", (unsigned long)high,
-             (unsigned long)low);
     const char *v = strstr(ipod_xml, key);
     if(!v)
         return false;
@@ -2224,6 +2340,26 @@ static bool ipod_xml_is_ours(void)
     return !strncasecmp(v, guid, 16) && v[16] == '<';
 }
 
+#if defined(IPOD_COLOR) || defined(IPOD_6G)
+/* Whether the description read from the file ends: with white space left
+   out, its last bytes are </plist>, as the installers test it */
+static bool ipod_xml_is_whole(void)
+{
+    static const char end[] = "</plist>";
+    int i = sizeof(end) - 1;
+    int n = ipod_xml_size;
+    while(i > 0 && n > 0) {
+        const char c = ipod_xml[--n];
+        if(c == ' ' || c == '\t' || c == '\r' || c == '\n')
+            continue;
+        if(c != end[--i])
+            return false;
+    }
+    return i == 0;
+}
+#endif
+
+#ifdef IPOD_COLOR
 /* The list after key in ipod_xml, from past its
    <array> (*from) to its </array> (returned), with no list inside it; NULL
    for any other shape */
@@ -2298,35 +2434,62 @@ static void ipod_xml_add_cover_format(void)
     ipod_xml_size += len;
 }
 #endif
-#endif /* IPOD_VIDEO || IPOD_COLOR */
+#endif /* IPOD_VIDEO || IPOD_COLOR || IPOD_6G */
 
 bool usb_storage_load_ipod_xml(void)
 {
-#ifdef IPOD_COLOR
+#if defined(IPOD_COLOR) || defined(IPOD_6G)
     /* Finder takes no iPod whose USB serial number disagrees with its
-       description's GUID: without a GUID, file or not, Apple's disk mode */
+       description's GUID: without a GUID, file or not, Apple's disk mode,
+       or on the classic the plain drive, which has none */
     char usb_serial[17];
     if(!usb_storage_ipod_serial(usb_serial))
         return false;
 #endif
     int fd = open(IPOD_XML_FILE, O_RDONLY);
     if(fd < 0) {
-#ifdef IPOD_VIDEO
-        if(!make_ipod_xml(IPOD_SYSCFG, probed_ramsize))
-#elif defined(IPOD_COLOR)
-        if(!make_ipod_xml(IPOD_SYSCFG, 0)) /* its description has no RAM */
-#endif
+        if(!make_ipod_xml(IPOD_SYSCFG, IPOD_XML_RAM))
             return false;
     }
     else {
-        ssize_t n = read(fd, ipod_xml, sizeof(ipod_xml) - 1);
+#ifdef IPOD_VIDEO
+        /* whole or not at all: one longer than the pages isn't given cut */
+        const off_t size = ffilesize(fd);
+        ssize_t n = 0;
+        if(size > 0 && size < (off_t)sizeof(ipod_xml))
+            n = read(fd, ipod_xml, size);
         close(fd);
-        ipod_xml_size = n > 0 ? n : 0;
+        ipod_xml_size = n == size ? n : 0;
         ipod_xml[ipod_xml_size] = '\0';
-#ifdef IPOD_COLOR
-        /* another iPod's file: this one's own description instead */
-        if(!ipod_xml_is_ours() && !make_ipod_xml(IPOD_SYSCFG, 0))
+        /* Given when it is this iPod's and lists the photo format in Apple's
+           shape, as the boot has made it (apps/synced_covers.c). Another
+           iPod's, another program's rewrite or one too long, and this iPod's
+           own description instead, which lists it: in memory, the file left
+           as it is. */
+        const char *entry, *at;
+        size_t entry_len;
+        if((!ipod_xml_is_ours()
+            || ipod_description_look(ipod_xml, ipod_xml_size, &entry,
+                                     &entry_len, &at)
+               != IPOD_DESCRIPTION_LISTS)
+           && !make_ipod_xml(IPOD_SYSCFG, IPOD_XML_RAM))
             return false;
+#else
+        /* whole or not at all, as the iPod Video's */
+        const off_t size = ffilesize(fd);
+        ssize_t n = 0;
+        if(size > 0 && size < (off_t)sizeof(ipod_xml))
+            n = read(fd, ipod_xml, size);
+        close(fd);
+        ipod_xml_size = n == size ? n : 0;
+        ipod_xml[ipod_xml_size] = '\0';
+        /* another iPod's file, one cut short or one too long: this one's own
+           description instead, the file left as it is */
+        if((!ipod_xml_is_ours() || !ipod_xml_is_whole())
+           && !make_ipod_xml(IPOD_SYSCFG, IPOD_XML_RAM))
+            return false;
+#endif
+#ifdef IPOD_COLOR
         ipod_xml_add_cover_format();
 #endif
     }

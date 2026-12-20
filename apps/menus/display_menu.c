@@ -24,10 +24,12 @@
 #include "config.h"
 #include "appevents.h"
 #include "lang.h"
+#include "language.h"
 #include "action.h"
 #include "settings.h"
 #include "gui/ui_theme.h"
 #include "menu.h"
+#include "exported_menus.h"
 #include "tree.h"
 #include "list.h"
 #include "peakmeter.h"
@@ -229,28 +231,62 @@ static int status_icons_callback(int action,
 }
 MENUITEM_SETTING_SHARED(status_icons_item, &global_settings.status_icons,
                         status_icons_callback);
-/* not in a theme whose skin never turns the cover */
+/* not in a theme whose skin never turns the cover, nor in one with an
+   Angled Cover of its own, whose row is the next */
 static int angled_cover_callback(int action,
                                  const struct menu_item_ex *this_item,
                                  struct gui_synclist *this_list)
 {
     (void)this_item;
     (void)this_list;
-    if (action == ACTION_REQUEST_MENUITEM && ui_theme_current()->flat_cover)
+    if (action == ACTION_REQUEST_MENUITEM
+        && (ui_theme_current()->flat_cover || ui_theme_current()->own_angled_cover))
         return ACTION_EXIT_MENUITEM;
     return action;
 }
 MENUITEM_SETTING_SHARED(angled_cover_item, &global_settings.angled_cover,
                         angled_cover_callback);
+/* Classic's, under the same name in its place */
+static int angled_cover_7g_callback(int action,
+                                    const struct menu_item_ex *this_item,
+                                    struct gui_synclist *this_list)
+{
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM
+        && (ui_theme_current()->flat_cover || !ui_theme_current()->own_angled_cover))
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+MENUITEM_SETTING_SHARED(angled_cover_7g_item, &global_settings.angled_cover_7g,
+                        angled_cover_7g_callback);
 #endif
 MENUITEM_SETTING(np_rating_item, &global_settings.np_rating, NULL);
-MENUITEM_SETTING(half_stars_item, &global_settings.half_stars, NULL);
+/* Half-Star Ratings, in Settings' Music section: how the wheel rates, not a
+   look */
+MENUITEM_SETTING_SHARED(half_stars_item, &global_settings.half_stars, NULL);
 MENUITEM_SETTING(np_format_item, &global_settings.np_format, NULL);
 /* the level under Now Playing's volume bar, "Volume: 62%" */
 MENUITEM_SETTING(volume_number_item, &global_settings.volume_number, NULL);
+/* synced lyrics in the large view, lit word by word; none without the
+   themes' fonts, its own among them (UI_THEME_FONTS), as on the iPod 4G,
+   where the setting On, as config.cfg may have it, is refused at the
+   font's load and goes Off (lyrics.c large_load()) */
+#ifdef UI_THEME_FONTS
+MENUITEM_SETTING(large_lyrics_item, &global_settings.large_lyrics, NULL);
+#endif
+/* the song's Comments, or its folder's info.txt, a page after the lyrics */
+MENUITEM_SETTING(album_notes_item, &global_settings.album_notes, NULL);
 
+/* Theme and Dark Theme, and Theme's folder's rows below: none on a
+   greyscale screen, the iPod 4G's, whose looks are its own whatever they
+   say (ui_theme_to_settings(), UI_DARK_THEME), in Classic's sizes
+   (settings_load_config()); their settings are kept, as config.cfg has
+   them */
+#ifdef HAVE_LCD_COLOR
 MENUITEM_SETTING(ui_theme_item, &global_settings.ui_theme, NULL);
 MENUITEM_SETTING_SHARED(dark_theme_item, &global_settings.dark_theme, NULL);
+#endif
 #ifdef HAVE_TAGCACHE
 /* the look of Music's lists of albums */
 MENUITEM_SETTING(album_artists_item, &global_settings.album_artists, NULL);
@@ -289,8 +325,42 @@ MENUITEM_SETTING(playlist_covers_item, &global_settings.playlist_covers,
 MENUITEM_SETTING(cover_caution_item, &global_settings.cover_caution, NULL);
 #endif
 #endif
-MENUITEM_SETTING(list_scrollbar_item, &global_settings.list_scrollbar, NULL);
+/* Scrollbar: On or Off, or in a theme whose thumb fades, Classic's,
+   a row of three in its place: the kind of its bar, or Off. That row's
+   value is made of the two settings as the list is built, and its change
+   sets them (settings_list.c scrollbar_row_changed()) */
+static int list_scrollbar_callback(int action,
+                                   const struct menu_item_ex *this_item,
+                                   struct gui_synclist *this_list)
+{
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && ui_theme_scrollbar_kinds())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+MENUITEM_SETTING(list_scrollbar_item, &global_settings.list_scrollbar,
+                 list_scrollbar_callback);
+static int scrollbar_row_callback(int action,
+                                  const struct menu_item_ex *this_item,
+                                  struct gui_synclist *this_list)
+{
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM)
+    {
+        if (!ui_theme_scrollbar_kinds())
+            return ACTION_EXIT_MENUITEM;
+        global_settings.scrollbar_row = global_settings.list_scrollbar ?
+                                        global_settings.scrollbar_look :
+                                        SCROLLBAR_LOOK_OFF;
+    }
+    return action;
+}
+MENUITEM_SETTING(scrollbar_row_item, &global_settings.scrollbar_row,
+                 scrollbar_row_callback);
 MENUITEM_SETTING(jump_by_letter_item, &global_settings.jump_by_letter, NULL);
+#ifdef HAVE_LCD_COLOR
 /* Colour and Tinted Background: only in a theme that has a tone */
 static int theme_colour_callback(int action,
                                  const struct menu_item_ex *this_item,
@@ -306,9 +376,32 @@ MENUITEM_SETTING(theme_colour_item, &global_settings.theme_colour,
                  theme_colour_callback);
 MENUITEM_SETTING(tinted_background_item, &global_settings.tinted_background,
                  theme_colour_callback);
-#if (CONFIG_BATTERY_MEASURE != 0)
-MENUITEM_SETTING(battery_percentage_item, &global_settings.battery_percentage, NULL);
 #endif
+#if (CONFIG_BATTERY_MEASURE != 0)
+/* in Settings > Battery: the status line's, in every theme */
+MENUITEM_SETTING_SHARED(battery_percentage_item,
+                        &global_settings.battery_percentage, NULL);
+#endif
+MENUITEM_SETTING(time_in_title_item, &global_settings.time_in_title, NULL);
+/* none right to left, whose names have no badge, nor on a greyscale screen,
+   the iPod 4G's, which has no badge: line.c badge_for() gives none there,
+   with the setting On too, as config.cfg may have it (its other condition,
+   DISABLE_ALPHA_BITMAP, is a bootloader's alone) */
+#ifdef HAVE_LCD_COLOR
+static int explicit_badge_callback(int action,
+                                   const struct menu_item_ex *this_item,
+                                   struct gui_synclist *this_list)
+{
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && lang_is_rtl())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+MENUITEM_SETTING(explicit_badge_item, &global_settings.explicit_badge,
+                 explicit_badge_callback);
+#endif
+#ifdef HAVE_LCD_COLOR
 /* Classic's Colour, in its place */
 static int classic_colour_callback(int action,
                                    const struct menu_item_ex *this_item,
@@ -316,7 +409,7 @@ static int classic_colour_callback(int action,
 {
     (void)this_item;
     (void)this_list;
-    if (action == ACTION_REQUEST_MENUITEM && global_settings.ui_theme != UI_THEME_CLASSIC)
+    if (action == ACTION_REQUEST_MENUITEM && !ui_theme_classic_colour())
         return ACTION_EXIT_MENUITEM;
     return action;
 }
@@ -335,15 +428,20 @@ static int dieter_colour_callback(int action,
 }
 MENUITEM_SETTING(dieter_colour_item, &global_settings.dieter_colour,
                  dieter_colour_callback);
+#endif
 #ifdef HAVE_MOVING_COVER
-/* none with Album Art off, as there's no cover beside the menus then */
+/* none with Album Art off, nor in a theme without the pane, as there's no
+   cover beside the menus then, nor in one whose pane has its skin's small
+   cover alone (UI_METRIC_PANE_PLAIN_COVER) */
 static int moving_cover_callback(int action,
                                  const struct menu_item_ex *this_item,
                                  struct gui_synclist *this_list)
 {
     (void)this_item;
     (void)this_list;
-    if (action == ACTION_REQUEST_MENUITEM && global_settings.album_art == AA_OFF)
+    if (action == ACTION_REQUEST_MENUITEM
+        && (global_settings.album_art == AA_OFF || ui_metric(UI_METRIC_NO_PANE)
+            || ui_metric(UI_METRIC_PANE_PLAIN_COVER)))
         return ACTION_EXIT_MENUITEM;
     return action;
 }
@@ -352,36 +450,58 @@ MENUITEM_SETTING(moving_cover_item, &global_settings.moving_cover,
 #endif
 #ifdef UI_MAIN_MENU_PANE
 /* the iPod photo's main menu with its pane, or the screen's width: with
-   Album Art off too, as the pane then shows the note */
-MENUITEM_SETTING(menu_pane_item, &global_settings.menu_pane, NULL);
+   Album Art off too, as the pane then shows the note; none in a theme
+   without the pane */
+static int menu_pane_callback(int action,
+                              const struct menu_item_ex *this_item,
+                              struct gui_synclist *this_list)
+{
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && ui_metric(UI_METRIC_NO_PANE))
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+MENUITEM_SETTING(menu_pane_item, &global_settings.menu_pane,
+                 menu_pane_callback);
 #endif
 
-/* Appearance, a folder of Settings: all that changes the look, the theme
-   first, without a heading of its own, then a section each for the lists, the
-   main menu and Now Playing. A section whose rows are all hidden, by the
-   theme or with Album Art off, goes with them (init_menu_lists()) */
-MENUITEM_GROUP(appearance_group_lists, ID2P(LANG_APPEARANCE_LISTS));
-#if defined(HAVE_MOVING_COVER) || defined(UI_MAIN_MENU_PANE)
-MENUITEM_GROUP(appearance_group_main_menu, ID2P(LANG_MAIN_MENU));
-#endif
-MENUITEM_GROUP(appearance_group_now_playing, ID2P(LANG_NOW_PLAYING));
-MAKE_MENU(appearance_menu, ID2P(LANG_APPEARANCE), NULL, Icon_NOICON,
-          &ui_theme_item, &dark_theme_item, &classic_colour_item,
-          &dieter_colour_item, &theme_colour_item, &tinted_background_item,
-#if (CONFIG_BATTERY_MEASURE != 0)
-          &battery_percentage_item,
-#endif
-          &appearance_group_lists,
-#ifdef HAVE_TAGCACHE
-          &album_artists_item,
+/* A folder's row in Settings: its name, and the value of the setting its
+   first row has, as Night Mode's row says its own ("Backlight\t10 s"); the
+   name alone for the folder's title (row -1, MAKE_MENU_DYNTEXT) */
+static char *folder_row_text(int row, char *buffer, size_t buffer_len,
+                             int lang, const void *variable)
+{
+    if (row < 0)
+        return (char *)str(lang);
+    const struct settings_list *setting = find_setting(variable);
+    char value[64];
+    snprintf(buffer, buffer_len, "%s\t%s", str(lang),
+             setting ? option_get_valuestring(setting, value, sizeof(value),
+                                              option_value_as_int(setting))
+                     : "");
+    return buffer;
+}
+
+#ifdef HAVE_LCD_COLOR
+/* its row in Appearance, with the theme's name */
+static char *theme_row_name(int selected_item, void *data,
+                            char *buffer, size_t buffer_len)
+{
+    (void)data;
+    return folder_row_text(selected_item, buffer, buffer_len, LANG_THEME,
+                           &global_settings.ui_theme);
+}
+
+/* Theme: the theme, then the rows of what only some themes have, each hidden
+   by its callback in a theme without it; never the theme alone, as each
+   theme has its Colour or an Angled Cover. A theme chosen here makes the
+   list again (do_menu()), its rows the new theme's */
+MAKE_MENU_DYNTEXT(theme_folder, theme_row_name, NULL, Icon_NOICON,
+          &ui_theme_item, &classic_colour_item, &dieter_colour_item,
+          &theme_colour_item, &tinted_background_item,
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-          &list_covers_item, &artist_covers_item, &playlist_covers_item,
-          &cover_caution_item,
-#endif
-#endif
-          &list_scrollbar_item, &jump_by_letter_item,
-#if defined(HAVE_MOVING_COVER) || defined(UI_MAIN_MENU_PANE)
-          &appearance_group_main_menu,
+          &cover_colours_item, &status_icons_item,
 #endif
 #ifdef HAVE_MOVING_COVER
           &moving_cover_item,
@@ -389,11 +509,48 @@ MAKE_MENU(appearance_menu, ID2P(LANG_APPEARANCE), NULL, Icon_NOICON,
 #ifdef UI_MAIN_MENU_PANE
           &menu_pane_item,
 #endif
-          &appearance_group_now_playing,
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-          &cover_colours_item, &status_icons_item, &angled_cover_item,
+          &angled_cover_item, &angled_cover_7g_item,
 #endif
-          &np_rating_item, &half_stars_item, &np_format_item, &volume_number_item,
+          );
+#endif /* HAVE_LCD_COLOR */
+
+/* Appearance, a folder of Settings: Theme's folder, its row with the
+   theme's name, and what every theme has: Dark Theme, Time in Title and
+   Explicit Badge first, without a heading, then a section each for the
+   covers, the lists and Now Playing. A section whose rows are all hidden,
+   by the theme or with Album Art off, goes with them (init_menu_lists()).
+   A greyscale screen, the iPod 4G's, has neither Theme nor Dark Theme, nor
+   Explicit Badge, and no Large Lyrics without the themes' fonts */
+#if defined(HAVE_TAGCACHE) && defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+MENUITEM_GROUP(appearance_group_covers, ID2P(LANG_APPEARANCE_COVERS));
+#endif
+MENUITEM_GROUP(appearance_group_lists, ID2P(LANG_APPEARANCE_LISTS));
+MENUITEM_GROUP(appearance_group_now_playing, ID2P(LANG_NOW_PLAYING));
+MAKE_MENU(appearance_menu, ID2P(LANG_APPEARANCE), NULL, Icon_NOICON,
+#ifdef HAVE_LCD_COLOR
+          &theme_folder, &dark_theme_item,
+#endif
+          &time_in_title_item,
+#ifdef HAVE_LCD_COLOR
+          &explicit_badge_item,
+#endif
+#if defined(HAVE_TAGCACHE) && defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+          &appearance_group_covers,
+          &list_covers_item, &artist_covers_item, &playlist_covers_item,
+          &cover_caution_item,
+#endif
+          &appearance_group_lists,
+#ifdef HAVE_TAGCACHE
+          &album_artists_item,
+#endif
+          &list_scrollbar_item, &scrollbar_row_item, &jump_by_letter_item,
+          &appearance_group_now_playing,
+          &np_rating_item, &np_format_item, &volume_number_item,
+#ifdef UI_THEME_FONTS
+          &large_lyrics_item,
+#endif
+          &album_notes_item,
           );
 
 /* after the screen of a value of the mode */
@@ -465,11 +622,14 @@ static int night_choice_open(void)
     return 0;
 }
 
-/* its row, here and in Settings */
+/* its row, here and in Settings; the name alone for its folder's title (-1,
+   MAKE_MENU_DYNTEXT) */
 static char *night_row_name(int selected_item, void *data,
                             char *buffer, size_t buffer_len)
 {
-    (void)selected_item; (void)data;
+    (void)data;
+    if (selected_item < 0)
+        return (char *)str(LANG_NIGHT_MODE);
     snprintf(buffer, buffer_len, "%s\t%s", str(LANG_NIGHT_MODE),
              night_choice_name(night_mode_choice()));
     return buffer;
@@ -484,7 +644,10 @@ MENUITEM_SETTING(night_start_item, &global_settings.night_start, night_time_call
 MENUITEM_SETTING(night_end_item, &global_settings.night_end, night_time_callback);
 #endif
 MENUITEM_GROUP(night_group_actions, ID2P(LANG_NIGHT_WHEN_ON));
+#ifdef HAVE_LCD_COLOR
+/* none on a greyscale screen, as Dark Theme (night_mode.c) */
 MENUITEM_SETTING(night_dark_item, &global_settings.night_dark, NULL);
+#endif
 MENUITEM_SETTING(night_silent_item, &global_settings.night_silent, NULL);
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
 MENUITEM_SETTING(night_dim_item, &global_settings.night_dim, NULL);
@@ -497,14 +660,20 @@ MENUITEM_SETTING(night_night_shift_item, &global_settings.night_night_shift, NUL
 MENUITEM_SETTING(night_limit_item, &global_settings.night_limit, NULL);
 MENUITEM_SETTING(night_volume_item, &global_settings.night_volume, night_value_callback);
 
-MAKE_MENU(night_menu, ID2P(LANG_NIGHT_MODE), NULL, Icon_NOICON,
+/* Night Mode, a folder of Settings whose row says Off, On or Automatic, as
+   the EQ's says its preset: it slides in and out as any folder. A USB
+   connection in its own list ends at the main menu (root_menu.c); in a value
+   list opened from a row, back in the folder, as in every folder */
+MAKE_MENU_DYNTEXT(night_menu, night_row_name, NULL, Icon_NOICON,
           &night_mode_row,
 #if CONFIG_RTC
           &night_group_hours,
           &night_start_item, &night_end_item,
 #endif
           &night_group_actions,
+#ifdef HAVE_LCD_COLOR
           &night_dark_item,
+#endif
 #ifdef HAVE_LCD_TINT
           &night_night_shift_item,
 #endif
@@ -514,20 +683,33 @@ MAKE_MENU(night_menu, ID2P(LANG_NIGHT_MODE), NULL, Icon_NOICON,
 #endif
           &night_limit_item, &night_volume_item);
 
-/* its row in Settings, which says Off, On or Automatic, as the EQ's says its
-   preset */
-static int night_menu_open(void)
+/* Backlight: the timer, then when the light stays on or goes out apart from
+   it. Always On When Charging: on external power, the screen lit all the
+   time. Dark on Hold: On, Hold puts the light out at once; Off, as on a
+   stock iPod, the light keeps its timer under Hold */
+#if CONFIG_CHARGING
+MENUITEM_SETTING(backlight_always_on_charging_item,
+                 &global_settings.backlight_always_on_charging, NULL);
+#endif
+
+/* its row in Settings, with the timer's value */
+static char *backlight_row_name(int selected_item, void *data,
+                                char *buffer, size_t buffer_len)
 {
-    /* Menu held goes on to the main menu, past the menu this one was opened
-       from, and Play held to Now Playing */
-    const int ret = do_menu(&night_menu, NULL, NULL, false);
-    if (ret == GO_TO_ROOT)
-        menu_request_root();
-    return ret == GO_TO_PREVIOUS_MUSIC ? ret : 0;
+    (void)data;
+    return folder_row_text(selected_item, buffer, buffer_len, LANG_BACKLIGHT,
+                           &global_settings.backlight_timeout);
 }
 
-MENUITEM_FUNCTION_DYNTEXT(night_row, MENU_FUNC_CHECK_RETVAL, night_menu_open,
-                          night_row_name, NULL, NULL, NULL, Icon_NOICON);
+MAKE_MENU_DYNTEXT(backlight_folder, backlight_row_name, NULL, Icon_NOICON,
+          &backlight_timeout,
+#if CONFIG_CHARGING
+          &backlight_always_on_charging_item,
+#endif
+#ifdef HAS_BUTTON_HOLD
+          &backlight_on_button_hold,
+#endif
+          );
 #ifdef HAVE_COMPOSITE_VIDEO_OUT
 MENUITEM_SETTING(composite_video_output,
                  &global_settings.composite_video_output, NULL);

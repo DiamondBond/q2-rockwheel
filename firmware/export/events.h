@@ -106,6 +106,11 @@ enum {
     /* USB_EXTRACTED
        data = NULL */
     SYS_EVENT_USB_EXTRACTED,
+    /* The PCM's sink switched (mixer_switch_sink()), sent after it on the
+       thread that switched it, a car's iAP worker or the USB thread:
+       nothing here may wait on that thread.
+       data = the sink now current, (intptr_t) enum pcm_sink_ids */
+    SYS_EVENT_PCM_SINK_CHANGED,
 };
 
 #endif

@@ -304,6 +304,47 @@ bool im3_write(int offset, void *im3_addr)
     return res;
 }
 
+#ifndef BOOTLOADER
+bool norboot_im3_ok(const struct Im3Info *hinfo)
+{
+    const uint32_t size = get_uint32le((unsigned char *)hinfo->data_sz);
+    return !memcmp(hinfo->ident, IM3_IDENT, 4)
+        && !memcmp(hinfo->version, IM3_VERSION, 3)
+        && (hinfo->enc_type == 1 || hinfo->enc_type == 2)
+        && size <= NORBOOT_MAXSZ - IM3HDR_SZ
+        && get_uint32le((unsigned char *)hinfo->entry) <= size;
+}
+
+void norboot_read(uint32_t offset, void *buf, uint32_t size)
+{
+    if (size > NORBOOT_READ_MAX)
+        size = NORBOOT_READ_MAX;
+    const int oldlevel = disable_irq_save();
+    bootflash_init(SPI_PORT);
+    bootflash_read(SPI_PORT, offset, size, buf);
+    bootflash_close(SPI_PORT);
+    restore_irq(oldlevel);
+}
+
+void norboot_state(struct norboot_state *state)
+{
+    struct Im3Info behind;
+    memset(state, 0, sizeof(*state));
+    norboot_read(NORBOOT_OFF, &state->boot, sizeof(state->boot));
+    state->boot_ok = norboot_im3_ok(&state->boot);
+    if (state->boot_ok)
+    {
+        state->slot = im3_nor_sz(&state->boot);
+        norboot_read(NORBOOT_OFF + state->slot, &behind, sizeof(behind));
+        state->behind = norboot_im3_ok(&behind);
+    }
+    /* the directory's entries, 480 bytes at most */
+    const int oldlevel = disable_irq_save();
+    state->unused = flsh_get_unused();
+    restore_irq(oldlevel);
+}
+#endif /* !BOOTLOADER */
+
 
 /*
  * flsh FS

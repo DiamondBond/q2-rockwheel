@@ -381,6 +381,7 @@ skip:;
 /* Enable or disable the availability of timestretch */
 void dsp_timestretch_enable(bool enabled)
 {
+    dsp_changing(NULL);
     if (enabled != !tdspeed_state.this)
         return; /* No change */
 
@@ -391,6 +392,7 @@ void dsp_timestretch_enable(bool enabled)
 /* Set the timestretch ratio */
 void dsp_set_timestretch(int32_t percent)
 {
+    dsp_changing(NULL);
     struct tdspeed_state_s *st = &tdspeed_state;
 
     if (!st->this)

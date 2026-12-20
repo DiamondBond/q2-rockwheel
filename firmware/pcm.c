@@ -257,11 +257,24 @@ bool pcm_is_playing(void)
  * interface
  */
 
+/* The pcm_play_lock()s held, by threads on the CPU. One can be held while its
+   thread waits for the iAP mutex, in a rate change or a start, and the sink
+   can switch meanwhile: pcm_switch_sink() moves them to the new sink, whose
+   unlocks then match */
+static unsigned int play_lock_depth;
+
 void pcm_play_lock(void) {
     sinks[cur_sink]->ops.lock();
+    play_lock_depth++;
 }
 
 void pcm_play_unlock(void) {
+    /* one too many, as from a plugin, mustn't wrap the count */
+    if(play_lock_depth > 0) {
+        play_lock_depth--;
+    } else {
+        logf("pcm_play_unlock: not locked");
+    }
     sinks[cur_sink]->ops.unlock();
 }
 
@@ -343,6 +356,20 @@ bool pcm_switch_sink(enum pcm_sink_ids sink)
 
     /* save current sink before switching */
     struct pcm_sink* old_sink = sinks[cur_sink];
+    struct pcm_sink* new_sink = sinks[sink];
+
+    /* Both sinks are locked until the old one has stopped: a buffer either
+       one's interrupt took from the mixer in between would be cut off by
+       the old sink's stop, and two interrupts would take from one mixer.
+       Setting the frequency and starting the new sink may wait for the iAP
+       mutex, which is why the iAP sink's lock leaves interrupts on. The
+       locks other threads hold move to the new sink, theirs to release. */
+    old_sink->ops.lock();
+    new_sink->ops.lock();
+    for(unsigned int i = 0; i < play_lock_depth; i += 1) {
+        new_sink->ops.lock();
+        old_sink->ops.unlock();
+    }
 
     /* update sink index */
     cur_sink = sink;
@@ -362,6 +389,9 @@ bool pcm_switch_sink(enum pcm_sink_ids sink)
             pcm_play_stop_int();
         }
     }
+
+    new_sink->ops.unlock();
+    old_sink->ops.unlock();
 
     return true;
 }

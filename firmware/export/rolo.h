@@ -25,6 +25,15 @@
 #endif
 
 int rolo_load(const char* file);
+#if (CONFIG_PLATFORM & PLATFORM_NATIVE)
+/* rolo_load() with nothing drawn unless the file can't be started: what the
+   screen shows stays until the new firmware draws its own. Its error is in
+   the system font, as the caller's fonts may have their files closed */
+int rolo_load_quiet(const char* file);
+#else
+/* the hosted rolo_load() (target/hosted/rolo.c) always shows its lines */
+#define rolo_load_quiet(file) rolo_load(file)
+#endif
 
 #ifdef CPU_PP
 void rolo_restart_cop(void);

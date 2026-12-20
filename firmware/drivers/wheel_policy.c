@@ -167,6 +167,60 @@ static inline bool after(uint32_t a, uint32_t b)
     return (int32_t)(b - a) < 0;
 }
 
+#ifdef BOOTLOADER
+/* In the bootloader, C's own / and %: the same values in less code, which
+   it needs more than the interrupt's time, as it has to fit the classic's
+   NOR (bootloader.make) and links the library's division anyway */
+static inline int place_in_turn(int x, int clicks)
+{
+    return x % clicks;
+}
+
+static inline unsigned int whole_steps(unsigned int places, int step)
+{
+    return places / (unsigned int)step;
+}
+
+static inline int32_t per_clicks(int32_t x, int clicks)
+{
+    return x / clicks;
+}
+#else
+/* The interrupt's arithmetic without a library division: the iPods' ARM
+   cores have no divide instruction. x % clicks as C has it, for an x a turn
+   or two from 0 at most, as every sum of places here is */
+static inline int place_in_turn(int x, int clicks)
+{
+    if (x >= 0)
+        while (x >= clicks)
+            x -= clicks;
+    else
+        while (x <= -clicks)
+            x += clicks;
+    return x;
+}
+
+/* places / step, by a constant for each step a wheel takes: Wheel
+   Sensitivity's 4 and 6 places, Fine's 2 and 3 */
+static inline unsigned int whole_steps(unsigned int places, int step)
+{
+    switch (step)
+    {
+        case 2: return places / 2;
+        case 3: return places / 3;
+        case 4: return places / 4;
+        case 6: return places / 6;
+        default: return places / (unsigned int)step;
+    }
+}
+
+/* x / clicks, as C has it: by the constant for the click wheel's 96 */
+static inline int32_t per_clicks(int32_t x, int clicks)
+{
+    return clicks == 96 ? x / 96 : x / clicks;
+}
+#endif /* BOOTLOADER */
+
 void wheel_lift(struct wheel_state *s, uint32_t tick)
 {
     s->dz_armed = true;
@@ -286,7 +340,8 @@ void wheel_read(struct wheel_state *s, const struct wheel_config *config,
             }
             const int past = s->dz_acc > 0 ? s->dz_acc - WHEEL_DZ
                                            : s->dz_acc + WHEEL_DZ;
-            s->old = (position - past + config->clicks) % config->clicks;
+            s->old = place_in_turn(position - past + config->clicks,
+                                   config->clicks);
             s->dz_armed = false;
         }
     }
@@ -346,22 +401,22 @@ void wheel_read(struct wheel_state *s, const struct wheel_config *config,
 
     /* undo signedness, and whole steps only */
     delta = delta > 0 ? delta : -delta;
-    delta -= delta % step;
+    delta = (int)whole_steps(delta, step) * step;
     s->delta = delta;
 
-    /* add the current delta */
     if (in->queue_clears != s->seen_clears)
     {
         s->seen_clears = in->queue_clears;
         s->carry = 0;
     }
+    /* add the current delta */
     s->carry = MIN(s->carry + delta, WHEEL_CARRY_MAX(config));
 
     v = v ? (1000000 * delta) / v : 0;  /* clicks/sec = 1000000 * clicks/usec */
     /* conversion to degree/sec, wrapping round in 32 bits as the firmware's
        arithmetic does (-fno-strict-overflow): only readings under 9 us apart
        would go past them */
-    v = (int32_t)((uint32_t)v * 360u) / clicks;
+    v = per_clicks((int32_t)((uint32_t)v * 360u), clicks);
     v = (v<0) ? -v : v;                 /* undo signedness */
     v = MIN(v, WHEEL_SPEED_MAX);
 
@@ -417,7 +472,7 @@ void wheel_read(struct wheel_state *s, const struct wheel_config *config,
            queue was too full for went nowhere, the list behind the finger as
            the UI drew; and the rows each goes, at the stage it's at */
         ev->post = true;
-        ev->steps = MAX(1u, MIN(s->carry / step, 127u));
+        ev->steps = MAX(1u, MIN(whole_steps(s->carry, step), 127u));
         s->post_usec = usec;
         s->carry = 0;
     }
@@ -429,6 +484,6 @@ void wheel_read(struct wheel_state *s, const struct wheel_config *config,
     ev->stage = s->stage;
     s->step_usec = usec;
     s->step_tick = in->tick;
-    s->old = (s->old + direction * delta + clicks) % clicks;
+    s->old = place_in_turn(s->old + direction * delta + clicks, clicks);
 }
 #endif /* IPOD_4G_PAD */

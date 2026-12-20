@@ -141,6 +141,21 @@ void dsp_process(struct dsp_config *dsp, struct dsp_buffer *src,
 intptr_t dsp_configure(struct dsp_config *dsp, unsigned int setting,
                        intptr_t value);
 
+/* Called first by whatever changes a DSP from outside its processing (NULL
+   for the audio DSP's): the change is noted for dsp_format_settled(), and
+   where its processing can go to the second core (codec_cop.c), the audio
+   DSP comes back to this one (DSP_HOME, rbcodecconfig.h) */
+void dsp_changing(struct dsp_config *dsp);
+
+/* Nothing changed the DSP since the last dsp_process(), which called no
+   stage's format handler: the next calls none unless something changes it
+   first. The second core takes the audio DSP's processing only then, as
+   the format handlers are left to this one */
+bool dsp_format_settled(struct dsp_config *dsp);
+
+/* The rate of the samples that come in as the DSP has it, pitch-adjusted */
+unsigned int dsp_get_input_frequency(struct dsp_config *dsp);
+
 /* One-time startup init that must come before settings reset/apply */
 void dsp_init(void) INIT_ATTR;
 

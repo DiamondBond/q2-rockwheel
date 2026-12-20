@@ -265,6 +265,33 @@ static IAPBool send_db_record_cb(struct IAPContext* ctx) {
     return iap_true;
 }
 
+/* a Simple Remote's Repeat Setting Advance: Off, All, One, as a stock iPod's
+ * Settings go and as the serial path advances (iap_repeat_next()); its
+ * Shuffle Setting Advance is the platform's, iap_platform_advance_shuffle_setting() */
+static uint8_t next_repeat_setting(uint8_t current) {
+    switch(current) {
+    case IAPIPodStateRepeatSettingState_Off:
+        return IAPIPodStateRepeatSettingState_All;
+    case IAPIPodStateRepeatSettingState_All:
+        return IAPIPodStateRepeatSettingState_One;
+    default:
+        return IAPIPodStateRepeatSettingState_Off;
+    }
+}
+
+/* SetShuffle's and SetRepeat's payload: the mode, then the Restore on Exit
+ * byte, which may be left out; the mode then lasts after the accessory
+ * detaches, as the serial path takes it (apps/iap/iap-lingo4.c) */
+static IAPBool read_mode_setting(struct IAPSpan* span, uint8_t* mode, IAPBool* restore_on_exit) {
+    uint8_t restore = 0;
+    check_ret(iap_span_read_8(span, mode), iap_false);
+    if(span->size > 0) {
+        iap_span_read_8(span, &restore);
+    }
+    *restore_on_exit = restore != 0;
+    return iap_true;
+}
+
 static IAPBool transition_idps_to_auth_cb(struct IAPContext* ctx);
 
 static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t command, struct IAPSpan* request_span, struct IAPSpan* response_span) {
@@ -551,16 +578,12 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
                 }
             }
             if(released.shuffle_advance) {
-                uint8_t current;
-                check_act(iap_platform_get_shuffle_setting(ctx, &current), return 0);
-                current = (current + 1) % IAPIPodStateShuffleSettingState_Albums;
-                check_act(iap_platform_set_shuffle_setting(ctx, current, iap_false), return 0);
+                check_act(iap_platform_advance_shuffle_setting(ctx), return 0);
             }
             if(released.repeat_advance) {
                 uint8_t current;
                 check_act(iap_platform_get_repeat_setting(ctx, &current), return 0);
-                current = (current + 1) % IAPIPodStateRepeatSettingState_All;
-                check_act(iap_platform_set_repeat_setting(ctx, current, iap_false), return 0);
+                check_act(iap_platform_set_repeat_setting(ctx, next_repeat_setting(current), iap_false), return 0);
             }
             return 0;
         } break;
@@ -1171,8 +1194,10 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
             return IAPExtendedInterfaceCommandID_ReturnShuffle;
         } break;
         case IAPExtendedInterfaceCommandID_SetShuffle: {
-            read_request(IAPSetShufflePayload);
-            check_ret(iap_platform_set_shuffle_setting(ctx, request->mode, request->restore_on_exit != 0), -IAPAckStatus_ECommandFailed);
+            uint8_t mode;
+            IAPBool restore_on_exit;
+            check_ret(read_mode_setting(request_span, &mode, &restore_on_exit), -IAPAckStatus_EBadParameter);
+            check_ret(iap_platform_set_shuffle_setting(ctx, mode, restore_on_exit), -IAPAckStatus_ECommandFailed);
             return ipod_ack_ext(command, IAPAckStatus_Success, response_span);
         } break;
         case IAPExtendedInterfaceCommandID_GetRepeat: {
@@ -1181,8 +1206,10 @@ static int32_t handle_command(struct IAPContext* ctx, uint8_t lingo, uint16_t co
             return IAPExtendedInterfaceCommandID_ReturnRepeat;
         } break;
         case IAPExtendedInterfaceCommandID_SetRepeat: {
-            read_request(IAPSetRepeatPayload);
-            check_ret(iap_platform_set_repeat_setting(ctx, request->mode, request->restore_on_exit != 0), -IAPAckStatus_ECommandFailed);
+            uint8_t mode;
+            IAPBool restore_on_exit;
+            check_ret(read_mode_setting(request_span, &mode, &restore_on_exit), -IAPAckStatus_EBadParameter);
+            check_ret(iap_platform_set_repeat_setting(ctx, mode, restore_on_exit), -IAPAckStatus_ECommandFailed);
             return ipod_ack_ext(command, IAPAckStatus_Success, response_span);
         } break;
         case IAPExtendedInterfaceCommandID_SetDisplayImage: {

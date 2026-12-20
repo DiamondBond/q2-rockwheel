@@ -133,6 +133,29 @@ unsigned im3_nor_sz(struct Im3Info* hinfo);
 int im3_read(uint32_t offset, struct Im3Info *hinfo, void *fw_addr);
 bool im3_write(int offset, void *im3_addr);
 
+#ifndef BOOTLOADER
+/* What the running firmware can tell of the bootloader in the NOR. Read
+   with interrupts off, at most NORBOOT_READ_MAX bytes at a time: the
+   piezo's interrupt changes the pins' register that the SPI's setup
+   changes too (spi_init()). */
+#define NORBOOT_READ_MAX 1024
+
+struct norboot_state {
+    struct Im3Info boot;    /* the header at NORBOOT_OFF */
+    bool boot_ok;           /* boot is an IM3 header (norboot_im3_ok()) */
+    unsigned slot;          /* im3_nor_sz(&boot), if boot_ok */
+    unsigned unused;        /* flsh_get_unused() */
+    bool behind;            /* an IM3 header at NORBOOT_OFF + slot */
+};
+
+/* An IM3 header by its ident, version, type and sizes, as im3_read()
+   takes one but for its signature, which needs the AES and SHA-1 engines */
+bool norboot_im3_ok(const struct Im3Info *hinfo);
+void norboot_state(struct norboot_state *state);
+/* size bytes at offset, size at most NORBOOT_READ_MAX */
+void norboot_read(uint32_t offset, void *buf, uint32_t size);
+#endif
+
 
 /*
  * flsh FS

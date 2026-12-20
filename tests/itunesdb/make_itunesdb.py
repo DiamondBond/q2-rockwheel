@@ -32,8 +32,9 @@ iPod's paths under it and a file "expect" of what reading it gives:
     name <text>     the iPod's name (itunesdb_device_name())
     playlist <file>\t<song>\t...  a playlist written, its songs in order
     unwritten <file>  no playlist written as this file
-    notes <path>\t<text>  the notes of the podcast at this path, as Now
-                    Playing reads them (itunesdb_read_notes())
+    notes <path>\t<text>  the notes of the podcast or the song at this path,
+                    as Now Playing reads them (itunesdb_read_notes()): a
+                    podcast's description, a song's Comments; "" for none
     meta <path>\t<title>\t<artist>\t<album>\t<album artist>\t<year>\t<plays>\t<rating>
                     what the import's records give for the track at this
                     path (itunesdb_get_metadata()), "" for a tag it hasn't
@@ -215,7 +216,7 @@ TRACKS = [
                                               released=MAC_EPOCH + 0, art_id=201)),
     (102, 'Something', 'Test Band', 'Test Album',
      ':iPod_Control:Music:F01:AAAB.m4a', dict(rating=100, plays=12, year=1969,
-                                              art_id=201)),
+                                              art_id=201, compilation=1)),
     (103, 'Stars \U0001F31F and Ж', 'Other Artist', 'Single',
      ':iPod_Control:Music:F02:AAAC.m4a', dict(year=2024, art_id=202,
                                               compilation=1)),
@@ -248,12 +249,16 @@ def meta(tid, old_mhit=False, **tags):
 
 
 def itunesdb(name='Test iPod', tracks=TRACKS, old_mhit=False,
-             list_name='Road Trip', name_after=0, podcasts_first=False):
+             list_name='Road Trip', name_after=0, podcasts_first=False,
+             comments={}):
+    """comments: the Comments (mhod 8) of the tracks of these ids"""
     items = []
     for tid, title, artist, album, path, extra in tracks:
         extra = dict(extra)
         notes = [mhod_string(18, NOTES[tid][0]), mhod_string(14, NOTES[tid][1])
                  ] if tid in NOTES else []
+        if tid in comments:
+            notes.append(mhod_string(8, comments[tid]))
         if old_mhit:
             art = extra.pop('art_id', 0)
             extra['art_count'] = 1 if art else 0
@@ -915,7 +920,7 @@ def combos(db, art, whole):
 
 
 def notes(tid, text):
-    """the notes of a podcast, as Now Playing reads them"""
+    """the notes of a podcast or a song, as Now Playing reads them"""
     return 'notes %s\t%s' % (PATHS[tid], text)
 
 
@@ -1018,6 +1023,17 @@ def main():
     case('whole', db, art,
          whole_expect + [meta(t[0]) for t in TRACKS]
          + [notes(104, NOTES[104][1])])
+    # the songs' Comments, Album Notes in Now Playing: whole past the 500
+    # bytes the import's records of their tags keep, a link as its text, none
+    # for a song without; a podcast's notes stay its description
+    long_comment = ('Recorded live at the Hall, ' * 30).strip()
+    case('comments',
+         itunesdb(comments={101: long_comment,
+                            103: 'https://example.com/single',
+                            104: 'A comment of the episode'}), art,
+         whole_expect + [notes(101, long_comment), notes(102, ''),
+                         notes(103, 'https://example.com/single'),
+                         notes(104, NOTES[104][1])])
 
     # a database of iTunes before 7: the short mhit, covers by the songs' dbids
     # (each image names one song: the second song of the album has none)
@@ -1057,9 +1073,11 @@ def main():
          ['tracks 4', 'complete 1',
           playlist('/Playlists/%s.m3u8' % ('A long name ' * 19 + 'A long n'),
                    (102, 101, 103))])
-    # A path past 86 characters, whole; one past the room of a path, or
-    # paths past the room the tracks have (64 bytes each): iTunesDB not read
-    # whole, so that the import takes no song out for want of its path
+    # A path past 86 characters, whole; one past the room of a path:
+    # iTunesDB not read whole, so that the import takes no song out for want
+    # of its path. Paths longer than 64 bytes each, all whole, the pool
+    # made for them by the first tracks' (pool_estimate()), or made larger
+    # for those past the first 64 (pool_grow())
     def long_path(tracks, n, which):
         return [(t[0], t[1], t[2], t[3],
                  t[4].replace(':AAA', ':' + 'L' * n + 'AAA') if t[0] in which
@@ -1071,7 +1089,21 @@ def main():
          art, ['tracks 4', 'complete 0', 'paths 3'])
     case('paths-past-pool',
          itunesdb(tracks=long_path(TRACKS, 40, (101, 102, 103, 104))), art,
-         ['tracks 4', 'complete 0', 'paths 3'])
+         ['tracks 4', 'complete 1', 'paths 4'])
+    grown = [(1000 + i, 'Song %d' % i, 'Test Band', 'Test Album',
+              ':iPod_Control:Music:F%02d:%s%04d.mp3'
+              % (i % 50, 'L' * (150 if i >= 66 else 0), i), {})
+             for i in range(70)]
+    case('paths-grow', itunesdb(tracks=grown), art,
+         ['tracks 70', 'complete 1', 'paths 70',
+          meta(1069, path='/iPod_Control/Music/F19/' + 'L' * 150
+               + '0069.mp3', title='Song 69', artist='Test Band',
+               album='Test Album', album_artist='', year=0, plays=0,
+               rating=0)])
+    # the same iPod imported again as memory runs short: the files of the
+    # import before stay, or the import goes through with the memory given
+    # (check_memory())
+    case('memory', db, art, ['tracks 4', 'complete 1', 'covers 3'])
     # the covers' frames past the end of their files
     case('ithmb-missing', db, art, ['tracks 4', 'covers 0'], ithmb=False)
 

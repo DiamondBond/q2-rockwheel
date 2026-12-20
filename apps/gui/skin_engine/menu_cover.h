@@ -60,10 +60,20 @@ static inline void menu_cover_resume_look(void) {}
 #if defined(HAVE_MENU_ART) && !defined(HAVE_REMOTE_LCD) \
     && LCD_STRIDEFORMAT != VERTICAL_STRIDE && !defined(BOOTLOADER)
 #define HAVE_MENU_COVER
-/* The iPod photo's pane is 110 px of a 176 px cover: no Moving Cover, its
-   row nor its frames (UI_MAIN_MENU_PANE) */
+/* The iPod photo's pane has the skin's cover alone, as the Video's pane
+   themes have (UI_METRIC_PANE_PLAIN_COVER): no Moving Cover, its row nor
+   its frames (UI_MAIN_MENU_PANE) */
 #ifdef UI_MENU_PANE
 #define HAVE_MOVING_COVER
+#endif
+/* The slideshow in the Music pane (menu_slideshow.h), Classic (7G)'s and
+   the other pane themes': where Classic (7G) is, its pictures read and sent
+   as the sharp cover's and Moving Cover's are; and on the iPod photo, whose
+   main menu's pane has it on its Music row */
+#if defined(HAVE_JPEG) && defined(HAVE_TAGCACHE) \
+    && ((defined(HAVE_MOVING_COVER) && defined(UI_CLASSIC_7G)) \
+        || defined(UI_220X176))
+#define HAVE_MENU_SLIDESHOW
 #endif
 
 /* the setting, at boot too */
@@ -99,6 +109,18 @@ void menu_cover_give_slot(void);
 void menu_cover_hidden(const struct viewport *vp);
 /* the part of the screen it moves in, while it's shown */
 bool menu_cover_area(int *x0, int *y0, int *x1, int *y1);
+/* the theme's pane on the screen beside a list, with nothing over it */
+bool menu_cover_pane_shown(void);
+/* The theme switched off on the main screen (viewport.c's toggle_theme()),
+   for a screen of the whole display: as menu_cover_stop(), the COP's step
+   waited for to its end, and none of the pane's frames sent from here
+   until menu_cover_theme_shown() */
+void menu_cover_theme_off(void);
+/* the theme on the screen again, with the screen it is beside
+   (viewport.c's viewportmanager_update()): the pane's frames go again */
+void menu_cover_theme_shown(void);
+/* the pane shown, and its frames not held by menu_cover_theme_off() */
+bool menu_cover_pane_sends(void);
 /* A theme whose pane is a recess (UI_METRIC_PANE_SHADE): its left wall's
    shadow over the cover drawn there, the screen's rows y0 to y1 of it: of
    its two columns those at or right of the cover's left edge (x0, the
@@ -111,6 +133,10 @@ void menu_cover_shade(int x0, int y0, int y1);
    width: the columns from the pane's left it darkens, 0 for none */
 void menu_cover_pane_shadow_init(void);
 int menu_cover_pane_shadow_width(void);
+/* and each of its columns' share of 256 kept, at most n of them, as the
+   slides' doors darken the screen beside a list leaving (transition.c):
+   how many */
+int menu_cover_pane_shadow_keep(unsigned short *keep, int n);
 /* the glass over the cover shown in the pane (UI_METRIC_COVER_GLASS), over
    the part of it the screen shows, which stays as the cover moves under it */
 void menu_cover_glass(void);
@@ -149,6 +175,11 @@ static inline void menu_cover_read(void) {}
 static inline void menu_cover_read_cancel(void) {}
 static inline void menu_cover_pane_shadow_init(void) {}
 static inline int menu_cover_pane_shadow_width(void) { return 0; }
+static inline int menu_cover_pane_shadow_keep(unsigned short *keep, int n)
+{ (void)keep; (void)n; return 0; }
+static inline bool menu_cover_pane_shown(void) { return false; }
+static inline void menu_cover_theme_off(void) {}
+static inline void menu_cover_theme_shown(void) {}
 #endif
 
 #endif /* _MENU_COVER_H_ */

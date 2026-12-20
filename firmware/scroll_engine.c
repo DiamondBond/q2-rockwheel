@@ -163,7 +163,7 @@ static void scroll_thread(void)
 #if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
             if (lcd_active())
 #endif
-                lcd_scroll_worker();
+                lcd_scroll_worker(true);
             lcd_scroll_info.last_scroll = current_tick;
         }
 
@@ -172,7 +172,7 @@ static void scroll_thread(void)
 
         if (scroll & SCROLL_LCD_REMOTE)
         {
-            lcd_remote_scroll_worker();
+            lcd_remote_scroll_worker(true);
             lcd_remote_scroll_info.last_scroll = current_tick;
         }
     }
@@ -193,18 +193,38 @@ static void scroll_thread(void)
     {
         long (*hook)(void) = tick_hook;
         long due = scroll_due;
+        long paced_due = 0;
+        /* a line at a pace of its own (lcd_scroll_set_pace()) wakes the
+           thread at its own time too, while the LCD is on */
+        const bool paced = lcd_scroll_paced_due(&paced_due)
+#if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
+                           && lcd_active()
+#endif
+                           ;
+        if (paced)
+        {
+            /* not before the next tick: a line the worker passes over (no
+               scrolling in the main menu) stays due, and the thread would
+               spin */
+            if (!TIME_AFTER(paced_due, current_tick))
+                paced_due = current_tick + 1;
+            if (TIME_BEFORE(paced_due, due))
+                due = paced_due;
+        }
         if (hook && TIME_BEFORE(hook_due, due))
             due = hook_due;
         if (TIME_BEFORE(current_tick, due))
             sleep(due - current_tick);
 
-        if (!TIME_BEFORE(current_tick, scroll_due))
+        const bool all = !TIME_BEFORE(current_tick, scroll_due);
+        if (all || (paced && !TIME_BEFORE(current_tick, paced_due)))
         {
 #if defined(HAVE_LCD_ENABLE) || defined(HAVE_LCD_SLEEP)
             if (lcd_active())
 #endif
-                lcd_scroll_worker();
-            scroll_due = current_tick + lcd_scroll_info.ticks;
+                lcd_scroll_worker(all);
+            if (all)
+                scroll_due = current_tick + lcd_scroll_info.ticks;
         }
         hook = tick_hook;
         if (hook && !TIME_BEFORE(current_tick, hook_due))

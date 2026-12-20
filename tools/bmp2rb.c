@@ -647,6 +647,99 @@ void generate_raw_file(const union RAWDATA *t_bitmap,
 }
 
 /****************************************************************************
+ * generate_packed_header()
+ *
+ * Outputs a 16-bit bitmap as a palette and PackBits groups over the palette
+ * indices, row after row with no break between rows, as static arrays for
+ * one C file to include. A group's first byte n below 128 is followed by
+ * n+1 indices as they are; from 128 on, by one index that stands for n-125
+ * pixels (3 to 130). The picture's colours must fit in 256
+ ****************************************************************************/
+
+int generate_packed_header(const char *id, const char *source,
+                           const union RAWDATA *t_bitmap,
+                           int t_width, int t_height)
+{
+    FILE *f = stdout;
+    const int count = t_width * t_height;
+    unsigned short palette[256];
+    int colours = 0;
+    unsigned char *index;
+    int i, j, bytes = 0;
+
+    index = malloc(count);
+    if (index == NULL)
+    {
+        debugf("error - Out of memory.\n");
+        return 2;
+    }
+
+    for (i = 0; i < count; i++)
+    {
+        const unsigned short pixel = t_bitmap->d16[i];
+        for (j = 0; j < colours && palette[j] != pixel; j++);
+        if (j == colours)
+        {
+            if (colours == 256)
+            {
+                debugf("error - more than 256 colours for a packed bitmap\n");
+                free(index);
+                return 1;
+            }
+            palette[colours++] = pixel;
+        }
+        index[i] = j;
+    }
+
+    const char *name = strrchr(source, '/');
+    fprintf(f, "/* %s, made by bmp2rb -p: a palette and PackBits groups"
+               " over its indices */\n", name ? name + 1 : source);
+    fprintf(f, "#define BMPWIDTH_%s %d\n"
+               "#define BMPHEIGHT_%s %d\n", id, t_width, id, t_height);
+
+    fprintf(f, "static const unsigned short %s_palette[%d] = {\n",
+            id, colours);
+    for (i = 0; i < colours; i++)
+        fprintf(f, "0x%04x,%c", palette[i], (i + 1) % 10 ? ' ' : '\n');
+    fprintf(f, "\n};\n");
+
+    fprintf(f, "static const unsigned char %s[] = {\n", id);
+    i = 0;
+    while (i < count)
+    {
+        int run = 1;
+        while (i + run < count && run < 130 && index[i + run] == index[i])
+            run++;
+        if (run >= 3)
+        {
+            fprintf(f, "0x%02x, 0x%02x,%c", run + 125, index[i],
+                    (bytes += 2) % 12 ? ' ' : '\n');
+            i += run;
+        }
+        else
+        {
+            /* as they are, up to the next three of one index */
+            const int start = i;
+            int len = 0;
+            while (i < count && len < 128 &&
+                   !(i + 2 < count && index[i] == index[i + 1] &&
+                     index[i] == index[i + 2]))
+            {
+                i++;
+                len++;
+            }
+            fprintf(f, "0x%02x,%c", len - 1, ++bytes % 12 ? ' ' : '\n');
+            for (j = start; j < start + len; j++)
+                fprintf(f, "0x%02x,%c", index[j], ++bytes % 12 ? ' ' : '\n');
+        }
+    }
+    fprintf(f, "\n};\n");
+
+    free(index);
+    return 0;
+}
+
+/****************************************************************************
  * generate_ascii()
  *
  * Outputs an ascii picture of the bitmap
@@ -678,6 +771,8 @@ void print_usage(void)
            "\t-a       Show ascii picture of bitmap\n"
            "\t-b       Create bitmap struct along with pixel array\n"
            "\t-r       Generate RAW file (little-endian)\n"
+           "\t-p       Generate a palette and PackBits groups (16-bit formats\n"
+           "\t         4 and 5) as static arrays for one C file to include\n"
            "\t-f <n>   Generate destination format n, default = 0\n"
            "\t         0  Archos recorder, Ondio, Iriver H1x0 mono\n"
            , APPLICATION_NAME);
@@ -707,6 +802,7 @@ int main(int argc, char **argv)
     int width, height;
     int t_width, t_height, t_depth;
     bool raw = false;
+    bool packed = false;
     bool create_bm = false;
 
 
@@ -760,6 +856,10 @@ int main(int argc, char **argv)
 
               case 'r':   /* Raw File */
                 raw = true;
+                break;
+
+              case 'p':   /* Palette and PackBits */
+                packed = true;
                 break;
 
               case 'f':
@@ -831,7 +931,18 @@ int main(int argc, char **argv)
         if (transform_bitmap(bitmap, width, height, format, &t_bitmap, 
                              &t_width, &t_height, &t_depth))
             exit(1);
-        if(raw)
+        if (packed)
+        {
+            if (format != 4 && format != 5)
+            {
+                debugf("error - a packed bitmap needs format 4 or 5\n");
+                exit(1);
+            }
+            if (generate_packed_header(id, bmp_filename, &t_bitmap,
+                                       t_width, t_height))
+                exit(1);
+        }
+        else if(raw)
             generate_raw_file(&t_bitmap, t_width, t_height, t_depth);
         else
             generate_c_source(id, header_dir, width, height, &t_bitmap, 

@@ -147,10 +147,29 @@ int fast_readline(int fd, char *buf, int buf_size, void *parameters,
 bool settings_parseline(char* line, char** name, char** value);
 long default_event_handler_ex(long event, void (*callback)(void *), void *parameter);
 long default_event_handler(long event);
+/* true for an event that action_userabort_busy() leaves queued, to be acted
+   on when the operation ends: one whose answer by default_event_handler() is
+   work of its own, as a USB session, or waits for the audio thread, as the
+   headphones' unplug */
+bool event_waits_for_operation(long event);
 /* the work after a USB session, if it's still owed and its event
-   (SYS_USB_AFTER) may have been dropped by a clear of the queue since: for
-   the main menu's loop */
+   (SYS_USB_AFTER) is no longer queued: for the main menu's loop */
 void usb_after_session_work(void);
+/* get_action()'s, as a screen waits for its keys: that event posted again,
+   a few times at most, if it was lost before a screen read it, the work
+   owed still; and one read */
+void usb_after_poll(void);
+void usb_after_read(void);
+/* USB sessions begun so far */
+unsigned int usb_session_count(void);
+/* A session's screen ran inside a screen's get_action(), on the Control
+   Center's page 2 (control_center.c), which gives that screen
+   SYS_USB_CONNECTED: its default_event_handler() then calls back as after
+   a session of its own and returns SYS_USB_CONNECTED, so that it leaves as
+   it would, with no USB screen again. Until its next get_action() only
+   (usb_session_inside_done()) */
+void usb_session_handled_inside(void);
+void usb_session_inside_done(void);
 bool list_stop_handler(void);
 void car_adapter_mode_init(void) INIT_ATTR;
 void validate_start_directory_init(void) INIT_ATTR;
@@ -193,10 +212,21 @@ void library_no_room(void);
 bool library_take_no_room(void);
 int string_option(const char *option, const char *const oplist[], bool ignore_case);
 
+/* Starts file by ROLO, which skips the shutdown; quiet: USB's screen kept
+   for the new firmware (rolo_load_quiet()), its panel woken first. With
+   HAVE_BATTERY_LEVEL_HOLD the battery level shown, kept for the boot it
+   begins, is written with the status before that. Returns if the file can't
+   be started; the next status save keeps no level. The caller has stopped
+   the audio (audio_hard_stop()). */
+void rolo_load_saving(const char *file, bool quiet);
+
 #ifdef BOOTFILE
 #if !defined(USB_NONE) && !defined(USB_HANDLED_BY_OF) \
         || defined(HAVE_HOTSWAP_STORAGE_AS_MAIN)
 void check_bootfile(bool do_rolo);
+/* another BOOTFILE on the disk than check_bootfile() last found, which
+   check_bootfile(true) would start now */
+bool bootfile_changed(void);
 #endif
 #endif
 
@@ -218,6 +248,29 @@ void setvol(void);
    time: another thread's meanwhile sorts without letting go. */
 void qsort_yielding(void *base, size_t count, size_t size,
                     int (*compare)(const void *, const void *));
+
+/* Items sorted by a key, more than a room holds, taken in windows of whole
+   keys, one pass over them each: a pass adds every item (key_runs_add()),
+   those of its window kept; when the room is full the window's upper keys
+   are let go, for the next pass. After a pass the room holds every item of
+   keys from..below-1, sorted (key_runs_sort()); with cut, the next pass
+   begins at below. An item's key is the uint32_t at its start, and cmp
+   orders by it first. One key of more items than most: stuck. An add may
+   sort the room with qsort_yielding(), so not from a pass that mustn't
+   yield (tagcache_for_each_track()'s). */
+struct key_runs {
+    void *items;
+    size_t size;
+    int most, n;
+    uint32_t from, below;
+    bool cut, stuck;
+    int (*cmp)(const void *, const void *);
+};
+void key_runs_begin(struct key_runs *r, uint32_t from);
+/* false once stuck; the item copied in if it's of the window */
+bool key_runs_add(struct key_runs *r, const void *item);
+void key_runs_sort(struct key_runs *r);
+
 void set_normalized_volume(int vol);
 int get_normalized_volume(void);
 #ifdef HAVE_PERCEPTUAL_VOLUME
@@ -316,6 +369,34 @@ int sound_check_lang(int type);
    old music. */
 void dsp_change_heard_now(void (*change)(void));
 
+/* Settings > Playback, after Pause in Cover Flow (coverflow_effects_rest):
+   on, Analog Effect and the EQ's bands rest while Cover Flow is open
+   (dsp_effects_rest()), so that their CPU goes to the covers. Cover Flow
+   calls it with open true as it opens, or, where Pause in Cover Flow paused
+   the music, once that plays in it again; with false while its screen is
+   dark, where no cover is drawn, and true as it's lit again, but not while
+   the music it paused waits for Play; with false as it quits, and
+   plugin_load() too after any plugin, however it left. Closed, they're as
+   set, whatever the setting is now, which a .cfg or a reset may have
+   changed meanwhile. What's decoded from then on changes; the seconds
+   already in the PCM buffer play as they were. Static state alone: nothing
+   allocated as music plays. */
+void effects_follow_cover_flow(bool open);
+
+#ifdef HAVE_CAR_SETTING
+/* Effects in Car (car_effects): Off, a car's USB audio gets the music
+   without the effects for headphones and their precuts
+   (dsp_effects_bypass()), Sound Check kept; On, as the headphones. The
+   analog output, a dock's line out or the jack, keeps them either way: the
+   iPod can't tell what is on it. Followed as the sink switches
+   (car_effects_init()), as the setting changes and as settings are
+   applied, the buffered music decoded again then if the change is heard.
+   Static state alone: nothing allocated as music plays. */
+void car_effects_follow(void);
+/* at boot: the sink's switches followed from then on */
+void car_effects_init(void);
+#endif
+
 #ifdef HAVE_PITCHCONTROL
 /* How fast a podcast (kind 1) or an audiobook (kind 2) plays: its setting, NULL
    for music; how many values that has; one of them in per cent; and a speed's
@@ -377,6 +458,9 @@ int volume_limit_step(void);
 void volume_limit_set(int step);
 /* "73%", or Off */
 const char *format_volume_limit(char *buf, size_t buf_sz);
+/* the volume as Now Playing's %nv says it: the share of the bar it fills,
+   rounded, or a step of the table's (volume_steps) as its percentage */
+int volume_percent(void);
 /* the same for a step not set yet, as Volume Limit's triangle's */
 const char *format_volume_limit_step(char *buf, size_t buf_sz, int step);
 /* the volume up at its limit, at the limit's step of the bar: Now Playing's

@@ -55,6 +55,7 @@ struct cover_palette
     fb_data star[COVER_PALETTE_STAR_KEPT];
 };
 
+#if defined(HAVE_ALBUMART) && LCD_DEPTH >= 16
 /* The colour of a cover */
 uint32_t cover_palette_colour(const fb_data *pixels, int width, int height);
 /* A flat surface of a theme in a tone: the hue at a saturation and a
@@ -95,6 +96,32 @@ void cover_palette_theme_changed(void);
    theme's tone goes back to its user's colour before that screen is drawn,
    and Now Playing takes the cover's again when it is next drawn */
 void cover_palette_leave(void);
+/* A page of a screen under the lists' status line in a colour of its own
+   (History's Highlights): the status line on its ground, its hairline in
+   rule, its texts in ink and its glyphs in glyph. In a theme with a tone by
+   the tone's Fill; in Modern and Dieter, which have none, flat: the status
+   line's viewports on the ground and its one-row hairline in rule
+   (cover_palette_status_surface()), what is between them drawn so before
+   them (cover_palette_status_flat()) with the backdrop off, as Dieter's
+   paper would show there. True if that changed them, and the status line is
+   to be drawn again whole with what's round it cleared; false in the Classic
+   family, whose status line stays its own. It goes as the tone does
+   (cover_palette_leave(), cover_palette_theme_changed()) */
+bool cover_palette_status_fill(unsigned ground, unsigned rule, unsigned ink,
+                               unsigned glyph);
+/* whether the status line has a page's colour now */
+bool cover_palette_status_filled(void);
+/* whether it has it flat, in a theme without a tone, and then its ground
+   and its hairline's colour in *ground and *rule, if given */
+bool cover_palette_status_flat(unsigned *ground, unsigned *rule);
+struct viewport;
+/* a text's colour in a viewport of the lists' status line: the page's ink
+   while it has a page's colour, else colour */
+unsigned cover_palette_status_text(unsigned colour, const struct viewport *vp);
+/* a viewport's ground in the lists' status line: while it has a page's
+   colour flat, the page's ground, or rule for a row at its foot, a hairline
+   of its own (Modern's); else colour */
+unsigned cover_palette_status_surface(unsigned colour, const struct viewport *vp);
 /* NULL if Now Playing has its usual colours */
 const struct cover_palette *cover_palette_get(void);
 /* The colour for a grey the theme's text is in */
@@ -104,16 +131,33 @@ unsigned cover_palette_text_colour(unsigned colour);
    it, or with Text and Stars the cover's muted one. With Text and Stars, of a picture marked to
    take the cover's colour, the text's greys in the text's and a paler mark as
    it is; with Fill every grey of any picture in the colour of its part, on
-   the status line (status) as it reads there */
+   the status line (status) as it reads there. On a page's status line
+   (cover_palette_status_fill()), in any theme but the Classic family, its
+   glyphs' colour */
 unsigned cover_palette_mark_colour(unsigned colour, bool status);
 /* Whether a theme with a tone has Now Playing filled with the cover's colour,
    and then the colour of the bar's fill in *bar, if given */
 bool cover_palette_tone_filled(unsigned *bar);
+/* Whether Now Playing is on the screen filled with the cover's colour (Fill),
+   in any theme: its text in the cover's colours on a plain ground of it */
+bool cover_palette_filled(void);
 struct viewport;
 /* cover_palette_text_colour() for the text of a viewport: in the status bar
    it may keep its colour (Classic's Status Icons), or under a tone's Fill
-   takes the one that reads on the status line's shade */
+   takes the one that reads on the status line's shade. In the status bar of
+   a theme without a tone, the title and the clock: the theme's own
+   (ui_theme_skin_text()) under Text and Stars, the cover's tint under Whole
+   Screen */
 unsigned cover_palette_text_colour_in(unsigned colour, const struct viewport *vp);
+/* Whether Now Playing's progress bars take the cover's colour where they
+   have one, their fill and knob, a line at a time (cover_palette_bar_line()):
+   under Text and Stars in a theme without a tone. Whole Screen and Fill
+   tint the whole picture: the fill by cover_palette_bar(), the knob by
+   cover_palette_tint_line() as any picture of Now Playing */
+bool cover_palette_bar_tinted(void);
+/* A line of such a picture: what has colour in the cover's hue as Whole
+   Screen gives it, its greys and whites as they are */
+void cover_palette_bar_line(const fb_data *src, fb_data *dst, int count);
 /* the lines of the lyrics not sung now, dim, from the half way colour: clear
    enough of the ground to read, 3 to 1, and still apart from the ink */
 unsigned cover_palette_dimmed(unsigned ink, unsigned dim, unsigned ground);
@@ -138,10 +182,59 @@ void cover_palette_keep_colours(const fb_data *src, fb_data *dst, int count);
 /* The fill of a progress bar in those colours, or NULL if it's too large */
 struct bitmap;
 void *cover_palette_bar(const struct bitmap *bm);
+/* Under Fill, a line of a bar's own track picture (%pb's backdrop), row y of
+   it from src_x, as Classic's trough is made there: count pixels into dst */
+void cover_palette_track_line(const struct bitmap *bm, int src_x, int y,
+                              fb_data *dst, int count);
+/* The pixel the backdrop in the cover's colours was made with at (x, y) of
+   the screen, in *ground, where a reflection may be drawn into it over the
+   skin's ground: false without that backdrop, and in its status bar and
+   Fill's trough, which keep their own */
+bool cover_palette_backdrop_ground(int x, int y, fb_data *ground);
+/* The same along row y of the screen for the count pixels from x on, at
+   those whose bits are set in mask (bit 0 of mask[0] for x, as a reflection
+   strip's): the bits of those without a ground cleared, and each other's
+   ground written into dst[i] if dst isn't NULL */
+void cover_palette_backdrop_grounds(int x, int y, int count, unsigned char *mask,
+                                    fb_data *dst);
 /* Clears the viewport to the plain background of the whole screen, if it's on */
 struct screen;
 bool cover_palette_clear(struct screen *display, const struct viewport *vp);
+/* A rectangle of the skin in the viewport set, as the backdrop has its colour in
+   the cover's: tinted and dithered under Screen, the plain ground under Fill,
+   which has no frames or shadows. False and nothing drawn if they aren't on the
+   whole screen */
+bool cover_palette_fill_rect(struct screen *display, int x, int y, int width,
+                             int height, unsigned colour);
+/* What's drawn in the viewport set, in those colours, if they're on */
+void cover_palette_tint_viewport(struct screen *display);
 /* What to show instead of this backdrop, or NULL for the backdrop itself */
 fb_data *cover_palette_backdrop(int backdrop_id);
+#else
+/* A screen of fewer colours, the iPod 4G's greyscale one, has no cover's
+   colours (SOURCES): Now Playing in its usual ones, the status line in its
+   own */
+struct viewport;
+static inline const struct cover_palette *cover_palette_get(void) { return NULL; }
+static inline bool cover_palette_update(int art_handle, uint32_t colour)
+{
+    (void)art_handle;
+    (void)colour;
+    return false;
+}
+static inline void cover_palette_theme_changed(void) {}
+static inline unsigned cover_palette_text_colour_in(unsigned colour,
+                                                    const struct viewport *vp)
+{
+    (void)vp;
+    return colour;
+}
+static inline unsigned cover_palette_status_text(unsigned colour,
+                                                 const struct viewport *vp)
+{
+    (void)vp;
+    return colour;
+}
+#endif
 
 #endif /* _COVER_PALETTE_H_ */

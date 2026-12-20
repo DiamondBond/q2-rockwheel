@@ -22,7 +22,7 @@
 
 #include <stdbool.h>
 
-/* Missing Covers Caution: a song whose picture is in a format the iPod can't
+/* Why No Cover: a song whose picture is in a format the iPod can't
    show (itunesdb.h's reasons, known as Updating Library prepared it) says
    why in the cover's place, rather than the note of a song without one.
    Now Playing: the problem and what to do, in its tile; its full view, if
@@ -35,7 +35,7 @@
 struct screen;
 struct gui_wps;
 
-/* Settings > Appearance > Missing Covers Caution is on */
+/* Settings > Appearance > Why No Cover is on */
 bool cover_caution_on(void);
 /* the reason's two lines (LANG_ ids), the problem and what to do; 0 for none */
 int cover_caution_problem(int reason);

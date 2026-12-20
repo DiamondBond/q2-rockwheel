@@ -45,7 +45,7 @@ uint32_t covers_file_check(uint32_t file_size, uint32_t pic_pos,
                            uint32_t pic_size);
 
 /* A song's entry word: the slot of its picture (1 on, 0 for none), why it has
-   none when it has a picture (enum covers_reason), and flags */
+   none when it has a picture (enum itunesdb_cover_reason), and flags */
 #define COVERS_SLOT_BITS    20
 #define COVERS_SLOT_MASK    ((1u << COVERS_SLOT_BITS) - 1)
 #define COVERS_REASON_SHIFT COVERS_SLOT_BITS
@@ -72,8 +72,8 @@ const struct covers_song_ram *covers_song_find(const struct covers_song_ram *e,
                                                size_t n, uint64_t path);
 
 /* The pictures a making has: each by its bytes' sums and size, the places
-   it has, in an open table of room places, room a power of two at least
-   twice the pictures it is to hold. A size of 0 is an empty place. */
+   it has, in an open table of room places, room a power of two with a fifth
+   of it left free. A size of 0 is an empty place. */
 struct covers_picture {
     uint32_t crc, adler, size;
     uint16_t slot;          /* of its frame and slide, from 1 */
@@ -89,6 +89,30 @@ struct covers_picture *covers_picture_place(struct covers_picture *table,
                                             size_t room, uint32_t crc,
                                             uint32_t adler, uint32_t size);
 
+/* A round of the albums' making (pictureflow.c) whose albums and covers.dat's
+   entries in its stretch, [from, *to) by key (*to 0 for no end), don't fit,
+   made smaller: of its count albums, sorted by key, those below key, the key
+   at count / 2, kept, *to lowered to key. Of one album, none if it is above
+   from, the round [from, key) then; else that album alone, [key, key + 1),
+   in which covers.dat has one entry at most. Either way *to rises above
+   from, so the next round begins further on. The count kept, -1 for a round
+   that can't be smaller. */
+static inline int covers_round_halve(int count, uint64_t from, uint64_t *to,
+                                     uint64_t key)
+{
+    if (count > 1 || (count == 1 && key > from))
+    {
+        *to = key;
+        return count / 2;
+    }
+    if (count == 1 && *to != key + 1)
+    {
+        *to = key + 1;
+        return 1;
+    }
+    return -1;
+}
+
 /* The size a frame fw by fh takes in a box *w by *h, keeping its shape, as
    itunesdb.c's art_fit() and menu_cover.c's cover_fit() have it */
 void covers_fit(int fw, int fh, int *w, int *h);
@@ -98,6 +122,9 @@ void covers_fit(int fw, int fh, int *w, int *h);
    src's pixels in it. acc is room for 6 * dw words. */
 void covers_area_scale(const fb_data *src, int sw, int sh, fb_data *dst,
                        int dw, int dh, uint32_t *acc);
+/* the same, dst turned: a column after another, as Cover Flow's slides */
+void covers_area_scale_turned(const fb_data *src, int sw, int sh,
+                              fb_data *dst, int dw, int dh, uint32_t *acc);
 
 /* The size a Cover Flow slide side pixels a side takes of a frame fw by fh,
    keeping its shape, as the slides are made: 1 pixel at least each way */
@@ -172,7 +199,7 @@ struct covers_inbox_entry {
                                the song's entry keeps them */
     uint32_t offset;        /* of its blocks, 0 for none */
     uint32_t length;        /* of its blocks */
-    uint32_t colour;        /* of its slide, as cover_palette_colour() has it */
+    uint32_t colour;        /* of its frame, as cover_palette_colour() has it */
     uint32_t unused;        /* 0. In memory, after a take, the making keeps the
                                slot it went to here, and its row's place in
                                length */

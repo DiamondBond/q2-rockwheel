@@ -82,6 +82,17 @@ static inline void dsp_process_end(struct dsp_loop_context *ctx)
 #define DSP_PROCESS_END() \
     dsp_process_end(&__ctx)
 
+/* The audio DSP's processing can go to the second core while the UI is
+   busy (codec_cop.c): whatever changes it from outside the processing
+   brings it back here first (dsp_changing(), dsp_process()) */
+#if !defined(CODEC) && !defined(PLUGIN)
+#include "codec_cop.h"
+#ifdef HAVE_CODEC_COP
+#define DSP_HOME(dsp) codec_cop_dsp_home(dsp)
+#define DSP_AT_HOME() (CURRENT_CORE == CPU)
+#endif
+#endif
+
 #endif
 
 #define DSP_OUT_MIN_HZ      PLAY_SAMPR_HW_MIN

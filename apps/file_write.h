@@ -44,6 +44,10 @@ enum fw_policy {
     /* Made again if lost, as a cache is: the old file removed, then the new
        one renamed. A cut between the two leaves none. */
     FW_CACHE,
+    /* As FW_CACHE, for a file that only saves time, made again at the next
+       boot without it: its failures, a full disk's too, aren't told
+       (library_write_failed()), so that it never brings Not Enough Space */
+    FW_OPTIONAL,
     /* Can't be made again, as unsent plays or a playlist made on the iPod:
        the new file, once whole, is "<path>.new"; the old one becomes
        "<path>.old" and stays until the new one has the name. Some whole
@@ -64,6 +68,7 @@ struct fw {
     int fd;             /* < 0 if it couldn't be opened */
     bool ok;            /* opened, and each write so far went well */
     bool keep;          /* FW_KEEP */
+    bool quiet;         /* FW_OPTIONAL */
 };
 
 /* Opens "<path>.tmp" to write. Writes go through buf, each block filled to
@@ -101,6 +106,6 @@ void fw_recover_files(const char *dir, const char *const *files, int count,
                       bool (*whole_new)(const char *new));
 
 /* A full disk anywhere in the writes is library_write_failed()'s (misc.c),
-   which Updating Library tells */
+   which Updating Library tells; not an FW_OPTIONAL file's */
 
 #endif /* _FILE_WRITE_H_ */

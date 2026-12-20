@@ -43,7 +43,7 @@ void Sgc_init( struct Sgc_Emu* this )
 	Sms_apu_init( &this->apu );
 	Fm_apu_create( &this->fm_apu );
 
-	Rom_init( &this->rom, 0x4000 );
+	Rom_init( &this->rom, rom_bank_size, this->rom_tail );
 	Z80_init( &this->cpu );
 
 	Sound_set_gain( this, (int)(FP_ONE_GAIN*1.2) );

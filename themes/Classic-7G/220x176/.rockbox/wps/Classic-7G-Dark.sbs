@@ -1,0 +1,175 @@
+# Made by themes/tools/make_classic7g_theme.py; not edited here.
+# The dark look's (Dark Theme), made from the light one's by Classic Dark's rule.
+# Classic (7G)'s title bar over every list on the iPod photo's 220x176, as the Video's by this
+# screen's rules: 16 rows, its gradient's 15 the Video's taken evenly and its line, in the backdrop;
+# the marks as the Video's, their bodies in the middle of the gradient, as far from the bar's end;
+# the title in Inter Bold 14 from x 6, its capitals on rows 4-11; over the main menu's list Battery
+# Percentage takes the play glyph's place, as Classic's does there.
+# The main menu's list is 110 px wide, the pane right of it the whole height, the Video's at 11/15
+# (the backdrop, with the list's shadow over it); every other list the whole width.
+%wd
+%Fl(2,14-Inter-Bold.fnt,512)
+%Fl(3,12-Inter-SemiBold.fnt,512)
+%?LW<%VI(wide)%?St(battery percentage)<%?nN<%?mh<%Vd(tkpnw)%Vd(lkpnw)|%Vd(tpnw)>%Vd(moonpw)|%?mh<%Vd(tkpw)%Vd(lkpw)|%Vd(tpw)>>%Vd(levelw)%?if(%mp, =, 8)<%Vd(radiopw)|%Vd(playpw)>|%?nN<%?mh<%Vd(tknw)%Vd(lknw)|%Vd(tnw)>%Vd(moonw)|%?mh<%Vd(tkw)%Vd(lkw)|%Vd(tw)>>%?if(%mp, =, 8)<%Vd(radiow)|%Vd(playw)>>%Vd(batw)|%VI(half)%?St(battery percentage)<%?nN<%?mh<%Vd(tkpnh)%Vd(lkpnh)|%Vd(tpnh)>%Vd(moonph)|%?mh<%Vd(tkph)%Vd(lkph)|%Vd(tph)>>%Vd(levelh)|%?nN<%?mh<%Vd(tknh)%Vd(lknh)|%Vd(tnh)>%Vd(moonh)|%?mh<%Vd(tkh)%Vd(lkh)|%Vd(th)>>%?if(%mp, =, 8)<%Vd(radioh)|%Vd(playh)>>%Vd(bath)>
+%?LW<|%?LS<%Vd(name)%Vd(logo)%Vd(disk)%Vd(free)|%Vd(paneclock)%Vd(date)|%?nP<%?LP<%Vd(slideshow)|%Vd(nophotos)%Vd(photocaption)>|%Vd(nophotos)%Vd(photocaption)>|%Vd(radioicon)%Vd(radiofreq)|%?LP<%Vd(slideshow)|%Vd(note)%Vd(count)>|%Vd(name)%Vd(shuffleicon)%Vd(shufflecount)|%?mp<%Vd(note)%Vd(count)|%?C<%Vd(shadow)%Vd(a)%Vd(np)|%Vd(npnote)%Vd(note)%Vd(np)>|%?C<%Vd(shadow)%Vd(a)%Vd(np)|%Vd(npnote)%Vd(note)%Vd(np)>|%?C<%Vd(shadow)%Vd(a)%Vd(np)|%Vd(npnote)%Vd(note)%Vd(np)>|%?C<%Vd(shadow)%Vd(a)%Vd(np)|%Vd(npnote)%Vd(note)%Vd(np)>|%?C<%Vd(shadow)%Vd(a)%Vd(np)|%Vd(npnote)%Vd(note)%Vd(np)>|%?C<%Vd(shadow)%Vd(a)%Vd(np)|%Vd(npnote)%Vd(note)%Vd(np)>|%Vd(radioicon)%Vd(radiofreq)|%Vd(radioicon)%Vd(radiofreq)>>>
+%Vi(wide,0,16,220,160,1)%Vf(F2F2F6)%Vb(121214)
+%Vi(half,0,16,110,160,1)%Vf(F2F2F6)%Vb(121214)
+%XW(Wide Backdrop.bmp)
+%xl(B,Status Battery.bmp,0,0,43)
+%xK(B)
+%xl(P,Status Playing.bmp,0,0,2)
+%xA(P)
+%xl(h,Status Hold.bmp,0,0)
+%xl(N,Status Night.bmp,0,0)
+%xl(rtb,Status Radio.bmp,0,0)
+# the bar across the screen
+%Vl(tw,6,1,159,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tnw,6,1,144,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tpw,6,1,131,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tpnw,6,1,116,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tkw,6,1,144,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tknw,6,1,131,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tkpw,6,1,116,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tkpnw,6,1,103,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(batw,189,1,26,13,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(levelw,156,2,30,12,3)%Vf(F2F2F6)
+%aR%?bl<|%bl%%>
+%Vl(playw,169,0,16,16,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%Vl(playpw,141,0,16,16,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%Vl(radiow,164,1,20,14,-)
+%xd(rtb)
+%Vl(radiopw,136,1,20,14,-)
+%xd(rtb)
+%Vl(lkw,154,1,9,13,-)
+%xd(h)
+%Vl(lknw,141,1,9,13,-)
+%xd(h)
+%Vl(lkpw,126,1,9,13,-)
+%xd(h)
+%Vl(lkpnw,113,1,9,13,-)
+%xd(h)
+%Vl(moonw,154,0,13,14,-)
+%xd(N)
+%Vl(moonpw,126,0,13,14,-)
+%xd(N)
+# the bar over the main menu's list
+%Vl(th,6,1,49,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tnh,6,1,34,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tph,6,1,36,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tpnh,6,1,21,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tkh,6,1,34,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tknh,6,1,21,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tkph,6,1,21,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(tkpnh,6,1,8,14,2)%Vf(F2F2F6)
+%al%?LK<%?cf<%cH:%cM|%?cl<1|2|3|4|5|6|7|8|9|10|11|12>:%cM %cP>|%?if(%Li, =, 33)<iPod|%s%Lt>>
+%Vl(bath,79,1,26,13,-)
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
+%Vl(levelh,46,2,30,12,3)%Vf(F2F2F6)
+%aR%?bl<|%bl%%>
+%Vl(playh,59,0,16,16,-)
+%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pa)|%xd(Pa)|%xd(Pb)|%xd(Pa)|%xd(Pb)>
+%Vl(radioh,54,1,20,14,-)
+%xd(rtb)
+%Vl(lkh,44,1,9,13,-)
+%xd(h)
+%Vl(lknh,31,1,9,13,-)
+%xd(h)
+%Vl(lkph,31,1,9,13,-)
+%xd(h)
+%Vl(lkpnh,18,1,9,13,-)
+%xd(h)
+%Vl(moonh,44,0,13,14,-)
+%xd(N)
+%Vl(moonph,31,0,13,14,-)
+%xd(N)
+# Settings: the iPod's name over the logo, the disk's bar, the free space
+%Vl(name,113,11,104,17,1)%Vf(ffffff)
+%ac%ne
+%xl(logo,Settings Logo.bmp,0,0)
+%Vl(logo,139,49,51,52,-)
+%xd(logo)
+%xl(disktrack,Disk Track.bmp,0,0)
+%Vl(disk,121,126,92,10,-)
+%nu(0,0,92,10,Disk Fill.bmp,backdrop,disktrack)
+%Vl(free,113,142,104,17,1)%Vf(ffffff)
+%s%ac%nf
+# Extras: the map and the clock's face, the hands over it drawn by the firmware into the viewport
+# labelled paneclock (apps/gui/skin_engine/pane_clock.c); the date, its day unpadded as stock's, none
+# with the clock never set
+%xl(map,Extras.bmp,0,0)
+%Vl(paneclock,110,29,110,113,-)
+%xd(map)
+%Vl(date,113,148,104,17,1)%Vf(ffffff)
+%ac%?cb<%cb %?cd<2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18|19|20|21|22|23|24|25|26|27|28|29|30|31|1> %cY|>
+# Photos: a slideshow of them, drawn by the firmware (the viewport labelled slideshow, Music's), in
+# the main menu and in Photos' own menu, an album's its own there; black until the first is read, or
+# with none to come the icon and their count; or the icon and "No Photos"
+%xl(I,Photos Icon.bmp,0,0)
+%Vl(nophotos,117,32,98,86,-)
+%xd(I)
+%Vl(photocaption,113,118,104,17,1)%Vf(ffffff)
+%ac%nP
+# Shuffle Songs: the iPod's name (Settings' viewport) over the icon, the songs under it
+%xl(shuffle,Shuffle Pane.bmp,0,0)
+%Vl(shuffleicon,134,57,73,54,-)
+%xd(shuffle)
+%Vl(shufflecount,113,137,104,17,1)%Vf(ffffff)
+%ac%ns
+# the radio: its icon and under it the sign, in one picture; beside the sign the frequency, set from
+# its left; as stock's, no station's name
+%xl(R,Radio Icon.bmp,0,0)
+%Vl(radioicon,117,39,102,123,-)
+%xd(R)
+%Vl(radiofreq,158,147,59,17,1)%Vf(ffffff)
+%aL%tf
+# Music: the slideshow of the albums' pictures, or the note and the songs without any
+%Vl(slideshow,110,0,110,176,-)
+# npnote, empty and under the note, shows with it only for a song playing without a cover: Why No
+# Cover's place (cover_caution.c)
+%Vl(npnote,124,33,1,1,-)
+# the note, with the library's songs under it while nothing plays
+%xl(n,Note Icon.bmp,0,0)
+%Vl(note,124,33,75,82,-)
+%xd(n)
+%Vl(count,113,118,104,17,1)%Vf(ffffff)
+%ac%ns
+# a song playing: its cover, its shadow round it, or the note; its name, artist and album
+%xl(bed0,Cover Shadow Top.bmp,0,0)
+%Vl(shadow,124,32,82,6,-)
+%xd(bed0)
+%xl(bed1,Cover Shadow Left.bmp,0,0)
+%Vl(shadow,124,38,6,70,-)
+%xd(bed1)
+%xl(bed2,Cover Shadow Right.bmp,0,0)
+%Vl(shadow,200,38,6,70,-)
+%xd(bed2)
+%xl(bed3,Cover Shadow Foot.bmp,0,0)
+%Vl(shadow,124,108,82,6,-)
+%xd(bed3)
+%Cl(0,0,70,70,c,c)
+%Vl(a,130,38,70,70,-)
+%Cd
+%Vl(np,113,121,104,17,1)%Vf(ffffff)
+%t(6)%s%ac%?it<%it|%?fn<%fn|>>;%t(12)%ac%?it<%it|%?fn<%fn|>>
+%Vl(np,113,138,104,14,2)%Vf(ffffff)
+%t(6)%ac%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(6)%s%ac%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>;%t(6)%ac%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
+%Vl(np,113,151,104,14,2)%Vf(ffffff)
+%t(12)%ac%?id<%id|%Sx(Unknown Album)>;%t(6)%s%ac%?id<%id|%Sx(Unknown Album)>

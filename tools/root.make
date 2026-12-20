@@ -20,7 +20,8 @@ PPCFLAGS = $(filter-out -g -Dmain=SDL_main,$(CFLAGS)) # cygwin sdl-config fix
 CORE_LDOPTS = $(GLOBAL_LDOPTS)  # linker ops specifically for core build
 
 TOOLS = $(TOOLSDIR)/rdf2binary $(TOOLSDIR)/convbdf \
-	$(TOOLSDIR)/codepages $(TOOLSDIR)/scramble $(TOOLSDIR)/bmp2rb \
+	$(TOOLSDIR)/codepages $(TOOLSDIR)/genretable \
+	$(TOOLSDIR)/scramble $(TOOLSDIR)/bmp2rb \
 	$(TOOLSDIR)/uclpack $(TOOLSDIR)/mkboot $(TOOLSDIR)/iaudio_bl_flash.c \
 	$(TOOLSDIR)/iaudio_bl_flash.h
 TOOLS += $(foreach tool,$(TOOLSET),$(TOOLSDIR)/$(tool))
@@ -209,17 +210,19 @@ OBJ := $(call full_path_subst,$(ROOTDIR)/%,$(BUILDDIR)/%,$(OBJ))
 
 build: $(TOOLS) $(BUILDDIR)/$(BINARY) $(CODECS) $(ROCKS) $(RBINFO)
 
-$(RBINFO): $(BUILDDIR)/$(BINARY)
+# mkinfo.pl too: what it writes is what make zip's check reads
+$(RBINFO): $(BUILDDIR)/$(BINARY) $(TOOLSDIR)/mkinfo.pl
 	$(SILENT)echo Creating $(@F)
 	$(SILENT)$(TOOLSDIR)/mkinfo.pl $@
 
 $(DEPFILE) dep:
 	$(call PRINTS,Generating dependencies)
-	$(call mkdepfile,$(DEPFILE)_,$(SRC))
-	$(call mkdepfile,$(DEPFILE)_,$(OTHER_SRC:%.lua=))
-	$(call mkdepfile,$(DEPFILE)_,$(ASMDEFS_SRC))
+	$(call mkdepfile,$(DEPFILE)_,$(SRC),src)
+	$(call mkdepfile,$(DEPFILE)_,$(OTHER_SRC:%.lua=),other)
+	$(call mkdepfile,$(DEPFILE)_,$(ASMDEFS_SRC),asmdefs)
 	$(call bmpdepfile,$(DEPFILE)_,$(BMP) $(PBMP))
 	@mv $(DEPFILE)_ $(DEPFILE)
+	@rm -f $(DEPFILE)_.*
 
 bin: $(DEPFILE) $(TOOLS) $(BUILDDIR)/$(BINARY) $(RBINFO)
 rocks: $(DEPFILE) $(TOOLS) $(ROCKS)
@@ -376,6 +379,12 @@ endif
 ifneq ($(REPRODUCIBLE_ZIP),)
 	$(SILENT)strip-nondeterminism $(BUILDDIR)/rockbox$(ZIPFILESUFFIX).zip
 endif
+# RockWheel: the firmware's zip holds what the installers know RockWheel by,
+# or it is removed and make fails (tools/check_rockwheel_zip.pl); the games'
+# and the fonts' archives hold only their own files
+	$(SILENT)case "$(ZIPFILESUFFIX)" in -games|-fonts) ;; \
+	*) perl $(TOOLSDIR)/check_rockwheel_zip.pl $(BUILDDIR)/rockbox$(ZIPFILESUFFIX).zip \
+	   || { rm -f $(BUILDDIR)/rockbox$(ZIPFILESUFFIX).zip; exit 1; } ;; esac
 
 mapzip:
 	$(SILENT)find . -name "*.map" | xargs zip rockbox-maps.zip

@@ -56,7 +56,11 @@ static inline void piezo_hw_stop(void)
  * or plugin that takes the timer during a click, or a plugin unregistering a
  * timer it never had, finishes it in piezo_click_lost(). Only clicks under
  * 5 ms go on the timer: the caller's wait yields for longer ones, and
- * piezo_click_lost() doesn't. */
+ * piezo_click_lost() doesn't. Hold Clicks' pulses (piezo_pulse()) are the
+ * exception: each goes on the timer whatever its length, and is busy-waited
+ * when the timer is taken, as a yield hands the CPU to a thread that can
+ * keep it for a whole frame (a full redraw follows each switch of Hold with
+ * the screen on), and the 12 ms pulse sounded until that thread let go. */
 #define PIEZO_TIMER_PRIO    (-1)
 /* A timed tone this long or longer, in us, is waited out yielding */
 #define PIEZO_YIELD_USEC    5000
@@ -138,17 +142,20 @@ void piezo_play_for_tick(unsigned short inv_freq,
     tone_waited = false;
 }
 
-void piezo_play_for_usec(unsigned short inv_freq,
-                    unsigned char form, unsigned int dur)
+/* A timed tone: on the timer, or waited out by the caller, yielding only if
+   may_yield and it is PIEZO_YIELD_USEC or longer */
+static void piezo_play_timed(unsigned short inv_freq, unsigned char form,
+                             unsigned int dur, bool may_yield)
 {
     if (!piezo_may_start())
         return;
 
+    const bool yielding = may_yield && dur >= PIEZO_YIELD_USEC;
     long off = USEC_TIMER + dur;
     piezo_hw_tick((unsigned int)form << 16 | inv_freq);
     click_off = off;
     click_on_timer = true;
-    if (dur < PIEZO_YIELD_USEC
+    if (!yielding
         && timer_register(PIEZO_TIMER_PRIO, piezo_click_lost,
                           (long)dur * (TIMER_FREQ / 1000000),
                           piezo_click_end IF_COP(, CPU)))
@@ -158,10 +165,16 @@ void piezo_play_for_usec(unsigned short inv_freq,
     /* the timer is the fade's or a plugin's, or the tone 5 ms or longer */
     tone_waited = true;
     while (TIME_BEFORE(USEC_TIMER, off))
-        if (dur >= PIEZO_YIELD_USEC)
+        if (yielding)
             yield();
     piezo_hw_stop();
     tone_waited = false;
+}
+
+void piezo_play_for_usec(unsigned short inv_freq,
+                    unsigned char form, unsigned int dur)
+{
+    piezo_play_timed(inv_freq, form, dur, true);
 }
 
 /* Not while a caller waits out a tone: the thread did not see a stop then */
@@ -232,3 +245,16 @@ void piezo_button_beep(bool beep, bool force)
     else
         piezo_play_for_usec(91, 0x80, 4000);
 }
+
+#ifdef HAVE_HOLD_CLICKS
+/* A pulse in the click's tone, Hold Clicks' (backlight.c), served as a timed
+   tone that never yields: on the timer whatever its length, ended by its
+   interrupt as the classic's are (piezo-6g.c), or busy-waited by the caller
+   if a fade or plugin has the timer then; dropped while another tone
+   sounds, as a click is. A fade or plugin that takes the timer meanwhile
+   waits for the rest of it, 12 ms at most (piezo_click_lost()) */
+void piezo_pulse(unsigned int usec)
+{
+    piezo_play_timed(91, 0x80, usec, false);
+}
+#endif

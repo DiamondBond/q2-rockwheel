@@ -33,6 +33,8 @@
 #include "panic.h"
 #include "lcd.h"
 #include "usb.h"
+#include "turbo.h"
+#include "restart_mark.h"
 #include "button.h"
 #include "string.h"
 #ifdef HAVE_USBSTACK
@@ -289,6 +291,46 @@ static inline void usb_configure_drivers(int for_state)
     }
 }
 
+#if defined(USB_ENABLE_STORAGE) && defined(USB_IPOD_IDENTITY) \
+    && !defined(BOOTLOADER)
+/* The disk's time with a computer (usb_storage_session_ended()): from its
+   handover to its return, through every bus reset and new configuration
+   between, which keep it the computer's. At its return the drivers have
+   disconnected, the writes behind done (usb_storage_disconnect()), and
+   the eject is the last connection's (usb_storage_init_connection()). */
+static struct
+{
+    unsigned long writes_before;  /* usb_storage_writes() at its handover */
+    unsigned long writes;         /* the computer's, at its return */
+    bool ejected;
+    bool ended;                   /* not yet taken */
+} usb_session;
+
+bool usb_storage_session_ended(bool *ejected, unsigned long *writes)
+{
+    if(!usb_session.ended)
+        return false;
+    usb_session.ended = false;
+    *ejected = usb_session.ejected;
+    *writes = usb_session.writes;
+    return true;
+}
+
+static void usb_session_mark(bool on)
+{
+    if(on)
+        usb_session.writes_before = usb_storage_writes();
+    else
+    {
+        usb_session.writes = usb_storage_writes() - usb_session.writes_before;
+        usb_session.ejected = usb_storage_ejected();
+        usb_session.ended = true;
+    }
+}
+#else
+#define usb_session_mark(on) ((void)(on))
+#endif
+
 static inline void usb_slave_mode(bool on)
 {
     int rc;
@@ -296,9 +338,11 @@ static inline void usb_slave_mode(bool on)
     if(on)
     {
         disk_unmount_all();
+        usb_session_mark(true);
     }
     else
     {
+        usb_session_mark(false);
         /* Entered exclusive mode */
         rc = disk_mount_all();
         if(rc <= 0) /* no partition */
@@ -545,6 +589,8 @@ void usb_car_changed(void)
    change reaches a plain drive whose host is quiet. */
 static void usb_reconnect(int why)
 {
+    if(why == RECONNECT_HAND_BACK)
+        restart_mark_usb_phase(RESTART_USB_HAND_BACK);
     /* the cable out meanwhile, or the state not what was asked for by now */
     if(usb_state != USB_INSERTED && usb_state != USB_POWERED)
         return;
@@ -590,6 +636,7 @@ static void usb_reconnect(int why)
                                       USB_NOTIFY_CLASS_DRIVER)));
     /* off the bus long enough for any host and hub to see the iPod gone,
        before it shows itself again */
+    restart_mark_usb_step(RESTART_STEP_OFF_BUS);
     sleep(HZ/2);
 
     if(why != RECONNECT_CAR && why != RECONNECT_FALLBACK)
@@ -600,6 +647,7 @@ static void usb_reconnect(int why)
     }
     usb_state = USB_POWERED;
     usb_stack_enable(true);
+    restart_mark_usb_step(RESTART_STEP_DONE);
 }
 #endif /* HAVE_USB_ASK && HAVE_USBSTACK */
 
@@ -658,6 +706,17 @@ static void NORETURN_ATTR usb_thread(void)
         case USB_INSERTED:
             if(usb_state != USB_EXTRACTED)
                 break;
+
+#ifdef HAVE_CPUFREQ_TURBO
+            /* Overclock: at 80 MHz at most while a cable is in, from before
+               the stack starts until it's out */
+            cpu_turbo_hold(TURBO_HOLD_USB, true);
+#endif
+#ifdef HAVE_IDLE_SLEEP
+            /* a cable in, a computer's or a charger's, also as it wakes a
+               sleep: the first press after it acts (button.c) */
+            button_wake_silence(false);
+#endif
 
             if(usb_do_screendump())
             {
@@ -729,6 +788,14 @@ static void NORETURN_ATTR usb_thread(void)
                 disk_unmount_all();
                 try_reboot();
             }
+#elif defined(USB_IPOD_IDENTITY) && !defined(BOOTLOADER)
+            /* No Apple's disk mode to hand over to (the classic): the
+               description for the computer, which an iPod with its GUID
+               and serial number (usb_storage_ipod_identity()) always has,
+               as the plain drive needs none */
+            if(usb_host_present && exclusive_storage_requested
+               && !usb_fallback_plain())
+                usb_storage_load_ipod_xml();
 #endif
             if(usb_host_present && exclusive_storage_requested) {
                 usb_slave_mode(true);
@@ -744,6 +811,7 @@ static void NORETURN_ATTR usb_thread(void)
         case USB_EXTRACTED:
             if(usb_state == USB_EXTRACTED)
                 break;
+            restart_mark_usb_phase(RESTART_USB_UNPLUG);
 
             /* noted if the plain drive's, whose IDs go with the cable */
             usb_fallback_ended(USB_FALLBACK_UNPLUGGED);
@@ -755,6 +823,7 @@ static void NORETURN_ATTR usb_thread(void)
 #endif
 
             usb_state = USB_EXTRACTED;
+            restart_mark_usb_step(RESTART_STEP_DONE);
 #if defined(HAVE_USB_ASK) && defined(HAVE_USBSTACK)
             usb_charge_connection(CHARGE_FOR_NONE);
 #endif
@@ -762,6 +831,9 @@ static void NORETURN_ATTR usb_thread(void)
             send_event(SYS_EVENT_USB_EXTRACTED, NULL);
 #endif
             usb_set_host_present(false);
+#ifdef HAVE_CPUFREQ_TURBO
+            cpu_turbo_hold(TURBO_HOLD_USB, false);
+#endif
             break;
             /* USB_EXTRACTED: */
 
@@ -871,6 +943,8 @@ void usb_status_event(int current_status)
 #else
         queue_remove_from_head(&usb_queue, current_status);
         queue_post(&usb_queue, current_status, 0);
+        if(current_status == USB_EXTRACTED)
+            restart_mark_flag(RESTART_F_EVENT_OUT, true);
 #endif
         restore_irq(oldstatus);
     }
@@ -1156,6 +1230,11 @@ void usb_release_exclusive_storage(void)
     return;
 }
 
+bool usb_handover_wanted(void)
+{
+    return exclusive_storage_requested;
+}
+
 #ifdef USB_ENABLE_HID
 void usb_set_hid(bool enable)
 {
@@ -1205,6 +1284,11 @@ void usb_acknowledge(long id, intptr_t seqnum)
 {
     (void)id;
     (void)seqnum;
+}
+
+bool usb_handover_wanted(void)
+{
+    return false;
 }
 
 void usb_init(void)

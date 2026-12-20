@@ -31,6 +31,20 @@
 
 static struct event_queue button_queue SHAREDBSS_ATTR;
 static intptr_t button_data; /* data value from last message dequeued */
+/* the tick of the last input: a button's, the wheel's, whether it was
+   queued or dropped, not a wake-up's or a system event's */
+static volatile long input_tick;
+
+static inline void note_input(long id)
+{
+    if (id != BUTTON_NONE && !(id & SYS_EVENT))
+        input_tick = current_tick;
+}
+
+long button_input_tick(void)
+{
+    return input_tick;
+}
 
 #ifdef HAVE_ADJUSTABLE_CPU_FREQ
 static bool button_boosted = false;
@@ -57,8 +71,44 @@ static void button_boost(bool state)
     }
 }
 
+/* The boot's boost, held from init() through root_menu()'s waits, but Not
+   Enough Space's wait for a press (library_no_space_show()), and handed
+   here by button_unboost_at_wait(): given back as the UI next waits for a
+   button, on the CPU, which every screen does once it has drawn itself (a
+   list's get_action(), a plugin's, USB's screen, the setup screens, Now
+   Playing). Once. Read and written by the CPU's threads only, which switch
+   only where one yields. */
+static bool unboost_at_wait;
+/* handed so: from then on the boost is the first wait's to give back */
+static bool boot_boost_handed;
+
+void button_unboost_at_wait(void)
+{
+    unboost_at_wait = true;
+    boot_boost_handed = true;
+}
+
+bool button_boot_boost_held(void)
+{
+    return !boot_boost_handed;
+}
+
+void button_unboost_now(void)
+{
+#if NUM_CORES > 1
+    if (CURRENT_CORE != CPU)
+        return;
+#endif
+    if (unboost_at_wait)
+    {
+        unboost_at_wait = false;
+        cpu_boost(false);
+    }
+}
+
 static void button_queue_wait(struct queue_event *evp, int timeout)
 {
+    button_unboost_now();
     /* Loop once after wait time if boosted in order to unboost and wait the
        full remaining time */
     do
@@ -139,11 +189,13 @@ static inline void button_queue_wait(struct queue_event *evp, int timeout)
 
 void button_queue_post(long id, intptr_t data)
 {
+    note_input(id);
     queue_post(&button_queue, id, data);
 }
 
 void button_queue_post_remove_head(long id, intptr_t data)
 {
+    note_input(id);
     queue_remove_from_head(&button_queue, id);
     queue_post(&button_queue, id, data);
 }
@@ -163,6 +215,7 @@ bool button_queue_try_post(long button, int data)
     const bool force_post = button & BUTTON_REL;
 #endif
 
+    note_input(button);
     if (!queue_empty(&button_queue))
     {
         if (force_post)
@@ -189,6 +242,7 @@ bool button_queue_try_post(long button, int data)
    to be lost to them instead */
 bool button_queue_post_press(long button, intptr_t data)
 {
+    note_input(button);
 #ifdef HAVE_TOUCHSCREEN
     return button_queue_try_post(button, data);
 #else
@@ -210,6 +264,21 @@ bool button_queue_full(void)
 {
     return queue_full(&button_queue);
 }
+
+/* the event the queue gives next, left in it: BUTTON_NONE when it's empty */
+long button_queue_next(void)
+{
+    struct queue_event ev;
+    return queue_peek(&button_queue, &ev) ? ev.id : BUTTON_NONE;
+}
+
+#ifdef HAVE_EXTENDED_MESSAGING_AND_NAME
+/* an event of id in the queue, not read yet */
+bool button_queue_holds(long id)
+{
+    return queue_peek_ex(&button_queue, NULL, 0, QPEEK_FILTER1(id));
+}
+#endif
 
 #ifdef SIMULATOR
 /* A thread waits for a button, the queue empty: the UI ready for the next
@@ -259,9 +328,35 @@ void button_clear_pressed(void)
     }
 }
 
+#ifndef BOOTLOADER
+/* The UI's thread, the one of the CPU's that last waited for a button: the
+   main thread from boot on, or a plugin's own until the main thread waits
+   again. The one record of it: hang.c's D2 reads it, from the tick too. */
+static unsigned int ui_thread;
+
+unsigned int button_ui_thread(void)
+{
+    return ui_thread;
+}
+
+static inline void ui_thread_is_self(void)
+{
+#if NUM_CORES > 1
+    if (CURRENT_CORE != CPU)
+        return;
+#endif
+    ui_thread = thread_self();
+}
+#else
+static inline void ui_thread_is_self(void)
+{
+}
+#endif /* !BOOTLOADER */
+
 long button_get_w_tmo(int ticks)
 {
     struct queue_event ev;
+    ui_thread_is_self();
     /* the UI's wait, polls too, is what the hang catcher's D2 times the UI's
        absences from: of the thread that waited last, the main thread or a
        plugin's own (hang.c) */
@@ -290,4 +385,5 @@ intptr_t button_get_data(void)
 void INIT_ATTR button_queue_init(void)
 {
     queue_init(&button_queue, true);
+    ui_thread_is_self();
 }

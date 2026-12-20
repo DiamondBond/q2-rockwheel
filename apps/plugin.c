@@ -64,6 +64,9 @@
 #include "album_header.h"
 #include "album_years.h"
 #endif
+#if defined(USB_IPOD_IDENTITY) && defined(UI_CLASSIC_5G_POWER)
+#include "classic5g_power.h"
+#endif
 
 #if CONFIG_CHARGING
 #include "power.h"
@@ -925,6 +928,8 @@ static const struct plugin_api rockbox_api = {
 #endif
 #ifdef HAVE_TC_RAMCACHE
     tagcache_for_each_track,
+    tagcache_for_each_track_on_disk,
+    tagcache_ram_pending,
 #endif
     font_load_ex,
 #ifdef ITUNESDB_HAVE_ART
@@ -942,6 +947,11 @@ static const struct plugin_api rockbox_api = {
     itunesdb_find_album_art,
     itunesdb_covers_stale,
     itunesdb_covers_begin,
+    itunesdb_covers_songs_next,
+    itunesdb_covers_songs_decided,
+    itunesdb_covers_round_room,
+    itunesdb_covers_round,
+    itunesdb_covers_later,
     itunesdb_cover_known,
     itunesdb_cover_put,
     itunesdb_covers_end,
@@ -955,8 +965,8 @@ static const struct plugin_api rockbox_api = {
     itunesdb_song_picture,
     itunesdb_song_making,
     itunesdb_song_put,
-    itunesdb_cover_of_song,
-    itunesdb_song_usable,
+    itunesdb_song_cover_code,
+    itunesdb_cover_of_code,
     covers_crc32,
     covers_adler32,
     covers_file_check,
@@ -986,8 +996,6 @@ static const struct plugin_api rockbox_api = {
     ui_font_file,
     ui_colour,
     ui_metric,
-    photos_panel_show,
-    photos_panel_disk_free,
     format_date_text,
     health_note,
 #ifdef HAVE_CODEC_COP
@@ -1016,6 +1024,8 @@ static const struct plugin_api rockbox_api = {
 #endif
 #ifdef ITUNESDB_HAVE_ART
     itunesdb_song_waiting,
+    itunesdb_old_cover,
+    itunesdb_old_cover_take,
 #endif
     album_years_number,
     album_years_compilation_first,
@@ -1030,6 +1040,33 @@ static const struct plugin_api rockbox_api = {
 #endif
 #ifdef HAVE_TAGCACHE
     tagcache_find_entry,
+#endif
+#if defined(USB_IPOD_IDENTITY) && defined(UI_CLASSIC_5G_POWER)
+    classic5g_title_bar,
+    classic5g_title_bar_state,
+#endif
+    playlist_shuffles,
+    playlist_mark_album,
+    transition_open,
+#if defined(USB_IPOD_IDENTITY) \
+    && (defined(UI_CLASSIC_5G_POWER) || defined(UI_220X176))
+    sb_skin_title_bar,
+#endif
+#ifdef HAVE_TAGCACHE
+    song_mix_possible,
+    song_mix_start,
+#endif
+    plural_str,
+#if defined(USB_IPOD_IDENTITY) && defined(UI_CLASSIC_5G_POWER) \
+    && defined(UI_CLASSIC_7G)
+    classic7g_photos_bar,
+#endif
+    photos_panel_slides,
+    get_action_busy,
+    effects_follow_cover_flow,
+    font_fitcopy,
+#ifdef HAVE_TAGCACHE
+    tagcache_track_merged,
 #endif
 };
 
@@ -1052,6 +1089,29 @@ static bool to_wps_unshown;
 void plugin_load_to_wps_unshown(void)
 {
     to_wps_unshown = true;
+}
+
+static bool slide_off_screen;
+
+void plugin_load_slide_off(void)
+{
+    slide_off_screen = true;
+}
+
+static bool slide_in_screen;
+
+void plugin_load_slide_in(void)
+{
+    slide_in_screen = true;
+}
+
+static bool quiet_loads;
+
+bool plugin_load_quiet(bool quiet)
+{
+    const bool was = quiet_loads;
+    quiet_loads = quiet;
+    return was;
 }
 
 bool plugin_is_running(void)
@@ -1089,18 +1149,26 @@ int plugin_load(const char* plugin, const void* parameter)
     keep_screen = false;
     const bool unshown = to_wps_unshown;
     to_wps_unshown = false;
+    const bool slide_off = slide_off_screen;
+    slide_off_screen = false;
+    /* not over a resident plugin's question as it is asked to end (a
+       battery bench's): it shows at once */
+    const bool slide_in = slide_in_screen && !current_plugin_handle;
+    slide_in_screen = false;
     if (!plugin)
         return PLUGIN_ERROR;
 
     /* a plugin has the playlist and the settings by their addresses: the
        list read for Resume Playback isn't taken for what a load would give */
     playlist_resume_forget();
-    /* its screen without a slide to it; with the screen kept, not the one
-       drawn behind it while the slide waited, as the status line of the
-       screen under Now Playing as it was left */
+    /* its screen without a slide to it, unless the caller keeps it
+       (plugin_load_slide_in()); with the screen kept, not the one drawn
+       behind it while the slide waited, as the status line of the screen
+       under Now Playing as it was left. A splash, as one saying the plugin
+       can't be opened, cancels a slide kept and shows the screen as it is */
     if (keep)
         transition_drop();
-    else
+    else if (!slide_in)
         transition_cancel();
     menu_cover_end();
 #ifdef HAVE_TAGCACHE
@@ -1162,7 +1230,13 @@ int plugin_load(const char* plugin, const void* parameter)
     }
 
 #ifdef HAVE_DISK_STORAGE
-    const bool waited = !storage_disk_is_active();
+    /* "Loading..." while the disk spins up; none over a screen the plugin
+       slides off (plugin_load_slide_off()), as a stock iPod classic shows
+       none as Cover Flow opens: that screen stays as it is meanwhile; nor
+       over one it slides in over (plugin_load_slide_in()), nor over
+       Updating Library's (plugin_load_quiet()) */
+    const bool waited = !slide_off && !slide_in && !quiet_loads
+                        && !storage_disk_is_active();
     if (waited)
         splash(0, ID2P(LANG_WAIT));
 #endif
@@ -1216,7 +1290,7 @@ int plugin_load(const char* plugin, const void* parameter)
 
     *(p_hdr->api) = &rockbox_api;
     lcd_set_viewport(NULL);
-    if (!theme_enabled)
+    if (!theme_enabled && !slide_off)
         lcd_clear_display();
 
 #ifdef HAVE_REMOTE_LCD
@@ -1232,8 +1306,10 @@ int plugin_load(const char* plugin, const void* parameter)
 #endif
     /* the status line not drawn over the screen left, which shows until the
        plugin draws: the theme's, without the lists, showed for as long as it
-       took to load */
-    if (keep || get_current_activity() == ACTIVITY_WPS)
+       took to load. Nor over a screen the plugin slides off, as it was:
+       drawn for the plugin, Music's pane showed its note and count instead
+       of the picture it had */
+    if (keep || slide_off || get_current_activity() == ACTIVITY_WPS)
         push_activity_without_refresh(ACTIVITY_PLUGIN);
     else
         push_current_activity(ACTIVITY_PLUGIN);
@@ -1285,9 +1361,28 @@ int plugin_load(const char* plugin, const void* parameter)
         button_wheel_sensitivity(WHEEL_SENSITIVITY_HIGH);
 #endif
 #endif
+#if defined(USB_IPOD_IDENTITY) && defined(UI_CLASSIC_5G_POWER)
+    classic5g_title_bar_start();
+#endif
+    /* the screen it slides off, which it opens over with the doors
+       (transition_open()) */
+    if (slide_off)
+        transition_keep();
     plugin_running = true;
     int rc = p_hdr->entry_point(parameter); /* run the loaded plugin */
     plugin_running = false;
+    /* the effects as set, however Cover Flow left, by an exit() or a return
+       it didn't see to them before */
+    effects_follow_cover_flow(false);
+    /* Photos' own menu's slideshow ended as the plugin ends it, however it
+       left: nothing of its memory read past here (photos_panel.h) */
+    photos_panel_slides(-1, NULL, 0, 0);
+    /* left by Menu, its last frame back off to the list it slid off, or
+       slid in over, before anything here draws the theme again */
+    if (slide_off)
+        transition_close(rc == PLUGIN_OK);
+    else if (slide_in && rc == PLUGIN_OK)
+        transition_begin(TRANSITION_BACK);
     reader_release();
 #ifdef HAVE_DISK_STORAGE
     splash_keep_size(false); /* dropped if the plugin drew no splash */

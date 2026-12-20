@@ -33,6 +33,7 @@
 #include <string.h>
 #include <stdbool.h>
 #include <limits.h>
+#include <stdint.h>
 #include "debug.h"
 #include "logf.h"
 #include "mp3data.h"
@@ -211,21 +212,156 @@ static bool headers_have_same_type(unsigned long header1,
     return header1 ? (header1 == header2) : true;
 }
 
-/* Helper function to read 4-byte in big endian format. */
-static void read_uint32be_mp3data(int fd, unsigned long *data)
+/* The file's bytes for get_mp3file_info()'s search of its frames, read
+ * FRAME_READ_SIZE at a time rather than one per read(): over 1 MB without
+ * a frame that was a million calls, about 16 s on an iPod Video. The
+ * search finds what it found reading a byte at a time:
+ * - a byte it takes is the file's at its place, pos;
+ * - its seeks and its reads of a next header are the file's own lseek()
+ *   and read(), made with the file's offset brought to pos first, so they
+ *   move, fail and meet the file's end as before, on the iPod (where a
+ *   seek past the end fails) and in the simulator (where it doesn't);
+ * - when it returns, the file's offset is pos (frame_reader_done()), where
+ *   the reads of a byte left it;
+ * - after a read() that fails it reads a byte per read() from the file's
+ *   offset, as before.
+ * Nothing writes the file during a parse, so the bytes read stay its own.
+ * The buffer is on the stack of the thread that parses (the database's,
+ * buffering's, the audio thread's, the UI's, the iAP thread's and the USB
+ * iAP worker's), so no two parses share it; with it the search's reads go
+ * less deep than a WAV file's LIST chunk's (parse_list_chunk()'s 1.8 KB),
+ * which each of them can meet as well. */
+#define FRAME_READ_SIZE   1024 /* whole sectors after the first read */
+#define FRAME_READ_SECTOR 512
+#ifdef CACHEALIGN_SIZE
+#define FRAME_READ_ALIGN  CACHEALIGN_SIZE /* the PP502x's ATA DMA: 16 */
+#else
+#define FRAME_READ_ALIGN  1
+#endif
+
+struct frame_reader
+{
+    int fd;
+    bool bytewise;      /* a read() failed: a byte per read() from here */
+    off_t pos;          /* the search's place in the file */
+    off_t real;         /* the file's offset, which may be past pos */
+    off_t at;           /* buf holds the file's bytes from at, len of them */
+    ssize_t len;
+    unsigned char *buf; /* FRAME_READ_SIZE bytes */
+};
+
+static void frame_reader_init(struct frame_reader *r, int fd,
+                              unsigned char *buf)
+{
+    r->fd = fd;
+    r->buf = buf;
+    r->at = 0;
+    r->len = 0;
+    r->pos = r->real = lseek(fd, 0, SEEK_CUR);
+    r->bytewise = r->pos < 0;
+}
+
+/* The file's offset brought to pos for a call of the file's own. It
+   doesn't fail: pos is a place the file's own calls gave, so on the iPod
+   it is at most the file's size */
+static void frame_sync(struct frame_reader *r)
+{
+    if (!r->bytewise && r->real != r->pos)
+    {
+        r->real = lseek(r->fd, r->pos, SEEK_SET);
+        if (r->real != r->pos)
+            r->bytewise = true;
+    }
+}
+
+/* the search's read() of a byte: 1, 0 at the end, -1 for a failure, as
+   read() gives */
+static int frame_getbyte(void *src, unsigned char *c)
+{
+    struct frame_reader *r = src;
+
+    if (!r->bytewise && (r->pos < r->at || r->pos >= r->at + r->len))
+    {
+        /* to the next sector's start, then whole sectors, which the file
+           layer reads straight into buf */
+        const size_t size = r->pos % FRAME_READ_SECTOR ?
+            FRAME_READ_SECTOR - r->pos % FRAME_READ_SECTOR : FRAME_READ_SIZE;
+
+        frame_sync(r);
+        if (!r->bytewise)
+        {
+            const ssize_t n = read(r->fd, r->buf, size);
+            if (n >= 0)
+            {
+                r->at = r->pos;
+                r->len = n;
+                r->real = r->pos + n;
+                if (n == 0)
+                    return 0; /* the end, where read() of a byte gives 0 */
+            }
+            else
+            {
+                /* the file's offset is not known: back to pos, and from
+                   there a byte per read() */
+                r->real = -1;
+                frame_sync(r);
+                r->bytewise = true;
+            }
+        }
+    }
+
+    if (r->bytewise)
+        return read(r->fd, c, 1);
+
+    *c = r->buf[r->pos++ - r->at];
+    return 1;
+}
+
+/* the search's lseek(fd, offset, SEEK_CUR) from pos */
+static void frame_seek(struct frame_reader *r, off_t offset)
+{
+    frame_sync(r);
+    const off_t to = lseek(r->fd, offset, SEEK_CUR);
+    if (!r->bytewise && to >= 0)
+        r->pos = r->real = to;
+}
+
+/* the search's read(fd, buf, n) from pos */
+static ssize_t frame_read(struct frame_reader *r, void *buf, size_t n)
+{
+    frame_sync(r);
+    const ssize_t rc = read(r->fd, buf, n);
+    if (rc < 0)
+        r->bytewise = true; /* the file's offset is where that left it */
+    else if (!r->bytewise)
+        r->pos = r->real = r->pos + rc;
+    return rc;
+}
+
+/* the file's offset left where the search's reads would have left it */
+static void frame_reader_done(struct frame_reader *r)
+{
+    frame_sync(r);
+}
+
+/* Helper function to read 4-byte in big endian format: as many bytes as
+   an unsigned long has, as before (4 on the iPod) */
+static void read_uint32be_mp3data(struct frame_reader *r, unsigned long *data)
 {
     *data = 0;
     unsigned long ret;
-    if (read(fd, (char*)&ret, sizeof(ret)) == sizeof(ret))
+    if (frame_read(r, (char*)&ret, sizeof(ret)) == sizeof(ret))
         *data = ret;
 #ifndef ROCKBOX_BIG_ENDIAN
     *data = betoh32(*data);
 #endif
 }
 
-static unsigned long __find_next_frame(int fd, long *offset, long max_offset,
+/* src is getfunc's: a struct frame_reader where two headers are searched
+   for (single_header false), which only get_next_header_info() does */
+static unsigned long __find_next_frame(void *src, long *offset, long max_offset,
                                        unsigned long reference_header,
-                                       int(*getfunc)(int fd, unsigned char *c),
+                                       int(*getfunc)(void *src, unsigned char *c),
                                        bool single_header)
 {
     unsigned long header=0;
@@ -239,7 +375,7 @@ static unsigned long __find_next_frame(int fd, long *offset, long max_offset,
     do {
         /* Read 1 new byte. */
         header <<= 8;
-        if (!getfunc(fd, &tmp))
+        if (!getfunc(src, &tmp))
             return 0;
         header |= tmp;
         pos++;
@@ -260,25 +396,26 @@ static unsigned long __find_next_frame(int fd, long *offset, long max_offset,
                  * seek to this byte position and check if there is another
                  * valid MPEG frame header of the same type. */
                 struct mp3info info;
+                struct frame_reader *r = src;
 
                 /* Gather frame size from given header and seek to next
                  * frame header. */
                 if (!mp3headerinfo(&info, header)) continue;
-                lseek(fd, info.frame_size-4, SEEK_CUR);
+                frame_seek(r, info.frame_size-4);
 
                 /* Read possible next frame header and seek back to last frame
                  * headers byte position. */
                 reference_header = 0;
-                read_uint32be_mp3data(fd, &reference_header);
+                read_uint32be_mp3data(r, &reference_header);
 
                 /* If the current header is of the same type as the previous
                  * header we are finished.  Rewind to frame data start. */
                 if (headers_have_same_type(header, reference_header)) {
-                    lseek(fd, -info.frame_size, SEEK_CUR);
+                    frame_seek(r, -info.frame_size);
                     break;
                 }
                 /* Otherwise keep going. Rewind to to start of "next" frame. */
-                lseek(fd, -4, SEEK_CUR);
+                frame_seek(r, -4);
                 pos += info.frame_size - 4;
             }
         }
@@ -293,9 +430,9 @@ static unsigned long __find_next_frame(int fd, long *offset, long max_offset,
     return header;
 }
 
-static int fileread(int fd, unsigned char *c)
+static int fileread(void *src, unsigned char *c)
 {    
-    return read(fd, c, 1);
+    return read(*(int *)src, c, 1);
 }
 
 unsigned long find_next_frame(int fd, 
@@ -303,7 +440,7 @@ unsigned long find_next_frame(int fd,
                               long max_offset,
                               unsigned long reference_header)
 {
-    return __find_next_frame(fd, offset, max_offset, reference_header, 
+    return __find_next_frame(&fd, offset, max_offset, reference_header,
                              fileread, true);
 }
 
@@ -312,8 +449,10 @@ static int fnf_read_index;
 static int fnf_buf_len;
 static unsigned char *fnf_buf;
 
-static int buf_getbyte(int fd, unsigned char *c)
+static int buf_getbyte(void *src, unsigned char *c)
 {
+    const int fd = *(int *)src;
+
     if(fnf_read_index < fnf_buf_len)
     {
         *c = fnf_buf[fnf_read_index++];
@@ -369,7 +508,7 @@ static void buf_init(unsigned char* buf, size_t buflen)
 
 static unsigned long buf_find_next_frame(int fd, long *offset, long max_offset)
 {
-    return __find_next_frame(fd, offset, max_offset, 0, buf_getbyte, true);
+    return __find_next_frame(&fd, offset, max_offset, 0, buf_getbyte, true);
 }
 
 static size_t mem_buflen;
@@ -378,7 +517,7 @@ static size_t mem_pos;
 static int mem_cnt;
 static int mem_maxlen;
 
-static int mem_getbyte(int dummy, unsigned char *c)
+static int mem_getbyte(void *dummy, unsigned char *c)
 {
     (void)dummy;
 
@@ -404,7 +543,7 @@ unsigned long mem_find_next_frame(int startpos,
     mem_cnt = 0;
     mem_maxlen = max_offset;
 
-    return __find_next_frame(0, offset, max_offset, reference_header, 
+    return __find_next_frame(NULL, offset, max_offset, reference_header,
                              mem_getbyte, true);
 }
 #endif
@@ -519,8 +658,15 @@ static int get_next_header_info(int fd, long *bytecount, struct mp3info *info,
 {
     long tmp;
     unsigned long header = 0;
+    unsigned char buf[FRAME_READ_SIZE + FRAME_READ_ALIGN - 1];
+    struct frame_reader r;
 
-    header = __find_next_frame(fd, &tmp, 0x100000, 0, fileread, single_header);
+    frame_reader_init(&r, fd, (unsigned char *)
+        (((uintptr_t)buf + FRAME_READ_ALIGN - 1) &
+         ~(uintptr_t)(FRAME_READ_ALIGN - 1)));
+    header = __find_next_frame(&r, &tmp, 0x100000, 0, frame_getbyte,
+                               single_header);
+    frame_reader_done(&r);
     if(header == 0)
         return -1;
 

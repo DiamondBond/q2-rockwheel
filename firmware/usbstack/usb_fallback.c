@@ -79,11 +79,19 @@ static void forget_connection(void)
 
 bool usb_fallback_plain(void)
 {
+#ifdef USB_PLAIN_WITHOUT_IDENTITY
+    if (!usb_storage_ipod_identity())
+        return true;
+#endif
     return plain;
 }
 
 bool usb_fallback_iap_offered(bool usb_drive)
 {
+#ifdef USB_PLAIN_WITHOUT_IDENTITY
+    if (!usb_storage_ipod_identity())
+        return false;
+#endif
     return !(usb_drive && plain);
 }
 

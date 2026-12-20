@@ -75,14 +75,27 @@ int tagtree_row_song(void);
 bool tagtree_song_in_compilations(int idx);
 bool tagtree_path_in_compilations(const char *path);
 bool tagtree_go_to_song(int idx, bool artist, int *dirlevel, int *selected_item);
+/* What tagtree_passes_over() looks up of the episode at playing, kept by
+   the caller for the candidates of one track's load: by
+   itunesdb_path_hash() of the path, which its lookups go by; zeroed before
+   the first */
+struct tagtree_passing {
+    uint64_t hash;
+    bool known, podcast;
+    int8_t listed;      /* queue_is_list_of(), -1 until looked at */
+    long entry, album;
+};
 /* The file at next is a played episode that the music, going on from the
    episode at playing, passes over: both Finder's podcasts of one show, the
    queue that show's own list in Podcasts, as started there or resumed, and
    Repeat off. From memory only; for the playback's thread as it loads the
    next track, which leaves out what the listener put in the queue by hand */
-bool tagtree_passes_over(const char *playing, const char *next);
+bool tagtree_passes_over(struct tagtree_passing *from, const char *playing,
+                         const char *next);
 /* the music playing is a show's or a book's own list, of Podcasts or
-   Audiobooks, which Shuffle leaves in its order. On the UI's thread */
+   Audiobooks, which Shuffle leaves in its order. On the UI's thread; an
+   accessory's Shuffle, on its own, goes by the list's mark instead, set as
+   it was started there (PLAYLIST_FLAG_IN_ORDER) */
 bool tagtree_queue_in_order(void);
 /* The row selected is an episode of the show listed, in Podcasts: its state
    (EPISODE_..., tagcache.h), -1 if it isn't one. *marked: Finder's, with a
@@ -148,6 +161,27 @@ char* tagtree_get_entry_name(struct tree_context *c, int id,
                                     char* buf, size_t bufsize);
 bool tagtree_current_playlist_insert(int position, bool queue);
 bool tagtree_shuffle_songs(bool albums);
+/* A Smart Mix's songs (smart_mix.c), by their entries, as the current
+   playlist, not yet started: its file written into the free one of the
+   lists' pair of slots, in that order, those Finder skips when shuffling
+   left out, as many as the playlist holds; then the music stopped, and the
+   list made. Through the plugin buffer past its first skip bytes, which songs
+   may be in; progress, if given, as it writes, then (count, count) after each
+   step that follows. PLAY_MIX_OK; or
+   PLAY_MIX_NO_SONGS, none to add, and PLAY_MIX_NOT_WRITTEN, the file not
+   written, the music then untouched; or PLAY_MIX_NOT_MADE, the list not made
+   of it after the stop */
+enum { PLAY_MIX_OK, PLAY_MIX_NO_SONGS, PLAY_MIX_NOT_WRITTEN, PLAY_MIX_NOT_MADE };
+int tagtree_play_mix(const uint32_t *songs, int count, size_t skip,
+                      void (*progress)(int done, int total));
+/* The same file and its index written without the plugin buffer, nothing
+   else changed: through block, of size, each song's place in the file into
+   offsets, its entry into songs again, those written only, as many as
+   count; the song at keep kept, which Finder skips or not. The file's path
+   into file. How many written, -1 if the file wasn't. */
+int tagtree_write_mix(int32_t *songs, int count, int keep, char *block,
+                      size_t size, uint32_t *offsets, char *file,
+                      size_t file_size, void (*progress)(int done, int total));
 void tagtree_prepare_songs(void);
 /* whether Songs' list is made for the database as it is */
 bool tagtree_songs_prepared(void);
@@ -170,6 +204,11 @@ bool tagtree_row_is_playing(struct tree_context *c, int row, long playing);
 /* the row of the song playing, if this is the list the music is from, from
    the row from on; -1 for none */
 int tagtree_playing_row(struct tree_context *c, int from);
+/* a song's row of an explicit song (tagcache_track_explicit()) */
+bool tagtree_row_is_explicit(struct tree_context *c, int row);
+/* the songs of the list loaded, from its top: up to n of their entries'
+   numbers into idx; how many */
+int tagtree_list_songs(struct tree_context *c, int32_t *idx, int n);
 /* Play on a row: whether it plays it, as on a stock iPod, rather than pausing;
    and the selected one played, 2 (to Now Playing) if the music plays */
 bool tagtree_row_plays(struct tree_context *c, int row);
@@ -183,7 +222,7 @@ int tagtree_lead_digits(struct tree_context *c);
 const char *tagtree_entry_lead(struct tree_context *c, int row, char *buf,
                                size_t size);
 /* The rows of albums in two lines, each album's name over its year and its
-   album artist, as Albums has them with Artists in Albums, and with their
+   album artist, as Albums has them with Artist under Album, and with their
    covers, with Covers in Lists (list_covers.h) in any list of albums: the
    list made last has them. A row's second line written to buf, or NULL for a
    row of one line, as All Songs' outside Classic; and its album by its
@@ -200,7 +239,8 @@ const char *tagtree_entry_subline(struct tree_context *c, int row, char *buf,
 /* "2011 · Juniper Coast": an album's year, if it's given one, and with artist
    its album artist, as the album's number has it, unless that's except, as
    an artist's albums have it for theirs; without except, "Various Artists"
-   for a name's compilations of several (album_years_compilation_shared()).
+   for a name's merged compilations of several
+   (album_years_compilation_shared()).
    NULL for neither */
 const char *tagtree_album_subline(int no, int year, bool artist,
                                   const char *except, char *buf, size_t size);
@@ -214,7 +254,20 @@ int tagtree_all_songs_albums(struct tree_context *c, int row, int *albums, int m
    or the phrase for none; NULL without the database in memory */
 int tagtree_song_album(int32_t idx);
 const char *tagtree_song_subline(int32_t idx, char *buf, size_t size);
-/* Artists in Albums switched, by its setting or as settings are applied:
+/* An artist's row in a list of artists of another screen, as Listening
+   History's: whether Artists' rows have covers now, as Artist Covers and
+   the table Updating Library made have them; and an artist's cover by
+   their name, ASCII case and spaces aside, as the row Go to Artist finds
+   for that name shows it (tagtree_go_to_name()): their own row in Artists;
+   else, as for a guest on a song, theirs in the list of the other artists
+   in its place; else, for one only on compilations, theirs in the list in
+   its place of all of Artists' songs. Its album's number in the table of
+   years, -1 for the note, as for a name none of them has. From memory
+   only, a tag's artists in the table looked at in turn, of one tag or
+   more: once for a row, its caller keeping it */
+bool tagtree_artist_covers(void);
+int tagtree_artist_cover(const char *name);
+/* Artist under Album switched, by its setting or as settings are applied:
    Albums' rows are others, and the places in it at their first */
 void tagtree_album_rows_changed(bool on);
 void tagtree_album_rows_check(void);
@@ -230,6 +283,9 @@ const char *tagtree_entry_initial(struct tree_context *c, int row, char *buf,
 int *tagtree_sort_setting(struct tree_context *c);
 const char *tagtree_sort_value(struct tree_context *c);
 void tagtree_sort_by_chosen(struct tree_context *c, int value);
+/* the row selected, found again as the list is next loaded (tagtree_load()),
+   its rows maybe others: the same album, song or show */
+void tagtree_keep_row(struct tree_context *c);
 /* the row opens a list: not a song */
 bool tagtree_row_has_children(struct tree_context *c, int row);
 /* The bars of groups among the list's songs, which aren't its entries: how
@@ -252,7 +308,7 @@ int tagtree_group_albums(struct tree_context *c, int group, int *albums, int max
    cover, name, album artist, year and songs (album_header.c): the songs of
    one album, all of them, in the order of its discs and tracks, and music.
    False for another list: a part of one, the songs without an album, those
-   of two albums of a name in one row, as without Artists in Albums, a
+   of two albums of a name in one row, as without Artist under Album, a
    book's, or any without the database in memory, which the rest is read
    from. */
 struct tagtree_album {
@@ -266,6 +322,9 @@ struct tagtree_album {
     int no;                     /* its number in the table of years
                                    (album_years.h), whose cover and name it
                                    has; -1 for a show's, a book's, or none */
+    bool various;               /* of compilations of several album
+                                   artists in one row (albumartist -1):
+                                   named Various Artists */
 };
 bool tagtree_album(struct tree_context *c, struct tagtree_album *album);
 /* It is a show's, in Podcasts, its songs the show's episodes, the newest
@@ -305,10 +364,10 @@ size_t tagtree_minutes_text(long minutes, char *buf, size_t size);
    LINE_MARK_NONE for a row at its top */
 bool tagtree_rows_states(struct tree_context *c);
 int tagtree_entry_mark(struct tree_context *c, int row);
-/* Music's own menu, each row's number among the eleven a theme has marks
+/* Music's own menu, each row's number among the twelve a theme has marks
    for (LINE_MARK_MENU_COUNT): Cover Flow, Search, Playlists, Artists, Albums,
-   Songs, Recently Added, Podcasts, Genres, Composers, Audiobooks; -1 for
-   another row, or another list */
+   Songs, Recently Added, Podcasts, Genres, Composers, Audiobooks, Listening
+   History, Smart Mixes as Playlists; -1 for another row, or another list */
 int tagtree_music_row_kind(struct tree_context *c, int row);
 bool tagtree_is_music_menu(struct tree_context *c);
 /* the kind of track (tagcache.h) of the section of Music the list is in: 1
@@ -326,18 +385,28 @@ const char *tagtree_entry_length(struct tree_context *c, int row, char *buf,
 const char *tagtree_get_title_above(struct tree_context *c);
 /* the albums' years made again */
 void tagtree_albums_reordered(void);
+/* the lists' room made again (tree_room_resize()): nothing of a list kept */
+void tagtree_lists_room_changed(void);
 /* Artists and Genres as Group by Album Artist has them, if they aren't: they
    list the other artists, and the lists left in them, at the place given, go
-   back up to those */
+   back up to those. With the lists on the screen under the Control Center
+   (tree_db_lists_shown()), their own place instead, as they have their key
+   (tagtree_shown_cut()) */
 void tagtree_artists_grouping_changed(int *dirlevel, int *selected_item);
 /* Compilations turned on or off in Music Menu, or the library's first come
    or its last gone: Music's own rows and Artists', which leave the
    compilations out while Music has them, are others. The lists left in
-   Artists, at the place given if not NULL, go back to their top */
+   Artists, at the place given if not NULL, go back to their top; or the
+   lists' own place, as above */
 void tagtree_compilations_changed(int *dirlevel, int *selected_item);
 /* the same if Music Menu > Compilations changed since the last call or the
    last change */
 void tagtree_compilations_check(int *dirlevel, int *selected_item);
+/* tree.c, as the lists have their key, the row they're on taken from the
+   list: their place cut as the changes of the grouping and the compilations
+   had it wait. True if the list shown is another or at its first row, to be
+   loaded again so, without the row it was on (tagtree_keep_row()) */
+bool tagtree_shown_cut(struct tree_context *c);
 int tagtree_get_icon(struct tree_context* c);
 int tagtree_get_filename(struct tree_context* c, char *buf, int buflen);
 int tagtree_get_custom_action(struct tree_context* c);

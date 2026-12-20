@@ -19,6 +19,7 @@
 #define _ARTIST_ROWS_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* Music > Artists' rows with a cover, as Settings > Appearance > Artist
@@ -44,6 +45,15 @@ struct artist_row {
    compilations (solo): false without the table in memory, of the library
    as it is, or without the artist in it */
 bool artist_rows_get(int tag, bool solo, int32_t seek, struct artist_row *row);
+/* Of tag's artists in the table, in their names' order, the one is() says
+   is the one looked for, by their name's seek: the first it gives 2, the
+   very name, else the first it gives 1, the name as near as it takes; that
+   seek, -1 for none and without the table in memory, of the library as it
+   is. is() takes no memory, which the table could move in, gives 0 for
+   another, and is told tag */
+int32_t artist_rows_find(int tag,
+                         int (*is)(int tag, int32_t seek, const void *data),
+                         const void *data);
 /* the table is in memory and of the library as it is; and has the artists
    of tag, which it lacks when their songs had no room as it was made */
 bool artist_rows_ready(void);
@@ -64,5 +74,7 @@ void artist_rows_forget(void);
 bool artist_rows_load(void);
 void artist_rows_free(void);
 bool artist_rows_loaded(void);
+/* that memory as it is now, 0 without it */
+size_t artist_rows_bytes(void);
 
 #endif /* _ARTIST_ROWS_H_ */

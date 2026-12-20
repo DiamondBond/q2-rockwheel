@@ -8,7 +8,9 @@ form (apps/gui/classic_power.c), as the owner approved their mockups
 Writes apps/gui/classic_charge_art.h: what the firmware draws them from.
 Only the bolt and the plug are masks, in the format of an anti-aliased font's
 glyphs (4 bits from 0 opaque to 15 clear, low nibble first, rows run on),
-black at part opacity baked in, each drawn 8 times larger and scaled down.
+black at part opacity baked in, each drawn 8 times larger and scaled down;
+and the bar's battery's charging, its inside's two masks in its fill's
+colour, with Classic (7G)'s status bar's bolt as its Settings bar has it.
 Everything else is drawn in code from the tables here: colour stops down
 each part (a byte for the place, three for the colour), the caps' and the
 terminal's column shades and rounded corners (an 8x8 sampled coverage of a
@@ -25,6 +27,8 @@ import math
 import os
 
 from PIL import Image, ImageDraw
+
+from classic7g_radio import BOLT as BAR_BOLT
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.join(HERE, "..", "..")
@@ -140,6 +144,22 @@ def bolt_mask(w, h):
     tall"""
     pts = [(0.70, 0.00), (0.06, 0.58), (0.46, 0.55), (0.26, 1.00), (0.94, 0.40), (0.55, 0.44)]
     return mask(w, h, lambda d, s: d.polygon([(px * w * s, py * h * s) for px, py in pts], fill=255))
+
+
+def icon_charging(w, h):
+    """the bar's battery's inside, w x h, charging: the charge with the bolt
+    cut out of it, drawn to the level's columns, and the bolt, drawn past
+    them, so that it reads whole at any level; the bolt Classic (7G)'s
+    status bar's at its 22 x 10, as its Settings bar's battery has it
+    (classic7g_radio.py screen_charging(), the same masks at the Video's 18
+    x 7). Rows of the firmware's alpha, 0 opaque .. 15 clear"""
+    k = 8
+    im = Image.new('L', (w * k, h * k), 0)
+    ImageDraw.Draw(im).polygon([(x * w / 22 * k, y * h / 10 * k) for x, y in BAR_BOLT], fill=255)
+    im = im.resize((w, h), Image.BOX)
+    bolt = [[im.getpixel((x, y)) for x in range(w)] for y in range(h)]
+    nib = lambda rows: [[(255 - a) >> 4 for a in r] for r in rows]
+    return nib([[255 - a for a in r] for r in bolt]), nib(bolt)
 
 
 def plug_mask(w, h):
@@ -313,9 +333,12 @@ def target(t):
     d('MARK_DOT_Y', q6(apex + 0.793 * h))
     d('MARK_DOT_R', q6(0.047 * h))
 
-    # the bar's battery on the USB screens
+    # the bar's battery on the USB screens; charging, its inside's masks
     for k, v in t['icon'].items():
         d('ICON_' + k.upper(), v)
+    charge, bolt = icon_charging(t['icon']['w'] - 4, t['icon']['h'] - 4)
+    array(out, 'unsigned char', 'cc_icon_charge_alpha', list(table(charge)), fmt='0x%02x')
+    array(out, 'unsigned char', 'cc_icon_bolt_alpha', list(table(bolt)), fmt='0x%02x')
 
     # the disc and its connector
     dc = t['disc']
@@ -372,7 +395,7 @@ def target(t):
 def main():
     out = ['/* Made by themes/tools/make_classic_charge.py: made anew, not edited.',
            '   Classic\'s charging, USB and low-battery screens (classic_power.c): the',
-           '   bolt and the plug as masks, the colours down each part as stops, and',
+           '   bolts and the plug as masks, the colours down each part as stops, and',
            '   each screen\'s places. */',
            'struct cc_stop { unsigned char p, r, g, b; }; /* p of 255 */']
     for name, st in (('green', GREEN), ('red_glass', RED_GLASS), ('grey', GREY),

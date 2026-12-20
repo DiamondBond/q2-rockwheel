@@ -86,6 +86,14 @@ static const guid_t asf_guid_content_encryption =
 static const guid_t asf_guid_extended_content_encryption =
 {0x298ae614, 0x2622, 0x4c17, {0xb9, 0x35, 0xda, 0xe0, 0x7e, 0xe9, 0x28, 0x9c}};
 
+static const guid_t asf_guid_header_extension =
+{0x5FBF03B5, 0xA92E, 0x11CF, {0x8E, 0xE3, 0x00, 0xC0, 0x0C, 0x20, 0x53, 0x65}};
+
+/* within the header extension */
+
+static const guid_t asf_guid_metadata_library =
+{0x44231C94, 0x9498, 0x49D1, {0xA1, 0x41, 0x1D, 0x13, 0x4E, 0x45, 0x70, 0x54}};
+
 /* stream type guids */
 
 static const guid_t asf_guid_stream_type_audio =
@@ -199,9 +207,9 @@ static void asf_utf16LEdecode(int fd,
     while ((n = read(fd, utf16buf, MIN(sizeof(utf16buf) - 2, utf16bytes))) >= 2)
     {
         // If the UTF-16 string ends with an incomplete surrogate pair, try to complete it.
-        if (!is_valid_utf16(utf16buf, n))
+        if (!is_valid_utf16(utf16buf, n) && utf16bytes - n >= 2)
         {
-            n += read(fd, utf16buf + n, 2);
+            n += MAX(read(fd, utf16buf + n, 2), 0);
         }
         newutf8 = utf16decode(utf16buf, newutf8, n>>1, *utf8bytes - reserve_bytes, true);
         *utf8bytes = utf8bytes_initial - (newutf8 - *utf8);
@@ -211,13 +219,96 @@ static void asf_utf16LEdecode(int fd,
             break;
     }
 
+    /* a value stored without its UTF-16 null keeps this 0 as its end: the
+       next string starts past it */
     *newutf8 = 0;
+    if (*utf8bytes > 1 && (newutf8 == *utf8 || newutf8[-1] != 0))
+        newutf8++;
     --*utf8bytes;
     *utf8 = newutf8;
 
     if (utf16bytes > 0) {
         /* Skip any remaining bytes */
         lseek(fd, utf16bytes, SEEK_CUR);
+    }
+}
+
+/* METADATA_ALL_GENRES: a WM/Genre string of length bytes, after the genres
+   before it. A join keeps the 5 bytes that asf_utf16LEdecode() leaves after
+   a string, as the next string's decode writes its 0 even into a full
+   buffer; a first value always fits in the rest. */
+static void asf_add_genre(int fd, struct mp3entry *id3, uint16_t length,
+                          unsigned char **id3buf, int *id3buf_remaining)
+{
+    unsigned char *const value = *id3buf;
+    const int remaining = *id3buf_remaining;
+    asf_utf16LEdecode(fd, length, id3buf, id3buf_remaining);
+    const long len = add_genre(id3, (char *)value, strlen((char *)value),
+                               (char *)value, remaining - 5);
+    *id3buf = value + len;
+    *id3buf_remaining = remaining - len;
+}
+
+/* METADATA_ALL_GENRES: the WM/Genre values of a Header Extension Object of
+   size bytes past its object header, which taggers (TagLib, Mutagen) put
+   in its Metadata Library Object past the first, that the Extended Content
+   Description has. Leaves the file anywhere within the object. */
+static void asf_extension_genres(int fd, struct mp3entry *id3, uint64_t size,
+                                 unsigned char **id3buf, int *id3buf_remaining)
+{
+    static const unsigned char wm_genre[18] = {
+        'W', 0, 'M', 0, '/', 0, 'G', 0, 'e', 0, 'n', 0, 'r', 0, 'e', 0, 0, 0
+    };
+    uint32_t datasize;
+    /* a reserved GUID and a reserved WORD, then the size of the objects */
+    if (size < 22 || lseek(fd, 18, SEEK_CUR) < 0
+        || read_uint32le(fd, &datasize) != 4)
+        return;
+    uint64_t left = MIN(datasize, size - 22);
+    while (left >= 24)
+    {
+        asf_object_t obj;
+        asf_read_object_header(&obj, fd);
+        if (obj.size < 24 || obj.size > left)
+            return;
+        left -= obj.size;
+        const off_t next = lseek(fd, 0, SEEK_CUR) + (off_t)(obj.size - 24);
+        if (asf_guid_match(&obj.guid, &asf_guid_metadata_library))
+        {
+            /* records: WORD language, WORD stream, WORD name length, WORD
+               type, DWORD data length; the name (UTF-16LE), the data */
+            uint64_t bytes = obj.size - 24;
+            uint16_t count;
+            if (bytes < 2 || read_uint16le(fd, &count) != 2)
+                return;
+            bytes -= 2;
+            for (int i = 0; i < count && bytes >= 12; i++)
+            {
+                uint16_t language, stream, name_length, type;
+                uint32_t length;
+                unsigned char name[sizeof(wm_genre)];
+                if (read_uint16le(fd, &language) != 2
+                    || read_uint16le(fd, &stream) != 2
+                    || read_uint16le(fd, &name_length) != 2
+                    || read_uint16le(fd, &type) != 2
+                    || read_uint32le(fd, &length) != 4)
+                    return;
+                bytes -= 12;
+                if (name_length > bytes || length > bytes - name_length)
+                    return;
+                bytes -= name_length + length;
+                const off_t data = lseek(fd, 0, SEEK_CUR) + name_length;
+                if (type == 0 && name_length == sizeof(wm_genre)
+                    && length > 0 && length <= 0xffff
+                    && read(fd, name, sizeof(name)) == (ssize_t)sizeof(name)
+                    && !memcmp(name, wm_genre, sizeof(name)))
+                    asf_add_genre(fd, id3, length, id3buf, id3buf_remaining);
+                if (lseek(fd, data + length, SEEK_SET) < 0)
+                    return;
+            }
+        }
+        if (lseek(fd, next, SEEK_SET) < 0)
+            return;
     }
 }
 
@@ -229,6 +320,11 @@ static int asf_parse_header(int fd, struct mp3entry* id3,
     uint64_t datalen;
     int i;
     int fileprop = 0;
+    /* METADATA_ALL_GENRES: the Header Extension Object's place and size,
+       read after the Extended Content Description, which has the first
+       genre, as the header may have them either way round */
+    off_t extension = -1;
+    uint64_t extension_size = 0;
     uint64_t play_duration;
     uint64_t preroll;
     uint16_t flags;
@@ -255,7 +351,10 @@ static int asf_parse_header(int fd, struct mp3entry* id3,
     if (subobjects > 0) {
         header.datalen = header.size - 30;
 
-        /* TODO: Check that we have datalen bytes left in the file */
+        /* the header's objects lie within the file */
+        if (header.datalen
+            > (uint64_t)(ffilesize(fd) - lseek(fd, 0, SEEK_CUR)))
+            return ASF_ERROR_OBJECT_SIZE;
         datalen = header.datalen;
 
         for (i=0; i<(int)subobjects; i++) {
@@ -427,7 +526,13 @@ static int asf_parse_header(int fd, struct mp3entry* id3,
                         asf_utf16LEdecode(fd, strlength[1], &id3buf, &id3buf_remaining);
                     }
 
-                    lseek(fd, strlength[2], SEEK_CUR); /* 2 - copyright */
+                    if (strlength[2] > 0 && id3->read_copyright) {
+                        /* 2 - copyright, for the database only */
+                        id3->copyright = id3buf;
+                        asf_utf16LEdecode(fd, strlength[2], &id3buf, &id3buf_remaining);
+                    }
+                    else
+                        lseek(fd, strlength[2], SEEK_CUR); /* 2 - copyright */
 
                     if (strlength[3] > 0) {  /* 3 - description */
                         id3->comment = id3buf;
@@ -502,8 +607,14 @@ static int asf_parse_header(int fd, struct mp3entry* id3,
                                 lseek(fd, length, SEEK_CUR);
                             }
                         } else if ((itag == eWM_Genre) && (type == 0)) {
-                            id3->genre_string = id3buf;
-                            asf_utf16LEdecode(fd, length, &id3buf, &id3buf_remaining);
+                            if (id3->read_all_genres)
+                                asf_add_genre(fd, id3, length, &id3buf,
+                                              &id3buf_remaining);
+                            else
+                            {
+                                id3->genre_string = id3buf;
+                                asf_utf16LEdecode(fd, length, &id3buf, &id3buf_remaining);
+                            }
                         } else if ((itag == eWM_AlbumTitle) && (type == 0)) {
                             id3->album = id3buf;
                             asf_utf16LEdecode(fd, length, &id3buf, &id3buf_remaining);
@@ -596,9 +707,14 @@ static int asf_parse_header(int fd, struct mp3entry* id3,
                             lseek(fd, after_pic_pos, SEEK_SET);
 #endif
                         } else if (!strncmp("replaygain_", utf8buf, 11)) {
-                            char *value = id3buf;
-                            asf_utf16LEdecode(fd, length, &id3buf, &id3buf_remaining);
-                            parse_replaygain(utf8buf, value, id3);
+                            /* in room of its own: in a full area it would
+                               be "", which reads as a gain of 0 dB */
+                            unsigned char value[32];
+                            unsigned char *end = value;
+                            int room = sizeof(value);
+                            asf_utf16LEdecode(fd, length, &end, &room);
+                            if (value[0])
+                                parse_replaygain(utf8buf, (char *)value, id3);
                         } else {
                             lseek(fd, length, SEEK_CUR);
                         }
@@ -606,6 +722,11 @@ static int asf_parse_header(int fd, struct mp3entry* id3,
                     }
 
                     lseek(fd, bytesleft, SEEK_CUR);
+            } else if (id3->read_all_genres && extension < 0
+                       && asf_guid_match(&current.guid, &asf_guid_header_extension)) {
+                    extension = lseek(fd, 0, SEEK_CUR);
+                    extension_size = current.size - 24;
+                    lseek(fd, current.size - 24, SEEK_CUR);
             } else if (asf_guid_match(&current.guid, &asf_guid_content_encryption)
                 || asf_guid_match(&current.guid, &asf_guid_extended_content_encryption)) {
                 //DEBUGF("File is encrypted\n");
@@ -622,6 +743,15 @@ static int asf_parse_header(int fd, struct mp3entry* id3,
         if (i != (int)subobjects || datalen != 0) {
             //DEBUGF("header data doesn't match given subobject count\n");
             return ASF_ERROR_INVALID_VALUE;
+        }
+
+        if (extension >= 0) {
+            const off_t end = lseek(fd, 0, SEEK_CUR);
+            if (lseek(fd, extension, SEEK_SET) == extension)
+                asf_extension_genres(fd, id3, extension_size, &id3buf,
+                                     &id3buf_remaining);
+            if (lseek(fd, end, SEEK_SET) != end)
+                return ASF_ERROR_INVALID_VALUE;
         }
 
         //DEBUGF("%d subobjects read successfully\n", i);

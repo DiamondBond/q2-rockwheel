@@ -56,13 +56,27 @@ else
    endif
 endif
 
-# calculate dependencies for a list of source files $(2) and output them to $(1)
-mkdepfile = $(SILENT)perl $(TOOLSDIR)/multigcc.pl $(CC) $(PPCFLAGS) $(OTHER_INC) -MG -MM -include config.h -- $(2) | \
+# calculate dependencies for a list of source files $(2) and output them to $(1);
+# $(3) names the call's list file, $(1).$(3), and must differ between the calls
+# in one recipe: make expands a whole recipe, writing every list, before it runs
+# its first line
+mkdepfile = $(SILENT)$(call mkdeplist,perl $(TOOLSDIR)/multigcc.pl $(CC) $(PPCFLAGS) $(OTHER_INC) -MG -MM -include config.h --,$(2),$(1).$(3)) | \
 	sed -e "s: lang.h: lang/lang.h:" \
 	-e 's:_asmdefs.o:_asmdefs.h:' \
 	-e "s: max_language_size.h: lang/max_language_size.h:" | \
 	$(TOOLSDIR)/addtargetdir.pl $(ROOTDIR) $(BUILDDIR) \
 	>> $(1)
+
+# run the command $(1) on the files $(2). A recipe line with pipes goes to
+# sh -c as one argument, which Linux limits to 128 KiB (MAX_ARG_STRLEN), so
+# GNU make 4.0 and later pass the list through the file $(3) and xargs. Older
+# make has no $(file), which would expand to nothing; it keeps the list on the
+# line, as macOS's make 3.81 can: macOS limits only the total, ARG_MAX.
+ifneq (,$(filter 3.%,$(MAKE_VERSION)))
+mkdeplist = $(1) $(2)
+else
+mkdeplist = $(file >$(3),$(2))xargs $(1) < $(3)
+endif
 
 # function to create .bmp dependencies
 bmpdepfile = $(SILENT) \

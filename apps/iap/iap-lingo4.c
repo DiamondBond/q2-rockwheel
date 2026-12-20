@@ -26,6 +26,9 @@
 #include "wps.h"
 #include "playback.h"
 #include "string-extra.h"
+#ifdef HAVE_TAGCACHE
+#include "library_playlists.h"
+#endif
 
 /*
  * This macro is meant to be used inside an IAP mode message handler.
@@ -134,33 +137,74 @@ static bool load_resume_playlist(const unsigned int cmd)
     return false;
 }
 
+/* a playlist of the catalogue's folder: an .m3u or .m3u8, not a Mac's ._
+   file */
+static bool is_playlist_name(const char *name)
+{
+    const char *extension = strrchr(name, '.');
+    return !is_macos_name(name) && extension
+           && (strcmp(extension, ".m3u") == 0 || strcmp(extension, ".m3u8") == 0);
+}
+
+/* The catalogue's playlists in its folder's order, a pass for all of a
+   request's records rather than one for each: how many are passed */
+struct playlists_walk {
+    DIR *dp;
+    unsigned long passed;
+};
+
+static void playlists_walk_open(struct playlists_walk *w)
+{
+    w->dp = opendir(global_settings.playlist_catalog_dir);
+    w->passed = 0;
+}
+
+static void playlists_walk_close(struct playlists_walk *w)
+{
+    if (w->dp)
+        closedir(w->dp);
+    w->dp = NULL;
+}
+
+/* The name of the playlist at item_offset, from 1, one after those passed:
+   "" if the folder has no more */
+static void playlists_walk_to(struct playlists_walk *w,
+                              unsigned long item_offset, unsigned char *dest,
+                              size_t max_length)
+{
+    struct dirent *playlist_file = NULL;
+    while (w->passed < item_offset && w->dp
+           && (playlist_file = readdir(w->dp)) != NULL)
+    {
+        if (is_playlist_name(playlist_file->d_name))
+            w->passed++;
+    }
+    if (playlist_file != NULL && w->passed == item_offset)
+        strmemccpy(dest, playlist_file->d_name, max_length);
+    else if (max_length > 0)
+        dest[0] = '\0';
+}
+
 static void get_playlist_name(unsigned char *dest,
                               unsigned long item_offset,
                               size_t max_length)
 {
     if (item_offset == 0) return;
-    DIR* dp;
-    struct dirent* playlist_file = NULL;
-
-    dp = opendir(global_settings.playlist_catalog_dir);
-
-    char *extension;
-    unsigned long nbr = 0;
-    while ((nbr < item_offset) && ((playlist_file = readdir(dp)) != NULL))
-    {
-        /*Increment only if there is a playlist extension*/
-        if (!is_macos_name(playlist_file->d_name)
-            && (extension=strrchr(playlist_file->d_name, '.')) != NULL){
-            if ((strcmp(extension, ".m3u") == 0 ||
-                 strcmp(extension, ".m3u8") == 0))
-                nbr++;
-        }
-    }
-    if (playlist_file != NULL) {
-        strmemccpy(dest, playlist_file->d_name, max_length);
-    }
-    closedir(dp);
+    struct playlists_walk walk;
+    playlists_walk_open(&walk);
+    playlists_walk_to(&walk, item_offset, dest, max_length);
+    playlists_walk_close(&walk);
 }
+
+#ifdef HAVE_TAGCACHE
+/* One of the iPod's own smart playlists whose file is still to be written
+ * from its index, as after a sync moved its songs: its file would give
+ * their paths from before the sync until the iPod plays, queues or edits
+ * it, so the queue is made from that index, its songs found in the
+ * database as it is (lp_ahead_queue()), in the order its file will have. */
+static struct lp_ahead ahead;
+static char ahead_file[MAX_PATH];
+#endif
 
 /* Load the playlist at the given index of the playlist catalog and play
  * it from the start. This runs on the iAP thread, so it uses the playlist
@@ -170,20 +214,41 @@ static bool play_playlist(unsigned long index)
 {
     const char *dir = global_settings.playlist_catalog_dir;
     char file[MAX_PATH] = "";
+#ifdef HAVE_TAGCACHE
+    bool from_index;
+#endif
 
     /* Party mode only allows adding to the playlist */
     if (global_settings.party_mode && audio_status())
+        return false;
+    /* the queue kept as it is while the music couldn't start */
+    if (iap_start_held_off())
         return false;
 
     get_playlist_name((unsigned char *)file, index, sizeof(file));
     if (file[0] == '\0')
         return false;
+#ifdef HAVE_TAGCACHE
+    path_append(ahead_file, dir, file, sizeof(ahead_file));
+    from_index = lp_ahead_open(&ahead, ahead_file);
+#endif
 
     /* Stop playback first, so that the audio thread doesn't go on
      * playing and buffering tracks of the playlist being replaced.
      * playlist_start() then starts the new one. */
     audio_stop();
 
+#ifdef HAVE_TAGCACHE
+    if (from_index)
+    {
+        const int queued = lp_ahead_queue(&ahead);
+
+        lp_ahead_close(&ahead);
+        if (queued <= 0)
+            return false;
+    }
+    else
+#endif
     if (playlist_create(dir, file) == -1 || playlist_amount() == 0)
         return false;
     if (global_settings.playlist_shuffle)
@@ -194,8 +259,10 @@ static bool play_playlist(unsigned long index)
 
 /* Play the track at the given index of the accessory's track list. The
  * index refers to the order the accessory enumerated the tracks in,
- * which is the current play order: shuffle is already applied to it. */
-static void play_selected_track(uint32_t index)
+ * which is the current play order: shuffle is already applied to it.
+ * False, nothing done, if stopped and it can't start now
+ * (iap_start_held_off()). */
+static bool play_selected_track(uint32_t index)
 {
     if (!(audio_status() & AUDIO_STATUS_PLAY))
     {
@@ -204,6 +271,8 @@ static void play_selected_track(uint32_t index)
         long trackcount = playlist_amount();
         long tracknum = index + playlist_get_first_index(NULL);
 
+        if (iap_start_held_off())
+            return false;
         if (tracknum >= trackcount)
             tracknum -= trackcount;
         playlist_start(tracknum, 0, 0);
@@ -226,6 +295,7 @@ static void play_selected_track(uint32_t index)
         }
         audio_resume();
     }
+    return true;
 }
 
 static unsigned long nbr_total_playlists(void);
@@ -288,8 +358,11 @@ static void select_db_record(const unsigned int cmd, unsigned char category,
              * browses, and must not change the playing track: head
              * units send it while the user browses and start playback
              * with PlayCurrentSelection. */
-            if (category == 0x05)
-                play_selected_track(index);
+            if (category == 0x05 && !play_selected_track(index))
+            {
+                cmd_ack(cmd, IAP_ACK_CMD_FAILED);
+                return;
+            }
             break;
         default:
             /* No genres, composers, audiobooks or podcasts are listed,
@@ -316,20 +389,11 @@ static unsigned long nbr_total_playlists(void)
     DIR* dp;
     unsigned long nbr_total_playlists = 0;
     struct dirent* playlist_file = NULL;
-    char *extension;
     dp = opendir(global_settings.playlist_catalog_dir);
     while ((playlist_file = readdir(dp)) != NULL)
     {
-        /*Increment only if there is a playlist extension*/
-        if (!is_macos_name(playlist_file->d_name)
-            && (extension=strrchr(playlist_file->d_name, '.')) != NULL)
-        {
-            if ((strcmp(extension, ".m3u") == 0 ||
-                 strcmp(extension, ".m3u8") == 0))
-            {
-                nbr_total_playlists++;
-            }
-        }
+        if (is_playlist_name(playlist_file->d_name))
+            nbr_total_playlists++;
     }
     closedir(dp);
     return nbr_total_playlists;
@@ -1682,6 +1746,8 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
                 if (read_count > total - start_index)
                     read_count = total - start_index;
             }
+            struct playlists_walk walk = { .dp = NULL };
+            bool walking = false;
             for (counter=0;counter<read_count;counter++)
             {
                 /* A record may read a file's tags, and a whole list takes
@@ -1696,7 +1762,14 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
                 switch(buf[3]) /* type number */
                 {
                     case 0x01: /* Playlists */
-                       get_playlist_name(data +7,start_index+counter, MAX_PATH);
+                       if (start_index + counter > 0)
+                       {
+                           if (!walking)
+                               playlists_walk_open(&walk);
+                           walking = true;
+                           playlists_walk_to(&walk, start_index + counter,
+                                             data + 7, MAX_PATH);
+                       }
                         /*Remove file extension*/
                        char *dot=NULL;
                        dot = (strrchr(data+7, '.'));
@@ -1745,6 +1818,7 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
                 }
                 yield();
             }
+            playlists_walk_close(&walk);
             break;
         }
         case 0x001B: /* ReturnCategorizedDatabaseRecord. See Above */
@@ -2306,7 +2380,11 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
              * plays even when playback was paused; head units such as
              * the Audi MMI pause before selecting the next track and
              * expect it to play. */
-            play_selected_track(index);
+            if (!play_selected_track(index))
+            {
+                cmd_ack(cmd, IAP_ACK_CMD_FAILED);
+                break;
+            }
             /* respond with cmd ok packet */
             cmd_ok(cmd);
             break;
@@ -2394,7 +2472,11 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
                             pos = 0;
                         else if (pos >= trackcount)
                             pos = trackcount - 1;
-                        play_selected_track(pos);
+                        if (!play_selected_track(pos))
+                        {
+                            cmd_ack(cmd, IAP_ACK_CMD_FAILED);
+                            return;
+                        }
                         break;
                     }
                     if (buf[3] == 0x03)
@@ -2537,7 +2619,7 @@ void iap_handlepkt_mode4(const unsigned int len, const unsigned char *buf)
              */
             unsigned char data[] = {0x04, 0x00, 0x2D,
                                     0x00};
-            data[3] = global_settings.playlist_shuffle;
+            data[3] = iap_shuffle_byte();
             iap_send_pkt(data, sizeof(data));
             break;
         }

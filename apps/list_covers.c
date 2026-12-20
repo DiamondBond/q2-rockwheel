@@ -58,7 +58,9 @@
 #include "health_log.h"
 #include "library_playlists.h"
 #include "artist_rows.h"
+#include "smart_mix.h"
 #include "gui/cover_caution.h"
+#include "gui/skin_engine/menu_slideshow.h"
 
 #ifdef ITUNESDB_HAVE_ART
 
@@ -97,8 +99,9 @@ struct file_header {
     uint32_t slots;     /* of covers */
     uint32_t side;
     uint32_t rule;      /* album_years_compilations_hash(), which a name's
-                           compilations' cover goes by, ^ COVERS_RULE: 0 in
-                           an older firmware's, of covers by another rule */
+                           merged compilations' cover goes by, ^ COVERS_RULE:
+                           0 in an older firmware's, of covers by another
+                           rule */
 };
 /* the covers are of an album's cover's song (album_header_cover_song()) */
 #define COVERS_RULE 0x52554c45 /* "RULE" */
@@ -126,6 +129,7 @@ static unsigned char *read_aligned(unsigned char *p)
 }
 
 #define KEPT        256   /* covers kept, 512 KB of 32 px, 648 KB of 36: what some 40 screens showed */
+#define KEPT_LISTS  256   /* kept_place()'s lists, by a slot's low bits: a power of two */
 #define STRETCH     16    /* covers the making writes at once */
 /* Covers a read takes at most, those in a row in the file, 8 KB on the iPod
    photo and 12 KB on the Video (SLOT_SIZE): each read its own turn of the
@@ -147,11 +151,28 @@ static unsigned char *read_aligned(unsigned char *p)
    Video: a screen's in Albums by year */
 #define DRAW_SOON_US 6000
 #define READ_NOW_COVERS 8
-/* the pieces of the file on the disk mapped at most, 2 KB: one if it's in a
-   row, and those of a disk whose free room is all in pieces; and how many
-   places it's in pieces the map's check reads the covers either side of */
-#define MAP_RUNS    128
+/* A playlist's collage (album_header.c's collage_cells()), of the covers
+   kept, into one of the UI's stages, which only it reads into, before a
+   frame (list_covers_draw_soon()): a row's for each of the frame's rows,
+   drawn before the next's is made, and kept for the next frames while its
+   covers and that stage are the same */
+#define COLLAGES ((int)(READ_NOW_COVERS * SLOT_SIZE / COVER_BYTES))
+/* the pieces of the file on the disk mapped at most: as many as the stage
+   holds, where they're kept as the map is made again (map_covers()): 768 on
+   the Video, some 8000 covers in clusters of 32 KB each in a piece of its
+   own, fewer in smaller ones; and how many places it's in pieces the map's
+   check reads the covers either side of */
+#define MAP_RUNS    ((int)(READ_COVERS * SLOT_SIZE / sizeof(struct file_map_run)))
 #define CHECK_BREAKS 2
+
+/* a collage made into stage_now, by its covers' places and slots */
+struct collage_made {
+    int16_t place[ALBUM_HEADER_COLLAGE];
+    uint16_t slot[ALBUM_HEADER_COLLAGE];
+    int k;                      /* their count, 0 for none made */
+    unsigned forgets, stage_uses;
+    uint32_t shown;
+};
 
 /* Taken as the setting is turned on, and only then: where it is doesn't
    move, so that the lists draw from it and the reader writes into it as it
@@ -173,7 +194,19 @@ struct covers {
     struct file_map map;        /* its runs 0 for none: read by the file's name */
     struct file_map_run runs[MAP_RUNS];
 #endif
+    /* the places by their slot's low bits (KEPT_LISTS), a list each
+       through next, -1 its end: those with a slot of 0 or more */
+    int16_t first[KEPT_LISTS], next[KEPT];
+    /* every place in a ring in the order it was last shown, from oldest */
+    uint8_t newer[KEPT], older[KEPT];
+    int oldest;
+    struct collage_made made[COLLAGES];
 };
+_Static_assert(KEPT <= 256, "newer and older keep a place in a byte");
+#ifdef HAVE_FILE_MAP
+_Static_assert(READ_NOW_COVERS >= READ_COVERS,
+               "map_current_now() maps into stage_now, as many runs as stage");
+#endif
 static struct covers *covers;   /* NULL with the setting off, or no room */
 static int covers_handle;
 /* no room when it was turned on: not asked for again as the settings are
@@ -207,6 +240,9 @@ static long remap_asked;
 #endif
 /* how many times they were forgotten, as a read in the middle is of before */
 static unsigned forgets;
+/* and how many times stage_now was read or mapped into, over the
+   collages made there */
+static unsigned stage_uses;
 static uint32_t frame;
 
 /* the slots the last frame lacked, and those of the rows next to it, asked
@@ -232,13 +268,17 @@ static long last_input;
 #endif
 
 /* the reader's transfers give the CPU up at once (ata_dma_yield_always());
-   the UI's before a frame keep it as they wait (ata_spin_waits()) */
-#if !defined(SIMULATOR) && defined(HAVE_ATA_DMA) && (CONFIG_STORAGE & STORAGE_ATA)
+   the UI's before a frame keep it as they wait (ata_spin_waits()). Both are
+   for the waits of firmware/drivers/ata.c and the PortalPlayer's DMA
+   (ata_wait.c), which the iPod classic's own driver hasn't */
+#if !defined(SIMULATOR) && defined(HAVE_ATA_DMA) \
+    && (CONFIG_STORAGE & STORAGE_ATA) && !defined(IPOD_6G)
 #define READ_YIELDS 1
 #else
 #define READ_YIELDS 0
 #endif
-#if !defined(SIMULATOR) && (CONFIG_STORAGE & STORAGE_ATA) && defined(USEC_TIMER)
+#if !defined(SIMULATOR) && (CONFIG_STORAGE & STORAGE_ATA) \
+    && defined(USEC_TIMER) && !defined(IPOD_6G)
 #define READS_SPIN 1
 #else
 #define READS_SPIN 0
@@ -279,10 +319,12 @@ static int check_map(int fd)
     for (int i = 1; i < map->runs && i <= CHECK_BREAKS; i++)
     {
         /* the cover the piece begins in, which may go on from the one before,
-           and the cover before it */
+           and the cover before it: none before the first, whose cluster can
+           end inside it */
         const int slot = ((off_t)covers->runs[i].at * map->sector_size
                           - index_data) / SLOT_SIZE;
-        slots[n++] = slot - 1;
+        if (slot > 0)
+            slots[n++] = slot - 1;
         slots[n++] = slot;
     }
     slots[n++] = index_slots - 1;
@@ -313,11 +355,21 @@ static void map_covers(int fd, bool again)
     const int runs = file_map(fd, index_data, (off_t)index_slots * SLOT_SIZE,
                               &covers->map, covers->runs, MAP_RUNS);
     if (runs <= 0)
+    {
+        if (!again)
+            health_note("covers of the rows: their file not mapped (%d), so"
+                        " read only as the wheel rests", runs);
         return;
+    }
     if ((runs != checked_before
          || memcmp(before, covers->runs, runs * sizeof(*before)))
         && check_map(fd) < 0)
+    {
         covers->map.runs = 0;
+        if (!again)
+            health_note("covers of the rows: their file's map failed its"
+                        " check, so read only as the wheel rests");
+    }
     else
         map_checked = runs;
 }
@@ -362,6 +414,7 @@ static void map_current_now(void)
             map_checked = 0;
         return;
     }
+    stage_uses++;
     struct file_map_run *runs =
         (struct file_map_run *)read_aligned(covers->stage_now);
     const int n = file_map(fd, index_data, (off_t)index_slots * SLOT_SIZE,
@@ -389,12 +442,19 @@ static bool disk_on(void)
 }
 #endif /* HAVE_FILE_MAP */
 
+/* below it, no place is empty (place_to_fill()) */
+static int fill_from;
+
 static void forget(void)
 {
     forgets++;
     to_read_count = to_read_next = 0;
     if (covers)
+    {
         memset(covers->slot, 0xff, sizeof(covers->slot));
+        memset(covers->first, 0xff, sizeof(covers->first));
+    }
+    fill_from = 0;
 }
 
 /* The rows' tables as the settings have them, with the covers' memory taken:
@@ -507,6 +567,11 @@ void list_covers_load(void)
     tables_load();
 }
 
+size_t list_covers_index_bytes(void)
+{
+    return index_handle > 0 ? (size_t)index_count * sizeof(uint16_t) : 0;
+}
+
 /* the memory of the covers, without music, which it would stop */
 static void take(void)
 {
@@ -518,6 +583,16 @@ static void take(void)
 #ifdef HAVE_FILE_MAP
         memset(&covers->map, 0, sizeof(covers->map));
 #endif
+        memset(covers->slot, 0xff, sizeof(covers->slot));
+        memset(covers->first, 0xff, sizeof(covers->first));
+        fill_from = 0;
+        for (int i = 0; i < KEPT; i++)
+        {
+            covers->newer[i] = (i + 1) % KEPT;
+            covers->older[i] = (i + KEPT - 1) % KEPT;
+        }
+        covers->oldest = 0;
+        memset(covers->made, 0, sizeof(covers->made));
         list_covers_load();
     }
     else
@@ -596,12 +671,16 @@ void list_covers_forget(void)
        collages chosen again, an album's cover found or gone */
     close(open(COVERS_TODO, O_WRONLY | O_CREAT | O_TRUNC, 0666));
     lp_covers_changed();
+    /* and the slideshow's albums with a picture */
+    menu_slideshow_forget();
+    /* and Smart Mixes' pages' mosaics, made of the covers as they were:
+       looked at again, each by its covers */
+    smart_mixes_mosaics_forget();
 }
 
-/* an album's slot in the file, -1 for none or none known, as with the file
-   of another table */
-/* the album's slot in the file, -1 for none; with none, why its picture
-   isn't shown into *reason, if asked */
+/* the album's slot in the file, -1 for none or none known, as with the file
+   of another table; with none, why its picture isn't shown into *reason, if
+   asked */
 static int slot_reason(int no, int *reason)
 {
     if (!covers || no < 0 || no >= index_count || !index_ready())
@@ -621,14 +700,58 @@ static int slot_of(int no)
     return slot_reason(no, NULL);
 }
 
+/* the place of a slot of 0 or more, which is in one place at most */
 static int kept_place(int slot)
 {
-    for (int i = 0; i < KEPT; i++)
+    for (int i = covers->first[slot & (KEPT_LISTS - 1)]; i >= 0; i = covers->next[i])
     {
         if (covers->slot[i] == slot)
             return i;
     }
     return -1;
+}
+
+/* drawn or read in this frame: the newest in the ring */
+static void touch(int place)
+{
+    covers->shown[place] = frame;
+    if (place == covers->oldest)
+    {
+        covers->oldest = covers->newer[place];
+        return;
+    }
+    covers->newer[covers->older[place]] = covers->newer[place];
+    covers->older[covers->newer[place]] = covers->older[place];
+    const int oldest = covers->oldest, newest = covers->older[oldest];
+    covers->newer[newest] = place;
+    covers->older[place] = newest;
+    covers->newer[place] = oldest;
+    covers->older[oldest] = place;
+}
+
+/* a place given a slot's cover, read in this frame */
+static void fill(int place, int slot)
+{
+    const int was = covers->slot[place];
+    if (was >= 0)
+    {
+        int16_t *link = &covers->first[was & (KEPT_LISTS - 1)];
+        while (*link >= 0 && *link != place)
+            link = &covers->next[*link];
+        if (*link == place)
+            *link = covers->next[place];
+    }
+    covers->slot[place] = slot;
+    /* past 32767 kept as one below 0, an empty place's */
+    if (covers->slot[place] >= 0)
+    {
+        int16_t *first = &covers->first[slot & (KEPT_LISTS - 1)];
+        covers->next[place] = *first;
+        *first = place;
+    }
+    else
+        fill_from = MIN(fill_from, place);
+    touch(place);
 }
 
 /* a slot into a list of them, once */
@@ -653,7 +776,7 @@ int list_covers_get(int no, const fb_data **pixels)
     const int place = kept_place(slot);
     if (place >= 0)
     {
-        covers->shown[place] = frame;
+        touch(place);
         *pixels = covers->pixels[place];
         return LIST_COVER_PIXELS;
     }
@@ -661,17 +784,30 @@ int list_covers_get(int no, const fb_data **pixels)
     return LIST_COVER_NOTE;
 }
 
-/* A playlist's collage (album_header.c's collage_cells()), of the covers
-   kept, into one of the UI's stages, which only it reads into, before a
-   frame (list_covers_draw_soon()): a row's for each of the frame's rows,
-   drawn before the next's is made. Quarters each cover shrunk by averaging,
-   halves its middle columns */
-#define COLLAGES ((int)(READ_NOW_COVERS * SLOT_SIZE / COVER_BYTES))
-static int collage_next;
 /* the rows' covers asked for before a frame (list_covers_draw_soon()): a
    collage then only says which it lacks, made as the frame draws it */
 static bool rows_counted;
 
+/* bounds[i] = i * SIDE / n for i from 0 to n, by steps */
+static void collage_bounds(uint8_t *bounds, int n)
+{
+    const int q = SIDE / n, rem = SIDE % n;
+    int at = 0, carry = 0;
+    for (int i = 0; i < n; i++)
+    {
+        bounds[i] = at;
+        at += q;
+        carry += rem;
+        if (carry >= n)
+        {
+            carry -= n;
+            at++;
+        }
+    }
+    bounds[n] = at;
+}
+
+/* Quarters each cover shrunk by averaging, halves its middle columns */
 static void collage_quarter(const fb_data *src, fb_data *out, int ox, int oy,
                             int w, int h)
 {
@@ -682,12 +818,15 @@ static void collage_quarter(const fb_data *src, fb_data *out, int ox, int oy,
         for (int n = 1; n < (int)ARRAYLEN(recip); n++)
             recip[n] = (65536 + n / 2) / n;
     }
+    uint8_t xs[SIDE + 1], ys[SIDE + 1];
+    collage_bounds(xs, w);
+    collage_bounds(ys, h);
     for (int y = 0; y < h; y++)
     {
-        const int y0 = y * SIDE / h, y1 = MAX((y + 1) * SIDE / h, y0 + 1);
+        const int y0 = ys[y], y1 = MAX(ys[y + 1], y0 + 1);
         for (int x = 0; x < w; x++)
         {
-            const int x0 = x * SIDE / w, x1 = MAX((x + 1) * SIDE / w, x0 + 1);
+            const int x0 = xs[x], x1 = MAX(xs[x + 1], x0 + 1);
             uint32_t r = 0, g = 0, b = 0;
             for (int sy = y0; sy < y1; sy++)
             {
@@ -716,11 +855,28 @@ static void collage_half(const fb_data *src, fb_data *out, int ox, int w)
         memcpy(&out[y * SIDE + ox], &src[y * SIDE + from], w * sizeof(*out));
 }
 
+/* the collage made before of these covers, -1 for none */
+static int collage_made(const int *places, const int *slots, int k)
+{
+    for (int i = 0; i < COLLAGES; i++)
+    {
+        const struct collage_made *m = &covers->made[i];
+        if (m->k != k || m->forgets != forgets || m->stage_uses != stage_uses)
+            continue;
+        int c = 0;
+        while (c < k && m->place[c] == places[c] && m->slot[c] == slots[c])
+            c++;
+        if (c == k)
+            return i;
+    }
+    return -1;
+}
+
 int list_covers_collage(const int *albums, int n, const fb_data **pixels)
 {
     if (!covers)
         return LIST_COVER_NOTE;
-    int places[ALBUM_HEADER_COLLAGE], k = 0;
+    int places[ALBUM_HEADER_COLLAGE], slots[ALBUM_HEADER_COLLAGE], k = 0;
     bool missing = false;
     for (int i = 0; i < n && k < ALBUM_HEADER_COLLAGE; i++)
     {
@@ -735,7 +891,8 @@ int list_covers_collage(const int *albums, int n, const fb_data **pixels)
             missing = true;
         }
         else
-            covers->shown[place] = frame;
+            touch(place);
+        slots[k] = slot;
         places[k++] = place;
     }
     /* the note until every cover of it has come */
@@ -746,8 +903,22 @@ int list_covers_collage(const int *albums, int n, const fb_data **pixels)
         *pixels = covers->pixels[places[0]];
         return LIST_COVER_PIXELS;
     }
-    fb_data *out = (fb_data *)read_aligned(covers->stage_now)
-                   + (collage_next++ % COLLAGES) * SIDE * SIDE;
+    fb_data *const stage = (fb_data *)read_aligned(covers->stage_now);
+    int made = collage_made(places, slots, k);
+    if (made >= 0)
+    {
+        covers->made[made].shown = frame;
+        *pixels = stage + made * SIDE * SIDE;
+        return LIST_COVER_PIXELS;
+    }
+    /* into the one drawn longest ago */
+    made = 0;
+    for (int i = 1; i < COLLAGES; i++)
+    {
+        if ((int32_t)(covers->made[i].shown - covers->made[made].shown) < 0)
+            made = i;
+    }
+    fb_data *out = stage + made * SIDE * SIDE;
     const int h = SIDE / 2, r = SIDE - h;
     if (k == 2)
     {
@@ -767,6 +938,16 @@ int list_covers_collage(const int *albums, int n, const fb_data **pixels)
         collage_quarter(covers->pixels[places[2]], out, 0, h, h, r);
         collage_quarter(covers->pixels[places[3]], out, h, h, r, r);
     }
+    struct collage_made *m = &covers->made[made];
+    for (int i = 0; i < k; i++)
+    {
+        m->place[i] = places[i];
+        m->slot[i] = slots[i];
+    }
+    m->k = k;
+    m->forgets = forgets;
+    m->stage_uses = stage_uses;
+    m->shown = frame;
     *pixels = out;
     return LIST_COVER_PIXELS;
 }
@@ -966,16 +1147,25 @@ void list_covers_cancel(void)
    longest ago; never one of the frame now, which shows it. -1 for none */
 static int place_to_fill(void)
 {
-    int oldest = -1;
-    for (int i = 0; i < KEPT; i++)
+    for (int i = fill_from; i < KEPT; i++)
     {
         if (covers->slot[i] < 0)
+        {
+            fill_from = i;
             return i;
-        if (covers->shown[i] != frame
-            && (oldest < 0 || (int32_t)(covers->shown[i] - covers->shown[oldest]) < 0))
-            oldest = i;
+        }
     }
-    return oldest;
+    fill_from = KEPT;
+    /* the first of those last shown in the ring's oldest frame */
+    const int oldest = covers->oldest;
+    const uint32_t then = covers->shown[oldest];
+    if (then == frame)
+        return -1;
+    int place = oldest;
+    for (int i = covers->newer[oldest]; i != oldest && covers->shown[i] == then;
+         i = covers->newer[i])
+        place = MIN(place, i);
+    return place;
 }
 
 /* by the file's name, from open to close */
@@ -1065,6 +1255,7 @@ void list_covers_draw_soon(struct gui_synclist *list)
        1.7 ms on the iPod, while a thread yielded to kept the CPU for
        milliseconds, and the last rows went without */
     qsort(now, count, sizeof(*now), cmp_slot);
+    stage_uses++;
     unsigned char *stage = read_aligned(covers->stage_now);
     const unsigned long start_us = usec_now();
 #if READS_SPIN
@@ -1090,8 +1281,7 @@ void list_covers_draw_soon(struct gui_synclist *list)
                 break;
             memcpy(covers->pixels[place], stage + (now[i] - first) * SLOT_SIZE,
                    COVER_BYTES);
-            covers->slot[place] = now[i];
-            covers->shown[place] = frame;
+            fill(place, now[i]);
         }
     }
 #if READS_SPIN
@@ -1201,8 +1391,7 @@ void list_covers_read(void)
         if (place < 0)
             break;
         memcpy(covers->pixels[place], stage + (slot - first) * SLOT_SIZE, COVER_BYTES);
-        covers->slot[place] = slot;
-        covers->shown[place] = frame;
+        fill(place, slot);
         came = true;
     }
     /* the UI's turn before the next read, as Cover Flow's loader's */
@@ -1281,6 +1470,11 @@ static uint64_t album_key(int no)
     return itunesdb_album_key(name, artist, NULL);
 }
 
+uint64_t list_covers_album_key(int no)
+{
+    return album_key(no);
+}
+
 /* what a cover is made of, as its frame and slide are: another after a sync
    that changed it, or Updating Library's of its folder's image again */
 static uint32_t art_source(const struct itunesdb_art *art)
@@ -1294,6 +1488,11 @@ static uint32_t art_source(const struct itunesdb_art *art)
     for (size_t i = 0; i < ARRAYLEN(parts); i++)
         h = (h ^ parts[i]) * 16777619u;
     return h | 1;
+}
+
+uint32_t list_covers_source(const struct itunesdb_art *art)
+{
+    return art_source(art);
 }
 
 /* in the middle of its place, on white, as Finder makes covers square */
@@ -1328,12 +1527,16 @@ static void shrink_slide(const fb_data *slide, int w, int h, fb_data *out)
     const int big = MAX(w, h);
     const int ow = MAX(1, (SIDE * w + big / 2) / big);
     const int oh = MAX(1, (SIDE * h + big / 2) / big);
+    /* each row's first line of the slide, and the end's: oh <= SIDE */
+    int row_y[SIDE + 1];
+    for (int oy = 0; oy <= oh; oy++)
+        row_y[oy] = oy * h / oh;
     for (int ox = 0; ox < ow; ox++)
     {
         const int x0 = ox * w / ow, x1 = MAX((ox + 1) * w / ow, x0 + 1);
         for (int oy = 0; oy < oh; oy++)
         {
-            const int y0 = oy * h / oh, y1 = MAX((oy + 1) * h / oh, y0 + 1);
+            const int y0 = row_y[oy], y1 = MAX(row_y[oy + 1], y0 + 1);
             uint32_t r = 0, g = 0, b = 0;
             for (int x = x0; x < x1; x++)
             {
@@ -1425,6 +1628,17 @@ static int old_cover(const uint16_t *by_key, int n, uint64_t key, uint32_t sourc
    and again after the next sync */
 static void make_none(void)
 {
+    /* and the database's table of covers' songs, if it has none: of no
+       album, every album's cover its first song's, as without a table; so
+       the slideshow's index, which asks for one (menu_slideshow_stale()),
+       isn't made again at each start either */
+    if (!album_header_cover_table_current())
+    {
+        static const int no_album[1];
+        static const int32_t no_song[1];
+        album_header_cover_table_write(no_album, no_song, 0,
+                                       tagcache_get_commitid());
+    }
     const struct file_header h = {
         .magic = COVERS_MAGIC, .version = COVERS_VERSION,
         .commitid = tagcache_get_commitid(), .side = SIDE,
@@ -1492,8 +1706,12 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
        by its sectors not even after, until it's mapped again as it's taken in,
        as they're being written or freed */
     album_header_reader_wait();
-    /* the artists' covers chosen among these again, after them */
+    /* the artists' covers and Smart Mixes' collages chosen among these again,
+       after them, and their pages' mosaics looked at again, each by its
+       covers */
     artist_rows_forget();
+    smart_mixes_forget();
+    smart_mixes_mosaics_forget();
 #ifdef HAVE_FILE_MAP
     if (covers)
         covers->map.runs = 0;
@@ -1528,7 +1746,7 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
                 && old_h.version != COVERS_VERSION_1)
             || old_h.side != SIDE || old_h.count >= NO_SLOT))
         old_h.count = 0;
-    const int old_count = old_fd >= 0 ? (int)old_h.count : 0;
+    int old_count = old_fd >= 0 ? (int)old_h.count : 0;
     /* the slides made again as they were noise, whose albums' covers are
        made again of them, not kept */
     const int remade_fd = open(ITUNESDB_REMADE_FILE, O_RDONLY);
@@ -1539,11 +1757,19 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
        stretch of covers */
     const size_t slide_room = ITUNESDB_SLIDE_ROOM
         + ITUNESDB_SLIDE_SIZE * ITUNESDB_SLIDE_SIZE * sizeof(fb_data);
-    const size_t need = count * (sizeof(struct file_entry) + sizeof(uint16_t))
-        + old_count * (sizeof(struct file_entry) + sizeof(uint16_t))
+    const size_t old_need = sizeof(struct file_entry) + sizeof(uint16_t);
+    size_t need = count * (sizeof(struct file_entry) + sizeof(uint16_t))
+        + old_count * old_need
         + remade_count * sizeof(uint32_t) + 4
         + count * (2 * sizeof(int32_t) + sizeof(int))
         + slide_room + STRETCH * SLOT_SIZE + READ_ALIGN + 16;
+    /* without room for the old file's entries too, its covers aren't kept
+       but made again of their slides */
+    if (buf && room < need && old_count > 0)
+    {
+        need -= old_count * old_need;
+        old_count = 0;
+    }
     if (!buf || room < need)
     {
         if (old_fd >= 0)
@@ -1578,6 +1804,18 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     unsigned char *run = room >= need + run_room
                          ? read_aligned(out + STRETCH * SLOT_SIZE) : NULL;
     int run_first = 0, run_count = 0;
+    /* with slides made again, each album's cover's slide as its song is
+       looked up below, -1 for none, at the room's end if it has it: which
+       are of those slides is then known without their songs looked up again */
+    int32_t *slides = NULL;
+    if (remade_count > 0)
+    {
+        const unsigned char *used = (run ? run : out) + STRETCH * SLOT_SIZE;
+        int32_t *at = (int32_t *)ALIGN_DOWN((uintptr_t)(buf + room)
+                                            - count * sizeof(int32_t), 4);
+        if ((const unsigned char *)at >= used)
+            slides = at;
+    }
     bool ok = old_count == 0
               || read(old_fd, old, old_count * sizeof(*old))
                  == (ssize_t)(old_count * sizeof(*old));
@@ -1600,8 +1838,8 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     /* Each album's cover is its cover's song's (album_header_cover_song()):
        its first song's, else, for those whose first has none, looked for
        among their songs in one pass over the database, in the room the
-       slide and the covers take later. A name's compilations, one album,
-       have the first's */
+       slide and the covers take later. A name's merged compilations, one
+       album, have the first's */
     int lacks = 0;
     for (int no = 0; no < count && !stopped; no++)
     {
@@ -1612,6 +1850,8 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
         const bool found = (compilations < 0 || compilations == no)
                            && song >= 0 && album_header_find_art(song, &art) > 0;
         cover_song[no] = song;
+        if (slides)
+            slides[no] = found ? art.slide : -1;
         entries[no] = (struct file_entry){
             .key = album_key(no), .source = found ? art_source(&art) : 0,
             .slot = NO_SLOT, .reason = found ? 0 : art.reason,
@@ -1651,6 +1891,8 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
                 || album_header_find_art(lacking_song[i], &art) <= 0)
                 continue;
             cover_song[no] = lacking_song[i];
+            if (slides)
+                slides[no] = art.slide;
             entries[no].source = art_source(&art);
             entries[no].reason = 0;
             further++;
@@ -1669,6 +1911,8 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
         if (compilations >= 0 && compilations != no)
         {
             cover_song[no] = cover_song[compilations];
+            if (slides)
+                slides[no] = slides[compilations];
             entries[no].source = entries[compilations].source;
             entries[no].reason = entries[compilations].reason;
         }
@@ -1733,8 +1977,10 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
         struct itunesdb_art art;
         /* of a slide made again as noise: made again of it */
         const bool fresh = remade_count > 0
-            && album_header_find_art(cover_song[no], &art) > 0
-            && remade_has(remade, remade_count, art.slide);
+            && (slides ? slides[no] >= 0
+                         && remade_has(remade, remade_count, slides[no])
+                       : album_header_find_art(cover_song[no], &art) > 0
+                         && remade_has(remade, remade_count, art.slide));
         const int was = fresh ? -1
                               : old_cover(by_key, usable_old, entries[no].key,
                                           entries[no].source);
@@ -1848,12 +2094,19 @@ void list_covers_make(void (*progress)(int done, int total), bool (*go_on)(void)
     (void)progress; (void)go_on;
 }
 void list_covers_load(void) {}
+size_t list_covers_index_bytes(void) { return 0; }
 bool list_covers_which(uint8_t *bits, int count)
 {
     memset(bits, 0, count / 8 + 1);
     return false;
 }
 bool list_covers_taken(void) { return false; }
+uint64_t list_covers_album_key(int no) { (void)no; return 0; }
+uint32_t list_covers_source(const struct itunesdb_art *art)
+{
+    (void)art;
+    return 0;
+}
 void list_covers_input(void) {}
 void list_covers_opened(void) {}
 void list_covers_draw_soon(struct gui_synclist *list) { (void)list; }

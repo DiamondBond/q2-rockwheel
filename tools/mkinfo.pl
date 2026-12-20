@@ -101,6 +101,14 @@ printf O ("Manufacturer: %s\n", $ENV{'MANUFACTURER'});
 # Variables identifying Rockbox and bootloader properties. Possibly changing
 # every software upgrade.
 printf O ("Version: %s", `$ENV{TOOLSDIR}/version.sh $ENV{ROOTDIR}`);
+# RockWheel's: every build of this tree says so, and plain Rockbox's
+# mkinfo.pl writes no such line. The RockWheel app (RockWheel-Installer's
+# core/src/state.rs, rockwheel_sign()) and install.sh and install.ps1 take an
+# iPod whose .rockbox/rockbox-info.txt has it for RockWheel, and update it in
+# place; another firmware's .rockbox they rename .rockbox-old-<date>, and only
+# once the person agrees. tools/check_rockwheel_zip.pl fails make zip on a
+# zip without this line.
+printf O ("Distribution: RockWheel\n");
 printf O ("Binary: %s\n", $ENV{'BINARY'});
 printf O ("Binary size: %s\n", filesize($ENV{'BINARY'}));
 printf O ("Voice format: %s\n", definescan("$ENV{APPSDIR}/talk.h", "VOICE_VERSION"));

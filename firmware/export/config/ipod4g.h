@@ -137,9 +137,13 @@
 #define HAVE_HEADPHONE_DETECTION
 
 #define BATTERY_CAPACITY_DEFAULT 630 /* default battery capacity */
-#define BATTERY_CAPACITY_MIN 630  /* min. capacity selectable */
-#define BATTERY_CAPACITY_MAX 1200 /* max. capacity selectable */
-#define BATTERY_CAPACITY_INC 10   /* capacity increment */
+/* Battery Capacity's range, as the iPod Video's, the photo's and the
+   classic's (ipodvideo.h). The default, the stock battery's, is between two
+   of its steps: kept as set, as any value read from config.cfg in the range
+   is, until the user chooses another */
+#define BATTERY_CAPACITY_MIN 300  /* min. capacity selectable */
+#define BATTERY_CAPACITY_MAX 5000 /* max. capacity selectable */
+#define BATTERY_CAPACITY_INC 50   /* capacity increment */
 
 
 #define CONFIG_BATTERY_MEASURE VOLTAGE_MEASURE
@@ -161,6 +165,24 @@
 #if defined(HAVE_RECORDING)
 #define CURRENT_RECORD     35  /* FIXME: this needs adjusting */
 #endif
+/* The most the iPod draws from its battery, lit, playing at 80 MHz with the
+   hard disk seeking. PROVISIONAL, as the classic's, from no measurement of
+   the 4G's: the disk about 350, the rest about 150 (CURRENT_NORMAL's 100,
+   the light, 80 MHz). The level shown on battery falls no faster than this
+   would take a percent, and never rises there (powermgmt.c) */
+#define CURRENT_MAX_DRAW  500
+/* The battery's current as the level shown models it, the 4G measuring
+   none, in mA: awake dark (playing), lit, and added at 80 MHz. About 0.85 of
+   the currents estimated, 50, 70 and 30, from no measurement of the 4G's.
+   With Battery Capacity set to the battery's, a part of the load's sag is
+   left in rather than a level read high; left at the default under a large
+   replacement, the resistance taken from it is 1.5 to 2 times the
+   battery's, and the level reads up to about 5 to 7 % high in use
+   (powermgmt.c, level_current(), level_r_mohm()). PROVISIONAL, as the
+   estimates are */
+#define LEVEL_COMP_DARK_MA  42
+#define LEVEL_COMP_LIT_MA   60
+#define LEVEL_COMP_BOOST_MA 25
 
 /* Define Apple remote tuner */
 #define CONFIG_TUNER IPOD_REMOTE_TUNER

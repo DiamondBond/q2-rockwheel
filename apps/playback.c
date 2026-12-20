@@ -50,6 +50,10 @@
 #include "general.h"
 #include "iap-usb.h"
 #include "scrobbler.h"
+#include "listening_history.h"
+#include "gui/lyrics.h"
+#include "health_log.h"
+#include "after_album.h"
 #include <stdio.h>
 
 #ifdef HAVE_TAGCACHE
@@ -193,8 +197,8 @@ struct audio_resume_info
 static struct mutex id3_mutex SHAREDBSS_ATTR; /* (A,O)*/
 
 /** For album art support **/
-/* one more than the skinnable screens for the second album art size a
-   WPS can declare */
+/* a slot for each skinnable screen, one for the second album art size a
+   WPS can declare and, with USB_ENABLE_IAP, one for iAP's (usb_iap.c) */
 #if defined(USB_ENABLE_IAP)
 #define MAX_MULTIPLE_AA (SKINNABLE_SCREENS_COUNT + 2)
 #else
@@ -208,6 +212,7 @@ static struct albumart_slot
 {
     struct dim dim;     /* Holds width, height of the albumart */
     int used;           /* Counter; increments if something uses it */
+    int pane;           /* of used, the main menu pane's claims */
 } albumart_slots[MAX_MULTIPLE_AA]; /* (A,O) */
 
 #define FOREACH_ALBUMART(i) for (int i = 0; i < MAX_MULTIPLE_AA; i++)
@@ -520,20 +525,23 @@ struct mp3entry* get_temp_mp3entry(struct mp3entry *free)
 {
     /* free should be NULL on first call pass back the returned mp3entry to unlock */
     enum audio_id3_types id3_num = UNBUFFERED_ID3;
-    /* playback hasn't started return NEXTTRACK_ID3 (statically allocated) */
-    if (!audio_scratch_memory)
-        id3_num = NEXTTRACK_ID3;
 
     if (free)
     {
         /* scratch_mem_init() has to aquire the lock
          * to change id3_num via audio_scratch_memory.. */
+        if (!audio_scratch_memory)
+            id3_num = NEXTTRACK_ID3;
         if (free == id3_get(id3_num))
             id3_mutex_unlock();
 
         return NULL;
     }
     id3_mutex_lock();
+    /* playback hasn't started return NEXTTRACK_ID3 (statically allocated);
+       chosen under the lock, which a change of audio_scratch_memory takes */
+    if (!audio_scratch_memory)
+        id3_num = NEXTTRACK_ID3;
 
     struct mp3entry *temp_id3 = id3_get(id3_num);
     wipe_mp3entry(temp_id3);
@@ -938,7 +946,6 @@ static void track_list_keep_through(int last_hid)
     }
 }
 
-
 /** --- Audio buffer -- **/
 
 /* What size is needed for the scratch buffer? */
@@ -953,11 +960,14 @@ static size_t scratch_mem_size(void)
 }
 
 /* Initialize the memory area where data is stored that is only used when
-   playing audio and anything depending upon it */
+   playing audio and anything depending upon it. Under the id3 lock, as
+   audiobuf_free(): get_temp_mp3entry()'s holder releases by the pointer it
+   was handed. */
 static void scratch_mem_init(void *mem)
 {
+    id3_mutex_lock();
     audio_scratch_memory = (struct audio_scratch_memory *)mem;
-    id3_write_locked(UNBUFFERED_ID3, NULL);
+    id3_write(UNBUFFERED_ID3, NULL);
     id3_write(CODEC_ID3, NULL);
     ci.id3 = id3_get(CODEC_ID3);
     audio_scratch_memory->curr_cue = NULL;
@@ -970,12 +980,25 @@ static void scratch_mem_init(void *mem)
             SKIPBYTES((struct cuesheet *)audio_scratch_memory,
                       sizeof (struct audio_scratch_memory) + CHAPTERS_SIZE);
     }
+    id3_mutex_unlock();
 }
 
 static int audiobuf_handle;
+/* shrink_callback() runs inside another thread's allocation, which holds the
+   block's handle and place, and the stop it waits for yields: the audio
+   thread first finishes what it has in hand and what was queued before the
+   stop. Until the callback has laid the block out, no fill frees it or
+   allocates another (audio_fill_file_buffer() refuses), and a start so turned
+   away, which loaded nothing, goes on from the place it asked for
+   (audio_stop_to_go_on()). (A, O) */
+static bool audiobuf_shrinking = false;
+static bool audiobuf_fill_refused = false; /* the last fill's, for a start */
+static bool audiobuf_start_refused = false;
+static unsigned long audiobuf_refused_elapsed, audiobuf_refused_offset;
 #define AUDIO_BUFFER_RESERVE (256*1024)
 static size_t filebuflen;
 static size_t filebuflen_most; /* since boot, for health.log */
+static size_t audiobuf_bytes;  /* the allocation's, as made or shrunk */
 
 
 size_t audio_buffer_size(void)
@@ -985,6 +1008,11 @@ size_t audio_buffer_size(void)
     return 0;
 }
 
+size_t audio_buffer_held(void)
+{
+    return audiobuf_handle > 0 ? audiobuf_bytes : 0;
+}
+
 size_t audio_buffer_available(void)
 {
     size_t size = 0;
@@ -992,6 +1020,18 @@ size_t audio_buffer_available(void)
     if (audiobuf_handle > 0) /* if allocated return what we can give */
         size = filebuflen - AUDIO_BUFFER_RESERVE - 128;
     return MAX(core_size, size);
+}
+
+/* The block let go, and the scratch memory in it with it, which
+   get_temp_mp3entry() then doesn't hand out. Under the id3 lock: the one
+   holding the temp entry it handed out from there is done with it first. */
+static void audiobuf_free(void)
+{
+    id3_mutex_lock();
+    audio_scratch_memory = NULL;
+    buffer_state = AUDIOBUF_STATE_TRASHED;
+    audiobuf_handle = core_free(audiobuf_handle);
+    id3_mutex_unlock();
 }
 
 /* Set up the audio buffer for playback
@@ -1096,6 +1136,9 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
                                      filter_list);
     bool stopped = false;
 
+    audiobuf_shrinking = true;
+    audiobuf_start_refused = false;
+
     /* don't call audio_hard_stop() as it frees this handle */
     if (thread_self() == audio_thread_id)
     {   /* inline case Q_AUDIO_STOP (audio_hard_stop() response
@@ -1116,16 +1159,26 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
     voice_stop();
 #endif
 
+    /* freed while it waited (audio_hard_stop()): the space is free already,
+       and nothing goes on */
+    if (audiobuf_handle != handle)
+    {
+        audiobuf_shrinking = false;
+        reload_held = false;
+        return BUFLIB_CB_OK;
+    }
+
     /* we should be free to change the buffer now */
     if (give_up)
     {
-        buffer_state = AUDIOBUF_STATE_TRASHED;
-        audiobuf_handle = core_free(audiobuf_handle);
+        audiobuf_shrinking = false;
+        audiobuf_free();
         return BUFLIB_CB_OK;
     }
     /* set final buffer size before calling audio_reset_buffer_noalloc()
      * (now it's the total size, the call will subtract voice etc) */
     filebuflen = size;
+    audiobuf_bytes = size;
     switch (hints & BUFLIB_SHRINK_POS_MASK)
     {
         case BUFLIB_SHRINK_POS_BACK:
@@ -1137,6 +1190,8 @@ static int shrink_callback(int handle, unsigned hints, void* start, size_t old_s
             audio_reset_buffer_noalloc(start + wanted_size);
             break;
     }
+    audiobuf_shrinking = false;
+
     if (stopped || (play_queued && reload_held))
     {
         /* post, to make subsequent calls not break the resume position */
@@ -1151,16 +1206,66 @@ static struct buflib_callbacks ops = {
     .shrink_callback = shrink_callback,
 };
 
-static void audio_reset_buffer(void)
+#ifdef HAVE_TAGCACHE
+static void id3_renumber(struct mp3entry *id3, long (*renumber)(long idx_id))
 {
-    if (audiobuf_handle > 0)
+    if (id3 && id3->tagcache_idx > 0)
+        id3->tagcache_idx = renumber(id3->tagcache_idx - 1) + 1;
+}
+
+void audio_entries_renumber(long (*renumber)(long idx_id))
+{
+    for (int i = 0; i < ID3_TYPE_NUM_STATIC; i++)
+        id3_renumber(&static_id3_entries[i], renumber);
+    /* The rest lie in the audio buffer, only while it's laid out: a
+       compacting commit has mostly made the buffer give up its block, which
+       other allocations may have taken since. Not the codec's id3, which it
+       may be reading on the other core: copied from its track's, and its
+       number never read. */
+    if (buffer_state != AUDIOBUF_STATE_INITIALIZED || audiobuf_handle <= 0)
+        return;
+    id3_renumber(id3_get(UNBUFFERED_ID3), renumber);
+    /* the handles' data is all there: their reads don't wait */
+    for (int hid = track_list.first_hid; hid > 0; )
     {
-        core_free(audiobuf_handle);
-        audiobuf_handle = 0;
+        struct track_buf_info *tbip = track_buf_info_get(hid);
+        if (!tbip)
+            break;
+        id3_renumber(bufgetid3(tbip->info.id3_hid), renumber);
+        hid = tbip->link[1];
     }
+}
+#endif /* HAVE_TAGCACHE */
+
+
+/* The audio buffer made again, as large as it can be. False while a database
+   commit holds the memory, nothing changed; and false from stopped (the
+   start's, audio_start_playback()) if too little is left for the PCM buffer,
+   the scratch memory and the least of buffering that shrink_callback()
+   keeps: the block is let go again before anything is laid out in it. */
+static bool audio_reset_buffer(void)
+{
+#ifdef HAVE_TAGCACHE
+    if (tagcache_commit_holds_memory())
+        return false;
+#endif
+    if (audiobuf_handle > 0)
+        audiobuf_free();
     if (core_allocatable() < pcmbuf_size_reqd())
         talk_buffer_set_policy(TALK_BUFFER_LOOSE); /* back off voice buffer */
     audiobuf_handle = core_alloc_maximum(&filebuflen, &ops);
+    audiobuf_bytes = filebuflen;
+
+    if (play_status == PLAY_STOPPED
+        && (audiobuf_handle <= 0
+            || filebuflen < pcmbuf_size_reqd() + scratch_mem_size()
+                            + AUDIO_BUFFER_RESERVE))
+    {
+        if (audiobuf_handle > 0)
+            audiobuf_free();
+        buffer_state = AUDIOBUF_STATE_TRASHED;
+        return false;
+    }
 
     if (audiobuf_handle > 0)
         audio_reset_buffer_noalloc(core_get_data(audiobuf_handle));
@@ -1168,6 +1273,7 @@ static void audio_reset_buffer(void)
     /* someone is abusing core_alloc_maximum(). Fix this evil guy instead of
      * trying to handle OOM without hope */
         panicf("%s(): OOM!\n", __func__);
+    return true;
 }
 
 /* Set the buffer margin to begin rebuffering when 'seconds' from empty */
@@ -1728,8 +1834,14 @@ static bool audio_get_track_metadata(int offset, struct mp3entry *id3)
         return true; /* Already filled */
 
     struct track_info info;
+    /* With Repeat One the tracks buffered are the song being left: while a
+       skip is pending, the track at any offset is the playlist's entry the
+       skip goes to (playlist_next()), which then repeats */
+    const bool one_skip = skip_offset && global_settings.repeat_mode == REPEAT_ONE;
 
-    if (!track_list_user_current(offset, &info))
+    if (one_skip)
+        offset = skip_offset;
+    else if (!track_list_user_current(offset, &info))
     {
         struct mp3entry *ub_id3 = id3_get(UNBUFFERED_ID3);
 
@@ -1756,7 +1868,8 @@ static bool audio_get_track_metadata(int offset, struct mp3entry *id3)
        have and return that */
 
     char path[MAX_PATH+1];
-    if (playlist_peek(offset, path, sizeof (path)))
+    if (one_skip ? playlist_peek_skip(offset, path, sizeof (path))
+                 : playlist_peek(offset, path, sizeof (path)))
     {
 #if defined(HAVE_TC_RAMCACHE) && defined(HAVE_DIRCACHE)
         /* Try to get it from the database */
@@ -2128,7 +2241,10 @@ static bool audio_load_cuesheet(struct track_info *infop,
                                 struct mp3entry *track_id3)
 {
     struct cuesheet *cue = get_current_cuesheet();
-    track_id3->cuesheet = NULL;
+
+    /* A load that a full buffer stopped runs again for the same track and
+       keeps the cuesheet an earlier attempt buffered */
+    track_id3->cuesheet = (cue && infop->cuesheet_hid >= 0) ? cue : NULL;
 
     if (cue && infop->cuesheet_hid == ERR_HANDLE_NOT_FOUND)
     {
@@ -2177,6 +2293,36 @@ static bool audio_load_cuesheet(struct track_info *infop,
     return true;
 }
 
+/* The chapters read once, into the most a track's take, then cut to their
+   size where that lands as the size itself would: ERR_BUFFER_FULL if it
+   can't be, for them to be measured first */
+static int audio_load_chapters_once(int fd, const struct mp3entry *track_id3)
+{
+    const int hid = bufalloc_in_place(CHAPTERS_SIZE, TYPE_CUESHEET);
+    if (hid < 0)
+        return ERR_BUFFER_FULL;
+
+    void *chapters = NULL;
+    size_t size = 0;
+    int read = 0;
+    buf_pin_handle(hid, true);
+    if (bufgetdata(hid, CHAPTERS_SIZE, &chapters) == CHAPTERS_SIZE)
+    {
+        const int slots = chapters_read_once(fd, track_id3, chapters, &size,
+                                             &read);
+        if (slots == 0 || !buftrim(hid, size))
+            read = 0;
+        else if (read < 0)
+            read = chapters_read(fd, track_id3, chapters, slots, size);
+    }
+    buf_pin_handle(hid, false);
+
+    if (read > 0)
+        return hid;
+    bufclose(hid);
+    return ERR_UNSUPPORTED_TYPE;
+}
+
 /* Read the chapters the tags told of - returns false if the buffer is full.
    A track with a cuesheet plays by that. */
 static bool audio_load_chapters(struct track_info *infop,
@@ -2192,9 +2338,13 @@ static bool audio_load_chapters(struct track_info *infop,
     int fd = infop->cuesheet_hid >= 0 ? -1 : open(track_id3->path, O_RDONLY);
 
     if (fd >= 0)
+        hid = audio_load_chapters_once(fd, track_id3);
+
+    if (fd >= 0 && hid == ERR_BUFFER_FULL)
     {
         size_t size = 0;
         int slots = chapters_measure(fd, track_id3, &size);
+        hid = ERR_UNSUPPORTED_TYPE;
 
         if (slots > 0)
             hid = bufalloc(NULL, size, TYPE_CUESHEET);
@@ -2213,9 +2363,9 @@ static bool audio_load_chapters(struct track_info *infop,
                 hid = ERR_UNSUPPORTED_TYPE;
             }
         }
-
-        close(fd);
     }
+    if (fd >= 0)
+        close(fd);
     buf_pin_handle(infop->id3_hid, false);
 
     if (hid == ERR_BUFFER_FULL)
@@ -2280,6 +2430,8 @@ static int audio_load_albumart(struct track_info *infop, bool is_current_track,
         return true;
     }
 #endif
+#else
+    (void)ipod_art; /* none without the library's covers, as on the iPod 4G */
 #endif
 
     /* the smallest first: on the WPS it is the one on screen */
@@ -2310,10 +2462,14 @@ static int audio_load_albumart(struct track_info *infop, bool is_current_track,
          * but that's no problem */
         if (!albumart_slots[i].used)
             continue;
+        /* The main menu pane's alone: it's rarely on the screen as a track changes, and
+           it makes the cover itself when it shows, with its place, shade and glass
+           (menu_cover_ready()) */
+        if (albumart_slots[i].used <= albumart_slots[i].pane)
+            continue;
         rank++;
-        /* Larger than Finder's covers and only for the panel beside the menus, which
-           makes it when it shows: scaling it took longer than the rest of a cover, for
-           every track, with the screen and the music waiting */
+        /* two at most, the smallest: Now Playing's two in a theme's skins; each one is
+           scaled for every track, with the screen and the music waiting */
         if (rank >= 2)
             continue;
         if (*aa_hid >= 0 || *aa_hid == ERR_UNSUPPORTED_TYPE)
@@ -2438,7 +2594,8 @@ static bool audio_buffer_codec(struct track_info *track_infop,
 /* The track at path, loaded after the last of the list, is a played episode
    that a show's own queue passes over (tagtree_passes_over()): never the
    first loaded, which the listener chose, nor one put in the queue by hand */
-static bool played_episode_next(const char *path)
+static bool played_episode_next(const char *path,
+                                struct tagtree_passing *passing)
 {
     /* after the queue, the episode the show's list goes on from, not the
        queued song buffered before it */
@@ -2446,13 +2603,13 @@ static bool played_episode_next(const char *path)
     const char *from = playlist_peek_past_queue(playlist_peek_offset, before,
                                                 sizeof(before));
     if (from)
-        return tagtree_passes_over(from, path)
+        return tagtree_passes_over(passing, from, path)
                && playlist_pass_entry(playlist_peek_offset, false);
     struct track_info prev;
     if (!track_list_last(0, &prev))
         return false;
     const struct mp3entry *id3 = valid_mp3entry(bufgetid3(prev.id3_hid));
-    return id3 && tagtree_passes_over(id3->path, path)
+    return id3 && tagtree_passes_over(passing, id3->path, path)
            && playlist_pass_entry(playlist_peek_offset, false);
 }
 #endif
@@ -2525,6 +2682,9 @@ static int audio_load_track(void)
     /* episodes passed over as played: no more than the list has, as with
        Repeat on each has a successor */
     int passed = 0;
+#ifdef HAVE_TAGCACHE
+    struct tagtree_passing passing = { .known = false };
+#endif
     while (1)
     {
         path = playlist_peek(playlist_peek_offset,
@@ -2539,7 +2699,8 @@ static int audio_load_track(void)
         if (file_exists(path))
         {
 #ifdef HAVE_TAGCACHE
-            played = passed < playlist_amount() && played_episode_next(path);
+            played = passed < playlist_amount()
+                     && played_episode_next(path, &passing);
 #endif
             if (!played)
             {
@@ -2705,9 +2866,27 @@ static int audio_finish_load_track(struct track_info *infop)
         /* This is an error condition. Track cannot be played without valid
            metadata; skip the track. */
         logf("No metadata");
+        /* its tags read, and not made sense of: named in the health log
+           while it has room, by its playlist entry's path, which the skip
+           below goes by too, as the mp3entry has none when its parse
+           failed (get_metadata_afmt()) */
+        if (bufgetid3(infop->id3_hid))
+        {
+            static char buf[MAX_PATH];
+            const char *path = playlist_peek(playlist_peek_offset, buf,
+                                             sizeof(buf));
+            if (path)
+                health_note_song(path, "codec: a song not played, its tags"
+                                 " not made out");
+        }
         trackstat = LOAD_TRACK_ERR_FINISH_FAILED;
         goto audio_finish_load_track_exit;
     }
+
+    /* What follows reads files and yields, and the buffering thread may
+       then move an unpinned handle: track_id3 stays where it is until the
+       exit is reached */
+    buf_pin_handle(infop->id3_hid, true);
 
     /* Sound Check: while the disk is reading anyway */
     itunesdb_set_track_gain(track_id3);
@@ -2738,8 +2917,11 @@ static int audio_finish_load_track(struct track_info *infop)
         filling = STATE_STOPPED;
         logf("buffering stopped (current_track: %b, current_user: %b)", infop->self_hid == cur_info.self_hid, is_current_user);
         if (is_current_user)
+        {
+            buf_pin_handle(infop->id3_hid, false);
             // audio_finish_load_track_exit not needed as playback restart is already initiated
             return trackstat;
+        }
 
         goto audio_finish_load_track_exit;
     }
@@ -2885,6 +3067,9 @@ static int audio_finish_load_track(struct track_info *infop)
     }
 
 audio_finish_load_track_exit:
+    if (track_id3)
+        buf_pin_handle(infop->id3_hid, false);
+
     if (trackstat >= LOAD_TRACK_OK && !track_info_sync(infop))
     {
         logf("Track info sync failed");
@@ -2940,7 +3125,15 @@ static int audio_fill_file_buffer(void)
     if (buffer_state != AUDIOBUF_STATE_INITIALIZED ||
         !pcmbuf_is_same_size())
     {
-        audio_reset_buffer();
+        /* shrink_callback() lays it out once the music has stopped. While
+           a commit holds the memory the reset is false: playing, the
+           commit's give-up stops the music just after; a start from stopped
+           was turned away before (audio_start_playback()) */
+        if (audiobuf_shrinking || !audio_reset_buffer())
+        {
+            audiobuf_fill_refused = true;
+            return LOAD_TRACK_ERR_FAILED;
+        }
     }
 
     logf("Starting buffer fill");
@@ -3210,14 +3403,13 @@ static void audio_finalise_track_change(void)
 
     struct track_info info;
     bool have_info = track_list_current(0, &info);
-    struct mp3entry *track_id3 = NULL;
+    int track_id3_hid = have_info ? info.id3_hid : ERR_HANDLE_NOT_FOUND;
     int chapters_hid = have_info ? info.chapters_hid : ERR_HANDLE_NOT_FOUND;
 
     /* Update the current cuesheet if any and enabled */
     if (have_info)
     {
         buf_read_cuesheet(info.cuesheet_hid);
-        track_id3 = bufgetid3(info.id3_hid);
 
         /* When pause_on_track_change is calculated, next track_info may be missing
          * (due to a low buffer or an automatic directory change),
@@ -3235,7 +3427,10 @@ static void audio_finalise_track_change(void)
 
     id3_mutex_lock();
 
-    id3_write(PLAYING_ID3, track_id3);
+    /* Looked up only once the lock is held: waiting for it lets the
+       buffering thread run and move the handle, and nothing yields between
+       this lookup and the copy */
+    id3_write(PLAYING_ID3, bufgetid3(track_id3_hid));
     playing_chapters_sync(chapters_hid);
 
     /* The skip is technically over */
@@ -3250,7 +3445,7 @@ static void audio_finalise_track_change(void)
 
 #ifdef HAVE_PLAY_FREQ
     if (filling == STATE_STOPPED)
-        audio_auto_change_frequency(track_id3, true);
+        audio_auto_change_frequency(id3_get(PLAYING_ID3), true);
 #endif
 }
 
@@ -3545,6 +3740,29 @@ static void audio_start_playback(const struct audio_resume_info *resume_info,
             buffer_state = AUDIOBUF_STATE_TRASHED;
     }
 
+    /* From stopped, the audio buffer is made before anything starts: with
+       too little memory for it, as while a database commit holds the memory,
+       the start is turned away and all stays stopped as it was, where the
+       fill's reset would have panicked. One once there's memory starts as
+       always. The commit's own give-up of the buffer (audiobuf_shrinking)
+       turns it away too: nothing goes on after a give-up, so a start let
+       through would be left playing with nothing loaded. */
+    bool commit_holds = false;
+#ifdef HAVE_TAGCACHE
+    commit_holds = tagcache_commit_holds_memory();
+#endif
+    if (old_status == PLAY_STOPPED && !(flags & AUDIO_START_RESTART)
+        && (commit_holds
+            || (!audiobuf_shrinking
+                && (buffer_state != AUDIOBUF_STATE_INITIALIZED
+                    || !pcmbuf_is_same_size())
+                && !audio_reset_buffer())))
+    {
+        logf("%s(): no memory for the audio buffer", __func__);
+        queue_reply(&audio_queue, 0);
+        return;
+    }
+
     if (old_status != PLAY_STOPPED)
     {
         logf("%s(%lu, %lu): skipping", __func__, resume.elapsed,
@@ -3652,6 +3870,7 @@ static void audio_start_playback(const struct audio_resume_info *resume_info,
     }
 
     /* Fill the buffer */
+    audiobuf_fill_refused = false;
     int trackstat = audio_fill_file_buffer();
 
     if (trackstat >= LOAD_TRACK_OK)
@@ -3666,6 +3885,19 @@ static void audio_start_playback(const struct audio_resume_info *resume_info,
             /* Only if actually changing tracks... */
             if (!(flags & AUDIO_START_RESTART))
                 audio_playlist_track_change();
+        }
+    }
+    else if (audiobuf_fill_refused)
+    {
+        /* Turned away as the audio buffer gives way: the stop its callback
+           waits for has it go on from here. Nothing loads before that stop;
+           a restart meanwhile takes its place from the playing id3, empty
+           after a start from stopped, so the first place stays */
+        if (!audiobuf_start_refused)
+        {
+            audiobuf_start_refused = true;
+            audiobuf_refused_elapsed = resume.elapsed;
+            audiobuf_refused_offset = resume.offset;
         }
     }
     else
@@ -3683,6 +3915,10 @@ static void audio_stop_playback(void)
 
     if (play_status == PLAY_STOPPED)
         return;
+
+    /* an album's end, its last song still the one playing; or another stop */
+    after_album_stopping(filling == STATE_ENDED && !stop_goes_on,
+                         id3_get(PLAYING_ID3)->path);
 
     bool do_fade = global_settings.fade_on_stop && filling != STATE_ENDED
                    && !stop_at_once;
@@ -3737,6 +3973,7 @@ static void audio_stop_playback(void)
     cancel_cpu_boost();
     add_playbacklog(NULL); /* flush playback log */
     scrobbler_stopped();
+    after_album_stopped();
 }
 
 /* The music stopped to go on after, as the same play, by a reload
@@ -3748,8 +3985,11 @@ static bool audio_stop_to_go_on(void)
     if (play_status == PLAY_STOPPED)
         return false;
     const struct mp3entry *id3 = id3_get(PLAYING_ID3);
+    /* a start the audio buffer turned away as it gave way: its own place */
+    const bool refused = audiobuf_shrinking && audiobuf_start_refused;
     reload_resume = (struct audio_resume_info){
-        .elapsed = id3->elapsed, .offset = id3->offset,
+        .elapsed = refused ? audiobuf_refused_elapsed : id3->elapsed,
+        .offset = refused ? audiobuf_refused_offset : id3->offset,
         .paused = play_status == PLAY_PAUSED, .goes_on = true,
         .sounded = !audio_paused_unheard() };
     reload_held = true;
@@ -3850,11 +4090,10 @@ static void audio_on_skip(void)
     /* Manual skip */
     track_event_flags = TEF_NONE;
     silent_fails = 0;
-
-    if (toskip == 1 && global_settings.repeat_mode == REPEAT_ONE)
-    {
-        audio_reset_and_rebuffer(TRACK_LIST_KEEP_CURRENT, 1);
-    }
+    /* playlist_next() below leaves Repeat One's song only on a manual change:
+       this is one, whatever the last change was (a start from stopped, or the
+       repeat the codec began before the song's end) */
+    track_skip_is_manual = true;
 
     /* If there was an auto skip in progress, there will be residual
        advancement of the playlist and/or track list so compensation will be
@@ -3873,8 +4112,11 @@ static void audio_on_skip(void)
 
     audio_playlist_track_finish();
     skip_pending = TRACK_SKIP_NONE;
-    /* as an auto skip no longer counts for the user's track */
-    skip_under_way = track_list_delta;
+    /* as an auto skip no longer counts for the user's track; with Repeat One
+       the skip's track is never in the list (below): the skip stays on its
+       way, the cover its preview's */
+    skip_under_way = global_settings.repeat_mode == REPEAT_ONE
+                     ? toskip : track_list_delta;
 
     /* Update the playlist current track now */
     int pl_retval;
@@ -3942,7 +4184,10 @@ static void audio_on_skip(void)
             other = !id3 || !now || !same_file_path(id3->path, now);
         }
     }
-    const bool advanced = !other
+    /* With Repeat One the tracks buffered after the song are the song again
+       (playlist_peek()), the one the codec began included, and one before it
+       may be an earlier play of it: the song skipped to is loaded anew */
+    const bool advanced = !other && global_settings.repeat_mode != REPEAT_ONE
                           && track_list_advance_current(track_list_delta, &info);
     /* The list has moved. If it hasn't, it moves as it's filled again from the track
        skipped to, and the skip counts until then: before, the old track is still in it */
@@ -4845,6 +5090,11 @@ void audio_play(unsigned long elapsed, unsigned long offset)
      * etc. over the first part of the played track */
     talk_force_shutup();
 #endif
+    /* memory a setting switched on as music played left to now, taken on
+       this thread before the start is sent: the buffer's give-way then
+       stops nothing and drops no start */
+    history_start();
+    lyrics_large_start();
 
     LOGFQUEUE("audio >| audio Q_AUDIO_PLAY: %lu %lX", elapsed, offset);
     audio_queue_send(Q_AUDIO_PLAY,
@@ -4856,6 +5106,8 @@ void audio_play(unsigned long elapsed, unsigned long offset)
    there. Playing or paused already, as audio_play(). */
 void audio_play_paused(unsigned long elapsed, unsigned long offset)
 {
+    history_start();
+    lyrics_large_start();
     LOGFQUEUE("audio >| audio Q_AUDIO_PLAY paused: %lu %lX", elapsed, offset);
     audio_queue_send(Q_AUDIO_PLAY,
                      (intptr_t)&(struct audio_resume_info){ elapsed, offset, true, false, false });
@@ -4947,8 +5199,7 @@ void audio_hard_stop(void)
     pcm_play_stop();
     /* the next play lays out a new buffer instead of running on the freed
        one: a ROLO that fails returns to the player */
-    buffer_state = AUDIOBUF_STATE_TRASHED;
-    audiobuf_handle = core_free(audiobuf_handle);
+    audiobuf_free();
 }
 
 /* Resume playback if paused */
@@ -5064,9 +5315,8 @@ void audio_pre_ff_rewind_wait(void)
 void audio_ff_rewind(long time)
 {
     /* A seek still waiting is superseded by this one, so at most one waits.
-       Scrubbing while the audio thread is busy for a while (it decoded the
-       large cover of a track loaded ahead for seconds) otherwise posts more
-       than the queue holds, and the iPod's queue has no overflow check: an
+       Scrubbing while the audio thread is busy otherwise posts more than the
+       queue holds, and the iPod's queue has no overflow check: an
        overrun overwrites waiting events. A superseded seek to 0 doesn't log the
        track's play, as a rewind taken up does; accepted, the window being a
        Previous or a jump to 0 followed by another seek within a busy spell. */
@@ -5088,11 +5338,21 @@ void audio_flush_and_reload_tracks(void)
 /** --- Miscellaneous public interfaces --- **/
 
 #ifdef HAVE_ALBUMART
+/* The track a skip of offset (0: none) goes to, if it's in the buffer: with
+   Repeat One a skip's never is, the tracks there being the song again
+   (audio_get_track_metadata()) */
+static bool track_list_skip_target(int offset, struct track_info *infop)
+{
+    if (offset && global_settings.repeat_mode == REPEAT_ONE)
+        return false;
+    return track_list_user_current(offset, infop);
+}
+
 /* The track whose cover is current for the user */
 static bool track_list_cover_current(struct track_info *infop)
 {
     const int offset = skip_offset + skip_under_way;
-    if (track_list_user_current(offset, infop))
+    if (track_list_skip_target(offset, infop))
         return true;
     /* The one playing, for a skip on its way to a track that isn't in the
        buffer: only if it is the track Now Playing shows already
@@ -5105,7 +5365,6 @@ static bool track_list_cover_current(struct track_info *infop)
     return shown && id3 && shown->path[0] && !strcmp(shown->path, id3->path);
 }
 
-/* Return which album art handle is current for the user in the given slot */
 /* Whether any cover of the user's current track is in the buffer */
 bool playback_current_has_art(void)
 {
@@ -5120,6 +5379,7 @@ bool playback_current_has_art(void)
     return false;
 }
 
+/* Return which album art handle is current for the user in the given slot */
 int playback_current_aa_hid(int slot)
 {
     struct track_info user_cur;
@@ -5135,7 +5395,7 @@ int playback_current_aa_hid(int slot)
     const bool none = (unsigned)slot < MAX_MULTIPLE_AA && offset != 0
                       && skip_none_offset == offset
                       && play_status != PLAY_STOPPED
-                      && !track_list_user_current(offset, NULL);
+                      && !track_list_skip_target(offset, NULL);
     id3_mutex_unlock();
     if (none)
         return ERR_UNSUPPORTED_TYPE;
@@ -5227,7 +5487,7 @@ int playback_current_cover_reason(void)
 #ifdef HAVE_SKIP_ART
     const int offset = skip_offset + skip_under_way;
     if (offset != 0 && play_status != PLAY_STOPPED
-        && !track_list_user_current(offset, NULL))
+        && !track_list_skip_target(offset, NULL))
         reason = skip_reason_offset == offset ? skip_reason : 0;
     else
 #endif
@@ -5247,7 +5507,7 @@ bool playback_skip_art(struct itunesdb_art *art)
     const int offset = skip_offset + skip_under_way;
     const bool found = skip_art_offset != 0 && skip_art_offset == offset
                        && play_status != PLAY_STOPPED
-                       && !track_list_user_current(offset, NULL);
+                       && !track_list_skip_target(offset, NULL);
     if (found)
         *art = skip_art;
     id3_mutex_unlock();
@@ -5257,7 +5517,7 @@ bool playback_skip_art(struct itunesdb_art *art)
 
 /* Find an album art slot that doesn't match the dimensions of another that
    is already claimed - increment the use count if it is */
-int playback_claim_aa_slot(struct dim *dim)
+int playback_claim_aa_slot(struct dim *dim, bool pane)
 {
     /* First try to find a slot already having the size to reuse it since we
        don't want albumart of the same size buffered multiple times */
@@ -5268,7 +5528,10 @@ int playback_claim_aa_slot(struct dim *dim)
         if (slot->dim.width == dim->width &&
             slot->dim.height == dim->height)
         {
+            if (!slot->used)
+                slot->pane = 0;
             slot->used++;
+            slot->pane += pane;
             return i;
         }
     }
@@ -5279,6 +5542,7 @@ int playback_claim_aa_slot(struct dim *dim)
         if (!albumart_slots[i].used)
         {
             albumart_slots[i].used++;
+            albumart_slots[i].pane = pane;
             albumart_slots[i].dim = *dim;
             return i;
         }
@@ -5289,7 +5553,7 @@ int playback_claim_aa_slot(struct dim *dim)
 }
 
 /* Invalidate the albumart_slot - decrement the use count if > 0 */
-void playback_release_aa_slot(int slot)
+void playback_release_aa_slot(int slot, bool pane)
 {
     if ((unsigned)slot < MAX_MULTIPLE_AA)
     {
@@ -5297,6 +5561,8 @@ void playback_release_aa_slot(int slot)
 
         if (aa_slot->used > 0)
             aa_slot->used--;
+        if (pane && aa_slot->pane > 0)
+            aa_slot->pane--;
     }
 }
 
@@ -5304,20 +5570,27 @@ void playback_release_aa_slot(int slot)
    buffered for the tracks stays right, so the slots stay claimed for the time they
    are away and the audio buffer isn't made again */
 static bool aa_slot_held[MAX_MULTIPLE_AA];
+/* of those, the slots only the pane claimed: their hold is the pane's claim, so
+   that a track loaded while the skins are away gets the handles it had before */
+static bool aa_slot_held_pane[MAX_MULTIPLE_AA];
 static bool aa_slots_held;
 
 void playback_hold_aa_slots(bool hold)
 {
     FOREACH_ALBUMART(i)
     {
-        if (hold && albumart_slots[i].used)
+        struct albumart_slot *slot = &albumart_slots[i];
+
+        if (hold && slot->used)
         {
-            albumart_slots[i].used++;
+            aa_slot_held_pane[i] = slot->used <= slot->pane;
+            slot->used++;
+            slot->pane += aa_slot_held_pane[i];
             aa_slot_held[i] = true;
         }
         else if (!hold && aa_slot_held[i])
         {
-            playback_release_aa_slot(i);
+            playback_release_aa_slot(i, aa_slot_held_pane[i]);
             aa_slot_held[i] = false;
         }
     }

@@ -27,8 +27,8 @@
  *   end of one button_get_w_tmo() wait to the next call: blocked, or busy
  *   while it yields. The UI thread is the last of the CPU's to wait for a
  *   button. A plugin that works longer without reading one shows the HANG
- *   screen: the shipped ones read them, or in a bounded step say they go on
- *   with rb->hang_ui_alive(), as Photos' collages (extras_menu.c).
+ *   screen: the shipped ones read them, or in a bounded step would say they
+ *   go on with rb->hang_ui_alive() (extras_menu.c).
  * Either, at two looks in a row, makes a crash record of kind
  * PANIC_KIND_HANG and shows the HANG screen, which waits for Menu+Select
  * (panic_hang(), panic.c); the next boot writes the record to crash.log.
@@ -76,7 +76,8 @@ void hang_start(void);
 /* root_menu()'s loop: D2 on too, for the thread that called hang_start() */
 void hang_run(void);
 void hang_hold(unsigned int hold, bool on);
-/* button_get_w_tmo(), before (true) and after its wait */
+/* button_get_w_tmo(), before (true) and after its wait, its thread already
+   button_ui_thread() */
 void hang_ui_wait(bool waiting);
 /* A long step of the UI that reads no button meanwhile, going on: as a wait
    for one, for D2. In the loop of each that may take longer than D2's limit

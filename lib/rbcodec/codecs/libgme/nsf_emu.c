@@ -22,7 +22,6 @@ const char gme_wrong_file_type [] = "Wrong file type for this emulator";
 
 // number of frames until play interrupts init
 int const initial_play_delay = 7; // KikiKaikai needed this to work
-int const bank_size = 0x1000;
 int const rom_addr  = 0x8000;
 
 static void clear_track_vars( struct Nsf_Emu* this )
@@ -53,7 +52,7 @@ void Nsf_init( struct Nsf_Emu* this )
 	Sound_set_gain( this, (int)(FP_ONE_GAIN*1.2) );
 	
 	// Init rom
-	Rom_init( &this->rom, bank_size );
+	Rom_init( &this->rom, rom_bank_size, this->rom_tail );
 	
 	// Init & clear nsfe info
 	Info_init( &this->info );

@@ -36,6 +36,7 @@
 #include "settings.h"
 #include "hang_text.h"
 #include "gui/classic_power.h"
+#include "gui/control_center.h"
 #ifdef HAVE_COMPOSITE_VIDEO_OUT
 #include "videoout.h"
 #endif
@@ -103,6 +104,14 @@
 struct user_settings global_settings;
 struct system_status global_status;
 static uint32_t user_settings_crc;
+/* the settings' CRC whose write failed, as on a full disk: not worth a
+   sleeping disk's spin-up again until they change */
+static uint32_t failed_crc;
+/* global_status.volume as .resume.cfg has it, had it at the boot, or as
+   its write failed (as failed_crc) */
+static int status_volume;
+/* a settings_save() since flush_config_block_callback() last ran */
+static bool config_pending;
 static long next_status_update_tick;
 static long lasttime = 0;
 #endif
@@ -118,6 +127,7 @@ static long lasttime = 0;
 #include "dsp_proc_settings.h"
 #include "playback.h"
 #include "scrobbler.h"
+#include "listening_history.h"
 #ifdef HAVE_RECORDING
 #include "enc_config.h"
 #endif
@@ -129,6 +139,9 @@ static long lasttime = 0;
 
 #if defined(DX50) || defined(DX90)
 #include "governor-ibasso.h"
+#endif
+#ifdef HAVE_CPU_OVERCLOCK
+#include "overclock.h"
 #endif
 
 #ifdef LOGF_ENABLE
@@ -259,6 +272,7 @@ void settings_load(void)
 
     /* set initial CRC value - settings_save checks, if changed writes to disk */
     settings_crc_changed();
+    status_volume = global_status.volume;
 }
 
 #endif // !__PCTOOL__
@@ -343,6 +357,37 @@ bool copy_filename_setting(char *buf, size_t buflen, const char *input,
     return true;
 }
 
+/* A value a setting no longer has, as a .cfg names it, read as the value
+   that took its place: Classic (7G), whose look Classic took
+   (gui/ui_theme.h UI_CLASSIC_7G); its Colour is a setting of its own
+   (classic colour). Turn Off After Sleep's Auto, as its default, 24h.
+   Only for a setting that keeps the value itself, not a table's index */
+static const struct {
+    const char *cfg_name;
+    const char *was;
+    int value;
+} cfg_was[] = {
+    { "ui theme", "classic 7g", UI_THEME_CLASSIC },
+#ifdef HAVE_IDLE_SLEEP
+    { "power off after sleep", "auto", SLEEP_POWEROFF_DEFAULT },
+#endif
+};
+
+static bool cfg_was_value(const struct settings_list *setting, int *out,
+                          const char *str)
+{
+    for (size_t i = 0; i < ARRAYLEN(cfg_was); i++)
+    {
+        if (!strcmp(setting->cfg_name, cfg_was[i].cfg_name)
+            && !strcmp(str, cfg_was[i].was))
+        {
+            *out = cfg_was[i].value;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool string_to_cfg(const char *name, char* value, bool *theme_changed)
 {
     const struct settings_list *setting = find_setting_by_cfgname(name);
@@ -396,6 +441,11 @@ bool string_to_cfg(const char *name, char* value, bool *theme_changed)
                     else
                         *v = temp;
                     logf("Val: %d\r\n", *v);
+                }
+                else if (!(flags & F_TABLE_SETTING)
+                         && cfg_was_value(setting, v, value))
+                {
+                    logf("Val: %s = %d\r\n", value, *v);
                 }
                 else if (flags & F_ALLOW_ARBITRARY_VALS)
                 {
@@ -459,6 +509,13 @@ bool string_to_cfg(const char *name, char* value, bool *theme_changed)
 }
 
 #ifndef __PCTOOL__
+static bool loading_config = false;
+
+bool settings_loading_config(void)
+{
+    return loading_config;
+}
+
 bool settings_load_config(const char* file, bool apply)
 {
     logf("%s()\r\n", __func__);
@@ -477,9 +534,15 @@ bool settings_load_config(const char* file, bool apply)
 
     const bool old_dark = global_settings.dark_theme;
     const int old_theme = global_settings.ui_theme;
+#ifdef HAVE_CPU_OVERCLOCK
+    const bool old_overclock = global_settings.overclock;
+#endif
     if (apply)
         night_mode_settings_loading();
 
+    /* its lines read: settings_loading_config() */
+    const bool outer_loading = loading_config;
+    loading_config = true;
     while (read_line(fd, line, sizeof line) > 0)
     {
         char *name, *value;
@@ -497,8 +560,16 @@ bool settings_load_config(const char* file, bool apply)
             }
         }
     } /* while(...) */
+    loading_config = outer_loading;
 
     close(fd);
+
+#ifndef HAVE_LCD_COLOR
+    /* a greyscale screen, the iPod 4G's, has Classic's sizes only, as its
+       Appearance has no Theme to go back with: another theme named by a
+       file, a colour iPod's config.cfg, is read as Classic */
+    global_settings.ui_theme = UI_THEME_CLASSIC;
+#endif
 
 #ifndef __PCTOOL__
     if (import_open_plugins)
@@ -507,13 +578,24 @@ bool settings_load_config(const char* file, bool apply)
         (void) import_open_plugins;
 #endif
 
+#ifdef HAVE_CPU_OVERCLOCK
+    /* Overclock On only through its warning and its check: a .cfg the user
+       loads may turn it Off, never On. The boot's config.cfg has it as the
+       check that passed left it (apply false) */
+    if (apply && !old_overclock)
+        global_settings.overclock = false;
+#endif
+
     if (apply)
     {
         night_mode_boot();
         settings_save();
 #ifdef HAVE_TAGCACHE
-        /* of a language its caller sorts the library for */
+        /* of a language or Use Sort Fields its caller sorts the library
+           for, once for both after the skins: not the lines above, whose
+           callbacks left it to the caller (settings_loading_config()) */
         library_language_stop_music();
+        library_sort_fields_stop_music();
 #endif
         /* another theme: all of it, the music stopped while it loads */
         if (global_settings.ui_theme != old_theme)
@@ -772,17 +854,17 @@ static bool settings_write_config(const char* filename, int options)
 
 /* One at a time: a second save, as the flush at a switch off or USB while
    the storage thread's is under way, would write the same .new over it. It
-   waits a second for that one, as itunesdb_flush_flags() does, else is
-   skipped: the settings are tried again (user_settings_crc), the resume
-   at its next save. Set and tested without a yield between, the threads
-   on one core. */
+   waits for that one however long its write takes, a spin-up or a card's
+   free-cluster scan: skipped, a flush with nothing written after it left
+   .resume.cfg older than its own changes. The writer needs nothing the
+   waiter holds: the callers are threads' top levels, and the drivers don't
+   wait on the storage thread. Set and tested without a yield between, the
+   threads on one core. */
 static bool settings_save_new(const char *new, int options)
 {
     static bool saving;
-    for (int wait = 0; saving && wait < HZ; wait++)
+    while (saving)
         sleep(1);
-    if (saving)
-        return false;
     saving = true;
     /* a leftover .new under 64 KB would be overwritten in place, its old
        tail kept until closed */
@@ -804,12 +886,15 @@ static void flush_global_status_callback(void)
         DEBUGF("Writing system_status to disk\n");
         logf("Writing system_status to disk");
 
+        const int volume = global_status.volume;
         settings_save_new(RESUMEFILE_NEW, SETTINGS_SAVE_RESUMEINFO);
+        status_volume = volume;
     }
 }
 
 static void flush_config_block_callback(void)
 {
+    config_pending = false;
     if (settings_crc_changed())
     {
         DEBUGF("Writing changed user_settings to disk\n");
@@ -817,6 +902,7 @@ static void flush_config_block_callback(void)
 
         if (!settings_save_new(CONFIGFILE_NEW, SETTINGS_SAVE_CHANGED))
         {
+            failed_crc = user_settings_crc;
             user_settings_crc = 0;
             DEBUGF("Error failed to write settings to disk\n");
             logf("Error failed to write settings to disk");
@@ -825,6 +911,9 @@ static void flush_config_block_callback(void)
 #ifdef LOGF_ENABLE
     else
         logf("No changes to user_settings");
+#endif
+#ifdef HAVE_CONTROL_CENTER
+    control_center_flush();
 #endif
     /* remove any outstanding status_cb and call it unconditionally */
     next_status_update_tick = current_tick - 1;
@@ -868,13 +957,62 @@ void status_save(bool force)
         register_storage_idle_func(flush_global_status_callback);
 }
 
+void status_save_at_flush(void)
+{
+    /* flush_config_block_callback(), pending, writes it then itself */
+    if (config_pending)
+        return;
+    next_status_update_tick = current_tick - 1;
+    register_storage_idle_func(flush_global_status_callback);
+}
+
+bool settings_save_now(void)
+{
+    if (!settings_crc_changed())
+        return true;
+    if (settings_save_new(CONFIGFILE_NEW, SETTINGS_SAVE_CHANGED))
+        return true;
+    failed_crc = user_settings_crc;
+    user_settings_crc = 0; /* tried again by the next save */
+    return false;
+}
+
+void settings_flush_first(void)
+{
+    if (!config_pending)
+        return;
+    settings_save_now();
+#ifdef HAVE_CONTROL_CENTER
+    control_center_flush();
+#endif
+}
+
+/* flush_config_block_callback() has a change to write, worth a sleeping
+   disk's spin-up: a setting, Control Center's rows or the volume; a save
+   with none, as a pause's for the place, or with only changes whose write
+   failed, waits for the disk's idle. On the storage thread
+   (register_storage_idle_func_soon()) */
+static bool settings_unsaved(void)
+{
+    if (global_status.volume != status_volume)
+        return true;
+#ifdef HAVE_CONTROL_CENTER
+    if (control_center_unsaved())
+        return true;
+#endif
+    const uint32_t crc = settings_crc();
+    return crc != user_settings_crc && crc != failed_crc;
+}
+
 int settings_save(void)
 {
     logf("%s", __func__);
     /* remove any oustanding status_cb we will call it in the config_block_cb */
     unregister_storage_idle_func(flush_global_status_callback, false);
+    config_pending = true;
     /* soon, as a reset loses what isn't written */
-    register_storage_idle_func_soon(flush_config_block_callback);
+    register_storage_idle_func_soon(flush_config_block_callback,
+                                    settings_unsaved);
     return 0;
 }
 
@@ -1026,7 +1164,6 @@ static void reset_hidden_settings(void)
 {
     static void * const hidden[] = {
         &global_settings.stereo_width,
-        &global_settings.surround_enabled,
         &global_settings.pbe,
         &global_settings.compressor_settings.threshold,
 #ifdef AUDIOHW_HAVE_BASS
@@ -1069,10 +1206,11 @@ static void reset_hidden_settings(void)
 #ifdef HAVE_IDLE_SLEEP
 void sleep_poweroff_apply(int choice)
 {
-    /* the hours of sleep, in the setting's order: Auto, ..., Never */
-    static const signed char hours[] = { 0, 2, 6, 12, 24, 48, -1 };
+    /* the hours of sleep, in the setting's order: 2h, ..., Never; 24 for
+       a value it doesn't have */
+    static const signed char hours[] = { 2, 6, 12, 24, 48, -1 };
     if ((unsigned)choice >= ARRAYLEN(hours))
-        choice = 0;
+        choice = SLEEP_POWEROFF_DEFAULT;
     set_sleep_poweroff(hours[choice]);
 }
 #endif
@@ -1089,7 +1227,19 @@ void settings_apply(bool read_disk)
 {
     logf("%s", __func__);
     int rc;
+#ifndef HAVE_LCD_COLOR
+    /* Classic only on a greyscale screen (settings_load_config()), whatever
+       set another since: an apply shortcut's string_to_cfg() too, which
+       calls no callback. Its settings_save() only asks for the write,
+       which the storage thread makes later, so the other theme is never
+       written: the settings are as they were, or written with Classic */
+    global_settings.ui_theme = UI_THEME_CLASSIC;
+#endif
     reset_hidden_settings();
+#ifdef HAVE_CPU_OVERCLOCK
+    /* Off: the clock held at 80 MHz at once; On is only ever the check's */
+    overclock_apply();
+#endif
     CHART(">set_codepage");
     set_codepage(global_settings.default_codepage);
     CHART("<set_codepage");
@@ -1106,6 +1256,12 @@ void settings_apply(bool read_disk)
 #ifdef HAVE_SCROBBLER
     /* and Last.fm's log's, the same way */
     scrobbler_apply(global_settings.scrobbler);
+#endif
+#ifdef HAVE_LISTENING_HISTORY
+    /* and Listening History's, only with the music stopped: switched on
+       under music, at the next start from stopped (history_start()) or
+       the next apply here without it, as after USB */
+    history_apply(global_settings.listening_history);
 #endif
 #ifdef HAVE_CAR_SETTING
     /* and iPhone Mode's, the same way, before a car may connect */
@@ -1310,27 +1466,29 @@ void settings_apply(bool read_disk)
     audio_set_crossfade(global_settings.crossfade);
 #endif
     replaygain_update();
-    dsp_set_crossfeed_type(global_settings.crossfeed);
-    dsp_set_crossfeed_direct_gain(global_settings.crossfeed_direct_gain);
-    dsp_set_crossfeed_cross_params(global_settings.crossfeed_cross_gain,
-                                   global_settings.crossfeed_hf_attenuation,
-                                   global_settings.crossfeed_hf_cutoff);
-
-    /* Configure software equalizer, hardware eq is handled in audio_init();
-       the user's presets read from the disk first, at boot and after USB */
+    /* the EQ as it plays, its bands checked, before Crossfeed Delay's share
+       of the precut is worked out from it: the user's presets read from the
+       disk first, at boot and after USB */
     eq_update_preset(read_disk);
+    crossfeed_apply();
+
+    /* Configure software equalizer, hardware eq is handled in audio_init() */
     dsp_eq_enable(global_settings.eq_enabled);
-    dsp_set_eq_precut(global_settings.eq_precut);
+    /* with Crossfeed Delay's share, as crossfeed_apply() set it */
+    dsp_precuts_set(global_settings.eq_precut, dsp_crossfeed_precut());
     eq_makeup_now(global_settings.eq_enabled ? global_settings.eq_precut : 0);
+    dsp_makeup_apply();
     for(int i = 0; i < EQ_NUM_BANDS; i++) {
         dsp_set_eq_coefs(i, &global_settings.eq_band_settings[i]);
     }
 
     dsp_dither_enable(global_settings.dithering_enabled);
-    dsp_surround_set_balance(global_settings.surround_balance);
-    dsp_surround_set_cutoff(global_settings.surround_fx1, global_settings.surround_fx2);
-    dsp_surround_mix(global_settings.surround_mix);
-    dsp_surround_enable(global_settings.surround_enabled);
+    surround_apply();
+    tape_apply();
+#ifdef HAVE_CAR_SETTING
+    /* the effects left out or not as the output and Effects in Car have it */
+    car_effects_follow();
+#endif
     /* Fatigue Reduction cut 3 and 8 kHz after the EQ, undoing the presets made for
        earphones there, at a cost for every sample: off, as it is no longer in
        Settings, even where an older config.cfg turned it on */
@@ -1627,6 +1785,17 @@ bool set_option(const char* string, const void* variable, enum optiontype type,
         return false;
     }
     return true;
+}
+
+int confirm_option(const char *title, const unsigned char *action, int32_t voice_id)
+{
+    const struct opt_items items[] = {
+        { STR(LANG_CANCEL_0) }, { action, voice_id },
+    };
+    int choice = 0;
+    if (set_option(title, &choice, RB_INT, items, ARRAYLEN(items), NULL))
+        return -1;
+    return choice;
 }
 
 /*

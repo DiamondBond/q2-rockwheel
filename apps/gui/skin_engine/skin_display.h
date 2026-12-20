@@ -46,6 +46,8 @@ void draw_volume_lock(struct gui_wps *gwps, const struct volume_lock *vl);
    wall's and a rim round it, then a soft glare from the top left */
 #define GLASS_WINDOW 0x1
 void cover_glass(int x, int y, int w, int h, unsigned flags);
+/* the same on the screen's rows above y_end only: a frame drawn that far */
+void cover_glass_part(int x, int y, int w, int h, unsigned flags, int y_end);
 void draw_progressbar(struct gui_wps *gwps, struct skin_viewport* skin_viewport,
                       int line, struct progressbar *pb);
 void draw_playlist_viewer_list(struct gui_wps *gwps, struct playlistviewer *viewer);
@@ -89,6 +91,14 @@ void draw_album_art(struct gui_wps *gwps, struct skin_albumart *aa,
    (not whole) its images are left as they are. Its corners are the cover's */
 bool skin_cover_placeholder(struct gui_wps *gwps, const struct viewport *vp,
                             bool whole);
+/* the viewport vp hidden: if Now Playing's cover with a reflection drawn into
+   the backdrop under the other viewports (%Cr's fade) was in it, the
+   backdrop's ground again there, so that the view in its place shows none */
+void skin_cover_hidden(struct gui_wps *gwps, const struct viewport *vp);
+/* Now Playing's skin's own backdrop as it was loaded: where such a reflection
+   was drawn into it, its ground again, as the cover's colours read it to make
+   theirs (cover_palette.c) */
+void skin_cover_strips_clean(void);
 #endif
 
 #endif

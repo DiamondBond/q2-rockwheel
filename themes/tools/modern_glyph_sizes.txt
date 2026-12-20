@@ -1,5 +1,5 @@
 # name width height frames, from manifest.json sha256 0b1671f42d8c57d0e32aa9e92e9a914b2ea62379ca63612fe4ce64131da8b430
-Battery 24 10 24
+Battery 24 10 43
 Playing_Status 10 10 4
 Hold 8 10 1
 Night 10 10 1

@@ -18,6 +18,9 @@ enum { max_bank_size = 0x4000 };
 enum { max_pad_size = max_bank_size + pad_extra };
 enum { max_rom_size = 2 * max_pad_size };
 
+// The tail of an emulator whose pages are of bank_size: its rom_size
+#define rom_tail_size( bank_size ) (2 * ((bank_size) + pad_extra))
+
 struct  Rom_Data {
 	byte* file_data;
 	unsigned file_size;
@@ -32,14 +35,21 @@ struct  Rom_Data {
 	
 	// Unmapped space
 	byte unmapped [max_rom_size];
+
+	// rom_size bytes: the data's last pad_size bytes, then fill, what a page
+	// that runs past the end of the data reads. No page starts at or past
+	// that end, so one reads within these.
+	byte* tail;
 };
 
-// Initialize rom
-static inline void Rom_init( struct Rom_Data* this, int bank_size )
+// Initialize rom, of pages of bank_size, with its tail of
+// rom_tail_size( bank_size ) bytes
+static inline void Rom_init( struct Rom_Data* this, int bank_size, byte* tail )
 {
 	this->bank_size = bank_size;
 	this->pad_size = this->bank_size + pad_extra;
 	this->rom_size = 2 * this->pad_size;
+	this->tail = tail;
 }
 
 // Load file data, using already-loaded header 'h' if not NULL. Copy header
@@ -58,7 +68,8 @@ static inline int mask_addr( int addr, int mask )
 	return addr & mask;
 }
 
-// Pointer to page starting at addr. Returns unmapped() if outside data.
+// Pointer to page starting at addr, of pad_size bytes. Returns unmapped() if
+// outside data, and a page of tail if it runs past the data's end.
 static inline byte* Rom_at_addr( struct Rom_Data* this, int addr )
 {
 	unsigned offset = mask_addr( addr, this->mask ) - this->rom_addr;
@@ -66,6 +77,7 @@ static inline byte* Rom_at_addr( struct Rom_Data* this, int addr )
 		offset = 0; // unmapped
 			
 	if ( offset < this->pad_size ) return &this->unmapped [offset];
+	else if ( offset > this->file_size ) return &this->tail [offset - this->file_size];
 	else return &this->file_data [offset - this->pad_size];
 }
 

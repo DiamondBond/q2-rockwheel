@@ -53,6 +53,10 @@ panic.c
 #if !defined(BOOTLOADER)
 common/panic_record.c
 hang.c
+restart_mark.c
+#endif
+#ifdef HAVE_CPU_OVERCLOCK
+turbo_mark.c
 #endif
 #if (CONFIG_PLATFORM & PLATFORM_HOSTED) && defined(BOOTFILE)
 target/hosted/rolo.c
@@ -337,6 +341,10 @@ common/file_internal.c
 common/disk.c
 common/fileobj_mgr.c
 #endif /* PLATFORM_NATIVE */
+#if ((CONFIG_PLATFORM & PLATFORM_NATIVE) || defined(SIMULATOR)) && \
+    !defined(BOOTLOADER)
+common/file_watch.c
+#endif
 #ifdef HAVE_DIRCACHE
 common/dircache.c
 #endif /* HAVE_DIRCACHE */
@@ -365,6 +373,9 @@ common/inflate.c
 #if !defined(BOOTLOADER) \
     && (defined(IPOD_ACCESSORY_PROTOCOL) || defined(USB_ENABLE_IAP))
 common/acclog.c
+#endif
+#if defined(IPOD_VIDEO) && !defined(BOOTLOADER)
+common/ipod_description.c
 #endif
 
 /* Standard library */
@@ -479,6 +490,10 @@ target/arm/rk27xx/ata-nand-rk27xx.c
 #endif
 #if (CONFIG_STORAGE & STORAGE_ATA) && !defined(IPOD_6G)
 drivers/ata.c
+#endif
+#if (CONFIG_STORAGE & STORAGE_ATA)
+drivers/ata_flash.c
+drivers/ata_wait.c
 #endif
 #if (CONFIG_STORAGE & STORAGE_SD)
 drivers/sd.c
@@ -1493,6 +1508,11 @@ target/arm/ipod/video/battery-video.c
 #endif /* BOOTLOADER */
 #endif /* IPOD_VIDEO */
 
+#if defined(HAVE_SLEEP_32KHZ) && (defined(IPOD_VIDEO) || defined(IPOD_COLOR))
+target/arm/pp/sleep32-as-pp502x.S
+target/arm/ipod/sleep32-ipod.c
+#endif
+
 #ifdef IPOD_3G
 target/arm/ipod/3g/backlight-3g.c
 target/arm/ipod/button-1g-3g.c
@@ -1742,6 +1762,10 @@ target/arm/s5l8702/ipod6g/audio-6g.c
 target/arm/s5l8702/ipod6g/cscodec-6g.c
 target/arm/s5l8702/ipod6g/mikey-6g.c
 #endif /* BOOTLOADER */
+#ifdef HAVE_SLEEP_32KHZ
+target/arm/s5l8702/ipod6g/sleep32-as-6g.S
+target/arm/s5l8702/ipod6g/sleep32-6g.c
+#endif
 #endif /* IPOD_6G */
 
 #if CONFIG_CPU == RK27XX

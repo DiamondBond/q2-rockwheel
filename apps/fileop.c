@@ -115,7 +115,7 @@ static bool poll_cancel_action(int operation, struct file_op_params *param)
                             current_kib, unit_str);
         }
     }
-    return ACTION_STD_CANCEL == get_action(CONTEXT_STD, TIMEOUT_NOBLOCK);
+    return ACTION_STD_CANCEL == get_action_busy(CONTEXT_STD, TIMEOUT_NOBLOCK);
 }
 
 static void init_file_op(struct file_op_params *param,

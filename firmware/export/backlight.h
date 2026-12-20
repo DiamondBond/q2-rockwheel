@@ -74,6 +74,14 @@ void backlight_set_timeout_plugged(int value);
 #ifdef HAS_BUTTON_HOLD
 void backlight_hold_changed(bool hold_button);
 #endif
+#if defined(HAVE_HOLD_CLICKS) && defined(HAVE_SLEEP_32KHZ)
+/* Hold Clicks' pattern under way, but for a pulse sounding (piezo_busy()) */
+bool backlight_hold_clicks_busy(void);
+#endif
+#if defined(HAVE_HOLD_CLICKS) && defined(LCD_SLEEP_ASLEEP_ONLY)
+/* from the backlight thread only (lcd-color_nano.c) */
+void backlight_hold_clicks_finish(void);
+#endif
 void backlight_set_on_button_hold(int index);
 
 #if defined(HAVE_LCD_SLEEP) && defined(HAVE_LCD_SLEEP_SETTING)
@@ -87,6 +95,8 @@ void lcd_awake(void);
 /* from the power thread, as the iPod's sleep begins (false) and ends (true):
    the panel off, if the light is, or on again */
 void backlight_lcd_power(bool on);
+#endif
+#if defined(LCD_SLEEP_ASLEEP_ONLY) || defined(HAVE_BACKLIGHT_HW_LIT)
 /* the target's: whether the light is on now */
 bool backlight_hw_lit(void);
 #endif

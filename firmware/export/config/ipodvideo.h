@@ -100,13 +100,20 @@
    kept in memory, as Apple's firmware does; it powers off after the hours
    Turn Off After Sleep sets, or sooner on a low battery (powermgmt.c) */
 #define HAVE_IDLE_SLEEP
-/* The sleep's current for Turn Off After Sleep's Auto, in microamps:
-   measured asleep, the codec in standby at 24 MHz */
-#define SLEEP_CURRENT_UA 11800
 #ifndef SIMULATOR
 /* The WM8758's PLL, DAC, mixers and outputs can be off while no PCM plays
    (wm8758.c, dac_standby.h) */
 #define HAVE_DAC_STANDBY
+/* Asleep with all done, the PP5022 stops on its 32 kHz clock with SDRAM in
+   self-refresh, as Apple's firmware sleeps, until a use, Hold, the
+   headphones, USB, a charger or the PMU's alarm wakes it (sleep32.h,
+   powermgmt.c) */
+#define HAVE_SLEEP_32KHZ
+/* each sleep in health.log: its battery at its start, each hour of it on
+   battery and at its end, its time at 32 kHz and what woke it there, kept
+   in memory until USB, a power-off or the next sleep writes it
+   (powermgmt.c, health_log.c) */
+#define HAVE_SLEEP_LOG
 #endif
 #endif
 
@@ -137,6 +144,18 @@
 #define HAVE_LCD_SLEEP_SETTING
 /* The same code may also be used when shutting down the iPod */
 #define HAVE_LCD_SHUTDOWN
+#ifndef SIMULATOR
+/* While the LCD sleeps the CPU runs at 24 MHz unboosted, the PLL off,
+   instead of at 30 MHz on it (lcd-video.c); a DMA transfer the disk driver
+   doesn't boost holds it at 30 MHz at least until it ends (ata-pp5020.c) */
+#define HAVE_LCD_SLEEP_LOW_CLOCK
+/* The BCM can be given up still powered (lcd-video.c): lcd_powered() */
+#define HAVE_LCD_GIVE_UP
+/* While the host has the disk the BCM isn't powered down as the light goes
+   out (backlight.c): its start at the next press, the vmcs's upload, would
+   come in the middle of the host's transfers */
+#define LCD_AWAKE_IN_USB_SESSION
+#endif
 #endif
 
 /* We can fade the backlight by using PWM */
@@ -166,9 +185,11 @@
                                               30GB model */
 #define BATTERY_CAPACITY_DEFAULT_THICK 600 /* default battery capacity for the
                                               60/80GB model */
+/* Battery Capacity's range, as the iPod photo's and the classic's:
+   replacement cells are labelled up to 3800 mAh, with room above, and many
+   hold 10 to 20 % less than their labels say, so a finer step tells nothing */
 #define BATTERY_CAPACITY_MIN      300 /* min. capacity selectable */
-#define BATTERY_CAPACITY_MAX     3000 /* max. capacity selectable --
-                                         3rd party batteries go this high */
+#define BATTERY_CAPACITY_MAX     5000 /* max. capacity selectable */
 #define BATTERY_CAPACITY_INC       50 /* capacity increment */
 
 
@@ -239,11 +260,13 @@
 #define HAVE_USB_HID_MOUSE
 
 /* Rockbox's own USB mode answers as Apple's firmware does, with its names and
-   the description in iPod_Control/Device/SysInfoExtended, so that Finder sees
-   an iPod and syncs it */
+   this iPod's description, which lists the photo format 1024 for the main
+   menu's covers: iPod_Control/Device/SysInfoExtended when it is this iPod's
+   and lists it in Apple's shape, else one made from its SysCfg
+   (usb_storage.c), so that Finder sees an iPod and syncs it */
 #define USB_IPOD_IDENTITY
 
-/* without that file, hand a computer over to Apple's disk mode instead */
+/* without a description, hand a computer over to Apple's disk mode instead */
 #define USB_APPLE_DISK_MODE
 
 /* the part of a USB write taken at a time, instead of the 24 KB ATA targets
@@ -265,6 +288,12 @@
 #define HAVE_WHEEL_POSITION
 
 #define HAVE_HARDWARE_CLICK
+
+#ifndef BOOTLOADER
+/* Settings > Clicker > Hold Clicks: two pulses of the clicker as Hold is
+   switched (backlight.c, piezo_pulse()) */
+#define HAVE_HOLD_CLICKS
+#endif
 
 #ifndef BOOTLOADER
 /* Four thread slots more than the 17: those in use reach 17 in normal use,
@@ -290,8 +319,6 @@
 
 #define BOOTFILE_EXT "ipod"
 #define BOOTFILE "rockbox." BOOTFILE_EXT
-
-#define ICODE_ATTR_TREMOR_NOT_MDCT
 
 #define IPOD_ACCESSORY_PROTOCOL
 #define HAVE_SERIAL

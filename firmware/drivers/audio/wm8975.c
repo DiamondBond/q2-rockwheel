@@ -40,6 +40,11 @@
 
 #include "wmcodec.h"
 #include "audiohw.h"
+#include "dac_standby.h"
+#ifdef HAVE_DAC_STANDBY
+#include "pcm.h"
+#include "pcm-internal.h"
+#endif
 #ifdef HAVE_WM1870
 #include "pcm_sampr.h"
 #endif
@@ -62,9 +67,171 @@ static unsigned short wm8975_regs[WM8975_NUM_REGISTERS] =
                  | PWRMGMT2_ROUT1 | PWRMGMT2_LOUT2 | PWRMGMT2_ROUT2,
 };
 
+#ifdef HAVE_DAC_STANDBY
+/* Standby while the iPod sleeps, as wm8758.c's on the iPod Video: the soft
+   mute, the outputs and their mixers, the DACs, then the master clock into
+   the core (DIGENB) go off; VREF and VMID stay, and an output that is off is
+   held at VREF through a resistor (1.5 kohm: ADDCTRL3_VROI clear), so that
+   it doesn't move. The bits and their order are the WM8750L datasheet's (the
+   WM8975's public sibling): Power Management, Stopping the Master Clock,
+   Minimising Pop Noise. The idea is PodBox's, for the iPod 4G (its
+   wm8975-standby.c); the code is written anew. */
+
+#if defined(IPOD_NANO2G) || defined(HAVE_WM1870)
+#error "the standby's mutex and dac_ready are set up by the generic preinit and postinit only (4G, photo, Nano 1G)"
+#endif
+
+#define STANDBY_PWR2_OUTPUTS (PWRMGMT2_LOUT1 | PWRMGMT2_ROUT1 | PWRMGMT2_LOUT2 \
+                              | PWRMGMT2_ROUT2 | PWRMGMT2_MONO | PWRMGMT2_OUT3)
+#define STANDBY_PWR2_OFF     (STANDBY_PWR2_OUTPUTS | PWRMGMT2_DACL | PWRMGMT2_DACR)
+
+/* after PCM stopped, which the mixer does after 3 s of its own silence */
+#define DAC_IDLE_TICKS (5 * HZ)
+/* the DACs off at least this long before DIGENB, or they may not start again
+   (datasheet); each write takes effect as its transfer ends, so the wait
+   between the two starts is the wait between their effects */
+#define DAC_DIGENB_USEC 1000
+
+static struct mutex dac_mtx;
+/* from audiohw_postinit(): the power thread runs before the codec is set up,
+   and its mutex made */
+static bool dac_ready;
+static bool standby;
+static bool analog_in;  /* recording through the ADCs and mixers */
+static bool kept_awake; /* dac_standby_keep_awake(): the USB DAC */
+static long busy_tick;  /* PCM last seen playing, or a start on its way */
+#ifndef DAC_STANDBY_DEFAULT
+#define DAC_STANDBY_DEFAULT DAC_STANDBY_SLEEP
+#endif
+static enum dac_standby_mode standby_mode = DAC_STANDBY_DEFAULT;
+
+static unsigned standby_value(int reg, unsigned val)
+{
+    switch (reg)
+    {
+        case DAPCTRL:
+            return val | DAPCTRL_DACMU;
+        case PWRMGMT1:
+            return val | PWRMGMT1_DIGENB;
+        default: /* PWRMGMT2 */
+            return val & ~STANDBY_PWR2_OFF;
+    }
+}
+
+/* DAPCTRL, PWRMGMT1 and PWRMGMT2 as asked for, in wm8975_regs: what standby
+   turns off is left off in what is written meanwhile, and put back from
+   there */
+static void pwr_write(int reg, unsigned val)
+{
+    mutex_lock(&dac_mtx);
+    wm8975_regs[reg] = val;
+    wmcodec_write(reg, standby ? standby_value(reg, val) : val);
+    mutex_unlock(&dac_mtx);
+}
+
+/* under dac_mtx. The ADCs are off already, as DIGENB needs: only
+   audiohw_enable_recording() turns them on, and it keeps the codec awake. */
+static void standby_enter(void)
+{
+    standby = true;
+    wmcodec_write(DAPCTRL, standby_value(DAPCTRL, wm8975_regs[DAPCTRL]));
+    wmcodec_write(PWRMGMT2, wm8975_regs[PWRMGMT2] & ~STANDBY_PWR2_OUTPUTS);
+    wmcodec_write(PWRMGMT2, standby_value(PWRMGMT2, wm8975_regs[PWRMGMT2]));
+    udelay(DAC_DIGENB_USEC);
+    wmcodec_write(PWRMGMT1, standby_value(PWRMGMT1, wm8975_regs[PWRMGMT1]));
+}
+
+/* under dac_mtx: in the reverse order */
+static void standby_exit(void)
+{
+    wmcodec_write(PWRMGMT1, wm8975_regs[PWRMGMT1]);
+    wmcodec_write(PWRMGMT2, wm8975_regs[PWRMGMT2] & ~STANDBY_PWR2_OUTPUTS);
+    wmcodec_write(PWRMGMT2, wm8975_regs[PWRMGMT2]);
+    wmcodec_write(DAPCTRL, wm8975_regs[DAPCTRL]);
+    standby = false;
+}
+
+void dac_standby_set_mode(enum dac_standby_mode mode)
+{
+    standby_mode = mode;
+    if (mode == DAC_STANDBY_OFF)
+        dac_wake();
+}
+
+bool dac_in_standby(void)
+{
+    return standby;
+}
+
+static bool dac_busy(void)
+{
+    return pcm_is_playing() || analog_in
+#ifdef HAVE_RECORDING
+        || pcm_is_recording()
+#endif
+        || kept_awake;
+}
+
+void dac_standby_keep_awake(bool on)
+{
+    kept_awake = on;
+    if (on)
+        dac_wake();
+}
+
+void dac_idle_poll(bool sleeping)
+{
+    if (!dac_ready)
+        return;
+    if (dac_busy())
+        busy_tick = current_tick;
+    if (standby || standby_mode == DAC_STANDBY_OFF
+        || (standby_mode == DAC_STANDBY_SLEEP && !sleeping)
+        || TIME_BEFORE(current_tick, busy_tick + DAC_IDLE_TICKS))
+        return;
+
+    mutex_lock(&dac_mtx);
+    /* again, as a wake may have come while the lock was waited for */
+    if (!standby && !dac_busy()
+        && !TIME_BEFORE(current_tick, busy_tick + DAC_IDLE_TICKS))
+        standby_enter();
+    mutex_unlock(&dac_mtx);
+}
+
+void dac_wake(void)
+{
+    if (!dac_ready)
+        return;
+    /* the start on its way: the power thread may look before pcm_playing
+       is set */
+    busy_tick = current_tick;
+    /* Awake, as it always is with standby off: no lock, which the USB DAC's
+       start from its interrupt couldn't take. Threads take turns only where
+       one yields: the power thread checks busy_tick again under the lock and
+       sets standby before its first I2C write, so this sees standby set or
+       has kept it off. */
+    if (!standby)
+        return;
+    /* asleep, from an interrupt: can't be (the USB DAC keeps it awake from
+       its thread first: dac_standby_keep_awake()), nor waited on I2C for */
+    if (!is_thread_context())
+        return;
+    mutex_lock(&dac_mtx);
+    if (standby)
+        standby_exit();
+    mutex_unlock(&dac_mtx);
+}
+#endif /* HAVE_DAC_STANDBY */
+
 static void wm8975_write(int reg, unsigned val)
 {
     if (WM8975_NUM_REGISTERS > reg) {
+#ifdef HAVE_DAC_STANDBY
+        if (reg == DAPCTRL || reg == PWRMGMT1 || reg == PWRMGMT2) {
+            pwr_write(reg, val);
+            return;
+        }
+#endif
         wm8975_regs[reg] = val;
         wmcodec_write(reg, val);
     }
@@ -78,6 +245,21 @@ static void wm8975_write_and(int reg, unsigned bits)
 static void wm8975_write_or(int reg, unsigned bits)
 {
     wm8975_write(reg, wm8975_regs[reg] | bits);
+}
+
+/* A pair of the volume's registers, written only if one of them changes, as
+   in wm8758.c: each write waits on the I2C bus, past 1 ms giving the
+   processor away, and each write of the volume sets the line out's too, at
+   0 dB every time (sound.c). The right one, with its update bit, puts both
+   in effect. One not written yet holds 0, never a value written here (the
+   zero-cross bit is set in each), so its first write goes */
+static void wm8975_write_pair(int reg_l, unsigned val_l,
+                              int reg_r, unsigned val_r)
+{
+    if (wm8975_regs[reg_l] == val_l && wm8975_regs[reg_r] == val_r)
+        return;
+    wm8975_write(reg_l, val_l);
+    wm8975_write(reg_r, val_r);
 }
 
 /* convert tenth of dB volume (-730..60) to master volume register value */
@@ -166,6 +348,9 @@ void audiohw_postinit(void)
 #else /* !IPOD_NANO2G && !HAVE_WM1870 */
 void audiohw_preinit(void)
 {
+#ifdef HAVE_DAC_STANDBY
+    mutex_init(&dac_mtx);
+#endif
     /* POWER UP SEQUENCE */
     wm8975_write(RESET, RESET_RESET);
 
@@ -203,6 +388,9 @@ void audiohw_preinit(void)
 void audiohw_postinit(void)
 {
     audiohw_mute(false);
+#ifdef HAVE_DAC_STANDBY
+    dac_ready = true;
+#endif
 }
 #endif
 
@@ -212,8 +400,8 @@ void audiohw_set_volume(int vol_l, int vol_r)
     vol_r = vol_tenthdb2hw(vol_r);
 
     /* OUT1 */
-    wm8975_write(LOUT1VOL, LOUT1VOL_LO1ZC | vol_l);
-    wm8975_write(ROUT1VOL, ROUT1VOL_RO1VU | ROUT1VOL_RO1ZC | vol_r);
+    wm8975_write_pair(LOUT1VOL, LOUT1VOL_LO1ZC | vol_l,
+                      ROUT1VOL, ROUT1VOL_RO1VU | ROUT1VOL_RO1ZC | vol_r);
 }
 
 void audiohw_set_lineout_volume(int vol_l, int vol_r)
@@ -222,8 +410,8 @@ void audiohw_set_lineout_volume(int vol_l, int vol_r)
     vol_r = vol_tenthdb2hw(vol_r);
 
     /* OUT2 */
-    wm8975_write(LOUT2VOL, LOUT2VOL_LO2ZC | vol_l);
-    wm8975_write(ROUT2VOL, ROUT2VOL_RO2VU | ROUT2VOL_RO2ZC | vol_r);
+    wm8975_write_pair(LOUT2VOL, LOUT2VOL_LO2ZC | vol_l,
+                      ROUT2VOL, ROUT2VOL_RO2VU | ROUT2VOL_RO2ZC | vol_r);
 }
 
 void audiohw_enable_lineout(bool enable)
@@ -265,6 +453,12 @@ void audiohw_set_treble(int value)
 /* Nice shutdown of WM8975 codec */
 void audiohw_close(void)
 {
+#ifdef HAVE_DAC_STANDBY
+    /* from standby too: awake first, the state it always ran from, and no
+       standby again meanwhile */
+    standby_mode = DAC_STANDBY_OFF;
+    dac_wake();
+#endif
     audiohw_mute(true);
 
     /* 2. Disable all output buffers. */
@@ -291,6 +485,12 @@ void audiohw_set_frequency(int fsel)
 #ifdef HAVE_RECORDING
 void audiohw_enable_recording(bool source_mic)
 {
+#ifdef HAVE_DAC_STANDBY
+    /* the input goes through the ADCs and mixers without PCM playing: no
+       standby meanwhile */
+    analog_in = true;
+    dac_wake();
+#endif
     wm8975_regs[PWRMGMT1] |= PWRMGMT1_AINL | PWRMGMT1_AINR
                            | PWRMGMT1_ADCL | PWRMGMT1_ADCR;
     wm8975_write(PWRMGMT1, wm8975_regs[PWRMGMT1]);
@@ -338,6 +538,9 @@ void audiohw_disable_recording(void)
     wm8975_regs[PWRMGMT1] &= ~(PWRMGMT1_AINL | PWRMGMT1_AINR
                                | PWRMGMT1_ADCL | PWRMGMT1_ADCR);
     wm8975_write(PWRMGMT1, wm8975_regs[PWRMGMT1]);
+#ifdef HAVE_DAC_STANDBY
+    analog_in = false;
+#endif
 }
 
 /* volume in 0 .. 63, corresponds to -17.25dB .. 30dB in steps of 0.75dB

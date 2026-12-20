@@ -221,8 +221,7 @@ void system_init(void)
 
 void system_reboot(void)
 {
-    DEV_RS |= 4;
-    while (1);
+    pp_system_reset();
 }
 
 void system_exception_wait(void)

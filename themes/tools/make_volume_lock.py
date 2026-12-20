@@ -10,11 +10,13 @@
 #   speaker's 21x21, into the light 320x240 theme. make_classic_220x176.py
 #   takes it to the iPod photo's and make_dark_theme.py makes the dark ones,
 #   as the speakers', so run them after this.
-# - Modern, Neo and Dieter: each theme's own padlock, its status line's Hold
-#   glyph, in the colour of Now Playing's speakers (Neo's right one, Modern's
-#   left; Dieter, which has none, its ink, the Hold glyph's own), in each
-#   look and on both screens. Run after the scripts that make those glyphs
-#   (make_theme_glyphs.py, make_modern_glyphs.py, make_dieter_theme.py).
+# - Modern and Dieter: each theme's own padlock, its status line's Hold
+#   glyph, in the colour of Now Playing's speakers (Modern's left one;
+#   Dieter, which has none, its ink, the Hold glyph's own), in each look and
+#   on both screens. Run after the scripts that make those glyphs
+#   (make_modern_glyphs.py, make_dieter_theme.py).
+# - Neo's is its own larger padlock, made with its speakers by
+#   make_theme_glyphs.py, and not written here.
 #
 # Python 3 and nothing else.
 
@@ -128,7 +130,6 @@ def recoloured(folder, colour_from):
 def others():
     for theme, looks, colour_from in (
             ("Modern", ("Modern", "Modern-Dark"), "Volume Left.bmp"),
-            ("Neo", ("Neo", "Neo-Dark"), "Volume Right.bmp"),
             ("Dieter", ("Dieter", "Dieter-Dark"), "Hold.bmp")):
         for screen in ("", "220x176"):
             for look in looks:

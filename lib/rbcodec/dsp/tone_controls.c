@@ -54,6 +54,7 @@ static void update_filter(int id, unsigned int fout)
 /* Update the filters' coefficients based upon the bass/treble settings */
 void tone_set_prescale(int prescale)
 {
+    dsp_changing(NULL);
     int bass = tone_bass;
     int treble = tone_treble;
 
@@ -81,12 +82,14 @@ void tone_set_prescale(int prescale)
 /* Change the bass setting */
 void tone_set_bass(int bass)
 {
+    dsp_changing(NULL);
     tone_bass = bass;
 }
 
 /* Change the treble setting */
 void tone_set_treble(int treble)
 {
+    dsp_changing(NULL);
     tone_treble = treble;
 }
 

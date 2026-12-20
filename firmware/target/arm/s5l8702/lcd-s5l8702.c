@@ -40,6 +40,9 @@
 #if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
 #include "videoout.h"
 #endif
+#ifdef HAVE_LCD_TE_SYNC
+#include "gpio-s5l8702.h"
+#endif
 
 
 // TODO TODO TODO: HAVE_LCD_ENABLE
@@ -154,11 +157,19 @@ static struct dmac_tsk lcd_dma_tskbuf[LCD_DMA_TSKBUF_SZ];
 static struct dmac_lli volatile \
             lcd_dma_llibuf[LCD_DMA_LLIBUF_SZ] CACHEALIGN_ATTR;
 
+#ifdef HAVE_LCD_TE_SYNC
+static void te_pushed(void *data) ICODE_ATTR;
+#endif
+
 static struct dmac_ch lcd_dma_ch =
 {
     .dmac = &s5l8702_dmac0,
     .prio = DMAC_CH_PRIO(4),
+#ifdef HAVE_LCD_TE_SYNC
+    .cb_fn = te_pushed,
+#else
     .cb_fn = NULL,
+#endif
 
     .tskbuf = lcd_dma_tskbuf,
     .tskbuf_mask = LCD_DMA_TSKBUF_SZ - 1,
@@ -388,67 +399,397 @@ static void displaylcd_setup(int x, int y, int width, int height)
     }
 }
 
+/* the copy in lcd_dblbuf on its way, frame mode on and the cache written
+   back */
+static void displaylcd_dma_start(int pixels) ICODE_ATTR;
+static void displaylcd_dma_start(int pixels)
+{
+    dmac_ch_queue(&lcd_dma_ch, lcd_dblbuf,
+            (void*)S5L8702_DADDR_PERI_LCD_WR, pixels*2, NULL);
+}
+
 static void displaylcd_dma(int pixels) ICODE_ATTR;
 static void displaylcd_dma(int pixels)
 {
     s5l_lcd_set_frame_mode();
     commit_dcache();
-    dmac_ch_queue(&lcd_dma_ch, lcd_dblbuf,
-            (void*)S5L8702_DADDR_PERI_LCD_WR, pixels*2, NULL);
+    displaylcd_dma_start(pixels);
 }
+
+#ifdef HAVE_LCD_TE_SYNC
+/*** the DMA timed by the panel's TE line (LCD_TE_* in lcd-target.h) ***/
+
+/* An update readied for the line, its window set, its copy in lcd_dblbuf,
+   frame mode on and the cache written back, waits for INT_TIMERH() to start
+   its DMA: its delay after the line's next rise (te_rise()), or without
+   the line LCD_TE_RISE_US after it was readied. Set by a thread with
+   interrupts off, then left to those interrupts until it is TE_IDLE */
+enum te_state
+{
+    TE_IDLE,  /* none readied */
+    TE_RISE,  /* waiting for the rise */
+    TE_DELAY, /* waiting for its delay after it */
+};
+
+static struct
+{
+    volatile enum te_state state;
+    int pixels;
+    unsigned long delay;    /* us after the rise */
+    unsigned long ready_at; /* USEC_TIMER's, as are the next two */
+    unsigned long rise_at;
+    unsigned long start_at; /* a synced DMA's */
+    volatile bool pushing;  /* a synced DMA under way */
+    int misses;             /* readied in a row with no rise */
+} lcd_te;
+
+static struct lcd_te_counters te_counters;
+
+/* the line rises once a period */
+#define LCD_TE_RISE_US  (LCD_TE_PERIOD_US + LCD_TE_PERIOD_US / 3)
+/* readied for longer, started by the thread, should the timer not have */
+#define LCD_TE_STUCK_US 50000
+/* an unboost's wait at most: a readied update's start and its DMA */
+#define LCD_TE_HOLD_US  80000
+/* readied in a row with no rise: no sync till the panel wakes again */
+#define LCD_TE_MISSES   3
+
+/* TIMERH, unused besides, at 1 MHz from ECLK as TIMERE's USEC_TIMER: one
+   interrupt us from now. Its interrupt is on only while it runs, for a
+   firmware ROLO starts, which may not handle it. Its status is cleared
+   after TH_CLR, which loads THDATA0 (s5l8700 DS, as in timer_set()): one
+   from the counter and the compare value before it could fire at once */
+static void ICODE_ATTR te_timer(unsigned long us)
+{
+    THCMD = 0;
+    THCON = (1 << 12) |             /* TH_INT0_EN */
+            (4 << 8) |              /* TH_CS = ECLK / 1 */
+            (1 << 6) |              /* select ECLK */
+            (0 << 4);               /* interval mode */
+    THPRE = S5L8702_OSC0_HZ / 1000000 - 1;
+    THDATA0 = us;
+    THCMD = (1 << 1);               /* TH_CLR */
+    TSTAT = 0x07;                   /* TIMERH's interrupts */
+    THCMD = (1 << 0);               /* TH_EN */
+}
+
+static void ICODE_ATTR te_timer_stop(void)
+{
+    THCMD = 0;
+    THCON = 0;
+    TSTAT = 0x07;
+}
+
+/* the readied update's DMA, interrupts off; synced if its delay after the
+   rise has passed */
+static void ICODE_ATTR te_start(bool synced)
+{
+    const unsigned long now = USEC_TIMER;
+    struct lcd_te_counters *c = &te_counters;
+    lcd_te.state = TE_IDLE;
+    if (synced)
+    {
+        const long late = (long)(now - lcd_te.rise_at - lcd_te.delay);
+        c->synced++;
+        if (late > 0 && (unsigned long)late > c->late_max)
+            c->late_max = late;
+        else if (late < 0 && (unsigned long)-late > c->early_max)
+            c->early_max = -late;
+        lcd_te.misses = 0;
+        lcd_te.start_at = now;
+        lcd_te.pushing = true;
+    }
+    else
+    {
+        c->missed++;
+        lcd_te.misses++;
+    }
+    c->ready_max = MAX(c->ready_max, now - lcd_te.ready_at);
+    displaylcd_dma_start(lcd_te.pixels);
+}
+
+static void ICODE_ATTR te_rise(struct eic_handler *h)
+{
+    eint_unregister(h);
+    if (lcd_te.state != TE_RISE)
+        return;
+    lcd_te.rise_at = USEC_TIMER;
+    lcd_te.state = TE_DELAY;
+    te_timer(lcd_te.delay);
+}
+
+static struct eic_handler te_eint =
+{
+    .gpio_n = LCD_TE_GPIO,
+    .type   = EIC_INTTYPE_EDGE,
+    .level  = EIC_INTLEVEL_HIGH, /* the rise */
+    .isr    = te_rise,
+};
+
+void ICODE_ATTR INT_TIMERH(void)
+{
+    te_timer_stop();
+    const enum te_state state = lcd_te.state;
+    if (state == TE_IDLE)
+        return;
+    if (state == TE_RISE)
+        eint_unregister(&te_eint);
+    te_start(state == TE_DELAY);
+}
+
+/* the DMA's end, from its interrupt: a synced one's time */
+static void ICODE_ATTR te_pushed(void *data)
+{
+    (void)data;
+    if (!lcd_te.pushing)
+        return;
+    lcd_te.pushing = false;
+    te_counters.push_max = MAX(te_counters.push_max,
+                               USEC_TIMER - lcd_te.start_at);
+}
+
+/* none readied any more, nor its interrupts; interrupts off */
+static void te_drop(void)
+{
+    te_timer_stop();
+    eint_unregister(&te_eint);
+    lcd_te.state = TE_IDLE;
+}
+
+/* The thread's side, from here, out of the IRAM of displaylcd_rect() and
+   displaylcd_wait_dma(), which call it */
+
+/* boosted, at the clock the delays are for, and the line not missing */
+static bool NO_INLINE te_wanted(void)
+{
+    return lcd_te.misses < LCD_TE_MISSES && irq_enabled()
+           && cpu_frequency == CPUFREQ_MAX && get_cpu_boost_counter() > 0;
+}
+
+/* us after the rise for a rectangle's DMA to start: once the scan has read
+   its first row, and where the DMA is the faster, once the scan reads its
+   last before the DMA reaches it. The scan reads a row in the line's low
+   time / 240; the DMA writes one of the screen's width in
+   LCD_TE_PUSH_US / 240 */
+static unsigned long NO_INLINE te_delay(int y, int width, int height)
+{
+    const unsigned long scan = LCD_TE_PERIOD_US - LCD_TE_HIGH_US;
+    const unsigned long rest = height - 1; /* the rows after the first */
+    const unsigned long scan_rest = rest * scan / LCD_HEIGHT;
+    const unsigned long push_rest =
+        rest * width * LCD_TE_PUSH_US / (LCD_WIDTH * LCD_HEIGHT);
+    return LCD_TE_START_US + y * scan / LCD_HEIGHT
+           + (scan_rest > push_rest ? scan_rest - push_rest : 0);
+}
+
+/* the copy in lcd_dblbuf readied for the line, delay us after its rise */
+static void NO_INLINE te_ready(int pixels, unsigned long delay)
+{
+    s5l_lcd_set_frame_mode();
+    commit_dcache();
+    const int flags = disable_irq_save();
+    lcd_te.pixels = pixels;
+    lcd_te.delay = delay;
+    lcd_te.ready_at = USEC_TIMER;
+    lcd_te.state = TE_RISE;
+    te_timer(LCD_TE_RISE_US);
+    eint_register(&te_eint);
+    restore_irq(flags);
+}
+
+/* None readied: the one there started by its interrupts, or here once they
+   should have; with interrupts off, as for a crash screen, where neither
+   they nor its DMA's come, dropped for the update that follows */
+static void NO_INLINE te_wait_started(void)
+{
+    if (lcd_te.state == TE_IDLE)
+        return;
+    if (!irq_enabled())
+    {
+        te_drop();
+        return;
+    }
+    while (lcd_te.state != TE_IDLE)
+    {
+        if (USEC_TIMER - lcd_te.ready_at >= LCD_TE_STUCK_US)
+        {
+            const int flags = disable_irq_save();
+            if (lcd_te.state != TE_IDLE)
+            {
+                te_timer_stop();
+                eint_unregister(&te_eint);
+                te_start(false);
+            }
+            restore_irq(flags);
+            break;
+        }
+        yield();
+    }
+}
+
+/* an update readied for the line, or a synced DMA under way */
+static bool te_synced_out(void)
+{
+    return lcd_te.state != TE_IDLE
+           || (lcd_te.pushing && dmac_ch_running(&lcd_dma_ch));
+}
+
+bool lcd_te_wait_unboost(void)
+{
+    if (!irq_enabled() || !te_synced_out())
+        return false;
+    const unsigned long since = USEC_TIMER;
+    /* boosted again meanwhile, by another thread, which syncs its own
+       updates: the clock stays up, nothing to wait for */
+    while (te_synced_out() && get_cpu_boost_counter() == 0
+           && USEC_TIMER - since < LCD_TE_HOLD_US)
+        yield();
+    const unsigned long waited = USEC_TIMER - since;
+    te_counters.held++;
+    te_counters.held_max = MAX(te_counters.held_max, waited);
+    return true;
+}
+
+void lcd_te_rolo(void)
+{
+    te_drop();
+}
+
+void lcd_get_te_counters(struct lcd_te_counters *counters)
+{
+    const int flags = disable_irq_save();
+    *counters = te_counters;
+    restore_irq(flags);
+}
+#endif /* HAVE_LCD_TE_SYNC */
 
 // TODO: wait if there is a DMA transfer in progress
 static void displaylcd_wait_dma(void) ICODE_ATTR;
 static void displaylcd_wait_dma(void)
 {
+#ifdef HAVE_LCD_TE_SYNC
+    te_wait_started();
+#endif
     while (dmac_ch_running(&lcd_dma_ch))
         yield();
+}
+
+#ifdef HAVE_LCD_UPDATE_WAIT
+void lcd_update_wait(void)
+{
+    /* under the lock: an update another thread has begun, which may yield
+       for the DMA before it, copies and sends first, and is waited for */
+    mutex_lock(&lcd_mutex);
+    displaylcd_wait_dma();
+    mutex_unlock(&lcd_mutex);
+}
+#endif
+
+#ifdef HAVE_LCD_TINT
+/* count pixels from src to dst, each warmed by tint (lcd_set_tint()) as
+   lcd_tint_pixel() warms it; both word-aligned, dst may be src
+   (lcd-asm-s5l8702.S) */
+extern void lcd_copy_tint(uint16_t *dst, const fb_data *src, int count,
+                          unsigned int tint);
+#endif
+
+/* A rectangle of the framebuffer to the display, as it is: with lcd_mutex
+   held and the LCD powered; if te, timed by the TE line where it can be */
+static void displaylcd_rect(int x, int y, int width, int height,
+                            bool te) ICODE_ATTR;
+static void displaylcd_rect(int x, int y, int width, int height, bool te)
+{
+    int pixels = width * height;
+#ifdef HAVE_LCD_TE_SYNC
+    /* before the copy counts height down */
+    const unsigned long te_after = te_delay(y, width, height);
+#else
+    (void)te;
+#endif
+#if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
+    int original_height = height;
+#endif
+    fb_data* p = FBADDR(x,y);
+    uint16_t* out = lcd_dblbuf[0];
+#ifdef HAVE_LCD_TINT
+    /* read once: the rectangle goes out at one tint */
+    const unsigned int tint = lcd_tint;
+#endif
+
+    // XXX: We contemplate the case where the LCD has entered SLEEP,
+    //      the s5l_lcd_set_command_mode() writes LCD_CONFIG
+    // XXX: It is also possible that if the LCD clockgate has been disabled,
+    //      the LCD_CONFIG = xxx may still be blocked by the while(status == ok),
+    //      since it does not check the same status bit as when writing command/data
+
+    displaylcd_wait_dma();
+
+    displaylcd_setup(x, y, width, height);
+
+    /* Copy display bitmap to hardware */
+#ifdef HAVE_LCD_TINT
+    /* warmed as it's copied, whole rows from a word; else the rows copied as
+       they are, then warmed where they lie in lcd_dblbuf */
+    bool warmed = false;
+    if (tint && LCD_WIDTH == width && !((uintptr_t)p & 3)) {
+        lcd_copy_tint(out, p, pixels, tint);
+        warmed = true;
+    } else
+#endif
+    if (LCD_WIDTH == width) {
+        /* Write all lines at once */
+        memcpy(out, p, pixels * 2);
+    } else {
+        do {
+            /* Write a single line */
+            memcpy(out, p, width * 2);
+            p += LCD_WIDTH;
+            out += width;
+        } while (--height);
+    }
+#ifdef HAVE_LCD_TINT
+    if (tint && !warmed)
+        lcd_copy_tint(lcd_dblbuf[0], lcd_dblbuf[0], pixels, tint);
+#endif
+
+#if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
+    videoout_mirror_rgb565(lcd_dblbuf[0], x, y, width,
+                                  original_height, width);
+#endif
+#ifdef HAVE_LCD_TE_SYNC
+    if (te && te_wanted())
+    {
+        te_ready(pixels, te_after);
+        return;
+    }
+#endif
+    displaylcd_dma(pixels);
 }
 
 /* Update a fraction of the display. */
 void lcd_update_rect(int, int, int, int) ICODE_ATTR;
 void lcd_update_rect(int x, int y, int width, int height)
 {
-    int pixels = width * height;
-#if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
-    int original_height = height;
+    lcd_update_filter_rect(x, y, width, height);
+    /* a screen drawn in full before it shows, as for the menus' slide: the
+       driver holds its updates, as the iPod Video's does; or, once the hold
+       is over, the whole screen */
+    if (lcd_update_held(&x, &y, &width, &height))
+        return;
+#ifdef HAVE_LCD_TINT
+    /* after a change of tint, once: no part of the screen keeps the old */
+    if (lcd_tint_whole && lcd_tint_take_whole())
+    {
+        x = y = 0;
+        width = LCD_WIDTH;
+        height = LCD_HEIGHT;
+    }
 #endif
-    fb_data* p = FBADDR(x,y);
-    uint16_t* out = lcd_dblbuf[0];
 
     /* FIXME: ISR()->panicf()->lcd_update() blocks forever */
     mutex_lock(&lcd_mutex);
     if (lcd_ispowered)
-    {
-        // XXX: We contemplate the case where the LCD has entered SLEEP,
-        //      the s5l_lcd_set_command_mode() writes LCD_CONFIG
-        // XXX: It is also possible that if the LCD clockgate has been disabled,
-        //      the LCD_CONFIG = xxx may still be blocked by the while(status == ok),
-        //      since it does not check the same status bit as when writing command/data
-
-        displaylcd_wait_dma();
-
-        displaylcd_setup(x, y, width, height);
-
-        /* Copy display bitmap to hardware */
-        if (LCD_WIDTH == width) {
-            /* Write all lines at once */
-            memcpy(out, p, pixels * 2);
-        } else {
-            do {
-                /* Write a single line */
-                memcpy(out, p, width * 2);
-                p += LCD_WIDTH;
-                out += width;
-            } while (--height);
-        }
-
-#if defined(HAVE_COMPOSITE_VIDEO_OUT) && !defined(BOOTLOADER)
-        videoout_mirror_rgb565(lcd_dblbuf[0], x, y, width,
-                                      original_height, width);
-#endif
-        displaylcd_dma(pixels);
-    }
+        displaylcd_rect(x, y, width, height, true);
     mutex_unlock(&lcd_mutex);
 }
 
@@ -591,17 +932,25 @@ void lcd_sleep(void)
 void lcd_awake(void)
 {
     mutex_lock(&lcd_mutex);
+    /* awake already, as at power-off: an update readied or under way is
+       sent first, the command mode would break it */
+    displaylcd_wait_dma();
 
     lcd_target_enable_clocks(true);
-                                 // XXX: Do not change modes while data is being sent
     s5l_lcd_set_command_mode();
     lcd_run_seq(lcd_info->seq_awake);
-    lcd_ispowered = true;       // XXX: we have to put the lcd_ispowered before the lcd_update()
+    lcd_ispowered = true;
+#ifdef HAVE_LCD_TE_SYNC
+    lcd_te.misses = 0;
+#endif
 
-    lcd_update();               // XXX: update the display and wait for the update to finish before returning,
-
-    displaylcd_wait_dma();      //      we should really do sleep_out + lcd_update + display_on,
-                                //      we can put a command in the sequence to do it
+    /* the framebuffer's whole picture, whatever lcd_update_held() would
+       hold: none of the updates while the LCD slept reached it. Waited for
+       before returning, at once: the panel just out of its sleep */
+    displaylcd_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, false);
+    // XXX: we should really do sleep_out + lcd_update + display_on,
+    //      we can put a command in the sequence to do it
+    displaylcd_wait_dma();
 
     mutex_unlock(&lcd_mutex);
     send_event(LCD_EVENT_ACTIVATION, NULL);

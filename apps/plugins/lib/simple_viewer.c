@@ -285,6 +285,11 @@ static void cleanup(void *parameter)
 {
     struct view_info *info = (struct view_info *) parameter;
     rb->remove_event_ex(GUI_EVENT_NEED_UI_UPDATE, ui_update_cb, info);
+    /* draw_text() ends on the default viewport, but the viewer can be left
+       before anything drew (the LCD asleep at the status bar's forced
+       redraw): info->vp, in view_text()'s frame, must not stay current
+       once that frame is gone */
+    rb->screens[SCREEN_MAIN]->set_viewport(NULL);
     rb->viewportmanager_theme_undo(SCREEN_MAIN, false);
 }
 

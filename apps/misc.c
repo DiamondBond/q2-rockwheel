@@ -66,6 +66,8 @@
 #endif
 #include "sound.h"
 #include "playlist.h"
+#include "after_album.h"
+#include "on_the_go.h"
 #include "yesno.h"
 #include "viewport.h"
 #include "list.h"
@@ -108,15 +110,17 @@
 #include "playback.h"
 #include "voice_thread.h"
 #include "scrobbler.h"
+#include "listening_history.h"
 #include "codec_cop.h"
+#include "pcmbuf.h"
+#include "pcm.h"
+#include "pcm_sink.h"
+#include "dsp_misc.h"
+#include "events.h"
 
-#ifdef BOOTFILE
-#if !defined(USB_NONE) && !defined(USB_HANDLED_BY_OF) \
-        || defined(HAVE_HOTSWAP_STORAGE_AS_MAIN)
 #include "rolo.h"
-#endif
-#endif
 #include "hang.h"
+#include "restart_mark.h"
 
 #ifndef PLUGIN
 #include "core_alloc.h" /*core_load_bmp()*/
@@ -287,7 +291,10 @@ bool show_search_progress(bool init, int display_count, int current, int total)
                     display_count, str(LANG_OFF_ABORT));
         }
 
-        if (action_userabort(TIMEOUT_NOBLOCK))
+        /* USB and the like wait for the screen after it, as the database's
+           search for a list, or an insert's list, is held meanwhile
+           (action_userabort_busy()) */
+        if (action_userabort_busy())
             return false;
         last_tick = current_tick;
         yield();
@@ -389,7 +396,14 @@ bool settings_parseline(char* line, char** name, char** value)
 
 static void system_flush(void)
 {
+    /* the settings' soon write left to the idle call below, after what
+       changes the place */
+    storage_hold_soon(true);
+    /* what the user set first: the writes after it may outlast the
+       power-off's 20 s or the battery */
+    settings_flush_first();
     scrobbler_flush();
+    history_flush();
     playlist_shutdown();
     tree_flush();
     open_plugin_cache_flush();
@@ -399,7 +413,9 @@ static void system_flush(void)
 #endif
     health_flush();
     acclog_flush();
+    status_save_at_flush();
     call_storage_idle_notifys(true); /*doesnt work on usb and shutdown from ata thread */
+    storage_hold_soon(false);
 }
 
 static void system_restore(void)
@@ -457,11 +473,23 @@ static void system_restore_database(void)
 static unsigned int usb_sessions;
 /* The work after a USB session, owed from the session's end until the screen
    it returned to has drawn itself again and reads its events: SYS_USB_AFTER
-   has it done then, the screen with its text up meanwhile. A screen that
-   drops the event (button_clear_queue()) leaves it to the main menu's loop
+   has it done then, the screen with its text up meanwhile. The event lost
+   before a screen read it, to a clear of the queue (button_clear_queue())
+   or a full queue, is posted again as a screen next waits for its keys
+   (usb_after_poll()), a few times at most; one read and passed over, or
+   lost each time, leaves the work to the main menu's loop
    (usb_after_session_work()), or to the next session's end. */
 static bool usb_after_owed;
-static unsigned int usb_after_clears; /* button_queue_clears() at its post */
+/* The times the event may still be posted again: none once a screen has
+   read it. A few, for a clear as one screen ends and another as the next
+   opens; a screen that clears the queue at each of its waits leaves it to
+   the main menu's loop, rather than a post and a note at each */
+#define USB_AFTER_REPOSTS 3
+static int usb_after_reposts;
+/* USB's screens running, a session's or the charge-only one: nothing posted
+   again under them. A session's end posts its own event; after the
+   charge-only screen, the next get_action() posts it again if it's lost */
+static int usb_screens;
 
 /* The work: true if the screen should be drawn again, the library's screen
    having come over it or changed what the library lists */
@@ -513,9 +541,50 @@ static bool usb_after_run(void)
 
 void usb_after_session_work(void)
 {
-    /* not while the event waits: the menu is drawn first */
-    if (button_queue_clears() != usb_after_clears)
+    /* not while the event waits: the screen next is drawn first */
+    if (usb_after_owed && !button_queue_holds(SYS_USB_AFTER))
+    {
+        health_note("usb: the work after it owed, its event gone, run by the "
+                    "main menu's loop");
         usb_after_run();
+    }
+}
+
+void usb_after_poll(void)
+{
+    /* not under USB's screens, nor during the boot's steps or Updating
+       Library's (root_menu_playlist_ready()), whose loops would run it
+       within theirs: the screen after them has it */
+    if (!usb_after_owed || usb_after_reposts <= 0 || usb_screens > 0
+        || !root_menu_playlist_ready() || button_queue_full()
+        || button_queue_holds(SYS_USB_AFTER))
+        return;
+    usb_after_reposts--;
+    button_queue_post(SYS_USB_AFTER, 0);
+    health_note("usb: the work after it owed, its event lost from the "
+                "queue, posted again (%d left)", usb_after_reposts);
+}
+
+void usb_after_read(void)
+{
+    usb_after_reposts = 0;
+}
+
+unsigned int usb_session_count(void)
+{
+    return usb_sessions;
+}
+
+static bool usb_session_inside;
+
+void usb_session_handled_inside(void)
+{
+    usb_session_inside = true;
+}
+
+void usb_session_inside_done(void)
+{
+    usb_session_inside = false;
 }
 
 /* SYS_USB_AFTER ahead of the events come since the session ended, as keys
@@ -531,10 +600,27 @@ static void usb_after_post(void)
         events[n] = button_get(false);
         data[n++] = button_get_data();
     }
+    /* A full queue, which the last of them back in would have overflowed,
+       dropping its oldest, SYS_USB_AFTER: the oldest event that isn't the
+       system's dropped instead (a press, a release, a wheel step or a
+       wake-up), as the queue drops its oldest, or the oldest of all if all
+       are the system's */
+    int drop = -1;
+    if (n == QUEUE_LENGTH)
+    {
+        drop = 0;
+        for (int i = 0; i < n; i++)
+            if (!IS_SYSEVENT(events[i]))
+            {
+                drop = i;
+                break;
+            }
+    }
     button_queue_post(SYS_USB_AFTER, 0);
     for (int i = 0; i < n; i++)
-        button_queue_post(events[i], data[i]);
-    usb_after_clears = button_queue_clears();
+        if (i != drop)
+            button_queue_post(events[i], data[i]);
+    usb_after_reposts = USB_AFTER_REPOSTS;
 }
 
 static bool clean_shutdown(enum shutdown_type sd_type,
@@ -551,6 +637,10 @@ static bool clean_shutdown(enum shutdown_type sd_type,
         talk_disable(true);
 
     root_menu_power_off();
+    /* the place audio_stop() keeps below written by system_flush(), last:
+       the storage thread's write of it before would close status_save()'s
+       5 minutes on the older one */
+    storage_hold_soon(true);
     status_save(true);
 
 #if CONFIG_CHARGING && !defined(HAVE_POWEROFF_WHILE_CHARGING)
@@ -577,6 +667,7 @@ static bool clean_shutdown(enum shutdown_type sd_type,
 #ifdef HAVE_TAGCACHE
             if (!tagcache_prepare_shutdown())
             {
+                storage_hold_soon(false);
                 cancel_shutdown();
                 splash(HZ, ID2P(LANG_TAGCACHE_BUSY));
                 FOR_NB_SCREENS(i)
@@ -677,11 +768,13 @@ static bool clean_shutdown(enum shutdown_type sd_type,
             voice_wait();
         }
 
+        storage_hold_soon(false);
         shutdown_hw(sd_type);
     }
 #if CONFIG_CHARGING && !defined(HAVE_POWEROFF_WHILE_CHARGING)
     else
     {
+        storage_hold_soon(false);
         /* on a charger nothing was shut down: the shutdown sys_poweroff()
            or sys_reboot() armed is called off, or power_thread_step() would
            cut the power 20 s later with only status_save() done, in USB
@@ -808,6 +901,11 @@ static void hp_unplug_change(bool inserted)
         if (inserted)
         {
             backlight_on();
+#ifdef HAVE_IDLE_SLEEP
+            /* lit, after a sleep too, which their plugging in woke
+               (button.c): the next press acts, not only wakes it */
+            button_wake_silence(false);
+#endif
             if ((audio_stat & AUDIO_STATUS_PLAY) &&
                     headphone_caused_pause &&
                     global_settings.unplug_mode > 1 )
@@ -867,6 +965,81 @@ static void lo_unplug_change(bool inserted)
 }
 #endif /*HAVE_LINEOUT_DETECTION*/
 
+/* An event not to be answered below within a long operation's look for Menu
+   (action_userabort_busy()), but acted on when the operation ends, by the
+   screen after it:
+   - one whose answer is work of its own, as the list, files, database or
+     screen that operation holds would change under it: a USB session and the
+     work after it (Updating Library, Smart Mixes), the charge-only screens, a
+     power-off or a reboot, After an Album's mix, a car's or a dock's load or
+     resume of the list, a remote's Play from stopped (a load) and Stop (its
+     bookmark's question); a hotswap's and a call's, where there are;
+   - one whose answer waits for the audio thread, a pause or a resume
+     (audio_pause()'s or audio_resume()'s queue_send()): a remote's Play with
+     music playing or paused; the headphones' unplug with Pause on Unplug,
+     their plug with its resume; the line-out's plugs; the car adapter mode's
+     pause as the charger goes, and its resume. The audio thread may itself
+     wait for the playlist's lock that a load or an insert holds, as at a
+     song's change (get_track_filename()), and neither would go on.
+   The others answered here are quick, change no list and wait for no answer
+   of the audio thread: the charger's coming (the car adapter's resume comes
+   later, as an event of its own), the battery's talk, the sleep's writes,
+   iPhone Mode's memory given back, the volume, a remote's Next and
+   Previous. */
+bool event_waits_for_operation(long event)
+{
+    switch (event)
+    {
+        case SYS_USB_CONNECTED:
+        case SYS_USB_AFTER:
+#ifdef HAVE_USB_ASK
+        case SYS_USB_CHARGE_HOST:
+#endif
+        case SYS_POWEROFF:
+        case SYS_REBOOT:
+        case SYS_ALBUM_END:
+#ifdef IPOD_ACCESSORY_PROTOCOL
+        case SYS_IAP_LOAD_PLAYLIST:
+#endif
+#ifdef USB_ENABLE_IAP
+        case SYS_IAP_USB_RESUME:
+#endif
+#ifdef HAVE_HOTSWAP_STORAGE_AS_MAIN
+        case SYS_FS_CHANGED:
+#endif
+#if CONFIG_PLATFORM & (PLATFORM_ANDROID)
+        case SYS_CALL_INCOMING:
+        case SYS_CALL_HUNG_UP:
+#endif
+#ifdef HAVE_MULTIMEDIA_KEYS
+        case BUTTON_MULTIMEDIA_PLAYPAUSE:
+        case BUTTON_MULTIMEDIA_STOP:
+#endif
+#ifdef HAVE_LINEOUT_DETECTION
+        case SYS_LINEOUT_PLUGGED:
+        case SYS_LINEOUT_UNPLUGGED:
+#endif
+#if CONFIG_CHARGING
+        case SYS_CAR_ADAPTER_RESUME:
+#endif
+            return true;
+#ifdef HAVE_HEADPHONE_DETECTION
+        /* as hp_unplug_change() sends */
+        case SYS_PHONE_UNPLUGGED:
+            return global_settings.unplug_mode != 0;
+        case SYS_PHONE_PLUGGED:
+            return global_settings.unplug_mode > 1;
+#endif
+#if CONFIG_CHARGING
+        /* as car_adapter_mode_processing() sends */
+        case SYS_CHARGER_DISCONNECTED:
+            return global_settings.car_adapter_mode;
+#endif
+        default:
+            return false;
+    }
+}
+
 long default_event_handler_ex(long event, void (*callback)(void *), void *parameter)
 {
 #if CONFIG_PLATFORM & (PLATFORM_ANDROID)
@@ -902,8 +1075,33 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             break;
         case SYS_USB_CONNECTED:
         {
+            /* a session whose screen came and went inside get_action() */
+            if (usb_session_inside)
+            {
+                usb_session_inside = false;
+                if (callback != NULL)
+                    callback(parameter);
+                return SYS_USB_CONNECTED;
+            }
+            /* A connection already over, read only after it ended: nothing
+               on this thread answered it in time (a step that reads no
+               events, as the boot's wait for the dircache), and the
+               computer never had the disk. No session then: no flush,
+               no USB screen, no work after it, and the screen that read it
+               goes on, Updating Library's too. Only the database's work, if
+               USB stopped it meanwhile, is taken in again by the library's
+               check as the main menu shows, as after a session */
+            if (!usb_handover_wanted())
+            {
+#ifdef HAVE_TAGCACHE
+                if (tagcache_usb_stopped_work())
+                    library_update_after_usb();
+#endif
+                return 0;
+            }
             intptr_t seqnum = button_get_data();
             usb_sessions++;
+            usb_screens++;
             /* the other threads wait on USB, and the flush takes what it
                takes: no hang catcher until the USB screen ends, D2's count
                begun again then, as the calibration's "usb" phase was */
@@ -926,12 +1124,27 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                returns to */
             backlight_keep_on_aside(true);
             gui_usb_screen_run(false, seqnum);
-            hang_hold(HANG_HOLD_USB, false);
+            /* the computer may have changed On-The-Go */
+            otg_forget();
+            /* USB's screen still up for the new firmware the session left
+               on the disk (gui_usb_screen_up()), which starts next: the
+               hold until the screen ends, as for the rest of it */
+            const bool screen_up = gui_usb_screen_up();
+            if (!screen_up)
+                hang_hold(HANG_HOLD_USB, false);
 #ifdef BOOTFILE
 #if !defined(USB_NONE) && !defined(USB_HANDLED_BY_OF)
             check_bootfile(true);
 #endif
 #endif
+            restart_mark_end();
+            if (screen_up)
+            {
+                /* not started, its file failing to load or not found
+                   again: the session's end, and this firmware goes on */
+                gui_usb_screen_close();
+                hang_hold(HANG_HOLD_USB, false);
+            }
             system_restore();
             /* the computer may have left FSInfo's count of free clusters off */
             free_space_usb_ended();
@@ -951,7 +1164,7 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                screen (usb_work_activity()): Updating Library comes over it
                when due. A session within it has its own screen and work */
             const enum current_activity under = usb_work_activity();
-            bool charge_was_up;
+            int charge_was_up;
             if (usb_charge_after_session_open(&charge_was_up))
             {
                 const bool was_set = work_under_set;
@@ -966,12 +1179,16 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 backlight_keep_on_aside(false);
                 work_under = was_under;
                 work_under_set = was_set;
+                usb_screens--;
                 return SYS_USB_CONNECTED;
             }
 #endif
             backlight_keep_on_aside(false);
+            usb_screens--;
             /* the screen the session returned to, drawn by its caller as
-               after any session, then the work as it reads SYS_USB_AFTER */
+               after any session, then the work as it reads SYS_USB_AFTER;
+               its theme, given back undrawn, drawn just before it */
+            gui_usb_screen_theme_draw();
             usb_after_owed = true;
             usb_after_post();
             return SYS_USB_CONNECTED;
@@ -996,7 +1213,9 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
                 return 0;
             if (callback != NULL)
                 callback(parameter);
+            usb_screens++;
             usb_charge_screen();
+            usb_screens--;
             return SYS_USB_CONNECTED;
 #endif
 
@@ -1004,14 +1223,22 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
         case SYS_SLEEP_FLUSH:
         {
             /* asleep (powermgmt.c): what a power-off writes, written now, so
-               that a reset in the sleep loses none of it. The place paused at,
-               which only a track's end or a stop note otherwise; the play log;
-               Last.fm's lines, as system_flush() does first (nothing when none
-               wait); the drive's and the health log's lines; and the disk's
-               idle work: the database's counts, the settings, the place. Not
-               on a battery too low to write safely, as the power-off doesn't. */
+               that a reset in the sleep loses none of it. The settings first,
+               as system_flush() writes them; the place paused at, which only
+               a track's end or a stop note otherwise; the play log; Last.fm's
+               lines and Listening History's records (nothing when none wait);
+               the drive's and the health log's lines; and the disk's idle
+               work: the database's counts, the place. Not on a battery too
+               low to write safely, as the power-off doesn't. */
+#ifdef HAVE_SLEEP_32KHZ
+            /* its number, told back once written: the sleep at 32 kHz waits
+               for it (powermgmt.c) */
+            const long flush = button_get_data();
+#endif
             if (!battery_level_safe())
                 return 0;
+            storage_hold_soon(true);
+            settings_flush_first();
             if (audio_status() == (AUDIO_STATUS_PLAY | AUDIO_STATUS_PAUSE))
             {
                 struct mp3entry *id3 = audio_current_track();
@@ -1021,12 +1248,21 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             status_save(true);
             add_playbacklog(NULL);
             scrobbler_flush();
+            history_flush();
             drive_info_flush();
 #ifdef HAVE_CODEC_COP
             codec_cop_note_counts();
 #endif
+#ifdef HAVE_SLEEP_LOG
+            health_sleep_flush();
+#else
             health_flush();
+#endif
             call_storage_idle_notifys(true);
+            storage_hold_soon(false);
+#ifdef HAVE_SLEEP_32KHZ
+            powermgmt_sleep_flushed(flush);
+#endif
             return 0;
         }
 #endif
@@ -1057,6 +1293,12 @@ long default_event_handler_ex(long event, void (*callback)(void *), void *parame
             unpause_action(true);
             return SYS_CAR_ADAPTER_RESUME;
 #endif
+        /* an album's end, After an Album's mix to start, by the screen that
+           passes its events on here, Now Playing's, a list's or Cover
+           Flow's */
+        case SYS_ALBUM_END:
+            after_album_event();
+            return SYS_ALBUM_END;
 #ifdef IPOD_ACCESSORY_PROTOCOL
         case SYS_IAP_LOAD_PLAYLIST:
             iap_load_playlist_ui();
@@ -1241,6 +1483,86 @@ long default_event_handler(long event)
     return default_event_handler_ex(event, NULL, NULL);
 }
 
+#ifdef HAVE_ROLO
+#if defined(HAVE_USB_ASK) && defined(HAVE_BACKLIGHT) \
+    && (defined(HAVE_LCD_SLEEP) || defined(HAVE_LCD_ENABLE))
+/* rolo_screen_wake()'s: a wake of the panel over, its first frame sent */
+static volatile bool rolo_lcd_woken;
+
+static void rolo_lcd_activated(unsigned short id, void *data)
+{
+    (void)id;
+    (void)data;
+    rolo_lcd_woken = true;
+}
+
+/* USB's screen kept for the new firmware: a panel asleep woken onto it, and
+   the wake over, before ROLO. Nothing else would wake it before the jump
+   but the unplug's light (SYS_CHARGER_DISCONNECTED), up to half a second
+   after the cable is out, in the middle of ROLO's load: a Video's BCM
+   powered by the wake but not yet started is taken for started by the new
+   firmware (lcd-video.c's lcd_init_device()), whose first frame can then
+   wait on it for good. Awake, later lights find it awake, and the light's
+   shortest time, 2 s, is longer than the load should take, so that its
+   going out doesn't put the panel to sleep within it either. The wait
+   ends with the wake's activation, its first frame sent (lcd_active() is
+   true before that), and lasts a second at most; none if awake. Nothing
+   with the light Off: no light wakes the panel then, and asked to come on,
+   the light would count the panel's sleep down instead, at once with Keep
+   Picture Off */
+static void rolo_screen_wake(void)
+{
+    if (backlight_get_current_timeout() < 0)
+        return;
+    const bool asleep = !lcd_active();
+    rolo_lcd_woken = false;
+    /* added only here and removed before ROLO, so never twice, the one
+       case add_event() turns down (a full table panics) */
+    if (asleep)
+    {
+        restart_mark_flag(RESTART_F_PANEL_ASLEEP, true);
+        add_event(LCD_EVENT_ACTIVATION, rolo_lcd_activated);
+    }
+    /* not one that a press asked to pass over (action.c) */
+    backlight_on_ignore(false, 0);
+    backlight_on();
+    if (!asleep)
+        return;
+    const long end = current_tick + HZ;
+    while (!rolo_lcd_woken && TIME_BEFORE(current_tick, end))
+        sleep(1);
+    remove_event(LCD_EVENT_ACTIVATION, rolo_lcd_activated);
+}
+#else
+#define rolo_screen_wake() do {} while (0)
+#endif
+
+void rolo_load_saving(const char *file, bool quiet)
+{
+    restart_mark_ui(RESTART_UI_SAVE);
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    battery_level_keep();
+    storage_hold_soon(true);
+    status_save(true);
+    call_storage_idle_notifys(true);
+    storage_hold_soon(false);
+#endif
+    if (quiet)
+    {
+        /* woken after the writes, so that the light's 2 s cover the load
+           alone */
+        restart_mark_ui(RESTART_UI_WAKE);
+        rolo_screen_wake();
+        rolo_load_quiet(file);
+    }
+    else
+        rolo_load(file);
+#ifdef HAVE_BATTERY_LEVEL_HOLD
+    battery_level_kept = -1;
+#endif
+}
+#endif
+
 #ifdef BOOTFILE
 #if !defined(USB_NONE) && !defined(USB_HANDLED_BY_OF) || defined(HAVE_HOTSWAP_STORAGE_AS_MAIN)
 /*
@@ -1248,40 +1570,60 @@ long default_event_handler(long event)
     we don't use dircache because it may not be up to date after
     USB disconnect (scanning in the background)
 */
-void check_bootfile(bool do_rolo)
+/* the write time memorized, 0 before the first look */
+static time_t bootfile_mtime;
+
+/* the BOOTFILE's write time on the disk now: 0 if it can't be read */
+static time_t bootfile_mtime_now(void)
 {
-    static time_t mtime = 0;
+    time_t mtime = 0;
     DIR* dir = NULL;
     struct dirent* entry = NULL;
 
     /* 1. open BOOTDIR and find the BOOTFILE dir entry */
     dir = opendir(BOOTDIR);
 
-    if(!dir) return; /* do we want an error splash? */
+    if(!dir) return 0; /* do we want an error splash? */
 
     /* loop all files in BOOTDIR */
     while(0 != (entry = readdir(dir)))
     {
         if(!strcasecmp(entry->d_name, BOOTFILE))
         {
-            struct dirinfo info = dir_get_info(dir, entry);
-            /* found the bootfile */
-            if(mtime && do_rolo)
-            {
-                if(info.mtime != mtime)
-                {
-                    /* Straight into the new firmware, with nothing to ask: its
-                       Select was hard to press on the wheel without saying no. A
-                       file that can't be started says so here and this goes on. */
-                    audio_hard_stop();
-                    rolo_load(BOOTDIR "/" BOOTFILE);
-                }
-            }
-            mtime = info.mtime;
+            mtime = dir_get_info(dir, entry).mtime;
             break;
         }
     }
     closedir(dir);
+    return mtime;
+}
+
+void check_bootfile(bool do_rolo)
+{
+    if (do_rolo)
+        restart_mark_ui(RESTART_UI_BOOTFILE);
+    const time_t mtime = bootfile_mtime_now();
+    if(!mtime)
+        return;
+    /* found the bootfile */
+    if(bootfile_mtime && do_rolo && mtime != bootfile_mtime)
+    {
+        /* Straight into the new firmware, with nothing to ask: its
+           Select was hard to press on the wheel without saying no. A
+           file that can't be started says so here and this goes on.
+           USB's screen, if still up, stays until the new firmware's logo,
+           with nothing drawn over it on the way */
+        restart_mark_ui(RESTART_UI_AUDIO_STOP);
+        audio_hard_stop();
+        rolo_load_saving(BOOTDIR "/" BOOTFILE, gui_usb_screen_up());
+    }
+    bootfile_mtime = mtime;
+}
+
+bool bootfile_changed(void)
+{
+    const time_t mtime = bootfile_mtime_now();
+    return bootfile_mtime && mtime && mtime != bootfile_mtime;
 }
 #endif
 #endif
@@ -1313,12 +1655,86 @@ void qsort_yielding(void *base, size_t count, size_t size,
     yielding_compare = NULL;
 }
 
+static uint32_t run_key(const struct key_runs *r, int i)
+{
+    uint32_t key;
+    memcpy(&key, (const char *)r->items + (size_t)i * r->size, sizeof(key));
+    return key;
+}
+
+void key_runs_begin(struct key_runs *r, uint32_t from)
+{
+    r->n = 0;
+    r->from = from;
+    r->below = UINT32_MAX;
+    r->cut = r->stuck = false;
+}
+
+void key_runs_sort(struct key_runs *r)
+{
+    qsort_yielding(r->items, r->n, r->size, r->cmp);
+}
+
+/* the room full: the keys from about its middle let go, a key's items kept
+   whole; those of a first key past the middle kept with it */
+static bool runs_cut(struct key_runs *r)
+{
+    key_runs_sort(r);
+    const int mid = r->n / 2;
+    const uint32_t k = run_key(r, mid);
+    int keep = mid;
+    while (keep > 0 && run_key(r, keep - 1) == k)
+        keep--;
+    if (keep == 0)
+    {
+        keep = mid;
+        while (keep < r->n && run_key(r, keep) == k)
+            keep++;
+        if (keep == r->n)
+            return false;
+    }
+    r->below = run_key(r, keep);
+    r->n = keep;
+    r->cut = true;
+    return true;
+}
+
+bool key_runs_add(struct key_runs *r, const void *item)
+{
+    uint32_t key;
+    memcpy(&key, item, sizeof(key));
+    if (r->stuck || key < r->from || key >= r->below)
+        return !r->stuck;
+    if (r->n >= r->most && !runs_cut(r))
+    {
+        /* the room all of one key's items: the item's key or that one let
+           go, the lower kept; more than most of one key, stuck */
+        const uint32_t k = run_key(r, 0);
+        if (key == k)
+        {
+            r->stuck = true;
+            return false;
+        }
+        r->below = MAX(key, k);
+        r->cut = true;
+        if (key > k)
+            return true;
+        r->n = 0;
+    }
+    if (key >= r->below)
+        return true;
+    memcpy((char *)r->items + (size_t)r->n++ * r->size, item, r->size);
+    return true;
+}
+
 void setvol(void)
 {
     sound_set_volume(global_status.volume);
     iap_on_volume(global_status.volume);
     global_status.last_volume_change = current_tick;
-    status_save(false);
+    /* written soon after the wheel stops, as a setting is: the place's own
+       writes (status_save()) come 5 minutes apart */
+    settings_save();
 }
 
 #ifdef HAVE_PERCEPTUAL_VOLUME
@@ -1610,8 +2026,10 @@ static int replaygain_setting_mode(int type)
     switch (type)
     {
     case REPLAYGAIN_SHUFFLE:
-        type = global_settings.playlist_shuffle == SHUFFLE_SONGS ?
-            REPLAYGAIN_TRACK : REPLAYGAIN_ALBUM;
+        /* the list's songs shuffled: with Except Albums, any list's but an
+           album played as one */
+        type = playlist_shuffle_order(global_settings.playlist_shuffle)
+               == SHUFFLE_SONGS ? REPLAYGAIN_TRACK : REPLAYGAIN_ALBUM;
     case REPLAYGAIN_ALBUM:
     case REPLAYGAIN_TRACK:
     case REPLAYGAIN_OFF:
@@ -1646,6 +2064,71 @@ void dsp_change_heard_now(void (*change)(void))
     if (playing)
         audio_ff_rewind(id3->elapsed);
 }
+
+void effects_follow_cover_flow(bool open)
+{
+    dsp_effects_rest(open && global_settings.coverflow_effects_rest);
+}
+
+#ifdef HAVE_CAR_SETTING
+/* the music plays to a car's USB audio, iAP's or iAP2's */
+static bool output_is_car(void)
+{
+#ifdef USB_ENABLE_IAP
+    return pcm_current_sink() == PCM_SINK_IAP;
+#else
+    return false;
+#endif
+}
+
+/* What's in the PCM buffer, made for the output before or as the effects
+   were, decoded again from the place heard, as dsp_change_heard_now()
+   does, without waiting: from a car's thread too, whose session must not
+   wait on the audio thread's. Paused, it's done by the time the music
+   resumes. Not while a skip is pending: the track the skip previews isn't
+   the one heard (audio_current_track()), and the skip empties the buffer
+   anyway. Nor while a seek waits: audio_ff_rewind() would replace it, and
+   its target needn't be in elapsed yet, most posters leaving that to the
+   seek. A waiting seek posted with audio_pre_ff_rewind(), a chapter
+   jump's or one made here at a switch just before, empties the buffer
+   and decodes again with the effects as now set. One posted without it,
+   an iPhone Mode car's, a serial iAP accessory's, A-B repeat's or a
+   plugin's, leaves the audio already buffered to play out with the
+   effects from before. Accepted: a switch meets such a seek only until
+   the audio thread takes it up. */
+static void car_effects_heard_now(void)
+{
+    if (!(audio_status() & AUDIO_STATUS_PLAY) || !pcmbuf_unheard_ticks())
+        return;
+    /* it can wait on the id3 mutex: what waits is asked after it, nothing
+       yielding from there to the posts, so a seek can't come in between */
+    struct mp3entry *id3 = audio_current_track();
+    if (!id3 || audio_pcmbuf_skip_pending()
+        || audio_seeks_posted() != audio_seeks_taken())
+        return;
+    audio_pre_ff_rewind();
+    audio_ff_rewind(id3->elapsed);
+}
+
+void car_effects_follow(void)
+{
+    if (dsp_effects_bypass(output_is_car() && !global_settings.car_effects))
+        car_effects_heard_now();
+}
+
+/* on the thread that switched the sink (events.h) */
+static void car_sink_changed(unsigned short id, void *data)
+{
+    (void)id;
+    (void)data;
+    car_effects_follow();
+}
+
+void car_effects_init(void)
+{
+    add_event(SYS_EVENT_PCM_SINK_CHANGED, car_sink_changed);
+}
+#endif /* HAVE_CAR_SETTING */
 
 #ifdef HAVE_PITCHCONTROL
 int *speech_speed_setting(int kind)
@@ -1799,6 +2282,29 @@ const char *format_volume_limit_step(char *buf, size_t buf_sz, int step)
 const char *format_volume_limit(char *buf, size_t buf_sz)
 {
     return format_volume_limit_step(buf, buf_sz, volume_limit_step());
+}
+
+int volume_percent(void)
+{
+#ifdef HAVE_PERCEPTUAL_VOLUME
+    /* by the volume's step of the bar's even ones, a step of the wheel's
+       each: as it fills the bar */
+    if (global_settings.volume_adjust_mode == VOLUME_ADJUST_PERCEPTUAL)
+    {
+        int count;
+        const int step = volume_get_step(&count);
+        return (step * 100L + count / 2) / MAX(count, 1);
+    }
+#endif
+    /* a step of the table's says its percentage, so that a volume of 80%
+       there says 80% */
+    for (int i = 0; i < VOLUME_STEPS; i++)
+    {
+        if (volume_steps[i] == global_status.volume)
+            return 100 - 5 * i;
+    }
+    return (to_normalized_volume(global_status.volume, sound_min(SOUND_VOLUME),
+                                 sound_max(SOUND_VOLUME), 1000) + 5) / 10;
 }
 
 bool volume_at_limit(void)
@@ -2604,7 +3110,9 @@ bool wake_screen_is_typing(void)
    they are the tracks' (Now Playing, the lists and the menus), not a
    setting's values, the Quickscreen or a keyboard, where unseen they changed
    things; and the wheel on Now Playing alone, where it's the volume:
-   elsewhere it would move a list unseen, and lights it */
+   elsewhere it would move a list unseen, and lights it. A remote's music key
+   acts and leaves it dark under each (button.c), a dock remote's ⏮/⏭ where
+   they are the tracks' or the radio's stations */
 void wake_screen_context(int context)
 {
 #ifdef HAVE_BACKLIGHT
@@ -2614,7 +3122,9 @@ void wake_screen_context(int context)
                         || context == CONTEXT_MAINMENU || context == CONTEXT_STD;
     button_set_dark_controls(global_settings.wake_screen == WAKE_STOCK,
                              dark && tracks && !wake_screen_typing,
-                             dark && context == CONTEXT_WPS);
+                             dark && context == CONTEXT_WPS,
+                             (tracks || context == CONTEXT_FM)
+                             && !wake_screen_typing);
 #else
     (void)context;
 #endif

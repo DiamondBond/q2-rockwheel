@@ -392,13 +392,16 @@ blargg_err_t Ay_start_track( struct Ay_Emu *this, int track )
 		}
 		check( len );
 		byte const* in = get_data( &this->file, blocks, 0 ); blocks += 2;
-		if ( len > (unsigned) (this->file.end - in) )
+		if ( !in )
+			len = 0; // a block whose offset is 0 or outside the file
+		else if ( len > (unsigned) (this->file.end - in) )
 		{
 			/* warning( "File data missing" ); */
 			len = this->file.end - in;
 		}
 
-		memcpy( mem + addr, in, len );
+		if ( len )
+			memcpy( mem + addr, in, len );
 		
 		if ( this->file.end - blocks < 8 )
 		{

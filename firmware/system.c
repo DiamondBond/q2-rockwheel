@@ -26,6 +26,9 @@
 #include "string-extra.h"
 #include "file.h"
 #include "cpu_time.h"
+#ifdef HAVE_CPUFREQ_TURBO
+#include "turbo.h"
+#endif
 
 #ifndef CPU_FREQ
 #define CPU_FREQ (-1)
@@ -35,20 +38,152 @@ long cpu_frequency SHAREDBSS_ATTR = CPU_FREQ;
 
 #ifdef HAVE_ADJUSTABLE_CPU_FREQ
 static int boost_counter SHAREDBSS_ATTR = 0;
+/* The lowest clock unboosted, asked for by each with a flag of its own, so
+   that none ends another's: cpu_idle, the radio's (and USB's on targets
+   without the USB stack); cpu_sleep, the iPod's sleep's (powermgmt.c);
+   cpu_lcd, the Video's LCD's while it sleeps (lcd-video.c). Not a count:
+   the radio asks again at each pass of its loop and ends it once
+   (radio.c), which would leave a count up for good. */
 static bool cpu_idle SHAREDBSS_ATTR = false;
-/* the sleep's, apart from cpu_idle (the radio's; and USB's on targets without
-   the USB stack): neither ends the other's */
 static bool cpu_sleep SHAREDBSS_ATTR = false;
+static bool cpu_lcd SHAREDBSS_ATTR = false;
+/* cpu_hold_normal()'s holds up */
+static unsigned int normal_holds SHAREDBSS_ATTR = 0;
 
 bool cpu_unboosted_is_low(void)
 {
-    return cpu_idle || cpu_sleep;
+    return cpu_idle || cpu_sleep || cpu_lcd;
 }
 
 static long unboosted_frequency(void)
 {
-    return cpu_unboosted_is_low() ? CPUFREQ_DEFAULT : CPUFREQ_NORMAL;
+    return cpu_unboosted_is_low() && !normal_holds ? CPUFREQ_DEFAULT
+                                                   : CPUFREQ_NORMAL;
 }
+
+/* Unboosted, to the clock the requests and holds say, under the lock; left
+   alone if it is that already: on PP502x each setting stops the other core
+   for the switch, and one on the PLL sets it again and waits for its lock,
+   which every disk transfer would pay for (cpu_hold_normal()) */
+static void unboosted_apply(void)
+{
+    if (boost_counter == 0)
+    {
+        const long frequency = unboosted_frequency();
+        if (cpu_frequency != frequency)
+            set_cpu_frequency(frequency);
+    }
+}
+
+#ifdef HAVE_CPUFREQ_TURBO
+/* Settings > Overclock's governor (turbo.h): the boost at CPUFREQ_TURBO
+   while none of its holds is up, at CPUFREQ_MAX while any is. Each change
+   of a hold, and each boost, looks again, under the lock: on PP502x either
+   core may, the COP for its frames to the BCM. Overclock is off until
+   apps/overclock.c lets it go after its check. Shared, as boost_counter;
+   in the image's uncached data, not its .ncbss, which is zeroed at the start
+   (app-pp.lds) and would lose the OFF it starts with */
+static unsigned int turbo_holds SHAREDDATA_ATTR = TURBO_HOLD_OFF;
+/* ata.c's commands under its lock, and the tick the last one's hold ends:
+   written under that lock, read under this one */
+static unsigned int turbo_ata_depth SHAREDBSS_ATTR;
+static long turbo_ata_until SHAREDBSS_ATTR;
+
+static long boosted_frequency(void)
+{
+    if ((turbo_holds & TURBO_HOLD_ATA) && turbo_ata_depth == 0
+        && !TIME_BEFORE(current_tick, turbo_ata_until))
+        turbo_holds &= ~TURBO_HOLD_ATA;
+    return turbo_holds ? CPUFREQ_MAX : CPUFREQ_TURBO;
+}
+
+/* Boosted, to the clock the holds say, under the lock; left alone if it is
+   that already. A switch that didn't lock is panicked for once out of the
+   lock (turbo_after()). After a fault (TURBO_HOLD_FAULT), only down from
+   CPUFREQ_TURBO, by the bounded switch: never up, as from 24 MHz after a
+   check's lock that didn't come (apps/overclock.c), where CPUFREQ_MAX's
+   stock switch would wait for its lock without end */
+static void boosted_apply(void)
+{
+    if (boost_counter > 0 && !turbo_pll_failed)
+    {
+        const long frequency = boosted_frequency();
+        if (cpu_frequency != frequency
+            && (!(turbo_holds & TURBO_HOLD_FAULT)
+                || cpu_frequency == CPUFREQ_TURBO))
+            set_cpu_frequency(frequency);
+    }
+}
+
+/* out of the lock: the fault of a switch that didn't lock */
+static inline void turbo_after(void)
+{
+    if (turbo_pll_failed)
+        turbo_pll_fault();
+}
+
+static void turbo_set(unsigned int hold, bool on, bool apply)
+{
+    /* the crash screens' draws, the check's slices: nothing to do */
+    if (!irq_enabled() || !cpu_boost_lock())
+        return;
+    if (on)
+        turbo_holds |= hold;
+    else
+        turbo_holds &= ~hold;
+    if (apply)
+        boosted_apply();
+    cpu_boost_unlock();
+    turbo_after();
+}
+
+void cpu_turbo_hold(unsigned int hold, bool on)
+{
+    turbo_set(hold, on, true);
+}
+
+void cpu_turbo_hold_release_later(unsigned int hold)
+{
+    turbo_set(hold, false, false);
+}
+
+void cpu_turbo_hold_locked(unsigned int hold)
+{
+    turbo_holds |= hold;
+}
+
+void cpu_turbo_ata(bool on)
+{
+    if (on)
+    {
+        if (turbo_ata_depth++ == 0)
+            cpu_turbo_hold(TURBO_HOLD_ATA, true);
+    }
+    else if (turbo_ata_depth > 0)
+    {
+        /* its end first: the hold isn't let go at the depth's 0 before it */
+        if (turbo_ata_depth == 1)
+            turbo_ata_until = current_tick + TURBO_ATA_DELAY;
+        turbo_ata_depth--;
+    }
+}
+
+void cpu_turbo_poll(void)
+{
+    if (!cpu_boost_lock())
+        return;
+    boosted_apply();
+    cpu_boost_unlock();
+    turbo_after();
+}
+
+unsigned int cpu_turbo_holds(void)
+{
+    return turbo_holds;
+}
+#else
+#define boosted_frequency() CPUFREQ_MAX
+#endif /* HAVE_CPUFREQ_TURBO */
 
 int get_cpu_boost_counter(void)
 {
@@ -95,6 +230,11 @@ void cpu_time_clock(long frequency)
     const long now_tick = current_tick;
     /* as set_cpu_frequency() goes: any other is 24 MHz, the PLL off;
        CPUFREQ_SLEEP, which nothing asks for, counts as 24 too */
+#ifdef HAVE_CPUFREQ_TURBO
+    /* Overclock's 100 MHz with 80, as the boost's */
+    if (frequency == CPUFREQ_TURBO)
+        frequency = CPUFREQ_MAX;
+#endif
     const unsigned int clock = 1 + (frequency == CPUFREQ_MAX ? CPU_TIME_80MHZ
                                   : frequency == CPUFREQ_NORMAL ? CPU_TIME_30MHZ
                                   : CPU_TIME_24MHZ);
@@ -321,7 +461,11 @@ void cpu_boost(bool on_off)
     {
         /* Boost the frequency if not already boosted */
         if(++boost_counter == 1)
-            set_cpu_frequency(CPUFREQ_MAX);
+            set_cpu_frequency(boosted_frequency());
+#ifdef HAVE_CPUFREQ_TURBO
+        else
+            boosted_apply(); /* the ATA's hold over by now, say */
+#endif
     }
     else
     {
@@ -336,9 +480,16 @@ void cpu_boost(bool on_off)
                 boost_counter = 0;
             }
         }
+#ifdef HAVE_CPUFREQ_TURBO
+        else
+            boosted_apply();
+#endif
     }
 
     cpu_boost_unlock();
+#ifdef HAVE_CPUFREQ_TURBO
+    turbo_after();
+#endif
 }
 
 void cpu_idle_mode(bool on_off)
@@ -364,6 +515,31 @@ void cpu_sleep_mode(bool on_off)
     cpu_sleep = on_off;
     if (boost_counter == 0)
         set_cpu_frequency(unboosted_frequency());
+
+    cpu_boost_unlock();
+}
+
+void cpu_lcd_sleep_mode(bool on_off)
+{
+    if (!cpu_boost_lock())
+        return;
+
+    cpu_lcd = on_off;
+    unboosted_apply();
+
+    cpu_boost_unlock();
+}
+
+void cpu_hold_normal(bool on_off)
+{
+    if (!cpu_boost_lock())
+        return;
+
+    if (on_off)
+        normal_holds++;
+    else if (normal_holds > 0)
+        normal_holds--;
+    unboosted_apply();
 
     cpu_boost_unlock();
 }

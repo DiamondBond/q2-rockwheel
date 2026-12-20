@@ -60,6 +60,9 @@ extern void sim_ext_extracted(int drive);
 #endif
 
 static bool is_usb_inserted;
+/* usb_handover_wanted()'s: from a connection's SYS_USB_CONNECTED to its
+   SYS_USB_DISCONNECTED, as usb.c's exclusive_storage_requested */
+static volatile bool sim_handover_wanted;
 #ifdef HAVE_USB_ASK
 /* The USB row's modes, as firmware/usb.c has them, with a computer at each
    connection: Sync takes the disk at once; Charge Only and Ask Every Time
@@ -110,6 +113,7 @@ void sim_thread(void)
 
                 /* NOTE: Unlike the USB code, we do not subtract one here
                  * because the sim_queue is not registered for broadcasts! */
+                sim_handover_wanted = true;
                 num_acks_to_expect += queue_broadcast(SYS_USB_CONNECTED, 0);
                 DEBUGF("USB inserted. Waiting for %d acks...\n",
                        num_acks_to_expect);
@@ -128,6 +132,7 @@ void sim_thread(void)
             case SIM_USB_EXTRACTED:
                 /* in usb.c, this is only done for exclusive storage
                  * do it here anyway but don't depend on the acks */
+                sim_handover_wanted = false;
                 queue_broadcast(SYS_USB_DISCONNECTED, 0);
                 break;
 #ifdef HAVE_USB_ASK
@@ -146,6 +151,7 @@ void sim_thread(void)
                 {
                     /* the disk given back after an eject, the cable in */
                     sim_charge_reason = SIM_CHARGE_EJECT;
+                    sim_handover_wanted = false;
                     queue_broadcast(SYS_USB_DISCONNECTED, 0);
                 }
                 break;
@@ -211,6 +217,9 @@ void sim_trigger_usb(bool inserted)
     int usbmode = -1;
     if (inserted)
     {
+#ifdef HAVE_IDLE_SLEEP
+        button_wake_silence(false); /* as usb.c's USB_INSERTED */
+#endif
         send_event(SYS_EVENT_USB_INSERTED, &usbmode);
 #ifdef HAVE_USB_ASK
         if (sim_usb_mode != USB_MODE_MASS_STORAGE)
@@ -280,6 +289,11 @@ int usb_detect(void)
 bool usb_inserted(void)
 {
     return is_usb_inserted;
+}
+
+bool usb_handover_wanted(void)
+{
+    return sim_handover_wanted;
 }
 
 void usb_init(void)

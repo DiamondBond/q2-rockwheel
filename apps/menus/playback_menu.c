@@ -173,7 +173,11 @@ MENUITEM_SETTING(skip_length, &global_settings.skip_length, NULL);
 MENUITEM_SETTING(prevent_skip, &global_settings.prevent_skip, NULL);
 MENUITEM_SETTING(rewind_across_tracks, &global_settings.rewind_across_tracks, NULL);
 MENUITEM_SETTING_SHARED(resume_rewind, &global_settings.resume_rewind, NULL);
+#ifdef HAVE_COVER_FLOW
 MENUITEM_SETTING_SHARED(coverflow_pause_item, &global_settings.coverflow_pause, NULL);
+MENUITEM_SETTING_SHARED(coverflow_effects_rest_item,
+                        &global_settings.coverflow_effects_rest, NULL);
+#endif
 #ifdef HAVE_SCROBBLER
 MENUITEM_SETTING_SHARED(lastfm_item, &global_settings.scrobbler, NULL);
 #endif

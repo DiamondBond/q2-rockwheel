@@ -109,15 +109,17 @@ int recalc_dimension(struct dim *dst, struct dim *src)
 }
 
 #ifdef HAVE_ALBUMART
-int playback_claim_aa_slot(struct dim *dim)
+int playback_claim_aa_slot(struct dim *dim, bool pane)
 {
     (void) dim;
+    (void) pane;
     return 0;
 }
 
-void playback_release_aa_slot(int slot)
+void playback_release_aa_slot(int slot, bool pane)
 {
     (void) slot;
+    (void) pane;
     return;
 }
 #endif

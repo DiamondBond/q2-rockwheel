@@ -27,6 +27,8 @@
 #define METADATA_CLOSE_FD_ON_EXIT  (0x02) /* close the filedescriptor when finished */
 #define METADATA_EXCLUDE_NORMALIZE (0x04) /* don't normalize id3 text entries */
 #define METADATA_SORT_FIELDS       (0x08) /* read the Sort fields too */
+#define METADATA_COPYRIGHT         (0x10) /* read the copyright too */
+#define METADATA_ALL_GENRES        (0x20) /* every genre value, "; " between */
 /* Audio file types. */
 /* NOTE: The values of the AFMT_* items are used for the %fc tag in the WPS
          - so new entries MUST be added to the end to maintain compatibility.
@@ -234,12 +236,30 @@ struct embedded_cuesheet {
     enum character_encoding encoding;
 };
 
-/* where the embedded lyrics text is (ID3 USLT, MP4 (c)lyr); it is only
-   read when shown */
+/* where the embedded lyrics text is (ID3 USLT, MP4 (c)lyr, a Vorbis
+   comment, an APE item); it is only read when shown, by
+   embedded_lyrics_read(). pos is a file offset; in an Ogg track (by its
+   codectype) it is in a page of the comment packet and the size bytes go on
+   past the headers of the pages after it, which they don't count */
 struct embedded_lyrics {
     int size;
     off_t pos;
     enum character_encoding encoding;
+};
+
+/* where an ID3v2 tag's synced lyrics are (a SYLT frame, SLT in ID3v2.2):
+   its body, from its text encoding on, read only when shown, by
+   id3_read_synced_lyrics(). size 0 for none */
+enum synced_lyrics_unsync {
+    SYNCED_LYRICS_PLAIN = 0,
+    SYNCED_LYRICS_UNSYNC_FRAME, /* ID3v2.4's: size is its bytes in the file */
+    SYNCED_LYRICS_UNSYNC_TAG,   /* ID3v2.2/2.3's: size is its bytes undone */
+};
+
+struct embedded_synced_lyrics {
+    int size;
+    off_t pos;
+    unsigned char unsync; /* enum synced_lyrics_unsync */
 };
 
 /* Chapters in the file itself: where the tag reader saw them. They are read
@@ -357,6 +377,15 @@ struct mp3entry {
 
     bool has_embedded_lyrics;
     struct embedded_lyrics embedded_lyrics;
+    struct embedded_synced_lyrics synced_lyrics;
+    /* The Comments Music shows, whole, where they are in the file, read
+       when Album Notes shows them (embedded_comment_read()); size 0 for
+       none. ID3's COMM without a description, as Music writes it, not
+       iTunes' own (iTunNORM, iTunSMPB, iTunPGAP), whose descriptions name
+       them; MP4's (c)cmt; the first COMMENT or DESCRIPTION of Vorbis
+       comments, or an APE Comment item. pos, encoding and an Ogg track's
+       pages as embedded_lyrics has them */
+    struct embedded_lyrics embedded_comment;
 
     struct embedded_chapters embedded_chapters;
     /* of the track playing only: its chapters in the audio buffer's scratch */
@@ -385,7 +414,33 @@ struct mp3entry {
     /* the file says it's part of a compilation, as iTunes marks one: TCMP
        or TCP (ID3v2), cpil (MP4), COMPILATION (Vorbis comments, APE) */
     bool compilation;
+
+    /* Its content advisory, as iTunes marks it (ID3_ADVISORY_*): rtng
+       (MP4), TXXX:ITUNESADVISORY (ID3v2), ITUNESADVISORY (Vorbis comments,
+       APE) */
+    unsigned char advisory;
+    /* and the copyright of its release, "(P) 2009 Label": cprt (MP4), TCOP
+       (ID3v2), COPYRIGHT (Vorbis comments, APE), the ASF header's. Read for
+       the database only (METADATA_COPYRIGHT), as the Sort fields are */
+    bool read_copyright;
+    /* genre_string with every value of the file's genre, not the first:
+       "Rock; Pop", ID3's numbers as the tag has them ("(17)", "17"), whole
+       values within ID3V2_MAX_ITEM_SIZE in all. For apps/genres.c to split
+       (METADATA_ALL_GENRES); the database and playback keep one value. Here,
+       in the padding before copyright, so the struct's size is the same. */
+    bool read_all_genres;
+    char *copyright;
 };
+
+/* the values iTunes gives the advisory: 4 is its old "explicit" */
+#define ID3_ADVISORY_NONE     0
+#define ID3_ADVISORY_EXPLICIT 1
+#define ID3_ADVISORY_CLEAN    2
+static inline unsigned char id3_advisory_of(long value)
+{
+    return value == 1 || value == 4 ? ID3_ADVISORY_EXPLICIT
+           : value == 2 ? ID3_ADVISORY_CLEAN : ID3_ADVISORY_NONE;
+}
 
 unsigned int probe_file_format(const char *filename); /* returns audio_fmt */
 /* an MP4 file's sound was sold with a lock on it and can't be decoded here
@@ -397,6 +452,11 @@ bool get_metadata_afmt(struct mp3entry* id3, int fd, const char* trackname, int 
 void adjust_mp3entry(struct mp3entry *entry, void *dest, const void *orig);
 void copy_mp3entry(struct mp3entry *dest, const struct mp3entry *orig);
 void wipe_mp3entry(struct mp3entry *id3);
+ssize_t embedded_lyrics_read(int fd, const struct mp3entry *id3, void *buf,
+                             size_t size);
+/* and of its comment (embedded_comment), alike */
+ssize_t embedded_comment_read(int fd, const struct mp3entry *id3, void *buf,
+                              size_t size);
 
 /* Called by the chapter readers with each chapter's start and its title as
  * UTF-8 */
@@ -404,6 +464,11 @@ typedef void chapter_add_fn(void *ctx, unsigned long ms, const char *title);
 
 void id3_read_chapters(int fd, int size, bool v24, chapter_add_fn *add,
                        void *ctx);
+/* The first bytes of the track's SYLT frame's body into buf, at most size,
+ * unsynchronisation undone: what is read, which can be less than the
+ * frame, or -1 */
+int id3_read_synced_lyrics(int fd, const struct mp3entry *id3, void *buf,
+                           int size);
 void mp4_read_chapters(int fd, int size, bool nero, chapter_add_fn *add,
                        void *ctx);
 

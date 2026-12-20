@@ -17,11 +17,12 @@
  ****************************************************************************/
 #include "config.h"
 
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
+#if defined(HAVE_BACKLIGHT_BRIGHTNESS) && defined(HAVE_LCD_COLOR)
 #include <string.h>
 #include "system.h"
 #include "kernel.h"
 #include "lcd.h"
+#include "font.h"
 #include "button.h"
 #include "backlight.h"
 #include "action.h"
@@ -42,33 +43,23 @@
 #include "brightness_strip.h"
 #include "brightness_glyphs.h"
 #include "volume_limit.h"
+#ifdef UI_CLASSIC_5G_BRIGHTNESS
+#include "classic5g_brightness_art.h"
+#endif
+#if defined(UI_CLASSIC_7G) && defined(USB_IPOD_IDENTITY) \
+    && defined(UI_CLASSIC_5G_POWER)
+#include "classic5g_power.h"
+/* Classic (7G)'s slider screen as stock 2.0.5's (slider_draw_7g()) */
+#define SLIDER_7G
+#endif
 
 extern void lcd_alpha_bitmap_part(const unsigned char *src, int src_x,
                                   int src_y, int stride, int x, int y,
                                   int width, int height);
 
-/* The strip's places, as the 2.2.0 mockups have them (sheet 10): where the
-   mini player is to dock, a hairline over it; the bar in the middle, Now
-   Playing's own on the Video, as wide as the photo's; the suns so far from
-   it. The slider screen is laid out as Volume Limit's (slider_draw()) */
-#ifdef UI_220X176
-#define STRIP_ROWS 20
-#define BAR_WIDTH  140
-#else
-#define STRIP_ROWS 36
-#define BAR_WIDTH  204
-#endif
-#define STRIP_TOP  (LCD_HEIGHT - STRIP_ROWS)
-#define BAR_X      ((LCD_WIDTH - BAR_WIDTH) / 2)
-#define SMALL_GAP  9   /* from the small sun's right to the bar */
-#define LARGE_GAP  10  /* from the bar's end to the large sun */
-/* a bar's body on the strip: a taller bar has its reflection under it, as
-   Classic's (PB.bmp's rows 14-22), which the strip leaves out */
+/* a bar's body: a taller bar has its reflection under it, as Classic's
+   (PB.bmp's rows 14-22) */
 #define BODY_ROWS  14
-/* the bar of a theme whose Now Playing has none, as Dieter's knob */
-#define PLAIN_ROWS 8
-/* it goes so long after the last turn, or the last button up */
-#define CLOSE_TICKS (2 * HZ)
 
 /* a toward b by pct; the parts signed, as b's may be the smaller */
 static unsigned mix(unsigned a, unsigned b, int pct)
@@ -81,7 +72,7 @@ static unsigned mix(unsigned a, unsigned b, int pct)
 
 static bool classic(void)
 {
-    return global_settings.ui_theme == UI_THEME_CLASSIC;
+    return ui_theme_classic_family();
 }
 
 /* a bar's fill for the brightness: its share of the most, as the volume's
@@ -92,43 +83,6 @@ static int bar_fill(int width)
            / MAX_BRIGHTNESS_SETTING;
 }
 
-/* the strip's bar's rows: Now Playing's volume bar's body, or the plain
-   one's */
-static int bar_rows(void)
-{
-    const int rows = skin_volume_bar_rows(BAR_WIDTH);
-    if (rows <= 0)
-        return PLAIN_ROWS;
-    return MIN(rows, BODY_ROWS);
-}
-
-/* The strip's bar from y, with the brightness's fill: Now Playing's volume
-   bar, or a plain one in the theme's colours, Dieter's signal for its fill.
-   Classic's in a hairline, so that its light track holds on the status
-   line's grey */
-static void draw_bar(int y, int rows)
-{
-    const int fill = bar_fill(BAR_WIDTH);
-    struct screen *display = &screens[SCREEN_MAIN];
-    if (!skin_volume_bar_draw(BAR_X, y, BAR_WIDTH, rows, fill))
-    {
-        display->set_drawmode(DRMODE_SOLID);
-        display->set_foreground(ui_colour(UI_COLOUR_SIGNAL));
-        display->fillrect(BAR_X, y, fill, rows);
-        display->set_foreground(ui_colour(UI_COLOUR_RING_TRACK));
-        display->fillrect(BAR_X + fill, y, BAR_WIDTH - fill, rows);
-        return;
-    }
-    if (classic())
-    {
-        display->set_drawmode(DRMODE_SOLID);
-        display->set_foreground(global_settings.dark_theme
-                                ? LCD_RGBPACK(0x4a, 0x4e, 0x55)
-                                : LCD_RGBPACK(0x9c, 0xa2, 0xa5));
-        display->drawrect(BAR_X - 1, y - 1, BAR_WIDTH + 2, rows + 2);
-    }
-}
-
 /* a sun with its top at y, its colour from top to foot: Classic's the
    speakers' greys, as its Now Playing's, another theme's its grey */
 static void draw_sun(const unsigned char *alpha, int size, int x, int y)
@@ -136,10 +90,9 @@ static void draw_sun(const unsigned char *alpha, int size, int x, int y)
     unsigned top, foot;
     if (classic())
     {
-        top = global_settings.dark_theme ? LCD_RGBPACK(0xf2, 0xf2, 0xf6)
-                                         : LCD_RGBPACK(0x5a, 0x5d, 0x63);
-        foot = global_settings.dark_theme ? LCD_RGBPACK(0xb8, 0xbc, 0xc4)
-                                          : LCD_RGBPACK(0x1e, 0x20, 0x24);
+        const bool dark = ui_theme_dark();
+        top = dark ? LCD_RGBPACK(0xf2, 0xf2, 0xf6) : LCD_RGBPACK(0x5a, 0x5d, 0x63);
+        foot = dark ? LCD_RGBPACK(0xb8, 0xbc, 0xc4) : LCD_RGBPACK(0x1e, 0x20, 0x24);
     }
     else
         top = foot = ui_colour(UI_COLOUR_GROUP_TEXT);
@@ -152,67 +105,6 @@ static void draw_sun(const unsigned char *alpha, int size, int x, int y)
     lcd_set_drawmode(DRMODE_SOLID);
 }
 
-/* both, beside the strip's bar from y, rows high: in the middle of its
-   height */
-static void draw_suns(int y, int rows)
-{
-    const int small = BRIGHTNESS_SUN_SMALL, large = BRIGHTNESS_SUN_LARGE;
-    draw_sun(brightness_sun_small_alpha, small, BAR_X - SMALL_GAP - small,
-             (2 * y + rows - 1 - small) / 2);
-    draw_sun(brightness_sun_large_alpha, large, BAR_X + BAR_WIDTH + LARGE_GAP,
-             (2 * y + rows - 1 - large) / 2);
-}
-
-/* The strip's ground, from the row over it, its hairline, to the foot. In
-   Classic the status line's own, as its skin's backdrop has it, drawn out
-   to the strip's height, its hairline on top. In another theme, without
-   that backdrop, or under a status skin or a backdrop not Classic's own
-   (one picked in the file browser), the theme's band grey (a group's bar,
-   UI_COLOUR_GROUP_BAR) under a hairline a little toward the text's colour */
-static void draw_ground(void)
-{
-    const fb_data *backdrop = classic() && ui_theme_status_own() ?
-                              skin_status_backdrop() : NULL;
-    const int status = UI_CLASSIC_STATUS_ROWS;
-    if (backdrop)
-    {
-        /* a dither of 8 columns, from a place of it no glyph is over */
-        const fb_data *line = backdrop + (status - 1) * LCD_WIDTH + 100;
-        for (int x = 0; x < LCD_WIDTH; x++)
-            *FBADDR(x, STRIP_TOP - 1) = line[x & 7];
-        for (int i = 0; i < STRIP_ROWS; i++)
-        {
-            const int r = MIN(status - 2, i * (status - 1) / (STRIP_ROWS - 1));
-            line = backdrop + r * LCD_WIDTH + 100;
-            fb_data *dst = FBADDR(0, STRIP_TOP + i);
-            for (int x = 0; x < LCD_WIDTH; x++)
-                dst[x] = line[x & 7];
-        }
-        return;
-    }
-    const unsigned ground = ui_colour(UI_COLOUR_GROUP_BAR);
-    lcd_set_drawmode(DRMODE_SOLID);
-    lcd_set_foreground(mix(ground, ui_colour(UI_COLOUR_TEXT), 15));
-    lcd_hline(0, LCD_WIDTH - 1, STRIP_TOP - 1);
-    lcd_set_foreground(ground);
-    lcd_fillrect(0, STRIP_TOP, LCD_WIDTH, STRIP_ROWS);
-}
-
-/* the strip whole, in the framebuffer and on the display; the screen's
-   viewport's colours as they were */
-static void strip_draw(void)
-{
-    const unsigned fg = lcd_get_foreground();
-    const int rows = bar_rows();
-    const int y = STRIP_TOP + (STRIP_ROWS - rows) / 2;
-    draw_ground();
-    draw_bar(y, rows);
-    draw_suns(y, rows);
-    lcd_set_foreground(fg);
-    lcd_set_drawmode(DRMODE_SOLID);
-    lcd_update_rect(0, STRIP_TOP - 1, LCD_WIDTH, STRIP_ROWS + 1);
-}
-
 /* a step of the wheel: the brightness at once */
 static bool step(int steps)
 {
@@ -222,172 +114,6 @@ static bool step(int steps)
         return false;
     global_settings.brightness = value;
     backlight_set_brightness(value);
-    return true;
-}
-
-/* the click wheel's buttons held, not its turns */
-static int buttons_down(void)
-{
-    return button_status() & ~(BUTTON_SCROLL_BACK | BUTTON_SCROLL_FWD);
-}
-
-/* a remote's volume button: it closes the strip and sets the volume */
-static bool remote_volume(int keys)
-{
-#if defined(BUTTON_RC_VOL_UP) && defined(BUTTON_RC_VOL_DOWN)
-    return keys == BUTTON_RC_VOL_UP || keys == BUTTON_RC_VOL_DOWN;
-#else
-    (void)keys;
-    return false;
-#endif
-}
-
-/* the clicker's click for a press or a step that changed the brightness,
-   as a list's, which doesn't click past its end */
-static void click(int button)
-{
-    keyclick_click(true, button);
-}
-
-/* a system event, which closes the strip and goes on to the caller */
-static bool system_event(int button)
-{
-    return button != BUTTON_REDRAW && (button & (SYS_EVENT | BUTTON_MULTIMEDIA));
-}
-
-int brightness_strip_run(int held, int *pass)
-{
-    *pass = BUTTON_NONE;
-    fb_data *keep = transition_spare();
-    if (!keep)
-        return ACTION_NONE;
-    /* a list's rule for its clicks, set for the list's own wheel, isn't
-       the strip's */
-    keyclick_set_callback(NULL, NULL);
-    if (held)
-        click(held);
-    const int top = STRIP_TOP - 1, rows = STRIP_ROWS + 1;
-    /* the pane's cover, a frame on its way to the display from the COP */
-    menu_cover_wait();
-    struct viewport *last = lcd_set_viewport(NULL);
-    for (int r = 0; r < rows; r++)
-        memcpy(keep + r * LCD_WIDTH, FBADDR(0, top + r), LCD_WIDTH * sizeof(fb_data));
-    lcd_own_updates(true);
-#ifdef HAVE_WHEEL_ACCELERATION
-    /* a step of the wheel a step of the brightness, as in Now Playing too */
-    button_wheel_fine(false);
-#endif
-    const int old = global_settings.brightness;
-    strip_draw();
-
-    int ret = ACTION_NONE;
-    bool dirty = false, redraw = false;
-    long due = current_tick + CLOSE_TICKS;
-    while (true)
-    {
-        if (dirty && button_queue_empty())
-        {
-            strip_draw();
-            dirty = false;
-        }
-        /* held, the time counts from when it's let go */
-        if (held & buttons_down())
-            due = current_tick + CLOSE_TICKS;
-        const long wait = due - current_tick;
-        if (wait <= 0)
-            break;
-        const int button = button_get_w_tmo(MAX(MIN(wait, HZ / 10), 1));
-        if (button == BUTTON_NONE)
-            continue;
-        if (button == BUTTON_REDRAW)
-        {
-            redraw = true;
-            continue;
-        }
-        if (system_event(button))
-        {
-            ret = button;
-            break;
-        }
-        const int keys = button & ~(BUTTON_REL | BUTTON_REPEAT);
-        if (keys & (BUTTON_SCROLL_BACK | BUTTON_SCROLL_FWD))
-        {
-            const int steps = wheel_event_steps(button_get_data());
-            if (step(keys & BUTTON_SCROLL_FWD ? steps : -steps))
-            {
-                click(button);
-                dirty = true;
-            }
-            due = current_tick + CLOSE_TICKS;
-            continue;
-        }
-        /* the opening buttons' repeats and releases, and any release */
-        if (button & (BUTTON_REL | BUTTON_REPEAT))
-        {
-            if (button & BUTTON_REL)
-                held &= ~keys;
-            continue;
-        }
-        /* a press closes it and does nothing else; a remote's volume, with
-           the strip's own buttons up, goes on to set the volume */
-        if (remote_volume(keys) && !(held & buttons_down()))
-            *pass = button;
-        else
-            click(button);
-        break;
-    }
-
-    /* the rows under it as they were */
-    for (int r = 0; r < rows; r++)
-        memcpy(FBADDR(0, top + r), keep + r * LCD_WIDTH, LCD_WIDTH * sizeof(fb_data));
-    lcd_update_rect(0, top, LCD_WIDTH, rows);
-    /* what other threads drew meanwhile, as a scrolling line's steps */
-    if (lcd_own_updates(false))
-        lcd_update();
-    lcd_set_viewport(last);
-    if (global_settings.brightness != old)
-        settings_save();
-
-    /* the remote's volume press, taken by get_action() as it came: its
-       repeats and its release after it as ever */
-    if (*pass != BUTTON_NONE)
-        return ret;
-    /* the buttons still down let go before anything else is read: their
-       repeats and releases, and the closing press's, go nowhere */
-    while (ret == ACTION_NONE && (buttons_down() || !button_queue_empty()))
-    {
-        const int button = buttons_down() ? button_get_w_tmo(HZ / 10)
-                                          : button_get(false);
-        if (button == BUTTON_REDRAW)
-            redraw = true;
-        else if (system_event(button))
-            ret = button;
-    }
-    /* a brightness the screen may show, as Settings' row its number: drawn
-       again, whole, as it was but for that */
-    if (ret == ACTION_NONE && (redraw || global_settings.brightness != old))
-        ret = ACTION_REDRAW;
-    return ret;
-}
-
-static long asked_at;
-static bool asked;
-
-void brightness_strip_ask(void)
-{
-    asked = true;
-    asked_at = current_tick;
-}
-
-bool brightness_strip_due(bool wps)
-{
-    if (!asked)
-        return false;
-    if (TIME_AFTER(current_tick, asked_at + CLOSE_TICKS))
-        asked = false;
-    if (!asked || !wps)
-        return false;
-    asked = false;
     return true;
 }
 
@@ -419,12 +145,122 @@ static void row_suns(const struct volume_limit_row *r)
     draw_sun(brightness_sun_large_alpha, large, large_x, (twice_middle - large) / 2);
 }
 
+#ifdef UI_CLASSIC_5G_BRIGHTNESS
+/* a colour of classic5g_brightness_art.h's */
+static fb_data art_pixel(unsigned c)
+{
+    return FB_RGBPACK_LCD(c >> 11, (c >> 5) & 63, c & 31);
+}
+
+/* Classic (5G)'s slider screen, as a stock 5G's (UI_METRIC_BRIGHTNESS_5G):
+   no text, on the look's ground, white in the light one, Now Playing's bar
+   across the middle between the suns, filled to the brightness, in
+   Classic's colour if it has one. The pictures are runs of pixels at their
+   places on the screen, each look's its own, written into the frame buffer
+   as they are, the same in every language */
+static void slider_draw_5g(struct viewport *vp)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    struct viewport *last = display->set_viewport(vp);
+    const unsigned fg = display->get_foreground();
+    const int look = ui_theme_dark() ? 1 : 0;
+    const unsigned long ground = classic5g_brightness_ground[look];
+    display->set_drawmode(DRMODE_SOLID);
+    display->set_foreground(LCD_RGBPACK(ground >> 16, (ground >> 8) & 0xff, ground & 0xff));
+    display->fillrect(0, 0, vp->width, vp->height);
+    display->set_foreground(fg);
+    for (const unsigned short *w = classic5g_brightness_runs[look];
+         w[0] != CLASSIC5G_BRIGHTNESS_END; )
+    {
+        const bool repeat = w[2] & CLASSIC5G_BRIGHTNESS_REPEAT;
+        const int n = w[2] & ~CLASSIC5G_BRIGHTNESS_REPEAT;
+        fb_data *p = FBADDR(w[0], w[1]);
+        for (int i = 0; i < n; i++)
+            p[i] = art_pixel(w[repeat ? 3 : 3 + i]);
+        w += repeat ? 4 : 3 + n;
+    }
+    /* the fill's tile, in Classic's colour as Now Playing's bar takes it */
+    fb_data tile[CLASSIC5G_BRIGHTNESS_ROWS][CLASSIC5G_BRIGHTNESS_TILE];
+    const bool accent = ui_theme_accent_shown();
+    for (int r = 0; r < CLASSIC5G_BRIGHTNESS_ROWS; r++)
+        for (int c = 0; c < CLASSIC5G_BRIGHTNESS_TILE; c++)
+        {
+            tile[r][c] = art_pixel(classic5g_brightness_fill[r][c]);
+            if (accent)
+                tile[r][c] = FB_SCALARPACK(ui_theme_accent(
+                    FB_UNPACK_SCALAR_LCD(tile[r][c]), false));
+        }
+    const int fill = bar_fill(CLASSIC5G_BRIGHTNESS_W);
+    for (int r = 0; r < CLASSIC5G_BRIGHTNESS_ROWS; r++)
+    {
+        fb_data *p = FBADDR(CLASSIC5G_BRIGHTNESS_X, CLASSIC5G_BRIGHTNESS_Y + r);
+        for (int x = 0; x < fill; x++)
+            p[x] = tile[r][x % CLASSIC5G_BRIGHTNESS_TILE];
+    }
+    display->update_viewport();
+    display->set_viewport(last);
+}
+#endif
+
+#ifdef SLIDER_7G
+static bool slider_7g(void)
+{
+    return global_settings.ui_theme == UI_THEME_CLASSIC;
+}
+
+/* Classic (7G)'s, as stock 2.0.5's, in the whole screen without the skin:
+   the dark title bar, the ground, the box with the moon, the track filled
+   to the brightness and the sun, the percentage under it (classic5g_power.c).
+   Whole, or the box and the percentage alone for a step, or the bar alone
+   for a change of what it shows */
+enum { SLIDER_WHOLE, SLIDER_STEP, SLIDER_BAR };
+static int slider_bar_shown;
+static void slider_draw_7g(struct viewport *vp, int part)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    struct viewport *last = display->set_viewport(vp);
+    const unsigned fg = display->get_foreground();
+    if (part != SLIDER_STEP)
+    {
+        slider_bar_shown = classic5g_title_bar_state();
+        classic7g_settings_bar(str(LANG_BRIGHTNESS), FONT_UI);
+    }
+    if (part == SLIDER_WHOLE)
+        classic7g_settings_ground(0, 0, LCD_WIDTH, LCD_HEIGHT, CLASSIC7G_GROUND_BRIGHT);
+    if (part != SLIDER_BAR)
+    {
+        char pct[16];
+        snprintf(pct, sizeof(pct), "%d%%",
+                 brightness_percent(global_settings.brightness));
+        classic7g_bright_draw(global_settings.brightness, MAX_BRIGHTNESS_SETTING,
+                              pct, FONT_UI);
+    }
+    display->set_foreground(fg);
+    display->set_drawmode(DRMODE_SOLID);
+    if (part == SLIDER_WHOLE)
+        display->update();
+    else if (part == SLIDER_BAR)
+        display->update_rect(0, 0, LCD_WIDTH, CLASSIC7G_SETTINGS_TOP);
+    else
+        display->update_rect(0, CLASSIC7G_BRIGHT_TOP, LCD_WIDTH,
+                             LCD_HEIGHT - CLASSIC7G_BRIGHT_TOP);
+    display->set_viewport(last);
+}
+#endif
+
 /* The slider screen in its viewport under the status line, whole, laid
    out as Volume Limit's (the owner, 2026-11-29; volume_limit.h): its text
    over the row, the bar in Volume Limit's place filled to the brightness,
-   the suns at its speakers' places */
+   the suns at its speakers' places; Classic (5G)'s as a stock 5G's */
 static void slider_draw(struct viewport *vp)
 {
+#ifdef UI_CLASSIC_5G_BRIGHTNESS
+    if (ui_metric(UI_METRIC_BRIGHTNESS_5G))
+    {
+        slider_draw_5g(vp);
+        return;
+    }
+#endif
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(vp);
     display->clear_viewport();
@@ -475,11 +311,18 @@ bool brightness_slider_screen(void)
     bool usb = false;
     const int old = global_settings.brightness;
     const bool was_wide = menu_wide();
+#ifdef SLIDER_7G
+    const bool own = slider_7g();
+    bool whole = true;
+#else
+    const bool own = false;
+#endif
     if (!was_wide)
         menu_set_wide(true);
     push_current_activity(ACTIVITY_OPTIONSELECT);
     sb_set_persistent_title(str(LANG_BRIGHTNESS), Icon_NOICON, SCREEN_MAIN);
-    viewportmanager_theme_enable(SCREEN_MAIN, true, &vp);
+    /* Classic (7G)'s draws its own title bar in the whole screen */
+    viewportmanager_theme_enable(SCREEN_MAIN, !own, &vp);
     /* the text centred and the bar left to right in every language, as
        Volume Limit's */
     vp.flags &= ~VP_FLAG_ALIGNMENT_MASK;
@@ -488,6 +331,17 @@ bool brightness_slider_screen(void)
     bool done = false, redraw = true;
     while (!done)
     {
+#ifdef SLIDER_7G
+        if (own)
+        {
+            if (redraw)
+                slider_draw_7g(&vp, whole ? SLIDER_WHOLE : SLIDER_STEP);
+            else if (classic5g_title_bar_state() != slider_bar_shown)
+                slider_draw_7g(&vp, SLIDER_BAR);
+            whole = whole && !redraw;
+        }
+        else
+#endif
         if (redraw)
             slider_draw(&vp);
         redraw = false;
@@ -520,6 +374,9 @@ bool brightness_slider_screen(void)
                 break;
             case ACTION_REDRAW:
                 redraw = true;
+#ifdef SLIDER_7G
+                whole = true;
+#endif
                 break;
             case ACTION_NONE:
                 break;
@@ -542,4 +399,4 @@ bool brightness_slider_screen(void)
         menu_set_wide(false);
     return usb;
 }
-#endif /* HAVE_BACKLIGHT_BRIGHTNESS */
+#endif /* HAVE_BACKLIGHT_BRIGHTNESS && HAVE_LCD_COLOR */

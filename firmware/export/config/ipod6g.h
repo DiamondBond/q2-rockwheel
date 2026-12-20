@@ -75,7 +75,8 @@
 /* define this if the unit uses a scrollwheel for navigation */
 #define HAVE_SCROLLWHEEL
 #define HAVE_WHEEL_ACCELERATION
-#define WHEEL_ACCEL_START 270
+/* from a turn a second, as on the iPod Video and photo */
+#define WHEEL_ACCEL_START 360
 #define WHEEL_ACCELERATION 3
 
 /* Define this if you can detect headphones */
@@ -88,6 +89,23 @@
 #define LCD_DPI 160
 #define LCD_DEPTH  16   /* pseudo 262.144 colors */
 #define LCD_PIXELFORMAT RGB565 /* rgb565 */
+
+#ifndef BOOTLOADER
+/* Night Shift, Display's and Night Mode's: the pixels warmed on their way to
+   the display (lcd_set_tint()), in the copy each update makes for its DMA */
+#define HAVE_LCD_TINT
+#ifndef SIMULATOR
+/* An update returns while its DMA still sends the copy, and the next one
+   waits for that DMA before copying: a thread that composes frames waits
+   first (lcd_update_wait()), for a scrolling line's step not to go out in
+   them */
+#define HAVE_LCD_UPDATE_WAIT
+/* Boosted, an update's DMA starts behind the panel's scan, timed from the
+   rise of its TE line, as Apple's firmware times its frames: no scan shows
+   two frames (lcd-s5l8702.c) */
+#define HAVE_LCD_TE_SYNC
+#endif
+#endif
 
 /* Define this if the LCD can shut down */
 #define HAVE_LCD_SHUTDOWN
@@ -105,6 +123,12 @@
 #ifndef BOOTLOADER
 #define HAVE_LCD_SLEEP
 #define HAVE_LCD_SLEEP_SETTING
+/* The target tells whether its light is on, its PMU's fade out included
+   (backlight_hw_lit(), backlight-6g.c): the LCD never sleeps under it, which
+   would show white, Keep Picture Off included; in the iPod's sleep it sleeps
+   whatever Keep Picture says, as the iPod Video's does, once the light is
+   out (backlight.c) */
+#define HAVE_BACKLIGHT_HW_LIT
 #endif
 
 #define CONFIG_KEYPAD IPOD_4G_PAD
@@ -145,6 +169,28 @@
 /* Define this if you have a software controlled poweroff */
 #define HAVE_SW_POWEROFF
 
+#ifndef BOOTLOADER
+/* Idle, a held Play and the Sleep Timer put the iPod to sleep, dark with all
+   kept in memory, as on the iPod Video, not Apple's hibernation; it powers
+   off after the hours Turn Off After Sleep sets, or sooner on a low battery
+   (powermgmt.c). Asleep it keeps the unboosted 54 MHz, the lowest of the
+   clocks system-s5l8702.c sets up, and the CS42L55 stays on: there's no
+   standby for it (HAVE_DAC_STANDBY); but at 32 kHz, below */
+#define HAVE_IDLE_SLEEP
+#ifndef SIMULATOR
+/* Asleep with all done, the S5L8702 stops on the PMU's 32 kHz clock with
+   SDRAM in self-refresh, as Apple's light sleep, until a press, Hold, the
+   headphones, the inline remote, USB, a charger, an accessory or the PMU's
+   alarm wakes it (sleep32.h) */
+#define HAVE_SLEEP_32KHZ
+#endif
+/* each sleep's battery in health.log, at its start, each hour of it on
+   battery and at its end, its time at 32 kHz and what woke it there, kept
+   in memory until USB or a power-off writes it: what a sleep takes, as
+   measured (powermgmt.c, health_log.c) */
+#define HAVE_SLEEP_LOG
+#endif
+
 /* Buffer for plugins and codecs. */
 #define PLUGIN_BUFFER_SIZE  0x200000 /* 2 MiB */
 #define CODEC_SIZE          0x80000 /* 512 KiB */
@@ -154,10 +200,16 @@
  *
  * It's possible to buy 3rd party batteries up to 3000mAh.
  */
-#define BATTERY_CAPACITY_DEFAULT 550 /* default battery capacity */
+#define BATTERY_CAPACITY_DEFAULT 550 /* only for variable initialisation */
+/* Battery Capacity's default by the model in SysCfg, as the iPod Video's
+   goes by its RAM (battery_default_capacity(), powermgmt-6g.c) */
+#define BATTERY_CAPACITY_DEFAULT_THIN  550
+#define BATTERY_CAPACITY_DEFAULT_THICK 850 /* the 160 GB of 2007 */
+/* Battery Capacity's range, as the iPod Video's and the photo's
+   (ipodvideo.h) */
 #define BATTERY_CAPACITY_MIN     300 /* min. capacity selectable */
-#define BATTERY_CAPACITY_MAX     3000 /* max. capacity selectable */
-#define BATTERY_CAPACITY_INC      10 /* capacity increment */
+#define BATTERY_CAPACITY_MAX     5000 /* max. capacity selectable */
+#define BATTERY_CAPACITY_INC      50 /* capacity increment */
 
 
 #define CONFIG_BATTERY_MEASURE VOLTAGE_MEASURE
@@ -169,6 +221,28 @@
 #define CURRENT_NORMAL     18  /* playback @48MHz clock, backlight off */
 #define CURRENT_BACKLIGHT  23  /* maximum brightness */
 #define CURRENT_RECORD      2  /* FIXME: placeholder value */
+/* The most the iPod draws from its battery, lit, playing at 216 MHz with
+   the hard disk seeking. PROVISIONAL, from no measurement or sheet of the
+   classic's: the disk about 400 (a 1.8" drive of the Video's Toshiba family,
+   1.1 to 1.3 W at 3.3 V), the rest about 100 (CURRENT_NORMAL's 18, the light's
+   23, the boost). A flash card draws far less, so the limit only allows a
+   faster fall than it needs. The level shown on battery falls no faster than
+   this would take a percent (powermgmt.c). */
+#define CURRENT_MAX_DRAW  500
+/* The battery's current as the level shown models it, the classic measuring
+   none, in mA: asleep, awake dark (playing), lit, and added at 216 MHz.
+   About 0.85 of the currents estimated: 15 asleep, from a night's sleep
+   log (12 to 18), 20 dark (CURRENT_NORMAL's 18), 45 lit (the light's 23
+   besides) and the boost's 45. With Battery Capacity set to the battery's,
+   a part of the load's sag is left in rather than a level read high; left
+   at the default under a large replacement, the resistance taken from it
+   is 1.5 to 2 times the battery's, and the level reads up to about 5 to 7 %
+   high in use (powermgmt.c, level_current(), level_r_mohm()). PROVISIONAL,
+   as the estimates are */
+#define LEVEL_COMP_SLEEP_MA 13
+#define LEVEL_COMP_DARK_MA  17
+#define LEVEL_COMP_LIT_MA   38
+#define LEVEL_COMP_BOOST_MA 38
 
 /* define this if the unit can be powered or charged via USB */
 #define HAVE_USB_POWER
@@ -217,6 +291,12 @@
 
 #define HAVE_HARDWARE_CLICK
 
+#ifndef BOOTLOADER
+/* Settings > Clicker > Hold Clicks: two pulses of the clicker as Hold is
+   switched (backlight.c, piezo_pulse()) */
+#define HAVE_HOLD_CLICKS
+#endif
+
 /* Define this if you have adjustable CPU frequency */
 #define HAVE_ADJUSTABLE_CPU_FREQ
 
@@ -258,6 +338,17 @@
 
 #define USB_READ_BUFFER_SIZE (1024*24)
 
+/* Rockbox's own USB mode answers as Apple's firmware does, with its names,
+   the FireWire GUID from this iPod's SysCfg as the serial number and a
+   description of an iPod classic, so that Finder sees an iPod classic and
+   syncs it. There is no Apple's disk mode to restart into: an iPod whose
+   SysCfg gives no GUID is shown to a computer as a plain drive instead
+   (usb_fallback.h). Not in the bootloader's USB mode, which has neither
+   the GUID nor the description to go with Apple's names */
+#ifndef BOOTLOADER
+#define USB_IPOD_IDENTITY
+#endif
+
 /* Serial */
 #ifdef BOOTLOADER
 #if 0 /* Enable/disable LOGF_SERIAL for bootloader */
@@ -283,3 +374,30 @@
 
 /* Define this if a programmable hotkey is mapped */
 #define HAVE_HOTKEY
+
+/* start with a logo on black, the way the stock firmware starts, instead
+   of the Rockbox logo: the iPod Video's, in the middle of the screen as
+   there, until this iPod's own boot screen gives its size and place */
+#define STOCK_BOOT_LOGO
+#define STOCK_BOOT_LOGO_Y 81
+
+#ifdef BOOTLOADER
+/* Keep the bootloader small: it runs from IRAM, where one of 113,984 B left
+   under 5 KB free, and the installer needs unused NOR for it. So an
+   exception shows its address and a panic its message, neither the call
+   chain, and the bootloader draws only the mono system font and pictures
+   without an alpha channel */
+#define DISABLE_BACKTRACE
+#define DISABLE_ALPHA_BITMAP
+#endif
+
+#ifndef BOOTLOADER
+/* Six thread slots more than the 17. Made at boot: the main, backlight,
+   storage, USB, scroll, power, database, audio, buffering, codec, playlist,
+   serial iAP, PMU and Mikey threads, 14, and the dircache's while it builds.
+   On demand: the album cover reader, Cover Flow's, a voice file's, the iAP
+   worker once a car or dock over USB was used, a plugin left running: about
+   20 at most. A thread that can't be made costs playback, Cover Flow or the
+   cover's reader */
+#define TARGET_EXTRA_THREADS 6
+#endif

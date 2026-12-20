@@ -37,7 +37,7 @@ void iap_on_track_time_position(uint32_t pos_ms) {
  * track that wasn't buffered ahead again once it is (audio_finish_load_track(),
  * track_ready), its cover with it. The index is told at the change itself:
  * waiting for a cover the new track hasn't, as a gapless change to it never
- * calls again, left the car showing the track before (RodBox 639bf122ed's
+ * calls again, left the car showing the track before (PodBox 639bf122ed's
  * idea). Told again once loaded, so a car asks for the cover then. */
 void iap_on_track_playback_index(uint32_t index, bool track_ready) {
     (void)track_ready;

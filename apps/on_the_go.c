@@ -21,6 +21,7 @@
 #include <string.h>
 #include <errno.h>
 #include "file.h"
+#include "pathfuncs.h"
 #include "misc.h"
 #include "plugin.h"
 #include "string-extra.h"
@@ -32,6 +33,26 @@
 #include "tagtree.h"
 #include "library_playlists.h"
 #endif
+
+/* Whether On-The-Go is empty, as last found: the catalogue asks at each of
+   its loads, and the file was opened and closed each time. Kept while no
+   file is written, made, removed or renamed (file_change_count(), which
+   counts On-The-Go's file as it does the other playlists in ROCKBOX_DIR,
+   though not the firmware's own files there), and until USB ends, as the
+   computer may have changed it. -1: not known. */
+static int otg_known_empty = -1;
+static unsigned int otg_known_changes;
+
+static void otg_know(bool empty)
+{
+    otg_known_empty = empty;
+    otg_known_changes = file_change_count();
+}
+
+void otg_forget(void)
+{
+    otg_known_empty = -1;
+}
 
 bool otg_add_file(const char *path)
 {
@@ -69,6 +90,8 @@ bool playlist_file_append(const char *target, const char *path)
     bool ok = fdprintf(fd, "%s\n", path) > 0;
     if (close(fd) < 0)
         ok = false;
+    if (ok && !strcasecmp(target, OTG_FILE))
+        otg_know(false);
     return ok;
 }
 
@@ -80,8 +103,16 @@ bool playlist_file_append(const char *target, const char *path)
    without the database, from its folder. */
 bool playlist_file_append_playlist(const char *target, const char *playlist)
 {
-    /* not into itself */
+    /* not into itself, whose path the browser gives with the volume on the
+       iPod and a separator doubled after the catalogue's folder
+       ("/<HDD0>/Playlists//X"), the picker's at the catalogue's top without
+       either ("/Playlists/X"); below it both have the volume and only the
+       doubled '/' differs */
+#ifdef HAVE_TAGCACHE
+    if (lp_same_file(playlist, target))
+#else
     if (!strcasecmp(playlist, target))
+#endif
         return false;
     end_last_line(target);
 #ifdef HAVE_TAGCACHE
@@ -179,7 +210,8 @@ bool playlist_file_append_selection(const char *target)
 
 void otg_clear(void)
 {
-    remove(OTG_FILE);
+    if (remove(OTG_FILE) == 0 || errno == ENOENT)
+        otg_know(true);
 }
 
 /* On-The-Go's file to its end, through buf: none is nothing to lose */
@@ -232,10 +264,25 @@ bool otg_save(struct playlist_info *playlist)
 
 bool otg_empty(void)
 {
+    /* the count before the look: a change during it is looked at again */
+    const unsigned int changes = file_change_count();
+    if (otg_known_empty >= 0 && otg_known_changes == changes)
+        return otg_known_empty;
+    errno = 0;
     int fd = open(OTG_FILE, O_RDONLY);
     if (fd < 0)
+    {
+        /* known only if it isn't there, not if it couldn't be read */
+        if (errno == ENOENT)
+        {
+            otg_known_empty = true;
+            otg_known_changes = changes;
+        }
         return true;
+    }
     const off_t size = ffilesize(fd);
     close(fd);
+    otg_known_empty = size <= 0;
+    otg_known_changes = changes;
     return size <= 0;
 }

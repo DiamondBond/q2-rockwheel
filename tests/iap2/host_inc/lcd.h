@@ -2,6 +2,10 @@
  * bitmap artwork.c reads */
 #pragma once
 #include <stdint.h>
+#include "config.h"
+#if LCD_DEPTH != 16
+#error "the stand-in's pixels are RGB565: config.h's LCD_DEPTH 16"
+#endif
 typedef uint16_t fb_data;
 struct bitmap
 {

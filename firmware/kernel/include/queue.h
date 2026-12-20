@@ -82,6 +82,7 @@
 #define SYS_IAP_LOAD_PLAYLIST     MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 6)
 #define SYS_IAP_USB_RESUME        MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 7)
 #define SYS_IAP2_FREE             MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 8)
+#define SYS_ALBUM_END             MAKE_SYS_EVENT(SYS_EVENT_CLS_MISC, 9)
 
 #define IS_SYSEVENT(ev)           ((ev & SYS_EVENT) == SYS_EVENT)
 
@@ -149,6 +150,10 @@ extern void queue_wait_w_tmo(struct event_queue *q, struct queue_event *ev,
 extern void queue_post(struct event_queue *q, long id, intptr_t data);
 extern bool queue_post_behind(struct event_queue *q, long behind, long id,
                               intptr_t data);
+extern bool queue_post_unless_last(struct event_queue *q, long id,
+                                   intptr_t data);
+extern bool queue_post_or_update(struct event_queue *q, long id,
+                                 intptr_t data, long over);
 #ifdef HAVE_EXTENDED_MESSAGING_AND_NAME
 extern void queue_enable_queue_send(struct event_queue *q,
                                     struct queue_sender_list *send,

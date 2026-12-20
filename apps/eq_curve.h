@@ -47,10 +47,21 @@ int eq_curve_total(const struct eq_curve *c, int point);
 int eq_curve_peak(const struct eq_curve *c, const struct eq_band_setting *bands);
 /* the same for bands without a curve made of them: a preset chosen from a list */
 int eq_curve_peak_of(const struct eq_band_setting *bands);
+/* The same two with another stage's gain on top, extra[] at each point in hundredths
+   of a dB: the peak of the two together, for a precut they share (Crossfeed
+   Delay's, settings_list.c). At a band's own frequency, the larger of the two
+   points around it */
+int eq_curve_peak_plus(const struct eq_curve *c, const struct eq_band_setting *bands,
+                       const int16_t *extra);
+int eq_curve_peak_of_plus(const struct eq_band_setting *bands, const int16_t *extra);
+/* a point's frequency, Hz */
+int eq_curve_point_hz(int point);
 /* The precut, in tenths of a dB, that keeps that peak from clipping, as the iTunes
    presets' table in eq_menu.c has it: whole dB up from the peak, as the volume makes
    up for it in steps of one, and less than 0.1 dB over a whole dB let pass */
 int eq_curve_precut(int peak_cdb);
+/* the precut setting's top, tenths of a dB */
+#define EQ_CURVE_PRECUT_MAX 240
 
 /* whether the DSP plays the band as the curve shows it: false where its fixed-point
    coefficients would overflow, which a very low Q at a high frequency does */

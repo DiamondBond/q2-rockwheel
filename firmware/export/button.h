@@ -58,12 +58,22 @@ void button_set_flip(bool flip); /* turn 180 degrees */
 /* As Wake Screen says, with the screen dark: every press acting and lighting
    it (stock), the first press passed on whatever filters it; or the music's
    buttons, and the wheel too, working and leaving it dark, only the others
-   lighting it */
-void button_set_dark_controls(bool stock, bool buttons, bool wheel);
+   lighting it. A remote's music key works and leaves it dark under each
+   (button.c), a dock remote's ⏮/⏭ where remote_tracks says they are the
+   music's. */
+void button_set_dark_controls(bool stock, bool buttons, bool wheel,
+                              bool remote_tracks);
 bool button_dark_wheel(void);
 #else
-static inline void button_set_dark_controls(bool stock, bool buttons, bool wheel)
-{ (void)stock; (void)buttons; (void)wheel; }
+static inline void button_set_dark_controls(bool stock, bool buttons,
+                                            bool wheel, bool remote_tracks)
+{ (void)stock; (void)buttons; (void)wheel; (void)remote_tracks; }
+#endif
+#ifdef HAVE_IDLE_SLEEP
+/* After a sleep the first press of the iPod's own buttons only wakes it, as
+   on Apple's firmware: what arms and disarms it is in button.c, above its
+   wake_armed */
+void button_wake_silence(bool on);
 #endif
 #ifdef HAVE_BACKLIGHT
 void set_backlight_filter_keypress(bool value);
@@ -78,15 +88,43 @@ void button_queue_post(long id, intptr_t data);
 void button_queue_post_remove_head(long id, intptr_t data);
 bool button_queue_try_post(long button, int data);
 bool button_queue_post_press(long button, intptr_t data);
+/* the tick of the last input posted, a button's or the wheel's, whether it
+   was queued or not */
+long button_input_tick(void);
 int button_queue_count(void);
 bool button_queue_empty(void);
 unsigned int button_queue_clears(void);
 bool button_queue_full(void);
+long button_queue_next(void);
+#ifdef HAVE_EXTENDED_MESSAGING_AND_NAME
+bool button_queue_holds(long id);
+#endif
 void button_clear_queue(void);
 void button_clear_pressed(void);
 long button_get(bool block);
 long button_get_w_tmo(int ticks);
 intptr_t button_get_data(void);
+#ifndef BOOTLOADER
+/* the UI's thread, the CPU's that last waited for a button (button_queue.c):
+   the hang catcher's D2 and the disk's holds (ata_wait.c) follow it */
+unsigned int button_ui_thread(void);
+#endif
+/* The boot's boost, held from init() on, given back as the UI next waits for
+   a button (its first screen drawn), or by button_unboost_now() if it's still
+   held then; none without an adjustable clock */
+#ifdef HAVE_ADJUSTABLE_CPU_FREQ
+void button_unboost_at_wait(void);
+void button_unboost_now(void);
+/* True while the boot's steps still hold that boost, before it's handed to
+   the first wait. A wait of theirs for a press, unbounded, gives it back
+   around itself with cpu_boost(), not by button_unboost_at_wait(): armed a
+   second time, that would give back another holder's boost. */
+bool button_boot_boost_held(void);
+#else
+static inline void button_unboost_at_wait(void) {}
+static inline void button_unboost_now(void) {}
+static inline bool button_boot_boost_held(void) { return false; }
+#endif
 
 #ifdef HAVE_HEADPHONE_DETECTION
 bool headphones_inserted(void);
@@ -97,9 +135,16 @@ bool lineout_inserted(void);
 #ifdef HAVE_WHEEL_POSITION
 int wheel_status(void);
 void wheel_send_events(bool send);
+/* the turns posted as events: false while a screen reads the wheel's place
+   itself (wheel_status()), as Cover Flow over its covers */
+bool wheel_sends_events(void);
 /* how long the wheel has been without a finger, 0 while it has one; with Hold
    on, as if for ever */
 long button_wheel_untouched_ticks(void);
+/* A finger on the wheel, its sensor on, and its last reading recent enough
+   for a lift not to have been lost: the backlight's time doesn't run, and
+   counts from the lift (backlight.c, button-clickwheel.c) */
+bool button_wheel_holds_light(void);
 #endif
 
 #ifdef HAVE_WHEEL_ACCELERATION

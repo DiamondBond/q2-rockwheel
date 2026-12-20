@@ -5,8 +5,10 @@
 
 As make_theme_glyphs.py does Neo's, whose reader and writers it uses: names,
 sizes and frames are the manifest's, but for Playlists' marks, drawn by its
-catalogue_marks(); Shuffle's first frame is SHUFFLE_SONGS below, and the
-play glyph's triangles its playing_status()'s. Written:
+catalogue_marks(); Shuffle's first frame is SHUFFLE_SONGS below, the
+play glyph's triangles its playing_status()'s, Music Marks' last frame,
+Listening History's, history_mark()'s, and the battery's frames charging at
+its level made of the export's (battery_frames()). Written:
 
 - apps/gui/modern_glyphs.h: the masks the lists draw themselves (LIST below),
   as tables of alpha;
@@ -25,12 +27,13 @@ written right to left shows (its --check says whether they are up to date).
 """
 import hashlib
 import json
+import math
 import os
 import sys
 
 from make_theme_glyphs import (HERE, ROOT, bmp, capsule, catalogue_marks, disc, ident,
-                               playing_status, read_png, rgb, smart_gear, split_halves,
-                               table, with_halves)
+                               playing_status, read_png, rgb, shape, smart_gear,
+                               split_halves, table, with_halves)
 
 # "Catalogue Marks", Playlists' marks, are drawn by catalogue_marks(), 13 px wide,
 # and the smart playlists' by smart_gear()
@@ -41,9 +44,9 @@ LIST = ("Chevron", "Speaker", "Catalogue Marks", "Smart Gear", "Episode Dots",
 # the computer with its cable, the prohibition mark on its screen while it is
 # connected and the check once it may be unplugged; each is kept as its ink's
 # box, with the box's place in the canvas. The battery's frame, and its charge
-# charging and charged (frames 0 and 2)
+# charged and charging at its levels of twenty (battery_frames()' order)
 USB_SIGN = ("USB", "USB Stop", "USB Check")
-USB = (("Battery Frame", None), ("Battery Charge", (0, 2)))
+USB = (("Battery Frame", None), ("Battery Charge", (0,) + tuple(range(22, 43))))
 # what the skins show: name -> the role of its colour, None for a coloured one
 SKIN = {"Battery": None, "Playing Status": "ACCENT", "Hold": "ACCENT",
         "Night": "ACCENT", "Photos Pane": "MUTED", "Note Pane": None,
@@ -100,6 +103,76 @@ LOOKS = {  # as apps/gui/ui_theme.c and make_modern_theme.py have them
 }
 
 
+def history_mark():
+    """Listening History's Music mark, after Audiobooks': the export has none,
+    so it is drawn here, provisional until the owner draws one (2026-12-06).
+    History's usual sign in the set's 1 px strokes on 14 by 14: a clock face
+    as Recently Added's, open at the lower left, its left end an arrow
+    pointing down (time turned back), its hands up and down to the right"""
+    def seg(x, y, x0, y0, x1, y1):
+        dx, dy = x1 - x0, y1 - y0
+        t = max(0, min(1, ((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(x - x0 - t * dx, y - y0 - t * dy)
+
+    def face(x, y):
+        # clockwise on the screen from 180 degrees (the left) to 120
+        a = math.degrees(math.atan2(y - 6.5, x - 7.5)) % 360
+        return abs(math.hypot(x - 7.5, y - 6.5) - 5) if (a - 180) % 360 <= 300 else 9
+
+    def inside(x, y):
+        return min(face(x, y), seg(x, y, 2.5, 6.5, 2.5, 8.2),
+                   seg(x, y, 0.5, 6.0, 2.5, 8.0), seg(x, y, 4.5, 6.0, 2.5, 8.0),
+                   seg(x, y, 7.5, 3.5, 7.5, 6.5), seg(x, y, 7.5, 6.5, 9.5, 8.5)) <= 0.5
+    return shape(14, 14, inside)
+
+
+def battery_frames(load, look=None):
+    """The battery's frames as the skins and the USB screen take them:
+    charged, its level of twenty, and charging at the level, the last full
+    with the bolt till the charge is done. The export's are charging in turn
+    (the bolt alone, in the green, then charged), charged, and the level,
+    frames 0, 2 and 3 on. Charged here is the full level's charge without
+    the bolt, which means charging; charging at a level the level's charge
+    with the bolt cut out of it as the export's charged has it, and the rest
+    of the bolt, past the charge, as the first frame has it; both in the
+    export's charged's green, whatever the level. Of the charge's mask (look
+    None), or of the look's coloured file: the frame as the level's file has
+    it, the charge in the green of the export's charged's whole pixels"""
+    gc, charge = load("Battery Charge")
+    h = gc["height"]
+    assert gc["frames"] == 24, gc["frames"]
+
+    def mask(f):
+        return charge[f * h:(f + 1) * h]
+    bolt, cut = mask(0), mask(2)
+
+    def charging(level):
+        return [bytes(max(min(c, k), min(b, 255 - c)) for c, k, b in zip(*rows))
+                for rows in zip(level, cut, bolt)]
+    if look is None:
+        rows = [row for f in [23] + list(range(3, 24)) for row in mask(f)]
+        rows += [row for n in range(21) for row in charging(mask(3 + n))]
+        return dict(gc, frames=43), rows
+    g, pixels = load("Battery", look)
+    assert (g["frames"], g["height"]) == (24, h), (g["frames"], g["height"])
+    _, frame = load("Battery Frame")
+
+    def coloured(f):
+        return pixels[f * h:(f + 1) * h]
+    greens = [p[:3] for row in coloured(2) for p in row if p[3] == 255]
+    green = max(set(greens), key=greens.count)
+
+    def in_green(ink_frame, alphas):
+        return [[p if e else green + (a,) if a else (0, 0, 0, 0)
+                 for p, e, a in zip(ink, edge, alpha)]
+                for ink, edge, alpha in zip(coloured(ink_frame), frame, alphas)]
+    rows = in_green(23, mask(23))
+    rows += [row for f in range(3, 24) for row in coloured(f)]
+    for n in range(21):
+        rows += in_green(3 + n, charging(mask(3 + n)))
+    return dict(g, frames=43), rows
+
+
 def main():
     folder = sys.argv[1]
     manifest_path = os.path.join(folder, "manifest.json")
@@ -128,6 +201,8 @@ def main():
     drawn = {"Catalogue Marks": catalogue_marks(13), "Smart Gear": smart_gear()}
     for name in LIST:
         g, rows = drawn[name] if name in drawn else load(name)
+        if name == "Music Marks":
+            g, rows = dict(g, frames=g["frames"] + 1), rows + history_mark()
         c = ident(name)
         data = table(rows)
         out.append("#define MODERN_%s_W %d" % (c.upper(), g["width"]))
@@ -160,7 +235,7 @@ def main():
     out.append("#define MODERN_USB_SIGN_W %d" % canvas[0])
     out.append("#define MODERN_USB_SIGN_H %d" % canvas[1])
     for name, kept in USB:
-        g, rows = load(name)
+        g, rows = battery_frames(load) if name == "Battery Charge" else load(name)
         h = g["height"]
         if kept:
             rows = [row for f in kept for row in rows[f * h:(f + 1) * h]]
@@ -183,7 +258,11 @@ def main():
         for name, role in SKIN.items():
             if screen and name in PANE:
                 continue
-            g, rows = load(name, None if role else "dark" if "Dark" in look else "light")
+            own = None if role else "dark" if "Dark" in look else "light"
+            if name == "Battery":
+                g, rows = battery_frames(load, own)
+            else:
+                g, rows = load(name, own)
             if name == "Playing Status":
                 rows = playing_status("modern", g, rows)
             bmp(os.path.join(folder_out, name + ".bmp"), g["width"], len(rows),

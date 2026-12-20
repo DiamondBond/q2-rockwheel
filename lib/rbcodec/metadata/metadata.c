@@ -423,6 +423,10 @@ unsigned int probe_file_format(const char *filename)
     return AFMT_UNKNOWN;
 }
 
+/* A parser's fix meant to read the files the library check remembers as
+ * unreadable, or those its scan leaves out because their reading never
+ * ended, must raise UNREADABLE_PARSERS in apps/tagcache.c too: until then
+ * the check doesn't parse them again. */
 /* Get metadata for track - return false if parsing showed problems with the
  * file that would prevent playback. supply a filedescriptor <0 and the file will be opened
  * and closed automatically within the get_metadata call
@@ -431,6 +435,8 @@ unsigned int probe_file_format(const char *filename)
  * METADATA_EXCLUDE_ID3_PATH  won't copy filename path to the id3 path buffer
  * METADATA_CLOSE_FD_ON_EXIT closes the open filedescriptor on exit
  * METADATA_EXCLUDE_NORMALIZE won't utf8 normalize the string type id3 entries
+ * METADATA_SORT_FIELDS and METADATA_COPYRIGHT read those too
+ * METADATA_ALL_GENRES keeps every genre value, "; " between them
  */
 bool get_metadata_afmt(struct mp3entry* id3, int fd, const char* trackname, int audio_fmt, int flags)
 {
@@ -459,6 +465,8 @@ bool get_metadata_afmt(struct mp3entry* id3, int fd, const char* trackname, int 
     /* Take our best guess at the codec type based on file extension */
     id3->codectype = audio_fmt; /* use probe_file_format(trackname); */
     id3->read_sort_fields = flags & METADATA_SORT_FIELDS;
+    id3->read_copyright = flags & METADATA_COPYRIGHT;
+    id3->read_all_genres = flags & METADATA_ALL_GENRES;
 
     /* default values for embedded cuesheets */
     id3->has_embedded_cuesheet = false;
@@ -571,6 +579,7 @@ void adjust_mp3entry(struct mp3entry *entry, void *dest, const void *orig)
     MOVE_ENTRY(entry->album_sort)
     MOVE_ENTRY(entry->title_sort)
     MOVE_ENTRY(entry->composer_sort)
+    MOVE_ENTRY(entry->copyright)
 }
 
 void copy_mp3entry(struct mp3entry *dest, const struct mp3entry *orig)
@@ -586,6 +595,41 @@ void copy_mp3entry(struct mp3entry *dest, const struct mp3entry *orig)
 void wipe_mp3entry(struct mp3entry *id3)
 {
     memset(id3, 0, sizeof (struct mp3entry));
+}
+
+/* The first size bytes of the track's text at into buf. Other formats:
+   the bytes as they are in the file; returns what read() returns. An Ogg
+   track: the value without the headers of the pages it goes on to, only if
+   all its recorded bytes are in the file; returns size or -1. */
+static ssize_t embedded_text_read(int fd, const struct mp3entry *id3,
+                                  const struct embedded_lyrics *at,
+                                  void *buf, size_t size)
+{
+    const off_t pos = at->pos;
+    switch (id3->codectype)
+    {
+        case AFMT_OGG_VORBIS:
+        case AFMT_SPEEX:
+        case AFMT_OPUS:
+            return ogg_read_packet_at(fd, pos, buf, size, at->size);
+        default:
+            if (lseek(fd, pos, SEEK_SET) != pos)
+                return -1;
+            return read(fd, buf, size);
+    }
+}
+
+/* The first size bytes of the track's embedded lyrics into buf */
+ssize_t embedded_lyrics_read(int fd, const struct mp3entry *id3, void *buf,
+                             size_t size)
+{
+    return embedded_text_read(fd, id3, &id3->embedded_lyrics, buf, size);
+}
+
+ssize_t embedded_comment_read(int fd, const struct mp3entry *id3, void *buf,
+                              size_t size)
+{
+    return embedded_text_read(fd, id3, &id3->embedded_comment, buf, size);
 }
 
 /* Glean what is possible from the filename alone - does not parse metadata */

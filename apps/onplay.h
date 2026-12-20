@@ -30,6 +30,8 @@ enum onplay_custom_action {
     ONPLAY_CUSTOMACTION_COVERFLOW,
     ONPLAY_CUSTOMACTION_SEARCH,
     ONPLAY_CUSTOMACTION_BOOK_RESUME, /* a book's Resume or Listen Again */
+    ONPLAY_CUSTOMACTION_HISTORY,
+    ONPLAY_CUSTOMACTION_SMART_MIXES,
 };
 
 enum onplay_return_code {
@@ -117,9 +119,14 @@ int get_onplay_context(void);
    opened in (tree_sort_setting()), said if the menus are; the list in it as
    it's loaded again (tree_sort_chosen()). False for a list without one */
 bool onplay_sort_next(void);
-/* a menu of Sort By and Cancel alone, for a row of such a list with no menu
-   of its own; title its name */
-void onplay_sort_menu(const char *title);
+/* a menu of Sort By and Cancel, for a row of such a list with no menu of its
+   own or a place of it with no rows, in Playlists its New rows before them
+   (tree_catalog_makes()); title the row's name or the place's. folder, if
+   not NULL, the path of the folder made on the iPod whose row it is, title
+   its name: its Rename and Delete before Cancel, under This Folder.
+   ONPLAY_MAINMENU for USB, ONPLAY_RELOAD_DIR once a New row, Rename or
+   Delete was chosen or the order changed, else ONPLAY_OK */
+int onplay_sort_menu(const char *title, const char *folder);
 
 /* needed for the playlist viewer.. eventually clean this up */
 void onplay_show_playlist_cat_menu(const char* track_name, int attr,

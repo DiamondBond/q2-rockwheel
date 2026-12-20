@@ -17,7 +17,12 @@ yet:
 - database access: select, reset, count and record streaming, with the
   platform callbacks in platform.h
 - next/previous album and playlist controls
-- restore-on-exit for SetRepeat and SetShuffle
+- restore-on-exit for SetRepeat and SetShuffle, whose Restore on Exit byte
+  may be left out
+- a Simple Remote's repeat advance through all three settings, in the order
+  of the iPod's Settings, and its shuffle advance by the platform
+  (iap_platform_advance_shuffle_setting()), whose own settings iAP's three
+  don't cover
 - a request arriving while a response spanning several HID reports is
   still being sent is answered after it (iap.c, hid.c)
 - swap_64() and unaligned stores fixed

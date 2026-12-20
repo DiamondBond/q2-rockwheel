@@ -34,6 +34,7 @@
 #include "core_alloc.h"
 
 #include "playlist.h"
+#include "tagcache.h"
 #include "tagtree.h"
 #include "playback.h"
 #include "audio.h"
@@ -118,10 +119,14 @@ static unsigned char pb_seek_stopped = 0;
  * or -1, see iap_set_shuffle() and iap_set_repeat() */
 static int iap_saved_shuffle = -1;
 static int iap_saved_repeat = -1;
+/* The modes the accessory set last with Restore on Exit: a mode other than
+ * these was chosen on the iPod since, and stays */
+static int iap_acc_shuffle = -1;
+static int iap_acc_repeat = -1;
 /* Set when a session ends with saved modes to restore */
 static bool iap_restore_pending = false;
 
-static long thread_stack[(DEFAULT_STACK_SIZE*8)/sizeof(long)];
+static long thread_stack[(DEFAULT_STACK_SIZE*9)/sizeof(long)];
 static struct event_queue iap_queue;
 /* At most one tick and one packet event in iap_queue at a time: while a
  * handler keeps the thread busy, the 100 ms ticks and the UART's packets
@@ -1144,12 +1149,15 @@ static bool resume_playlist_wanted(void)
 }
 
 /* As resume_playlist_wanted(), but while RockWheel's boot or Updating
- * Library runs (root_menu_playlist_ready()), whose own preload may be
- * filling the list now, a resume point with nothing playing is enough: the
- * count so far may be a part of it, and the accessory isn't told that */
+ * Library runs (root_menu_playlist_ready()), or a quiet load fills the list
+ * (playlist_preload_running()), a resume point with nothing playing is
+ * enough: the count so far may be a part of the list, and the accessory
+ * isn't told that. Updating Library after USB loads it at the end of its
+ * steps; the boot's load is owed to the main menu's idle
+ * (playlist_preload_later()), which may be running it now. */
 static bool resume_playlist_maybe_wanted(void)
 {
-    if (!root_menu_playlist_ready())
+    if (!root_menu_playlist_ready() || playlist_preload_running())
         return global_status.resume_index != -1 &&
                !(audio_status() & AUDIO_STATUS_PLAY);
     return resume_playlist_wanted();
@@ -1166,11 +1174,12 @@ bool iap_resume_playlist_pending(void)
     if (resume_load_state == RESUME_POSTED ||
         resume_load_state == RESUME_LOADING)
         return true;
-    /* Once the boot is over with the list loaded, or nothing to load, it is
-     * done for this boot, as after a load: a later Updating Library, while
-     * the gate is closed, doesn't hold queries again */
+    /* Once the boot is over, and no quiet load is filling the list, as the
+     * boot's owed one at the main menu, with the list loaded or nothing to
+     * load, it is done for this boot, as after a load: a later Updating
+     * Library, while the gate is closed, doesn't hold queries again */
     if (resume_load_state == RESUME_IDLE && root_menu_playlist_ready()
-        && !resume_playlist_wanted())
+        && !playlist_preload_running() && !resume_playlist_wanted())
         resume_load_state = RESUME_DONE;
     return resume_load_state == RESUME_IDLE && resume_playlist_maybe_wanted();
 }
@@ -1184,8 +1193,12 @@ void iap_load_resume_playlist(void)
 {
     /* Not during RockWheel's boot or Updating Library's steps, whose loops
      * pass system events on: a load there would run in the middle of their
-     * work, and the boot's own preload at their end may load the list. The
-     * request is asked again until then (iap_wait_resume_playlist()). */
+     * work, and after USB, Updating Library's own preload at their end may
+     * load the list. The request is asked again until then
+     * (iap_wait_resume_playlist()). Asked during the boot's owed load at the
+     * main menu (playlist_preload_running()): its event stops that load,
+     * which is given up as soon as one waits, and the request's own load
+     * then reads the list whole. */
     if (resume_load_state != RESUME_IDLE || !root_menu_playlist_ready())
         return;
     resume_load_state = RESUME_POSTED;
@@ -1201,8 +1214,11 @@ bool iap_wait_resume_playlist(long timeout)
 
     while (resume_load_state != RESUME_DONE && TIME_BEFORE(current_tick, end))
     {
-        /* not asked yet: unless the boot's preload has loaded it meanwhile,
-         * which is known once RockWheel lets it be asked, asked then */
+        /* not asked yet: unless a preload has loaded it meanwhile, which is
+         * known once RockWheel lets it be asked and no quiet load is filling
+         * the list, asked then. After the boot its load may still be owed to
+         * the main menu, or running there: the request is then the first, or
+         * stops it and loads the list itself. */
         if (resume_load_state == RESUME_IDLE)
         {
             if (!resume_playlist_maybe_wanted())
@@ -1253,8 +1269,22 @@ void iap_load_playlist_ui(void)
     resume_load_state = RESUME_DONE;
 }
 
+/* Music can't start from stopped now: a database commit holds the memory the
+ * audio buffer needs (tagcache_commit_holds_memory()). The accessory's
+ * command is answered as failed then, as with nothing to play.
+ */
+bool iap_start_held_off(void)
+{
+#ifdef HAVE_TAGCACHE
+    return tagcache_commit_holds_memory();
+#else
+    return false;
+#endif
+}
+
 /* Start playback of the current playlist when stopped, or resume it
- * when paused. Returns false when there is nothing to play.
+ * when paused. Returns false when there is nothing to play, or it can't
+ * start now (iap_start_held_off()).
  */
 bool iap_play_or_resume(void)
 {
@@ -1269,7 +1299,7 @@ bool iap_play_or_resume(void)
         return true;
     }
 
-    if (playlist_amount() <= 0)
+    if (playlist_amount() <= 0 || iap_start_held_off())
         return false;
 
     /* continue where the user left off: in the list loaded for the
@@ -1355,23 +1385,35 @@ static void send_play_status(unsigned char status)
     iap_send_tx();
 }
 
-/* SHUFFLE_OFF, _SONGS or _ALBUMS, as Settings' Shuffle sets it
- * (shuffle_playlist_callback()): a list playing or paused is put in the new
- * order, but for a show's episodes or a book's parts; a stopped one keeps
- * its order */
+/* SHUFFLE_OFF, _SONGS or _ALBUMS, or the user's _EXCEPT_ALBUMS restored, as
+ * Settings' Shuffle sets it (shuffle_playlist_callback()): a list playing or
+ * paused is put in the new order, but for a show's episodes or a book's
+ * parts, as they were marked when the list was made: this is the iap
+ * thread's, which can't ask the lists (tagtree_queue_in_order()); a stopped
+ * one keeps its order */
 static void apply_shuffle(int mode)
 {
-    struct playlist_info *playlist = playlist_get_current();
-
     if (global_settings.playlist_shuffle == mode)
         return;
 
     global_settings.playlist_shuffle = mode;
-    if (playlist->started
-        && (audio_status() & AUDIO_STATUS_PLAY) == AUDIO_STATUS_PLAY
-        && mode != playlist->shuffled
-        && (mode == SHUFFLE_OFF || !tagtree_queue_in_order()))
-        playlist_reorder(mode);
+    playlist_reorder_asked(mode, false);
+}
+
+unsigned char iap_shuffle_byte(void)
+{
+    const int mode = global_settings.playlist_shuffle;
+    return mode == SHUFFLE_EXCEPT_ALBUMS ? SHUFFLE_SONGS : mode;
+}
+
+/* The mode an accessory asks for, as it is to be set: Tracks with Except
+ * Albums set, which it reports as Tracks (iap_shuffle_byte()), is set
+ * already, so Except Albums stays */
+static int iap_shuffle_asked(int mode)
+{
+    return mode == SHUFFLE_SONGS
+           && global_settings.playlist_shuffle == SHUFFLE_EXCEPT_ALBUMS ?
+           SHUFFLE_EXCEPT_ALBUMS : mode;
 }
 
 static void apply_repeat(int mode)
@@ -1385,7 +1427,8 @@ static void apply_repeat(int mode)
 }
 
 /* Put back the shuffle and repeat modes an accessory changed with the
- * Restore on Exit byte set, once it is gone */
+ * Restore on Exit byte set, once it is gone: each only if it is still the
+ * accessory's */
 static void iap_restore_modes(void)
 {
     if (!iap_restore_pending)
@@ -1394,9 +1437,10 @@ static void iap_restore_modes(void)
     iap_restore_pending = false;
     if (iap_saved_shuffle < 0 && iap_saved_repeat < 0)
         return;
-    if (iap_saved_shuffle >= 0)
+    if (iap_saved_shuffle >= 0
+        && global_settings.playlist_shuffle == iap_acc_shuffle)
         apply_shuffle(iap_saved_shuffle);
-    if (iap_saved_repeat >= 0)
+    if (iap_saved_repeat >= 0 && global_settings.repeat_mode == iap_acc_repeat)
         apply_repeat(iap_saved_repeat);
     iap_saved_shuffle = -1;
     iap_saved_repeat = -1;
@@ -1419,9 +1463,10 @@ void iap_prepare_shutdown(bool save_playlist)
      * while stopped (apply_shuffle()) */
     (void)save_playlist;
     iap_modes_final = true;
-    if (iap_saved_shuffle >= 0)
+    if (iap_saved_shuffle >= 0
+        && global_settings.playlist_shuffle == iap_acc_shuffle)
         global_settings.playlist_shuffle = iap_saved_shuffle;
-    if (iap_saved_repeat >= 0)
+    if (iap_saved_repeat >= 0 && global_settings.repeat_mode == iap_acc_repeat)
         global_settings.repeat_mode = iap_saved_repeat;
     iap_saved_shuffle = -1;
     iap_saved_repeat = -1;
@@ -1436,11 +1481,18 @@ void iap_set_shuffle(int mode, bool restore)
         return;
     /* finish restoring for a previous session first */
     iap_restore_modes();
+    mode = iap_shuffle_asked(mode);
 
     if (restore)
     {
-        if (iap_saved_shuffle < 0)
+        /* the user's: one chosen on the iPod since the last such change
+           is the one to put back */
+        if (iap_saved_shuffle < 0
+            || global_settings.playlist_shuffle != iap_acc_shuffle)
             iap_saved_shuffle = global_settings.playlist_shuffle;
+        /* before the apply, which may yield to a power-off's
+           iap_prepare_shutdown() */
+        iap_acc_shuffle = mode;
         apply_shuffle(mode);
     }
     else
@@ -1465,8 +1517,9 @@ void iap_set_repeat(int mode, bool restore)
 
     if (restore)
     {
-        if (iap_saved_repeat < 0)
+        if (iap_saved_repeat < 0 || global_settings.repeat_mode != iap_acc_repeat)
             iap_saved_repeat = global_settings.repeat_mode;
+        iap_acc_repeat = mode;
         apply_repeat(mode);
     }
     else
@@ -1951,7 +2004,7 @@ void iap_periodic(void)
     {
         unsigned char shuffle;
 
-        shuffle = global_settings.playlist_shuffle;
+        shuffle = iap_shuffle_byte();
 
         if (device.shuffle != shuffle)
         {
@@ -2262,15 +2315,18 @@ static int iap_move_callback(int handle, void* current, void* new)
 }
 #endif
 
-/* Shuffle set by an accessory: SHUFFLE_OFF, _SONGS or _ALBUMS */
+/* Shuffle set by an accessory: SHUFFLE_OFF, _SONGS or _ALBUMS, Songs with
+ * Except Albums set already (iap_shuffle_asked()). A list in that order
+ * already stays as it is, Songs on one Except Albums shuffled, and so does
+ * a show's or a book's own but to sort it (playlist_reorder_asked()) */
 void iap_shuffle_state(int mode)
 {
+    mode = iap_shuffle_asked(mode);
     if (mode == global_settings.playlist_shuffle)
         return;
     global_settings.playlist_shuffle = mode;
     settings_save();
-    if (audio_status() & AUDIO_STATUS_PLAY)
-        playlist_reorder(mode);
+    playlist_reorder_asked(mode, false);
 }
 
 /* Change the repeat state */

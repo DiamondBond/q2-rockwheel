@@ -187,7 +187,7 @@ void wheel_lift(struct wheel_state *s, uint32_t tick);
 
 /* the click wheel driver's state, for the debug screen */
 const struct wheel_state *button_wheel_state(void);
-/* Settings > General > Wheel Sensitivity, its values in the setting's order:
+/* Settings > Wheel Sensitivity, its values in the setting's order:
    Low, a step of 6 places and the dead zone; Medium, 4 and the dead zone;
    High, 4 and none, the wheel as it was. Taken at the driver's next reading.
    The games (their folder, plugin_load()) run at High, made for the wheel
@@ -196,6 +196,15 @@ const struct wheel_state *button_wheel_state(void);
 enum {
     WHEEL_SENSITIVITY_LOW, WHEEL_SENSITIVITY_MEDIUM, WHEEL_SENSITIVITY_HIGH
 };
+/* The setting's default: Medium on the classic, whose stock wheel the owner
+   found as quick as Medium, and whose stock decoder (6G) drops a touch's
+   first 4 places as Medium does; Low on every other click wheel, as the
+   5G's stock firmware feels */
+#ifdef IPOD_6G
+#define WHEEL_SENSITIVITY_DEFAULT WHEEL_SENSITIVITY_MEDIUM
+#else
+#define WHEEL_SENSITIVITY_DEFAULT WHEEL_SENSITIVITY_LOW
+#endif
 void button_wheel_sensitivity(int sensitivity);
 /* the one given last, which a plugin's run gives back after it */
 int button_wheel_get_sensitivity(void);

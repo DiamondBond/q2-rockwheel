@@ -39,9 +39,9 @@ for head in ('struct song_key {', 'struct song_place {'):
 parts.append(define(tagtree, 'SONGS_ROW_NONE'))
 for head in ('static bool key_before(const struct song_key *a, const struct song_key *b)',
              'static bool songs_row_before(const struct song_key *keys, int x, int y)',
-             'static uint16_t *songs_rows_sort(const struct song_key *keys, int n,',
+             'static uint32_t *songs_rows_sort(const struct song_key *keys, int n,',
              'struct songs_hint {',
-             'static const uint16_t *songs_order_from_hint(const struct song_key *keys, int n,'):
+             'static const uint32_t *songs_order_from_hint(const struct song_key *keys, int n,'):
     parts.append(block(tagtree, head))
 with open(sys.argv[1], 'w') as f:
     f.write('\n'.join(parts))

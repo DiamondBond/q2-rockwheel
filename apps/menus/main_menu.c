@@ -35,12 +35,14 @@
 #include "playback.h"
 #include "exported_menus.h"
 #include "scrobbler.h"
+#include "listening_history.h"
 #include "tree.h"
 #include "storage.h"
 #ifdef HAVE_RECORDING
 #include "recording.h"
 #endif
 #include "yesno.h"
+#include "popup.h"
 #include "keyboard.h"
 #include "screens.h"
 #include "plugin.h"
@@ -62,33 +64,43 @@
 #include "core_alloc.h"
 #include "file.h"
 #include "about_screen.h"
+#include "gui/control_center.h"
+#ifdef HAVE_CPU_OVERCLOCK
+#include "overclock.h"
+#endif
 
 static const struct browse_folder_info config = {ROCKBOX_DIR, SHOW_CFG};
 static int show_info(void);
 /***********************************/
 /*    MANAGE SETTINGS MENU        */
 
-/* As on a stock iPod: a list to reset or not, on Cancel at first, and then the
-   language to have, which a reset keeps until another is chosen */
+/* As on a stock iPod: a list of Cancel and Reset, Cancel selected, and then
+   the language to have, which a reset keeps until another is chosen */
 static int reset_settings(void)
 {
-    static const struct opt_items items[] = {
-        { STR(LANG_RESET) }, { STR(LANG_CANCEL_0) },
-    };
-    int choice = 1;
-    if (set_option(str(LANG_RESET), &choice, RB_INT, items, ARRAYLEN(items), NULL))
+    const int choice = confirm_option(str(LANG_RESET), STR(LANG_RESET));
+    if (choice < 0)
         return 1;
-    if (choice != 0)
+    if (choice == 0)
         return 0;
 
     char lang[sizeof(global_settings.lang_file)];
     strmemccpy(lang, global_settings.lang_file, sizeof(lang));
     settings_reset();
+#ifdef HAVE_CONTROL_CENTER
+    /* the Control Center's page 2 too: its six rows at first, written with
+       the settings below */
+    control_center_reset();
+#endif
     strmemccpy(global_settings.lang_file, lang, sizeof(global_settings.lang_file));
     /* as after a config is loaded: the default theme's names, and its tone
        or none, in place of those of the theme left */
     night_mode_boot();
     settings_save();
+#ifdef HAVE_TAGCACHE
+    /* Use Sort Fields On again sorts the library below */
+    library_sort_fields_stop_music();
+#endif
     /* the fonts too taken with the music stopped: under music each would
        start the track again */
     audio_reload_begin();
@@ -96,6 +108,11 @@ static int reset_settings(void)
     settings_apply_skins();
     audio_reload_end();
     language_screen();
+#ifdef HAVE_TAGCACHE
+    /* Use Sort Fields On again: the library sorted for it at once, unless
+       the language chosen just had it sorted */
+    library_sort_fields_changed();
+#endif
     return 0;
 }
 static int write_settings_file(void* param)
@@ -117,17 +134,41 @@ MENUITEM_FUNCTION_W_PARAM(save_sound_item, 0, ID2P(LANG_SAVE_SOUND),
 MENUITEM_FUNCTION(reset_settings_item, 0, ID2P(LANG_RESET),
                   reset_settings, NULL, Icon_NOICON);
 
+#ifdef HAVE_IDLE_SLEEP
+/* The sleep from a menu's row (the main menu's Sleep, Turn Off on a charger):
+   the screen dark at once, and the music paused before the menu reads a key
+   again (audio_pause() answers once it's paused), so that Return to Now Playing
+   leaves the menu as it is, to wake on; not on the Select that woke it from a
+   sleep, which ends on the same row */
+int sleep_from_menu(void)
+{
+    if (powermgmt_waking())
+        return 0;
+    sys_sleep();
+    if ((audio_status() & (AUDIO_STATUS_PLAY | AUDIO_STATUS_PAUSE))
+        == AUDIO_STATUS_PLAY)
+        audio_pause();
+    return 0;
+}
+#endif
+
 /* Turn Off: at once, with no question, the way a Play held past the sleep
    powers off (clean_shutdown()): all saved, the place too. On a charger, USB's
    too, where the iPod can't power off (clean_shutdown() skips it there), the
-   sleep a held Play gives there instead */
-static int turn_off(void)
+   sleep a held Play gives there instead; the main menu's Turn Off too */
+int turn_off(void)
 {
+#ifdef HAVE_IDLE_SLEEP
+    /* not on the Select that woke it from a sleep: it would sleep again at
+       once, or, taken off the charger meanwhile, power off */
+    if (powermgmt_waking())
+        return 0;
+#endif
 #if CONFIG_CHARGING && !defined(HAVE_POWEROFF_WHILE_CHARGING)
     if (charger_inserted())
     {
 #ifdef HAVE_IDLE_SLEEP
-        sys_sleep();
+        sleep_from_menu();
 #else
         charging_splash();
 #endif
@@ -144,11 +185,12 @@ MENUITEM_FUNCTION(turn_off_item, MENU_EXITAFTERTHISMENU, ID2P(LANG_TURN_OFF),
                   turn_off, NULL, Icon_NOICON);
 
 #if defined(HAVE_TAGCACHE) && defined(HAVE_SYNCED_MENU_COVERS)
-/* Rebuild Synced Covers: the computer's artwork is set aside, and the next
-   sync makes every cover again, with the frames the main menu's cover is
-   read from. Pressed again before that sync, it offers the old ones back;
-   after a sync that left some out, which wait for the next one, it offers
-   to make those here instead. */
+/* Rebuild Synced Covers: the computer's artwork is set aside, its covers
+   shown until new ones replace them, and the next sync makes every cover
+   again, with the frames the main menu's cover is read from. Pressed again
+   before that sync, it offers the old ones back; after a sync that left
+   some out, which wait for the next one, it offers to make those here
+   instead. */
 #define COVERS_LINES    10
 #define COVERS_LINE     128
 /* what a song's covers take in all of Finder's sizes, and its part of
@@ -162,22 +204,35 @@ MENUITEM_FUNCTION(turn_off_item, MENU_EXITAFTERTHISMENU, ID2P(LANG_TURN_OFF),
 #endif
 #define COVERS_MARGIN   (32 * 1024) /* KB left free past them */
 
+/* The question's phrases, each whole for the popup, which wraps each in
+   its own width; for its screen, which doesn't wrap, in lines of the
+   screen's width */
+#define COVERS_PHRASES  4
+
 struct covers_text
 {
+    const char *phrases[COVERS_PHRASES];
+    int nphrases;
     char text[COVERS_LINES][COVERS_LINE];
     const char *lines[COVERS_LINES];
     int count;
 };
 
-/* the text in the lines of the question's screen, by words */
-static void covers_text_add(struct covers_text *t, const unsigned char *text)
+static void covers_text_add(struct covers_text *t, const char *phrase)
+{
+    if (t->nphrases < COVERS_PHRASES)
+        t->phrases[t->nphrases++] = phrase;
+}
+
+/* the phrase in lines of the question's screen, by words */
+static void covers_text_wrap(struct covers_text *t, const unsigned char *text)
 {
     struct viewport vp;
     viewport_set_defaults(&vp, SCREEN_MAIN);
     const int width = vp.width - 2 * global_settings.list_text_padding - 12;
     while (*text && t->count < COVERS_LINES)
     {
-        const int len = text_line_bytes(text, width);
+        const int len = text_line_bytes(text, width, FONT_UI);
         strmemccpy(t->text[t->count], text, MIN(len + 1, COVERS_LINE));
         t->lines[t->count] = t->text[t->count];
         t->count++;
@@ -185,6 +240,17 @@ static void covers_text_add(struct covers_text *t, const unsigned char *text)
         while (*text == ' ')
             text++;
     }
+}
+
+static struct text_message covers_text_message(struct covers_text *t)
+{
+#ifdef HAVE_POPUPS
+    if (popup_yesno_fits(t->phrases, t->nphrases))
+        return (struct text_message){ t->phrases, t->nphrases };
+#endif
+    for (int i = 0; i < t->nphrases; i++)
+        covers_text_wrap(t, (const unsigned char *)t->phrases[i]);
+    return (struct text_message){ t->lines, t->count };
 }
 
 /* In units of 1000, as the main menu's "49 GB Free", with a tenth under
@@ -219,16 +285,18 @@ static void covers_size(char *buf, size_t len, sector_t kib, bool up)
 static NO_INLINE bool covers_ask(int waiting, bool put_back, bool playing)
 {
     struct covers_text t;
-    t.count = 0;
+    t.nphrases = t.count = 0;
+    /* the phrases made here, kept until the question is asked */
+    char text[3 * COVERS_LINE];
     if (waiting > 0)
     {
-        char number[24], text[3 * COVERS_LINE];
+        char number[24];
         format_count_grouped(number, sizeof(number), waiting);
         snprintf(text, sizeof(text),
                  plural_str(waiting, LANG_COVERS_WAITING_ONE,
                             LANG_COVERS_WAITING_FEW, LANG_COVERS_WAITING_MANY),
                  number);
-        covers_text_add(&t, (const unsigned char *)text);
+        covers_text_add(&t, text);
         /* "it" for one cover alone: 21 has the singular noun in the
            one-few-many languages, but not the pronoun */
         covers_text_add(&t, str(waiting == 1 ? LANG_COVERS_WAITING_MAKE_ONE
@@ -245,29 +313,45 @@ static NO_INLINE bool covers_ask(int waiting, bool put_back, bool playing)
         volume_size(IF_MV(0,) &size, &free);
         const sector_t needed = (sector_t)itunesdb_art_count() * COVERS_KB
                                 + COVERS_MARGIN;
-        char needed_text[24], free_text[24], space[COVERS_LINE];
+        char needed_text[24], free_text[24];
         covers_size(needed_text, sizeof(needed_text), needed, true);
         covers_size(free_text, sizeof(free_text), free, false);
-        snprintf(space, sizeof(space), str(LANG_REBUILD_COVERS_SPACE),
+        snprintf(text, sizeof(text), str(LANG_REBUILD_COVERS_SPACE),
                  needed_text, free_text);
         if (free < needed)
         {
-            splashf(HZ * 5, "%s\n%s", str(LANG_NOT_ENOUGH_SPACE), space);
+            splashf(HZ * 5, "%s\n%s", str(LANG_NOT_ENOUGH_SPACE), text);
             return false;
         }
         covers_text_add(&t, str(LANG_REBUILD_COVERS_ABOUT));
-        covers_text_add(&t, space);
+        covers_text_add(&t, text);
     }
     if (playing)
         covers_text_add(&t, str(LANG_REBUILD_COVERS_MUSIC_STOPS));
-    const struct text_message message = { t.lines, t.count };
+    const struct text_message message = covers_text_message(&t);
     return gui_syncyesno_run_w_title(str(LANG_REBUILD_COVERS), &message,
                                      NULL, NULL) == YESNO_YES;
 }
 
+/* The covers still shown from the old artwork set aside made here, at once,
+   on Updating Library's screen, as the covers of copied songs are: Menu
+   leaves the rest to the next one. False if another import holds it. */
+static bool covers_make_here(void)
+{
+    if (!tagcache_covers_can_change())
+    {
+        splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
+        return false;
+    }
+    itunesdb_covers_wait_end();
+    show_library_update();
+    /* the cover of the song to resume, if it's made now */
+    menu_cover_resume_look();
+    return true;
+}
+
 /* The covers a sync after Rebuild Synced Covers left out, which the next
-   should bring, made here instead, at once, on Updating Library's screen, as
-   the covers of copied songs are: Menu leaves the rest to the next one */
+   should bring, made here instead */
 static void covers_make_waiting(int waiting, bool playing)
 {
     if (!covers_ask(waiting, false, playing))
@@ -275,20 +359,13 @@ static void covers_make_waiting(int waiting, bool playing)
     /* the making takes memory */
     if (playing)
         audio_stop();
-    if (!tagcache_covers_can_change())
-    {
-        splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
-        return;
-    }
-    itunesdb_covers_wait_end();
-    show_library_update();
-    /* the cover of the song to resume, if it's made now */
-    menu_cover_resume_look();
+    covers_make_here();
 }
 
 static int rebuild_covers(void)
 {
     const bool playing = audio_status() != 0;
+    /* none of the new artwork yet: the old one can go back in its place */
     const bool put_back = synced_covers_waiting();
     /* an import still under way behind the menus, as one USB cut short:
        the covers' index couldn't be made for the change */
@@ -297,24 +374,48 @@ static int rebuild_covers(void)
         splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
         return 0;
     }
-    /* the covers a sync since left out, still to come */
-    const int waiting = put_back ? 0 : itunesdb_covers_waiting();
+    /* or a database without the last sync's files, its import still to
+       come, as after USB in Settings, or one that left some out: until then
+       the covers made here, and maybe the index, are of the files before
+       it, and the old artwork's covers wait for it
+       (itunesdb_covers_begin()) */
+    if (!put_back && synced_covers_aside() && itunesdb_covers_old_wait())
+    {
+        splash(HZ * 3, ID2P(LANG_TAGCACHE_BUSY));
+        return 0;
+    }
+    /* the covers a sync since left out, still to come, or still shown from
+       the old artwork set aside and not made here yet */
+    int waiting = put_back ? 0 : itunesdb_covers_waiting();
+    /* every one made here: the old artwork goes before the rebuild, at once
+       if the index shows nothing of it, else after a making that looks at
+       each song's file, which may have changed since its cover was made */
+    bool make_first = false;
+    if (!put_back && !waiting && synced_covers_aside())
+    {
+        waiting = itunesdb_covers_old();
+        /* it stays, and no rebuild can set another aside */
+        if (waiting < 0)
+        {
+            splash(HZ * 3, ID2P(LANG_REBUILD_COVERS_CANNOT));
+            return 0;
+        }
+        make_first = !waiting && !itunesdb_covers_old_unused();
+    }
     if (waiting > 0)
     {
         covers_make_waiting(waiting, playing);
         return 0;
     }
-    enum synced_covers_description described = DESCRIPTION_READY;
     if (!put_back)
     {
-        /* it takes memory: under music after the question, which stops it */
+        /* The Video's description made to list the format where it has
+           the shape for it (synced_covers.h): it takes memory, under music
+           after the question, which stops it. One of another shape is left
+           as it is, and USB gives the firmware's own instead, which lists
+           it (usb_storage.c). */
         if (!playing)
-            described = synced_covers_describe();
-        if (described == DESCRIPTION_UNKNOWN)
-        {
-            splash(HZ * 3, ID2P(LANG_REBUILD_COVERS_CANNOT));
-            return 0;
-        }
+            synced_covers_describe();
         /* none to set aside: the next sync makes them as it is */
         if (!synced_covers_present())
         {
@@ -328,13 +429,15 @@ static int rebuild_covers(void)
     {
         audio_stop();
         if (!put_back)
-            described = synced_covers_describe();
+            synced_covers_describe();
     }
+    /* cut short, or a cover it couldn't make: the old artwork stays */
+    if (make_first && (!covers_make_here() || synced_covers_aside()))
+        return 0;
     /* the import is taken before the folder is renamed: none other starts
        between, and the index is never left for artwork that moved */
     bool moved = false;
-    const bool taken = described != DESCRIPTION_UNKNOWN
-                       && tagcache_covers_changing();
+    const bool taken = tagcache_covers_changing();
     if (taken)
     {
         moved = put_back ? synced_covers_put_back() : synced_covers_set_aside();
@@ -355,8 +458,8 @@ static int rebuild_covers(void)
     if (put_back ? !moved : moved)
         splash(HZ * 3, ID2P(LANG_REBUILD_COVERS_NEXT_SYNC));
     else if (!put_back)
-        splash(HZ * 3, taken || described == DESCRIPTION_UNKNOWN ?
-               ID2P(LANG_REBUILD_COVERS_CANNOT) : ID2P(LANG_TAGCACHE_BUSY));
+        splash(HZ * 3, taken ? ID2P(LANG_REBUILD_COVERS_CANNOT)
+                             : ID2P(LANG_TAGCACHE_BUSY));
     return 0;
 }
 
@@ -386,10 +489,26 @@ static int show_legal(void)
     static const char notice[] =
         "RockWheel is built on Rockbox, free software under the GNU General Public "
         "License, version 2 or later, by the Rockbox contributors.\n\n"
-        "Theme: modified/derived from iClassic Square theme for iPod Video "
-        "(CC-BY-SA 3.0) by Humberto Santana, with elements from the iLike theme by "
-        "Alan Brito and H. Pearce.\n\n"
-        "Font: Inter, under the SIL Open Font License.\n\n"
+        "Themes: Classic's Now Playing is made from the iClassic Square theme for "
+        "iPod Video by Humberto Santana, derived from the iLike theme by Alan Brito "
+        "and Hayden Pearce, and its signs, stars and scrubber are iClassic Square's. "
+        "iClassic Square and RockWheel's changes to it are under Creative Commons "
+        "Attribution-ShareAlike 3.0. The rest of Classic, and Modern, Neo, Dieter "
+        "and Classic (5G), were designed for RockWheel by Sergei Sarkisian. They are "
+        "under the same licence or, as you choose, the GNU General Public License, "
+        "version 2 or later. Classic (5G)'s shuffle sign is iClassic Square's, under "
+        "its licence alone.\n\n"
+        "Fonts: Inter, and RockWheel Sans, made from PT Sans by ParaType with "
+        "glyphs from Source Sans 3 and Inter. Their other alphabets come from Noto "
+        "Sans, Vazirmatn, IBM Plex Sans Thai and Pretendard. All of these are under "
+        "the SIL Open Font License 1.1, and so are the fonts made from them. Their "
+        "copyrights and licences are in the .txt files in .rockbox/fonts.\n\n"
+        "Letters these fonts lack come from UnifontExMono 15.0.06, UnifontEX's "
+        "derivative of GNU Unifont 15.0.06-JP, by Roman Czyborra, Paul Hardy and "
+        "others.\n\n"
+        "Rockbox's default theme uses Adobe Helvetica, and its built-in system font "
+        "is Schumacher Clean. Their makers' notices are in Rockbox's font "
+        "sources.\n\n"
         "Apple, iPod, iTunes and Finder are trademarks of Apple Inc. RockWheel has "
         "nothing to do with Apple.\n\n";
     static const char * const files[] =
@@ -777,7 +896,13 @@ static int show_info(void)
 /* What this iPod holds and is, on three cards as a stock 5G's */
 static int show_about(void)
 {
+#ifdef HAVE_LCD_COLOR
     return about_screen() ? 1 : 0;
+#else
+    /* the cards are drawn in colour, pixel by pixel: a greyscale screen,
+       the iPod 4G's, has Rockbox's own Info, as before */
+    return show_info();
+#endif
 }
 
 MENUITEM_FUNCTION(show_info_item, 0, ID2P(LANG_ABOUT),
@@ -837,10 +962,11 @@ MENUITEM_FUNCTION(main_menu_config_item, 0, ID2P(LANG_MAIN_MENU),
 /***********************************/
 /*    MAIN MENU                    */
 
-/* Settings in folders by subject, as an iPod nano 6G has them: all that the
-   music sounds like in Sound, all of how it plays in Playback */
-MAKE_MENU(settings_sound, ID2P(LANG_SOUND_SETTINGS), NULL, Icon_NOICON,
-          &ipod_eq_row, &replaygain_type, &volume_limit, &crossfeed, &balance);
+/* Settings in folders by subject, as an iPod nano 6G has them, beside the
+   stock rows on its top: the sound's effects in Effects, after Volume
+   Limit, the EQ and Sound Check; all of how the music plays in Playback */
+MAKE_MENU(settings_stereo, ID2P(LANG_SETTINGS_STEREO), NULL, Icon_NOICON,
+          &crossfeed, &crossfeed_delay, &surround, &tape, &balance);
 
 #ifdef HAVE_PITCHCONTROL
 /* music's Pitch: its values in a list, the one chosen with Select heard at
@@ -850,11 +976,20 @@ MENUITEM_SETTING(music_pitch_item, &global_settings.music_pitch, NULL);
 MENUITEM_SETTING(music_pitch_view_item, &global_settings.music_pitch_view, NULL);
 #endif
 
+#ifdef HAVE_TAGCACHE
+/* what plays after an album, after Crossfade, as both are of what follows a
+   song's end */
+MENUITEM_SETTING(after_album_item, &global_settings.after_album, NULL);
+#endif
+
 /* the speeds of podcasts and audiobooks not here: Now Playing's speed view
    sets them, on the episode or book that plays (wps.c) */
 MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
 #ifdef HAVE_CROSSFADE
           &crossfade,
+#endif
+#ifdef HAVE_TAGCACHE
+          &after_album_item,
 #endif
 #ifdef HAVE_PITCHCONTROL
           &music_pitch_item, &music_pitch_view_item,
@@ -863,29 +998,43 @@ MAKE_MENU(settings_playback, ID2P(LANG_PLAYBACK), NULL, Icon_NOICON,
 #ifdef HAVE_HEADPHONE_DETECTION
           &unplug_mode,
 #endif
-          &cuesheet, &coverflow_pause_item
-#ifdef HAVE_SCROBBLER
-          , &lastfm_item
+          &cuesheet
+#ifdef HAVE_COVER_FLOW
+          , &coverflow_pause_item, &coverflow_effects_rest_item
 #endif
           );
 
-/* General: the wheel and the buttons, the dark screen's and the sleep's, and
-   Search's. Keep Picture right under Wake Screen;
-   Battery Capacity right above Turn Off After Sleep, whose Auto goes by it */
+#ifdef HAVE_LISTENING_HISTORY
+/* Listening History: the iPod's own log of plays, Last.fm's log, and Clear
+   Listening History, which asks first as Reset Settings does */
+MENUITEM_SETTING(listening_history_item, &global_settings.listening_history,
+                 NULL);
+static int clear_listening_history(void)
+{
+    const int choice = confirm_option(str(LANG_CLEAR_LISTENING_HISTORY),
+                                      STR(LANG_CLEAR_LISTENING_HISTORY));
+    if (choice < 0)
+        return 1;
+    if (choice > 0)
+        history_clear();
+    return 0;
+}
+MENUITEM_FUNCTION(clear_history_item, 0, ID2P(LANG_CLEAR_LISTENING_HISTORY),
+                  clear_listening_history, NULL, Icon_NOICON);
+MAKE_MENU(settings_history, ID2P(LANG_LISTENING_HISTORY), NULL, Icon_NOICON,
+          &listening_history_item, &lastfm_item, &clear_history_item);
+#endif
+
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
+/* Wheel Sensitivity, under Clicker: the wheel beside its clicker */
 MENUITEM_SETTING(wheel_sensitivity_item, &global_settings.wheel_sensitivity, NULL);
 #endif
-#ifdef HAVE_USB_ASK
-/* USB, under General: whether a computer gets the disk; its values in a list
-   of their own, each with its hint (option_select.c) */
-MENUITEM_SETTING(usb_item, &global_settings.usb_mode, NULL);
-#endif
-#ifdef HAVE_CAR_SETTING
-/* Car, under USB: what a car finds on the USB port; its values in a
-   list of their own, each with its hint (option_select.c) */
-MENUITEM_SETTING(car_item, &global_settings.car_mode, NULL);
-#endif
-MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
+
+/* Sleep: the sleep timer, then how the dark screen wakes and how long it
+   keeps its picture, whether it goes back to Now Playing, and last when a
+   sleep ends in power-off */
+MAKE_MENU(settings_sleep, ID2P(LANG_SETTINGS_SLEEP), NULL, Icon_NOICON,
+          &sleep_timer_item,
 #ifdef HAVE_BACKLIGHT
           &wake_screen_item,
 #ifdef HAVE_LCD_SLEEP_SETTING
@@ -894,45 +1043,86 @@ MAKE_MENU(settings_general, ID2P(LANG_GENERAL_SETTINGS), NULL, Icon_NOICON,
           &return_to_wps_item,
 #endif
 #ifdef HAVE_IDLE_SLEEP
-#if BATTERY_CAPACITY_INC > 0
-          &battery_capacity,
-#endif
           &sleep_poweroff_item,
 #endif
-#ifdef HAVE_TAGCACHE
-          &smart_search_item,
-#endif
-#if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
-          &wheel_sensitivity_item,
-#endif
-          &ipod_keyclick_menu);
+          );
 
-/* right under Backlight: on external power, the screen lit all the time */
-#if defined(HAVE_BACKLIGHT) && CONFIG_CHARGING
-MENUITEM_SETTING(backlight_always_on_charging_item,
-                 &global_settings.backlight_always_on_charging, NULL);
+/* Battery: the level in per cent beside the status line's battery, and the
+   capacity the level shown goes by (HAVE_BATTERY_CAPACITY_ROW,
+   exported_menus.h) */
+#if (CONFIG_BATTERY_MEASURE != 0) || defined(HAVE_BATTERY_CAPACITY_ROW)
+MAKE_MENU(settings_battery, ID2P(LANG_BATTERY_MENU), NULL, Icon_NOICON,
+#if (CONFIG_BATTERY_MEASURE != 0)
+          &battery_percentage_item,
 #endif
-/* Dark on Hold under them: On, Hold puts the light out at once; Off, as on
-   a stock iPod, the light keeps its timer under Hold */
-#if defined(HAVE_BACKLIGHT) && defined(HAS_BUTTON_HOLD)
-MENUITEM_SETTING(dark_on_hold_item,
-                 &global_settings.backlight_on_button_hold, NULL);
+#ifdef HAVE_BATTERY_CAPACITY_ROW
+          &battery_capacity,
 #endif
-/* Display's row beside Brightness */
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-MENUITEM_SETTING(brightness_shortcut_item, &global_settings.brightness_shortcut,
-                 NULL);
+          );
 #endif
+
+#ifdef HAVE_USB_ASK
+/* USB, first in Connections: whether a computer gets the disk; its values in
+   a list of their own, each with its hint (option_select.c) */
+MENUITEM_SETTING(usb_item, &global_settings.usb_mode, NULL);
+#endif
+#ifdef HAVE_CAR_SETTING
+/* Car, under USB: what a car finds on the USB port; its values in a
+   list of their own, each with its hint (option_select.c) */
+MENUITEM_SETTING(car_item, &global_settings.car_mode, NULL);
+/* Effects in Car, under Car: whether a car's USB audio gets the EQ and
+   those in the Effects folder */
+MENUITEM_SETTING(car_effects_item, &global_settings.car_effects, NULL);
+#endif
+/* Connections: what a computer and a car get on the USB port, each set once */
+#if defined(HAVE_USB_ASK) || defined(HAVE_CAR_SETTING)
+MAKE_MENU(settings_connections, ID2P(LANG_SETTINGS_CONNECTIONS), NULL,
+          Icon_NOICON,
+#ifdef HAVE_USB_ASK
+          &usb_item,
+#endif
+#ifdef HAVE_CAR_SETTING
+          &car_item, &car_effects_item,
+#endif
+          );
+#endif
+
+#ifdef HAVE_TAGCACHE
+/* Use Sort Fields, under Half-Star Ratings: the lists by the songs' Sort
+   fields, or by the names alone; a change sorts the library again at once */
+MENUITEM_SETTING(sort_fields_item, &global_settings.use_sort_fields, NULL);
+#endif
+
+#ifdef HAVE_CPU_OVERCLOCK
+/* Overclock, the next-to-last row, out of the way: only for a chip of a
+   grade that may (overclock_offered()); its name and hint in red (the hint
+   in a light coral on Classic's slate pane), On only through its warning
+   and its check (overclock.c) */
+static int overclock_callback(int action, const struct menu_item_ex *this_item,
+                              struct gui_synclist *this_list)
+{
+    (void)this_item;
+    (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && !overclock_offered())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+MENUITEM_SETTING(overclock_item, &global_settings.overclock,
+                 overclock_callback);
+#endif
+
 /* Night Shift under them, the screen warmer all the time: right above Night
    Mode, whose menu has a Night Shift of its own for the night */
 #ifdef HAVE_LCD_TINT
 MENUITEM_SETTING(night_shift_item, &global_settings.night_shift, NULL);
 #endif
 
-/* About, then sections: the music's settings with the sleep timer, which
-   stops it; the screen's; the menus' rows; and the system's at the end:
-   General, USB, Car, the clock, the language, Legal, Rebuild Synced
-   Covers, Reset and Turn Off.
+/* About, then sections: the music's, Shuffle and Repeat on its top, then
+   the stock rows Volume Limit, EQ and Sound Check; the screen's; the menus'
+   rows; and the system's: Sleep, Battery, the clicker and the wheel, Connections, the
+   clock, the language, Legal, Rebuild Synced Covers, Reset and Turn Off.
+   A stock row's extras open from it or sit in a folder beside it, as
+   Backlight's and Theme's.
    A section's name is a bar none selects (MENUITEM_GROUP). 1.2's list had
    grown to four screens with Rockbox's groups, and the iPod classic's order
    kept the EQ, Sound Check and Volume Limit apart. Rockbox's full settings
@@ -946,40 +1136,45 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &show_info_item,
         &settings_group_music,
         &shuffle_item, &repeat_mode,
-        &settings_sound, &settings_playback,
+        &volume_limit, &ipod_eq_row, &replaygain_type,
+        &settings_stereo, &settings_playback,
 #if CONFIG_TUNER
         &radio_region_item, /* with the Radio Remote attached */
 #endif
-        &sleep_timer_item,
+        &half_stars_item,
+#ifdef HAVE_TAGCACHE
+        &sort_fields_item,
+#endif
+#ifdef HAVE_LISTENING_HISTORY
+        &settings_history,
+#endif
         &settings_group_display,
 #ifdef HAVE_BACKLIGHT
-        &backlight_timeout,
-#if CONFIG_CHARGING
-        &backlight_always_on_charging_item,
-#endif
-#ifdef HAS_BUTTON_HOLD
-        &dark_on_hold_item,
-#endif
+        &backlight_folder,
 #endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
-        &brightness_item, &brightness_shortcut_item,
+        &brightness_item,
 #endif
 #ifdef HAVE_LCD_TINT
         &night_shift_item,
 #endif
-        &night_row, &appearance_menu,
+        &night_menu, &appearance_menu,
         &settings_group_menus,
 #ifdef HAVE_TAGCACHE
         &main_menu_row, &music_menu_row,
 #endif
         &wps_menu_row,
         &settings_group_system,
-        &settings_general,
-#ifdef HAVE_USB_ASK
-        &usb_item,
+        &settings_sleep,
+#if (CONFIG_BATTERY_MEASURE != 0) || defined(HAVE_BATTERY_CAPACITY_ROW)
+        &settings_battery,
 #endif
-#ifdef HAVE_CAR_SETTING
-        &car_item,
+        &ipod_keyclick_menu,
+#if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
+        &wheel_sensitivity_item,
+#endif
+#if defined(HAVE_USB_ASK) || defined(HAVE_CAR_SETTING)
+        &settings_connections,
 #endif
 #if CONFIG_RTC
         &timedate_item,
@@ -990,6 +1185,9 @@ MAKE_MENU(main_menu_, ID2P(LANG_SETTINGS), NULL,
         &rebuild_covers_item,
 #endif
         &reset_settings_item,
+#ifdef HAVE_CPU_OVERCLOCK
+        &overclock_item,
+#endif
         &turn_off_item,
         );
 /*    MAIN MENU                    */

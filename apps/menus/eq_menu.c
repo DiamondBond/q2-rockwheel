@@ -94,8 +94,13 @@ void eq_enabled_option_callback(bool enabled)
 static void eq_apply(void)
 {
     dsp_eq_enable(global_settings.eq_enabled);
-    dsp_set_eq_precut(global_settings.eq_precut);
+    /* with Crossfeed Delay's, which takes what the EQ's leaves */
+    dsp_precuts_set(global_settings.eq_precut,
+                    crossfeed_delay_precut(NULL, global_settings.eq_band_settings,
+                                           global_settings.eq_precut,
+                                           global_settings.eq_enabled));
     eq_makeup_now(global_settings.eq_enabled ? global_settings.eq_precut : 0);
+    dsp_makeup_apply();
     /* Update all bands */
     for(int i = 0; i < EQ_NUM_BANDS; i++) {
         dsp_set_eq_coefs(i, &global_settings.eq_band_settings[i]);
@@ -1333,7 +1338,8 @@ void eq_update_preset(bool read_files)
     if (preset == EQ_FILE)
     {
         /* as it is in the file now, at boot and after USB, and otherwise as it
-           was chosen; one gone, or no longer a preset, gives Off */
+           was chosen; one gone gives Off. One there but not read, or no
+           longer a preset, keeps the EQ at the bands it had, config.cfg's */
         int precut;
         if (!read_files)
             return;
@@ -1346,6 +1352,12 @@ void eq_update_preset(bool read_files)
             if (entry >= 0)
                 eq_files_path(entry, global_settings.eq_preset_file,
                               sizeof(global_settings.eq_preset_file));
+            return;
+        }
+        if (!eq_files_gone(global_settings.eq_preset_file))
+        {
+            health_note("eq: preset %s there but not read: its bands kept",
+                        global_settings.eq_preset_file);
             return;
         }
         global_settings.eq_enabled = false;
@@ -1833,13 +1845,10 @@ static int eq_file_delete(void)
 {
     const int at = eq_file_at;
     /* as Playlists' Delete asks, Cancel first */
-    const struct opt_items items[] = {
-        { STR(LANG_DELETE) }, { STR(LANG_CANCEL_0) },
-    };
-    int choice = 1;
-    if (set_option(eq_files_name(at), &choice, RB_INT, items, ARRAYLEN(items), NULL))
+    const int choice = confirm_option(eq_files_name(at), STR(LANG_DELETE));
+    if (choice < 0)
         return MENU_ATTACHED_USB;
-    if (choice != 0)
+    if (choice == 0)
         return 0;
     const bool chosen = eq_get_preset() == EQ_FILE
         && eq_files_path(at, eq_path, sizeof(eq_path))
@@ -2027,13 +2036,10 @@ static int eq_save_custom(void)
         {
             /* as Delete asks, under the name, Cancel first; Cancel or Menu
                goes back to the name */
-            const struct opt_items items[] = {
-                { STR(LANG_EQ_REPLACE) }, { STR(LANG_CANCEL_0) },
-            };
-            int choice = 1;
-            if (set_option(eq_name_buf, &choice, RB_INT, items, ARRAYLEN(items), NULL))
+            const int choice = confirm_option(eq_name_buf, STR(LANG_EQ_REPLACE));
+            if (choice < 0)
                 return MENU_ATTACHED_USB;
-            if (choice != 0)
+            if (choice == 0)
                 continue;
         }
         if (!eq_files_save(eq_name_buf, global_settings.eq_custom,
@@ -2128,7 +2134,7 @@ static char *eq_setting_name(void)
     return str(!preset ? LANG_OFF : eq_presets[preset - 1].lang_id);
 }
 
-/* in the settings list, and in the menu over Now Playing */
+/* in the settings list, and on the Control Center's page 2 */
 static char *eq_row_name(int selected_item, void *data,
                          char *buffer, size_t buffer_len)
 {
@@ -2139,10 +2145,6 @@ static char *eq_row_name(int selected_item, void *data,
     snprintf(buffer, buffer_len, "%s\t%s", str(LANG_EQUALIZER), name);
     return buffer;
 }
-
-MENUITEM_FUNCTION_DYNTEXT(ipod_eq_menu, MENU_EXITAFTERTHISMENU|MENU_FUNC_OPENS_SCREEN,
-                          eq_choose_preset, eq_row_name,
-                          NULL, NULL, lowlatency_callback, Icon_EQ);
 
 /* Play held in its lists goes on to Now Playing (eq_choose_preset()) */
 MENUITEM_FUNCTION_DYNTEXT(ipod_eq_row, MENU_FUNC_CHECK_RETVAL, eq_choose_preset,

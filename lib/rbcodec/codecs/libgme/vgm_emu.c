@@ -257,9 +257,11 @@ blargg_err_t Vgm_load_mem( struct Vgm_Emu* this, byte const* new_data, long new_
 	// Get loop
 	this->loop_begin = this->file_end;
 	
-	// If file was trimmed don't loop
-	if ( get_le32( h->loop_offset ) && get_le32( h->data_size ) <= (unsigned) new_size ) 
-		this->loop_begin = &new_data [get_le32( h->loop_offset ) + offsetof (struct header_t,loop_offset)];
+	// If file was trimmed don't loop, nor to a loop past the data
+	unsigned loop = get_le32( h->loop_offset );
+	if ( loop && get_le32( h->data_size ) <= (unsigned) new_size &&
+	     loop < new_size - offsetof (struct header_t,loop_offset) )
+		this->loop_begin = &new_data [loop + offsetof (struct header_t,loop_offset)];
 
 	this->stream = NULL;
 	return load_common( this );
@@ -592,6 +594,9 @@ blip_time_t run( struct Vgm_Emu* this, vgm_time_t end_time )
 {
 	vgm_time_t vgm_time = this->vgm_time; 
 	byte const* pos = this->pos;
+	// the time at the last end command, which a loop takes the song back
+	// from: a loop taking none would keep vgm_time short of end_time
+	vgm_time_t looped_at = -1;
 	/* if ( pos > this->file_end )
 	{
 		warning( "Stream lacked end event" );
@@ -623,6 +628,18 @@ blip_time_t run( struct Vgm_Emu* this, vgm_time_t end_time )
 		switch ( *pos++ )
 		{
 		case cmd_end:
+			if ( vgm_time == looped_at )
+			{
+				// the song ends, as at the end of its data
+				if ( this->stream )
+				{
+					this->stream_end = true;
+					this->file_end = pos;
+				}
+				pos = this->file_end;
+				break;
+			}
+			looped_at = vgm_time;
 			if ( this->stream )
 				pos = stream_loop( this, pos );
 			else
@@ -992,7 +1009,9 @@ blargg_err_t Vgm_start_track( struct Vgm_Emu* this )
 	}
 	else
 	{
-		this->pos      = this->file_begin + data_start;
+		// a start past the data ends the song at once
+		unsigned size = this->file_end - this->file_begin;
+		this->pos      = this->file_begin + (data_start < size ? data_start : size);
 		this->pcm_data = this->pos;
 		this->pcm_pos  = this->pos;
 		this->pcm_end  = this->file_end;

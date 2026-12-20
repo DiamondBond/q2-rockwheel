@@ -33,9 +33,10 @@ void mikey_reset(void);
 void mikey_set_mic_capture(bool enable);
 
 /* Inline-remote button support. mikey_init() starts a polling thread;
- * mikey_button_read() returns the current button mask (multimedia key
- * codes, handled globally by default_event_handler: PLAYPAUSE for the
- * center click, VOLUME_UP/DOWN for volume; BUTTON_NONE if nothing
+ * mikey_button_read() returns the current button (multimedia key
+ * codes, handled globally by default_event_handler: PLAYPAUSE for one
+ * center click, NEXT for two and PREV for three center clicks,
+ * VOLUME_UP/DOWN for volume; BUTTON_NONE if nothing
  * pressed) and is safe to call from the button tick. */
 void mikey_init(void);
 int  mikey_button_read(void);

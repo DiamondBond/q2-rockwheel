@@ -41,6 +41,23 @@
 
 #define PLAYLIST_FLAG_MODIFIED (1u << 0) /* playlist was manually modified */
 #define PLAYLIST_FLAG_DIRPLAY  (1u << 1) /* enable directory skipping */
+/* an album played as one, from Music's list of its songs, Cover Flow or a
+   bookmark of one (playlist_mark_album()): Shuffle's Except Albums plays it
+   in order. In the control file's F: lines as the others, which a firmware
+   of before keeps and doesn't read */
+#define PLAYLIST_FLAG_ALBUM    (1u << 2)
+/* a Smart Mix (smart_mix.c): always shuffled by songs, each artist's spread,
+   whatever Shuffle says; at the end of a round, but with Repeat One,
+   shuffled again and played on (playlist_next()), and shuffled again as
+   Shuffle is changed while it plays (playlist_reorder()). In the F: lines
+   too: a firmware of before keeps it and plays the list to its end */
+#define PLAYLIST_FLAG_MIX      (1u << 3)
+/* a show's episodes or a book's parts, the list of Podcasts or Audiobooks
+   (tagtree_queue_in_order()) it was started from there (tagtree.c): Shuffle
+   from an accessory leaves it in order, as the iPod's own Shuffle row does,
+   on a thread that can't ask the lists (playlist_reorder_asked()). In the
+   F: lines too: a firmware of before keeps it and doesn't read it */
+#define PLAYLIST_FLAG_IN_ORDER (1u << 4)
 
 enum playlist_command {
     PLAYLIST_COMMAND_PLAYLIST,
@@ -151,9 +168,49 @@ int playlist_create_indexed(const char *dir, const char *file,
                             const uint32_t *offsets, int count);
 int playlist_create_from_index(const char *dir, const char *file, int fd,
                                int count);
+#if defined(HAVE_DIRCACHE) && defined(HAVE_TC_RAMCACHE)
+/* For the current playlist, made of a file of the database's songs, their
+   names from the database's memory, not the file (lp_play()). Before a
+   shuffle: the places of its tracks in its file, in its order, into seeks,
+   as many as max; their count, or -1 if it has more than max, if one is the
+   control file's or if they aren't in the file's order. After it: each
+   track named by its entry, entries[k] that of the track at seeks[k], -1
+   for none, of the database of commitid (tagcache_get_commitid()); nothing
+   if it has changed since. An entry with PLAYLIST_ENTRY_BARE is of a line
+   in the bare form (playlist_entry_form()). */
+int playlist_track_seeks(uint32_t *seeks, int max);
+void playlist_name_entries(const uint32_t *seeks, const int32_t *entries,
+                           int count, int commitid);
+/* How a playlist's line names the database's path of its song: 0 if it is
+   the path, PLAYLIST_ENTRY_BARE if it is the path without its volume, that
+   of the root's contents, as Playlists' files have them on the iPod
+   ("/iPod_Control/..." for "/<HDD0>/iPod_Control/..."), -1 if neither. An
+   entry with it names the line's very bytes. */
+#define PLAYLIST_ENTRY_BARE 0x40000000
+int32_t playlist_entry_form(const char *line, const char *path);
+#endif
 int playlist_place_of(const char *dir, const char *file, int count,
                       unsigned long seek);
 int playlist_resume(void);
+/* playlist_resume() with no "Loading..." (LANG_WAIT) as it reads, for the
+   end of a USB session: USB's screen, still up, stays as it is meanwhile.
+   Its errors are said. It reads no keys, not even its abort key: those
+   pressed meanwhile wait for the screen next */
+int playlist_resume_unshown(void);
+/* playlist_resume() for Resume Playback, Now Playing and the main menu's
+   look for a song to resume gone over USB (root_menu.c's resume_list()): a
+   list in a shuffle's order, by its control file's first sector, as Shuffle
+   Songs, Shuffle Albums and the Shuffle setting leave it, has the screen
+   Shuffle Songs and Shuffle Albums show as they start, Shuffling Songs or
+   Shuffling Albums, while it's read and its order made again from its seed,
+   in place of "Loading...". Drawn as Making Mix's is, only once a quarter
+   second has gone and as long again is still to come, so a quick load shows
+   nothing; cleared as the load ends, for the screen next to be drawn whole.
+   Such a load reads no keys, not even its abort key; the first press of the
+   wait stays queued (the driver drops presses behind an unread event) and
+   acts in the screen next: Now Playing once the song starts, otherwise the
+   menu. A mix's list, and any other, has "Loading..." as playlist_resume() */
+int playlist_resume_playback(void);
 /* playlist_resume() with nothing shown and no keys read, for the boot and
    Updating Library, with nothing playing: the list in memory before Resume
    Playback is chosen. Given up, and no list left, on any error or once
@@ -162,6 +219,25 @@ int playlist_resume(void);
    aren't under that limit: each runs to its end, as for Resume Playback.
    True with the list loaded. */
 bool playlist_preload(void);
+/* True while playlist_preload() reads the list, on the UI thread: its
+   songs so far are a part of it, and none are left if it's given up */
+bool playlist_preload_running(void);
+/* The boot's: owed by its Updating Library rather than run under the logo,
+   so that the first screen comes first. Run by playlist_preload_idle() as
+   the main menu itself, not a menu opened from it, waits for its keys
+   (get_action()), given up as soon as a key or an event waits, which is
+   answered then, and tried again later, 4 tries in all; or at once by
+   playlist_preload_now(), as for Now Playing as the boot's first screen.
+   Owed no longer once the list is in memory (playlist_resumed()), however
+   it got there, or music plays. Resume Playback or Now Playing chosen
+   meanwhile load it themselves, as with no preload: "Loading..."
+   (LANG_WAIT) over the menu until the song starts; the progress, with how
+   to abort (LANG_OFF_ABORT), only once one read of the control file takes
+   over half a second to go through. A list in a shuffle's order has the
+   Shuffling screen instead (playlist_resume_playback()). */
+void playlist_preload_later(void);
+void playlist_preload_idle(void);
+void playlist_preload_now(void);
 /* The current playlist is what playlist_resume() would read now: as it or
    playlist_preload() read it, with no change made through the playlist's
    functions since, and none since that load began to what it was made of:
@@ -173,14 +249,102 @@ bool playlist_resumed(void);
 /* what it was read from may be other in a way those don't tell: a library
    update, USB, a plugin */
 void playlist_resume_forget(void);
-/* a new playlist shuffled by the setting, albums or songs */
+/* a new playlist shuffled by the setting: by albums with Albums, else by
+   songs, each artist's spread out (with Except Albums, only a list
+   playlist_shuffles() takes) */
 int playlist_shuffle(int random_seed, int start_index);
-/* Shuffle as shown beside the music: how its list is ordered; the setting
-   with nothing playing, and for a show's or a book's own list */
+/* the same, by songs spread out or not: a bookmark of before (bookmark.c,
+   BM_SPREAD) plays its songs in the order they had */
+int playlist_shuffle_ex(int random_seed, int start_index, bool spread);
+/* Whether the setting shuffles a list as it starts: Songs and Albums any,
+   Except Albums one that isn't an album played as one (album) */
+bool playlist_shuffles(bool album);
+/* The current playlist, just made or kept to play, marked as an album played
+   as one or not (PLAYLIST_FLAG_ALBUM), before it starts: for Shuffle changed
+   as it plays, and after a resume */
+void playlist_mark_album(bool album);
+/* The current playlist, just made, marked as a Smart Mix or not
+   (PLAYLIST_FLAG_MIX), before it starts; and whether it is one */
+void playlist_mark_mix(bool mix);
+bool playlist_is_mix(void);
+/* The current playlist, just made, marked as a show's or a book's own list
+   or not (PLAYLIST_FLAG_IN_ORDER), before it starts */
+void playlist_mark_in_order(bool in_order);
+/* A mix's songs shuffled, each artist's spread out, whatever Shuffle says:
+   with start_index >= 0 that song first, whatever Play Selected says, as a
+   mix made again at a resume keeps its song. Its place now */
+int playlist_shuffle_mix(int random_seed, int start_index);
+
+/* A mix made from a song as music may play (song_mix.c), outside the
+   playlist's lock but for the moments below. The room the current playlist
+   keeps for its shuffles, 12 bytes a song it can hold, lent, its size in
+   *size:
+   no shuffle spreads its artists and no file reference is kept meanwhile,
+   the audio thread's too. NULL if there's none or it's lent. Given back on
+   the screen's thread, whatever it holds: the references are found again. */
+void *playlist_room_lend(size_t *size);
+void playlist_room_return(void *room);
+/* The current playlist's room: its bytes; and made for slots tracks, as the
+   library's rooms are planned again with no music (tagcache_rooms_plan()),
+   its tracks kept. False if it's lent or holds more, or for want of memory,
+   the room then as it was */
+size_t playlist_room_bytes(void);
+bool playlist_room_resize(int slots);
+/* The order a mix of a file's count songs gets, as a shuffle by songs of a
+   playlist of them gives it from seed, its artists spread, which the order's
+   line then replays. order: the songs' places in the file, in its order, put
+   in the mix's; keys_room: 8 bytes a song, their entries at its start, -1
+   for one not known. Its round begins at the song at *song in the file, or
+   with after right after it; without song, where the order begins. The
+   round's first place, -1 if that song isn't one of them; *spread whether
+   it was spread ("R"). In the lent room. */
+int playlist_mix_order(unsigned long *order, void *keys_room, int count,
+                       unsigned int seed, const unsigned long *song,
+                       bool after, bool *spread);
+/* the song playing, as it is now: for one still playing as it was */
+struct playlist_stamp {
+    unsigned long created;
+    unsigned int starts;
+    int seed, index, amount;
+};
+void playlist_stamp_take(struct playlist_stamp *stamp);
+/* The current playlist made the mix of the file at path, its songs in order
+   (playlist_mix_order()), of the seed it was ordered by, the round's first
+   place there and playing from it, marked a mix: as a new list, not started;
+   or, with playing, only while the song playing is as it was then, which
+   then plays on, from its place in the mix, the songs after it reloaded.
+   The first place; PLAYLIST_SWAP_MOVED if it isn't as it was, or
+   PLAYLIST_SWAP_FAILED if the file can't be read, nothing changed then.
+   The lock is held for the change itself, not for the file's read. */
+#define PLAYLIST_SWAP_FAILED (-1)
+#define PLAYLIST_SWAP_MOVED  (-2)
+int playlist_swap_mix(const char *path, const unsigned long *order, int count,
+                      unsigned int seed, int first, bool spread,
+                      const struct playlist_stamp *playing);
+/* The order a Shuffle mode gives the current playlist: SHUFFLE_OFF, _SONGS or
+   _ALBUMS, Except Albums as Off for an album played as one, else as Songs; a
+   Smart Mix's Songs, whatever the mode */
+int playlist_shuffle_order(int mode);
+/* Shuffle as shown beside the music: the setting, for a show's or a book's
+   own list too, and for a mix (PLAYLIST_FLAG_MIX: Smart Mixes', Start
+   Mix's, After an Album's), though it plays shuffled whatever the setting
+   is. Except Albums is Off as an album played as one plays or is paused,
+   else Songs */
 int playlist_shuffle_shown(void);
-/* the list playing put in the order of a Shuffle mode, the track playing
-   kept: sorted, its songs shuffled or its albums */
+/* the list playing put in the order a Shuffle mode gives it
+   (playlist_shuffle_order()), the track playing kept: sorted, its songs
+   shuffled or its albums; a Smart Mix's songs shuffled again, whatever the
+   mode */
 void playlist_reorder(int mode);
+/* Shuffle set to mode by an accessory, on its own thread: the list put in
+   the order mode gives it, as the iPod's own Shuffle row puts it
+   (shuffle_playlist_callback()), only while it plays or is paused, once
+   started, and not a show's or a book's own (PLAYLIST_FLAG_IN_ORDER) but
+   to sort it; one in that order already stays as it is, a Smart Mix too
+   unless mix_again (iAP2's Random Play shuffles a mix again, as that row
+   does). Looked at under the playlist's lock: a reorder half done on
+   another thread, its order passing through Off, is waited for */
+void playlist_reorder_asked(int mode, bool mix_again);
 /* With the music stopped and the playlist just resumed, all its names to be
    read: the track to resume gone, as over USB, the next one still there
    instead, from its start; none of its files left, the playlist let go of,
@@ -203,6 +367,7 @@ void playlist_start_paused(int start_index, unsigned long elapsed,
                            unsigned long offset);
 bool playlist_check(int steps);
 const char *playlist_peek(int steps, char* buf, size_t buf_size);
+const char *playlist_peek_skip(int steps, char *buf, size_t buf_size);
 int playlist_next(int steps);
 bool playlist_next_dir(int direction);
 int playlist_get_resume_info(int *resume_index);
@@ -285,6 +450,8 @@ void playlist_set_modified(struct playlist_info* playlist, bool modified);
 bool playlist_allow_dirplay(const struct playlist_info* playlist);
 int playlist_get_first_index(const struct playlist_info* playlist);
 int playlist_get_seed(const struct playlist_info* playlist);
+/* the current playlist is shuffled by songs, each artist's spread out */
+bool playlist_spread(void);
 int playlist_amount_ex(const struct playlist_info* playlist);
 char *playlist_name(const struct playlist_info* playlist, char *buf,
                     int buf_size);
@@ -292,6 +459,38 @@ char *playlist_get_name(const struct playlist_info* playlist, char *buf,
                         int buf_size);
 int playlist_get_track_info(struct playlist_info* playlist, int index,
                             struct playlist_track_info* info);
+/* The tracks' names found since boot, of any playlist, for any thread and
+   caller, as playlist.c's get_track_filename() finds them: by the
+   database's memory (an entry's mark: lp_play()'s, or a Music list's from
+   its index), by the dircache, and read from the playlist's or the control
+   file. The difference of two readings is a caller's own plus what other
+   threads looked up while it waited on file reads: the audio thread's
+   songs ahead, iAP's, and the dircache scan (playlist.c), which for a list
+   of up to DC_SCAN_MAX (500) songs can read hundreds of names from the
+   file; a longer list it leaves alone. file_reads counts the reads of the
+   files for those: one a name, or one for several read ahead
+   (playlist_read_ahead()). */
+struct playlist_names_found {
+    unsigned long by_entry;
+    unsigned long by_dircache;
+    unsigned long from_file;
+    unsigned long file_reads;
+};
+void playlist_get_names_found(struct playlist_names_found *found);
+/* For Up Next's window, the current playlist's songs from first (as
+   playlist_get_display_index() counts them, from 0) and count of them:
+   the lines of its file whose names neither the database's memory nor the
+   dircache has, read ahead in few reads into buf, of size bytes (267 for
+   each song, then 4 to 32 KB for the reads), so that their names are taken
+   from there rather than read a line at a time. The bytes read; 0, and the
+   names read a line at a time, without the room or the file. Until
+   playlist_read_ahead_end(), which is to come before buf is anyone
+   else's. */
+size_t playlist_read_ahead(int first, int count, char *buf, size_t size);
+/* the most songs whose lines size bytes hold so, with room for the largest
+   reads */
+int playlist_read_ahead_fit(size_t size);
+void playlist_read_ahead_end(void);
 int playlist_save(struct playlist_info* playlist, char *filename);
 int playlist_directory_tracksearch(const char* dirname, bool recurse,
                                    int (*callback)(char*, void*),

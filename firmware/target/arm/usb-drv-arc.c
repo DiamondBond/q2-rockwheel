@@ -28,6 +28,8 @@
 #include "kernel.h"
 #include "panic.h"
 #include "usb_drv.h"
+#include "restart_mark.h"
+#include "bounded_wait.h"
 
 /*#define LOGF_ENABLE*/
 #include "logf.h"
@@ -405,7 +407,72 @@ static void usb_drv_stop(void)
     REG_USBCMD &= ~USBCMD_RUN;
 }
 
-static void usb_drv_reset(void)
+/* The controller's own waits, at most: a flush is over once a packet under
+   way ends (manual: ENDPTFLUSH), well under a millisecond even for a full
+   speed isochronous one, and its reset ends by itself */
+#define ARC_WAIT_US 100000
+/* The PP502x's PHY, ready after the controller's reset: no time documented,
+   none bounded by the ipodlinux code this follows */
+#define ARC_PHY_WAIT_US 500000
+
+static void release_waiters(void);
+
+/* Since controller_given_up(), until usb_drv_init(): no wait for the
+   controller (one under way in a thread ends with it), no transfer primed,
+   no SOF interrupt enabled, and no SETUP, completion or SOF it reported
+   passed on to the core; a bus reset it reported still is, its teardown.
+   RUN is set again only by usb_drv_init(). So a stuck one costs one bound
+   in all, in its interrupt or a thread. Set with interrupts off, in the
+   interrupt or a thread; volatile for a thread's wait it ends. */
+static volatile bool given_up;
+
+void usb_drv_wait_given_up(void)
+{
+    const int oldlevel = disable_irq_save();
+    counters.waits_given_up++;
+    restore_irq(oldlevel);
+    restart_mark_flag(RESTART_F_USB_GAVE_UP, true);
+}
+
+/* A wait of the controller's given up: off the bus, its interrupt off, its
+   transfers' waiters let go, until usb_drv_init() (given_up). A controller
+   that didn't do as told isn't left to end a transfer its driver has given
+   up, nor to answer the host; the host sees the iPod leave, as at an
+   unplug, whose usb_enable(false) resets the block. Once: a second wait at
+   its bound at the same time isn't counted again. */
+static void controller_given_up(void)
+{
+    const int oldlevel = disable_irq_save();
+    const bool already = given_up;
+    given_up = true;
+    usb_drv_stop();
+    release_waiters();
+    restore_irq(oldlevel);
+    if (!already)
+        usb_drv_wait_given_up();
+}
+
+/* the endpoints in mask flushed; false, the controller given up, if they
+   weren't in ARC_WAIT_US */
+static bool flush_endpoints(unsigned int mask)
+{
+    if (given_up)
+        return false;
+    restart_mark_flag(RESTART_F_FLUSH_WAIT, true);
+    REG_ENDPTFLUSH = mask;
+    /* ended early by a give-up in the interrupt meanwhile */
+    const bool ended = BOUNDED_WAIT(given_up || !(REG_ENDPTFLUSH & mask),
+                                    ARC_WAIT_US);
+    restart_mark_flag(RESTART_F_FLUSH_WAIT, false);
+    if (given_up)
+        return false;
+    if (!ended)
+        controller_given_up();
+    return ended;
+}
+
+/* false if the controller's reset or its PHY's start didn't end */
+static bool usb_drv_reset(void)
 {
     int oldlevel = disable_irq_save();
     REG_USBCMD &= ~USBCMD_RUN;
@@ -417,7 +484,8 @@ static void usb_drv_reset(void)
 #endif
     sleep(HZ/20);
     REG_USBCMD |= USBCMD_CTRL_RESET;
-    while (REG_USBCMD & USBCMD_CTRL_RESET);
+    if (!BOUNDED_WAIT(!(REG_USBCMD & USBCMD_CTRL_RESET), ARC_WAIT_US))
+        return false;
 
 #if CONFIG_CPU == PP5022 || CONFIG_CPU == PP5024
     /* On a CPU which identifies as a PP5022, this
@@ -440,8 +508,10 @@ static void usb_drv_reset(void)
     udelay(10);
     outl(inl(0x70000028) | 0x800, 0x70000028);
     outl(inl(0x70000028) & ~0x800, 0x70000028);
-    while ((inl(0x70000028) & 0x80) == 0);
+    if (!BOUNDED_WAIT(inl(0x70000028) & 0x80, ARC_PHY_WAIT_US))
+        return false;
 #endif
+    return true;
 }
 
 static void td_set_buf_ptr(struct transfer_descriptor* td, const void* ptr){
@@ -522,8 +592,13 @@ void usb_drv_init(void)
        connection, this counted that reset as one of a connection in use */
     bulk_done = false;
     reset_pending = false;
+    given_up = false;
     /* USB core decides */
-    usb_drv_reset();
+    if (!usb_drv_reset())
+    {
+        controller_given_up();
+        return;
+    }
 
     REG_USBMODE = USBMODE_CTRL_MODE_DEVICE;
 
@@ -614,7 +689,7 @@ void usb_drv_int(void)
             setup_received();
         }
 
-        if (REG_ENDPTCOMPLETE)
+        if (REG_ENDPTCOMPLETE && !given_up)
             transfer_completed();
     }
 
@@ -633,7 +708,8 @@ void usb_drv_int(void)
     /* sof */
     if (status & USBSTS_SOF) {
         REG_USBSTS = USBSTS_SOF;
-        sof_received();
+        if (!given_up)
+            sof_received();
     }
 }
 
@@ -723,13 +799,13 @@ bool usb_drv_powered(void)
 void usb_drv_reset_endpoint(int endpoint, bool send)
 {
     int pipe = EP_NUM(endpoint) * 2 + (send ? 1 : 0);
-    unsigned int mask = pipe2mask[pipe];
-    REG_ENDPTFLUSH = mask;
-    while (REG_ENDPTFLUSH & mask);
+    flush_endpoints(pipe2mask[pipe]);
 }
 
 void usb_drv_set_test_mode(int mode)
 {
+    if (given_up)
+        return;
     switch(mode){
         case 0:
             REG_PORTSC1 &= ~PORTSCX_PORT_TEST_CTRL;
@@ -750,7 +826,11 @@ void usb_drv_set_test_mode(int mode)
             REG_PORTSC1 |= PORTSCX_PTC_FORCE_EN;
             break;
     }
-    usb_drv_reset();
+    if (!usb_drv_reset())
+    {
+        controller_given_up();
+        return;
+    }
     REG_USBCMD |= USBCMD_RUN;
 }
 
@@ -821,8 +901,8 @@ static bool batch_resend_lost(unsigned int sts) {
     const unsigned int mask = pipe2mask[pipe];
     struct queue_head* const qh = &qh_array[pipe];
 
-    REG_ENDPTFLUSH = mask;
-    while(REG_ENDPTFLUSH & mask);
+    if (!flush_endpoints(mask))
+        return false;
 
     /* buffer pointers are untouched by the controller; only rearm the token */
     td->size_ioc_sts = (sts & DTD_PACKET_SIZE) | DTD_MULTO_1 |
@@ -844,6 +924,8 @@ static bool batch_fill_tds(void) {
             batch_td_array[batch_write_cursor].size_ioc_sts;
         if(sts != 0 && batch_resend_lost(sts))
             break;
+        if(given_up)
+            return false;
         /* batch_get_more may call batch_stop() through:
         *  - batch_get_more()
         *   - pcm_play_dma_complete_callback()
@@ -894,7 +976,8 @@ int usb_drv_batch_start(void) {
     batch_fill_tds();
 
     /* monitor sof */
-    REG_USBINTR |= USBINTR_SOF_EN;
+    if (!given_up)
+        REG_USBINTR |= USBINTR_SOF_EN;
     return 0;
 }
 
@@ -913,10 +996,7 @@ int usb_drv_batch_stop(void) {
 
     /* flush endpoint */
     const int pipe = ep_to_pipe_index(batch_ep);
-    const unsigned int mask = pipe2mask[pipe];
-
-    REG_ENDPTFLUSH = mask;
-    while (REG_ENDPTFLUSH & mask);
+    flush_endpoints(pipe2mask[pipe]);
 
     return 0;
 }
@@ -1001,6 +1081,10 @@ static int prime_transfer(int ep_num, void* ptr, int len, bool send, bool wait)
     struct transfer_descriptor *new_td, *cur_td, *prev_td;
 
     int oldlevel = disable_irq_save();
+    if (given_up) {
+        rc = -6;
+        goto pt_error;
+    }
 /*
     if (send && ep_num > EP_CONTROL) {
         logf("usb: sent %d bytes", len);
@@ -1108,13 +1192,10 @@ pt_error:
     return rc;
 }
 
-void usb_drv_cancel_all_transfers(void)
+/* the transfers waited for ended, halted */
+static void release_waiters(void)
 {
     int i;
-    REG_ENDPTFLUSH = ~0;
-    while (REG_ENDPTFLUSH);
-
-    memset(td_array, 0, sizeof td_array);
     for(i=0;i<USB_NUM_ENDPOINTS*2;i++) {
         if(qh_array[i].wait) {
             qh_array[i].wait=0;
@@ -1122,6 +1203,14 @@ void usb_drv_cancel_all_transfers(void)
             semaphore_release(&transfer_completion_signal[i]);
         }
     }
+}
+
+void usb_drv_cancel_all_transfers(void)
+{
+    flush_endpoints(~0u);
+
+    memset(td_array, 0, sizeof td_array);
+    release_waiters();
 }
 
 void usb_drv_ep_init(const struct usb_drv_ep_alloc_ctx* ctx, int ep) {
@@ -1181,6 +1270,8 @@ static void setup_received(void)
      * Discard its completion bits before the core primes the new request. */
     usb_drv_reset_endpoint(EP_CONTROL, false);
     usb_drv_reset_endpoint(EP_CONTROL, true);
+    if (given_up)
+        return;
     REG_ENDPTCOMPLETE = pipe2mask[0] | pipe2mask[1];
 
     /* Stop pending control transfers */

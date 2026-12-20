@@ -43,16 +43,20 @@ static struct pga_data
     .gains[0 ... PGA_NUM_GAINS-1] = PGA_UNITY,
 };
 
+/* Gains left out though enabled (pga_bypass_gains()) */
+static uint32_t pga_bypassed;
+
 /* Combine all gains to a global gain and enable/disable the amplifier if
    the overall gain is not unity/unity */
 static void pga_update(void)
 {
     int32_t gain = PGA_UNITY;
+    const uint32_t enabled = pga_data.enabled & ~pga_bypassed;
 
     /* Multiply all gains with one another to get overall amp gain */
     for (int i = 0; i < PGA_NUM_GAINS; i++)
     {
-        if (pga_data.enabled & BIT_N(i)) /* Only enabled gains factor in */
+        if (enabled & BIT_N(i)) /* Only enabled gains factor in */
             gain = fp_mul(gain, pga_data.gains[i], 24);
     }
 
@@ -73,6 +77,7 @@ static void pga_update(void)
 /* Set a particular gain value - doesn't have to be enabled */
 void pga_set_gain(enum pga_gain_ids id, int32_t value)
 {
+    dsp_changing(NULL);
     if (value == pga_data.gains[id])
         return;
 
@@ -85,6 +90,7 @@ void pga_set_gain(enum pga_gain_ids id, int32_t value)
 /* Enable or disable the specified gain stage */
 void pga_enable_gain(enum pga_gain_ids id, bool enable)
 {
+    dsp_changing(NULL);
     uint32_t bit = BIT_N(id);
 
     if (enable != !(pga_data.enabled & bit))
@@ -92,6 +98,23 @@ void pga_enable_gain(enum pga_gain_ids id, bool enable)
 
     pga_data.enabled ^= bit;
     pga_update();
+}
+
+
+/* Leave the gains in mask out of the overall gain, by id bit, and bring
+   back any left out before that aren't in it. Their values and enabled
+   states stay as set: a gain set or enabled meanwhile counts once it's
+   back. Returns true if the overall gain changed. */
+bool pga_bypass_gains(uint32_t mask)
+{
+    dsp_changing(NULL);
+    if (mask == pga_bypassed)
+        return false;
+
+    const int32_t gain = pga_data.gain;
+    pga_bypassed = mask;
+    pga_update();
+    return pga_data.gain != gain;
 }
 
 

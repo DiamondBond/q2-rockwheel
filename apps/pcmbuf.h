@@ -35,6 +35,8 @@ size_t pcmbuf_init(void *bufend);
 void pcmbuf_hold_for_ui(long ticks);
 /* the UI animates and what's decoded now plays soon: the decoder goes lighter */
 bool pcmbuf_decode_light(void);
+/* the UI animates, or did a moment ago: what's decoded may go lighter */
+bool pcmbuf_ui_held(void);
 
 /* Playback */
 void pcmbuf_play_start(void);

@@ -27,6 +27,7 @@ enum sound_t {
 
 // GBS file header
 enum { header_size = 112 };
+enum { rom_bank_size = 0x4000 };
 struct header_t
 {
 	char tag [3];
@@ -85,6 +86,7 @@ struct Gbs_Emu {
 	
 	// rom & ram
 	struct Rom_Data rom; 
+	byte rom_tail [rom_tail_size( rom_bank_size )];
 	byte ram [0x4000 + 0x2000 + cpu_padding];
 };
 

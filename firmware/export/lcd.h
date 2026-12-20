@@ -228,6 +228,18 @@ extern bool lcd_release_updates(void); /* true if they were held */
 /* while the slide draws: the updates of other threads, such as the scrolling
    line's, are left out; true if any were since it was last called */
 extern bool lcd_own_updates(bool own);
+#ifdef HAVE_LCD_UPDATE_WAIT
+/* Waits, yielding, until the display has the last update's pixels: the next
+   update then copies the framebuffer before another thread runs, unless the
+   display is woken or put to sleep meanwhile, which takes the driver's lock
+   first. Called by a thread before it composes a frame over what others draw,
+   as the slide's, for a scrolling line's step drawn meanwhile not to go out
+   in it */
+extern void lcd_update_wait(void);
+#else
+/* for a target whose updates have taken the pixels when they return */
+static inline void lcd_update_wait(void) {}
+#endif
 /* for lcd_update_rect(): true to leave this one out; once the time is up,
    the whole screen instead, for those left out */
 extern bool lcd_update_held(int *x, int *y, int *width, int *height);
@@ -628,8 +640,58 @@ enum {
 extern bool lcd_active(void);
 #endif
 
+#ifdef HAVE_LCD_GIVE_UP
+/* lcd_active(), or the LCD's controller given up and still powered:
+   something for lcd_sleep() to switch off */
+extern bool lcd_powered(void);
+#else
+#define lcd_powered() lcd_active()
+#endif
+
+#if defined(LCD_SLEEP_ASLEEP_ONLY) && !defined(SIMULATOR)
+/* The iPod photo's panel off, and no sequence switching it under way, which
+   lcd_active() doesn't tell (lcd-color_nano.c) */
+extern bool lcd_switched_off(void);
+/* ROLO's, interrupts off, just before the jump */
+extern void lcd_awake_rolo(void);
+#endif
+
 #ifdef HAVE_LCD_SHUTDOWN
 extern void lcd_shutdown(void);
+#endif
+
+#ifdef HAVE_LCD_TE_SYNC
+/* The classic's updates timed by its panel's TE line since boot, for
+   health.log (lcd-s5l8702.c); times in us */
+struct lcd_te_counters
+{
+    unsigned long synced;    /* started their delay after the line's rise */
+    unsigned long missed;    /* no rise came for: started without one */
+    unsigned long held;      /* unboosts that waited for a synced one */
+    unsigned long ready_max; /* the longest from the copy to the start */
+    unsigned long late_max;  /* the latest start past its delay */
+    unsigned long push_max;  /* the longest synced DMA */
+    unsigned long held_max;  /* an unboost's longest wait */
+    unsigned long early_max; /* the earliest start before its delay */
+};
+extern void lcd_get_te_counters(struct lcd_te_counters *counters);
+/* ROLO's, interrupts off, before the jump: no update left waiting for the
+   line's interrupts, which the firmware it starts may not handle */
+extern void lcd_te_rolo(void);
+#endif
+
+#ifdef HAVE_LCD_PANEL_INFO
+/* The iPod Color/Photo's panel as lcd_init_device() found it, for
+   health.log (lcd-color_nano.c). The simulator's stands for the test
+   iPod's: type 0 on 0x60000. */
+struct lcd_panel_info
+{
+    int type;                  /* 0 to 3 */
+    unsigned long hw_revision; /* IPOD_HW_REVISION, which it went by: 0x60000
+                                  has type 0, any other the type read from
+                                  GPIO A */
+};
+extern void lcd_get_panel_info(struct lcd_panel_info *info);
 #endif
 
 #define FORMAT_TRANSPARENT 0x40000000

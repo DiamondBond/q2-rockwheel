@@ -49,8 +49,6 @@ int skin_get_touchaction(struct gui_wps *gwps, int* edge_offset);
 void skin_disarm_touchregions(struct gui_wps *gwps);
 #endif
 
-/* Photos' collage in the status bar's skin takes these pixels (skin_display.c) */
-bool skin_photos_panel_put(const fb_data *pixels, int width, int height);
 /* A picture the status bar's skin loaded, by its label, for the firmware to
    draw itself (Quick Scroll's key, line.c): NULL if the skin has none such.
    Its data moves with the skin's memory: take it again each time it is drawn */
@@ -68,8 +66,8 @@ int skin_volume_share(void);
    the bar stands. Of another width than its picture, the picture's ends at
    its ends: narrower, each half of it is that end of the picture; wider, the
    picture's middle column fills the room between. False, nothing drawn, if
-   Now Playing has no bar (Dieter's volume is a knob): the brightness strip
-   and slider (brightness_strip.c), Volume Limit's screen (volume_limit.c) */
+   Now Playing has no bar (Dieter's volume is a knob): the brightness slider
+   (brightness_strip.c), Volume Limit's screen (volume_limit.c) */
 bool skin_volume_bar_draw(int x, int y, int width, int rows, int fill);
 /* the rows of that bar, its picture's height; 0 for none */
 int skin_volume_bar_rows(int width);
@@ -111,6 +109,9 @@ void skin_backdrop_show(int backdrop_id);
 struct wps_data;
 int skin_shown_backdrop(const struct wps_data *data);
 const fb_data *skin_backdrop_buffer(int backdrop_id);
+/* the same, where one skin alone loaded it and may draw into it: NULL where
+   another uses the same picture */
+fb_data *skin_backdrop_own_buffer(int backdrop_id);
 #ifdef HAVE_ALBUMART
 /* A %Cd's handle, or SKIN_ART_KEPT for the cover shown until the next one is ready */
 #define SKIN_ART_KEPT (-2)
@@ -121,7 +122,32 @@ const fb_data *skin_backdrop_buffer(int backdrop_id);
 int skin_art_handle(const struct wps_data *data, int index, int handle);
 bool skin_art_found(const struct wps_data *data, int handle);
 bool skin_art_available(int handle);
+/* Now Playing's lyrics' header, a theme's (Classic (7G)'s, as a stock
+   classic's), its pieces at the places of the skin's viewports labelled
+   "lyricshead" (its height), "lyricscover" (the cover, flat, scaled into
+   it), "lyricsalbum" and "lyricsartist" (their names in their fonts and
+   colours) and "lyricsstars" (the picture "R" at the song's rating), as
+   they stand with the text's top in view: its height, 0 for none; and the
+   pieces drawn dy lower, within clip, the lyrics' viewport, which is the
+   display's again after */
+int skin_lyrics_head(void);
+void skin_lyrics_head_draw(struct screen *display, struct viewport *clip, int dy);
+/* Now Playing's idle clock, a theme's (Classic (7G)'s, as a stock
+   classic's): whether its skin has one, the viewport labelled "idleclock";
+   and all of the main screen drawn as it, not updated: the ground in the
+   viewport's background colour, time in its font and colour, centred in it
+   on its top, and the skin's pictures "idleplay" and "idlebattery" at their
+   places, "idlecharge" to the battery's level (0-100, below 0 none) and
+   "idleroom" past it */
+bool skin_idle_clock(void);
+void skin_idle_clock_draw(struct screen *display, const char *time, int level);
 bool skin_art_colours_update(const struct wps_data *data);
+/* For those colours (cover_palette.c), the cover shown from the library
+   (COVER_ART_BY_COLOUR): the pixels of its copy that Now Playing's cover
+   draws, read now if they aren't yet, as that draw would next where the
+   theme draws it (a view without that cover still reads it, once a cover);
+   NULL if none */
+const fb_data *skin_db_art_pixels(int *width, int *height);
 /* Now Playing in its track's section, for Multicolor's colours
    (ui_theme_set_section()): true if they changed, and in a theme with a
    tone a cover's colours made on the old ground are to be made again */
@@ -129,8 +155,13 @@ bool skin_section_update(void);
 /* The tone has changed in a theme whose surfaces take one: every
    viewport of the main screen's loaded skins gets its background in it */
 void skin_surfaces_changed(void);
+/* A page's colours came onto the lists' status line or went, in a theme
+   without a tone (cover_palette_status_fill()): its viewports get their
+   backgrounds by skin_surface() again */
+void skin_status_surfaces_changed(void);
 /* a viewport's background in the tone: Now Playing's status line may keep
-   the user's colour under a cover's */
+   the user's colour under a cover's; the lists' a page's colours flat
+   (cover_palette_status_surface()) */
 struct viewport;
 unsigned skin_surface(const struct wps_data *data, const struct viewport *vp,
                       unsigned plain);
@@ -141,8 +172,12 @@ void skin_backdrop_unload(int backdrop_id);
 #define BACKDROP_BUFFERNAME "#backdrop_buffer#"
 void skin_backdrop_set_buffer(int backdrop_id, struct skin_viewport *svp);
 
-/* Enter button loop updating peak meter at a high refresh rate */
-int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout);
+/* Enter button loop updating peak meter at a high refresh rate; click and
+   click_data the keyclick's callback for its actions (keyclick_set_callback()),
+   NULL for none */
+int skin_wait_for_action(enum skinnable_screens skin, int context, int timeout,
+                         bool (*click)(int action, void *data),
+                         void *click_data);
 
 struct gui_wps *skin_get_gwps(enum skinnable_screens skin, enum screen_type screen);
 /* Whether a skin file was loaded for the screen - false when it has none, or

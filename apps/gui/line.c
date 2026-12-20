@@ -29,6 +29,7 @@
 #include "scroll_engine.h"
 #include "system.h"
 #include "line.h"
+#include "stepped_div.h"
 #include "gcc_extensions.h"
 #include "icon.h"
 #include "screens.h"
@@ -42,6 +43,7 @@
 #include "rbunicode.h"
 #include "bidi.h"
 #include "skin_engine/skin_engine.h"
+#include "skin_engine/cover_palette.h"
 
 #ifdef HAVE_REMOTE_LCD
 #define MAX_LINES (LCD_SCROLLABLE_LINES + LCD_REMOTE_SCROLLABLE_LINES)
@@ -53,11 +55,31 @@
 static void style_line(struct screen *display, int x, int y, struct line_desc *line);
 
 static void put_text(struct screen *display, int x, int y, struct line_desc *line,
-                      const char *text, bool prevent_scroll, int text_skip_pixels);
+                      const char *text, bool prevent_scroll, int text_skip_pixels,
+                      int badge_at);
 static void draw_chevron(struct screen *display, int y, struct line_desc *line);
 static void draw_speaker(struct screen *display, int y, struct line_desc *line);
 static void draw_value(struct screen *display, int y, struct line_desc *line);
+static bool has_value(struct screen *display, const struct line_desc *line);
+static int value_right(struct screen *display, const struct line_desc *line);
 static int decoration_width(struct screen *display, const struct line_desc *line);
+static bool glyph_ink(int font, ucschar_t ch, int *top, int *bottom);
+/* the explicit badge (line_desc.badge) for the text of a viewport */
+struct badge {
+    const unsigned char *alpha;
+    unsigned char cap, w, gap;
+};
+static const struct badge *badge_for(int screen, int font, int *cap_top);
+/* the theme's speaker after a text (line_desc.speaker), as a badge */
+static const struct badge *speaker_badge(int screen, int font, int *cap_top);
+/* the columns left blank between a badge and the thumb of a list's
+   scrollbar line (line_bar), or the edge of its scrollbar beside the rows
+   (line_set_bar_edge()) */
+#define BADGE_BAR_CLEAR 3
+static int ink_right_blank(int font, const char *text, size_t len);
+static int badge_text_ink(const char *text, int font);
+static void draw_badge(struct screen *display, const struct badge *badge,
+                       int x, int y, const struct line_desc *line);
 
 struct line_desc_scroll {
     struct line_desc desc;
@@ -68,6 +90,10 @@ struct line_desc_scroll {
        scrolls in part_vps. NULL for another line */
     struct viewport *row_vp;
     int part_top, full_width, left_cut;
+    /* the explicit badge's column after a text that scrolls, where its
+       first draw put it (put_text()), which the scroller's draws keep; 0
+       for none */
+    int badge_at;
     /* the list's scrollbar that is a line, which the row is under */
     struct line_bar bar;
     bool has_bar;
@@ -76,12 +102,18 @@ struct line_desc_scroll {
 
 static struct line_bar list_bar;
 static bool list_bar_set;
+static int list_bar_edge = -1;
 
 void line_set_bar(const struct line_bar *bar)
 {
     list_bar_set = bar != NULL;
     if (bar)
         list_bar = *bar;
+}
+
+void line_set_bar_edge(int x)
+{
+    list_bar_edge = x;
 }
 
 void line_draw_bar(struct screen *display, const struct line_bar *bar,
@@ -142,6 +174,76 @@ void line_scroll_stop_parts(struct screen *display)
     display->scroll_stop_viewport(&part_vps[display->screen_type]);
 }
 
+/* The second line of the row whose name scrolls in part_vps, when its cell
+   starts in the name's part (line_draw_subline()'s top_dy < 0): each step of
+   the name's paints the part's rows again, and the accents over the second
+   line's capitals there with them; the scroller then draws its runs again
+   as they were drawn, in those rows alone. One for each screen, as
+   part_vps */
+static struct part_subline {
+    struct line_desc_scroll *line; /* the name's, which scrolls; or NULL */
+    bool kept;                     /* its second line's runs are below */
+    int font;
+    int form; /* the whole text's forms, or -1 where each run's are its own */
+    int first_x, text_x, y;        /* the runs' left and top on the screen */
+    unsigned first_colour, text_colour;
+    char first[64], text[MAX_PATH]; /* "" for none */
+} part_sublines[NB_SCREENS];
+
+/* where putsxy() puts a text w wide at x of vp, from the screen's left */
+static int text_left(const struct viewport *vp, int x, int w)
+{
+    if (vp->flags & VP_FLAG_ALIGN_CENTER)
+        return vp->x + MAX((vp->width - w) / 2 + x, 0);
+    if (vp->flags & VP_FLAG_ALIGNMENT_MASK)
+        return vp->x + vp->width - w - x;
+    return vp->x + x;
+}
+
+/* In the part's viewport, current and as wide as the row: the second line's
+   runs again, in the rows and columns style_line() painted from x */
+static void part_subline_redraw(struct screen *display,
+                                const struct line_desc_scroll *line, int x)
+{
+    const struct part_subline *ps = &part_sublines[display->screen_type];
+    const int style = line->desc.style & _STYLE_DECO_MASK;
+    if (!ps->kept || ps->line != line || style == STYLE_NONE)
+        return;
+    struct viewport *part = *display->current_viewport;
+    struct viewport clip = *part;
+    clip.flags &= ~VP_FLAG_ALIGNMENT_MASK;
+    clip.x += x;
+    clip.width -= x;
+    /* a rounded selection's ends short of the gutter at the right */
+    if (style == STYLE_GRADIENT && ui_metric(UI_METRIC_SELECTION_RADIUS) > 0
+        && display->screen_type == SCREEN_MAIN)
+        clip.width -= ui_metric(UI_METRIC_SELECTION_INSET_X);
+    if (clip.width <= 0)
+        return;
+    clip.font = ps->font;
+    display->set_viewport(&clip);
+    display->set_drawmode(DRMODE_FG);
+    if (ps->form >= 0)
+        font_set_text_form(ps->form);
+    if (ps->first[0])
+    {
+#if LCD_DEPTH > 1
+        display->set_foreground(ps->first_colour);
+#endif
+        display->putsxy(ps->first_x - clip.x, ps->y - clip.y, ps->first);
+    }
+    if (ps->text[0])
+    {
+#if LCD_DEPTH > 1
+        display->set_foreground(ps->text_colour);
+#endif
+        display->putsxy(ps->text_x - clip.x, ps->y - clip.y, ps->text);
+    }
+    if (ps->form >= 0)
+        font_set_text_form(-1);
+    display->set_viewport(part);
+}
+
 /* Allocate MAX_LINES+1 because at the time get_line_desc() is called
  * the scroll engine did not yet determine that it ran out of lines
  * (because puts_scroll_func() wasn't called yet. Therefore we can
@@ -177,6 +279,12 @@ static void scroller(struct scrollinfo *s, struct screen *display)
     if (!s->line)
     {
         line->used = false;
+        struct part_subline *ps = &part_sublines[display->screen_type];
+        if (ps->line == line)
+        {
+            ps->line = NULL;
+            ps->kept = false;
+        }
     }
     else if (line->row_vp)
     {
@@ -189,7 +297,9 @@ static void scroller(struct scrollinfo *s, struct screen *display)
         vp->x -= line->left_cut;
         vp->width = line->full_width - line->rtl_cut;
         style_line(display, s->x, 0, &line->desc);
-        put_text(display, s->x, s->y, &line->desc, s->line, true, s->offset);
+        put_text(display, s->x, s->y, &line->desc, s->line, true, s->offset,
+                 line->badge_at);
+        part_subline_redraw(display, line, s->x);
         vp->x = x;
         vp->width = width;
         struct viewport *part = display->set_viewport(line->row_vp);
@@ -213,7 +323,8 @@ static void scroller(struct scrollinfo *s, struct screen *display)
         struct viewport *vp = *display->current_viewport;
         vp->width -= line->rtl_cut;
         style_line(display, s->x, y, &line->desc);
-        put_text(display, s->x, s->y, &line->desc, s->line, true, s->offset);
+        put_text(display, s->x, s->y, &line->desc, s->line, true, s->offset,
+                 line->badge_at);
         vp->width += line->rtl_cut;
         if (line->desc.style & STYLE_PLAYING)
             draw_speaker(display, y, &line->desc);
@@ -263,9 +374,10 @@ static void put_icon(struct screen *display, int x, int y,
 
 
 /* text in width, ending in "…" if it is wider: its buffer in a frame of
-   its own, which only the UI's draws have */
-static NO_INLINE void put_fitted(struct screen *display, int x, int y,
-                                 const char *text, int font, int width)
+   its own, which only the UI's draws have. Returns the column after its
+   ink, from x */
+static NO_INLINE int put_fitted(struct screen *display, int x, int y,
+                                const char *text, int font, int width)
 {
     char fitted[MAX_PATH];
     /* cut short in the form of the whole, as when it isn't */
@@ -273,12 +385,40 @@ static NO_INLINE void put_fitted(struct screen *display, int x, int y,
     const char *shown = line_fit(text, font, width, fitted, sizeof(fitted));
     display->putsxy_scroll_func(x, y, shown ? shown : "", NULL, NULL, 0);
     font_set_text_form(-1);
+    return shown ? font_getstringsize(shown, NULL, NULL, font)
+                   - ink_right_blank(font, shown, (size_t)-1) : 0;
 }
 
+/* put_fitted()'s column after the ink, without drawing: on the UI's draws
+   only, for the same reason */
+static NO_INLINE int fitted_ink(const char *text, int font, int width)
+{
+    char fitted[MAX_PATH];
+    font_set_text_form(font_text_form((const unsigned char *)text, -1));
+    const char *shown = line_fit(text, font, width, fitted, sizeof(fitted));
+    font_set_text_form(-1);
+    return shown ? font_getstringsize(shown, NULL, NULL, font)
+                   - ink_right_blank(font, shown, (size_t)-1) : 0;
+}
+
+/* put_text() of the text's first keep bytes, on the UI's draws only: their
+   copy in a frame of its own, as put_fitted()'s */
+static NO_INLINE void put_unspaced(struct screen *display, int x, int y,
+                                   struct line_desc *line, const char *text,
+                                   size_t keep, int text_skip_pixels)
+{
+    char unspaced[MAX_PATH];
+    memcpy(unspaced, text, keep);
+    unspaced[keep] = '\0';
+    put_text(display, x, y, line, unspaced, false, text_skip_pixels, 0);
+}
+
+/* badge_at: the scroller's, of a text that scrolls with a badge after it
+   (line_desc_scroll); 0 for the other draws */
 static void put_text(struct screen *display,
                       int x, int y, struct line_desc *line,
                       const char *text, bool prevent_scroll,
-                      int text_skip_pixels)
+                      int text_skip_pixels, int badge_at)
 {
     /* set drawmode because put_icon() might have changed it */
     unsigned drmode = DRMODE_FG;
@@ -303,6 +443,96 @@ static void put_text(struct screen *display,
     const int left_cut = rtl ? end : 0;
     vp->x += left_cut;
     vp->width -= left_cut;
+    /* The explicit badge after the text, a gap after its ink, clear of the
+       list's scrollbar (a line drawn over the rows' end or a box beside
+       them, BADGE_BAR_CLEAR) and, in a list's row, of the screen's edge. A
+       text that doesn't fit with it has the room left of it: cut short, it
+       ends in "…" and the badge comes after that. A line that scrolls, as
+       the selected row cut short, has the badge where its first draw put
+       it and scrolls short of it: the scroller's draws take that place
+       (badge_at) and work nothing out again, as they can't fit a text on
+       their stack and their copy of the line (line_desc_scroll) has a
+       height where a skin's line has none. The speaker after a title
+       (line_desc.speaker) goes as the badge does */
+    const struct badge *badge = NULL;
+    int badge_x = 0, badge_y = 0;
+    bool badge_cuts = false;
+    if ((line->badge || line->speaker) && !rtl && *text
+        && (badge_at > 0 || !prevent_scroll))
+    {
+        int cap_top;
+        badge = line->speaker ? speaker_badge(display->screen_type, vp->font, &cap_top)
+                              : badge_for(display->screen_type, vp->font, &cap_top);
+        const int room = badge ? badge->gap + badge->w : 0;
+        int limit = vp->width;
+        if (list_bar_set && display->screen_type == SCREEN_MAIN)
+        {
+            const int thumb_w = MAX(ui_metric(UI_METRIC_SCROLLBAR_THUMB_W), 1);
+            limit = MIN(limit, list_bar.x - vp->x - (thumb_w - 1) / 2
+                               - BADGE_BAR_CLEAR);
+        }
+        if (list_bar_edge >= 0 && display->screen_type == SCREEN_MAIN)
+            limit = MIN(limit, list_bar_edge - vp->x - BADGE_BAR_CLEAR);
+        /* and a list's row's as far from the screen's edge as its text is
+           from the other, where the theme has no place at the rows' end of
+           its own (UI_METRIC_ROW_RIGHT); a skin's line (height -1) fits to
+           its viewport, as write_line and title_wrap_make measure it */
+        if (display->screen_type == SCREEN_MAIN && line->height > 0
+            && !ui_metric(UI_METRIC_ROW_RIGHT))
+            limit = MIN(limit, display->lcdwidth - ui_metric(UI_METRIC_TEXT_INSET)
+                               - vp->x);
+        if (badge && badge_at > 0)
+        {
+            badge_y = y + cap_top;
+            badge_x = badge_at;
+            vp->width = badge_x - badge->gap;
+        }
+        else if (badge && limit - x > room)
+        {
+            /* after the ink of the whole text but the spaces at its end
+               (badge_text_ink()), drawn from text_skip_pixels on */
+            const int ink = badge_text_ink(text, vp->font);
+            badge_y = y + cap_top;
+            if (ink + room <= limit - x)
+                badge_x = x + ink - text_skip_pixels + badge->gap;
+            else
+            {
+                badge_cuts = true;
+                vp->width = limit - room;
+                /* at the room's end, unless the "…" moves it (below) */
+                badge_x = vp->width + badge->gap;
+                if (line->scroll && !prevent_scroll)
+                {
+                    const int fitted = fitted_ink(text, vp->font, vp->width - x);
+                    if (fitted > 0)
+                    {
+                        badge_x = x + fitted + badge->gap;
+                        vp->width = x + fitted;
+                    }
+                }
+            }
+        }
+        else
+            badge = NULL;
+    }
+    /* A line that fits with its badge but for the spaces at its end, which
+       MP4, Vorbis and APE tags keep, goes without them: they alone would
+       have it scroll. Its copy in a frame of its own (put_unspaced()), on
+       the UI's draws only, as put_fitted()'s */
+    if (badge && !badge_cuts && !prevent_scroll)
+    {
+        const size_t len = strlen(text);
+        size_t keep = len;
+        while (keep > 0 && text[keep - 1] == ' ')
+            keep--;
+        if (keep > 0 && keep < len && keep < MAX_PATH)
+        {
+            vp->x = vp_x;
+            vp->width = vp_width;
+            put_unspaced(display, x, y, line, text, keep, text_skip_pixels);
+            return;
+        }
+    }
     /* Right to left, the text runs leftwards from x short of the right end,
        where there may be something before it, as an album's year: the
        viewport ends at x for it. Its scrolling, which the scroll engine
@@ -348,30 +578,49 @@ static void put_text(struct screen *display,
         line_data->part_top = part_top;
         line_data->full_width = vp_width;
         line_data->left_cut = left_cut;
+        line_data->badge_at = badge ? badge_x : 0;
         line_data->has_bar = list_bar_set && display->screen_type == SCREEN_MAIN;
         if (line_data->has_bar)
             line_data->bar = list_bar;
         scrolls = display->putsxy_scroll_func(x, y, text,
             scrollers[display->screen_type], line_data, text_skip_pixels);
+        if (scrolls && line->pace && display->screen_type == SCREEN_MAIN)
+            lcd_scroll_set_pace(x, y, line->pace);
         line_data->used = scrolls;
+        if (part_vp == &part_vps[display->screen_type])
+        {
+            struct part_subline *ps = &part_sublines[display->screen_type];
+            ps->line = scrolls ? line_data : NULL;
+            ps->kept = false;
+        }
     }
     /* A row's name too long for its place ends in "…" in a theme with a
        place at every row's right end (UI_METRIC_ROW_RIGHT), and before what
-       a list draws at a row's end (end_width) in any: cut bare before a
-       chevron it read as a fault. Not the scroller's draws of the row that
-       scrolls (prevent_scroll), which show the text's parts as they are, on
-       a thread with a small stack */
+       a list draws at a row's end (end_width) or the explicit badge in any:
+       cut bare before a chevron or the badge it read as a fault. Not the
+       scroller's draws of the row that scrolls (prevent_scroll), which show
+       the text's parts as they are, on a thread with a small stack */
     else if (!prevent_scroll && line->height > 0 && text_skip_pixels == 0
              && vp->width > x
-             && (end || (display->screen_type == SCREEN_MAIN
-                         && ui_metric(UI_METRIC_ROW_RIGHT) && !rtl)))
-        put_fitted(display, x, y, text, vp->font, vp->width - x);
+             && (end || badge_cuts
+                 || (display->screen_type == SCREEN_MAIN
+                     && ui_metric(UI_METRIC_ROW_RIGHT) && !rtl)))
+    {
+        const int ink = put_fitted(display, x, y, text, vp->font, vp->width - x);
+        if (badge_cuts)
+            badge_x = x + ink + badge->gap;
+    }
     else
         display->putsxy_scroll_func(x, y, text, NULL, NULL, text_skip_pixels);
     if (part_vp)
         display->set_viewport(vp);
     vp->x = vp_x;
     vp->width = vp_width;
+    if (badge)
+    {
+        draw_badge(display, badge, badge_x, badge_y, line);
+        display->set_drawmode(drmode);
+    }
 }
 
 /* A line consists of:
@@ -424,7 +673,8 @@ static void print_line(struct screen *display,
             if (tempbuf_idx)
             {   /* flush pending inline text */
                 tempbuf_idx = tempbuf[tempbuf_idx] = 0;
-                put_text(display, xpos, y, line, tempbuf, false, 0);
+                put_text(display, xpos, y, line, tempbuf, false, 0, 0);
+                line->badge = line->speaker = false; /* after the first text alone */
                 xpos += display->getstringsize(tempbuf, NULL, NULL);
                 if (xpos >= max_width)
                     return;
@@ -466,7 +716,9 @@ next:
 
                 case 't':
                     str = va_arg(ap, const char *);
-                    put_text(display, xpos, y, line, str, false, num);
+                    put_text(display, xpos, y, line, str, false, num, 0);
+                    if (*str)
+                        line->badge = line->speaker = false;
                     xpos += display->getstringsize(str, NULL, NULL);
                     break;
 
@@ -500,7 +752,7 @@ next:
             if (!ch)
             {   /* end of format string. flush pending inline string, if any */
                 if (tempbuf[0])
-                    put_text(display, xpos, y, line, tempbuf, false, 0);
+                    put_text(display, xpos, y, line, tempbuf, false, 0, 0);
                 return;
             }
             else if (ch == '$')
@@ -515,6 +767,16 @@ static bool ends_row(const struct line_desc *line, int height)
 {
     return line->row_height <= 0 || line->row_top + height >= line->row_height;
 }
+
+#if !defined(HAVE_LCD_COLOR) && LCD_DEPTH > 1
+/* c1 moved pct percent of the way to c2: a greyscale screen's values are
+   its levels of brightness, a rounded corner's edge in its greys
+   (line_fill_rounded()) */
+static unsigned mix_color(unsigned c1, unsigned c2, int pct)
+{
+    return (int)c1 + ((int)c2 - (int)c1) * pct / 100;
+}
+#endif
 
 #ifdef HAVE_LCD_COLOR
 /* c1 moved pct percent of the way to c2 */
@@ -558,13 +820,77 @@ static void draw_bevel(struct screen *display, int x, int y, int width,
     display->set_foreground(fg);
 }
 
+#if LCD_DEPTH == 16
+/* classic_power.c's dither565(): a 4x4 ordered dither */
+static const unsigned char gradient_bayer[16] = { 0, 8, 2, 10, 12, 4, 14, 6,
+                                                  3, 11, 1, 9, 15, 7, 13, 5 };
+
+/* The rows of lcd_gradient_fillrect_part() dithered, with
+   UI_METRIC_SELECTION_DITHER: each row's colour in sixteenths of a level,
+   its pixels in RGB565 by their place on the screen, so that a strip of it
+   drawn again, as under a scrolling name, is the same. A row is a picture
+   of a pixel's height from the screen's column 0, its four colours in
+   turn */
+static void gradient_dithered(struct screen *display, int x, int y, int width,
+                              int height, unsigned start, unsigned end,
+                              int src_height, int skip)
+{
+    static fb_data row[LCD_WIDTH + 1];
+    const struct viewport *vp = *display->current_viewport;
+    const int from[3] = { RGB_UNPACK_RED(start) * 16,
+                          RGB_UNPACK_GREEN(start) * 16,
+                          RGB_UNPACK_BLUE(start) * 16 };
+    const int to[3] = { RGB_UNPACK_RED(end) * 16, RGB_UNPACK_GREEN(end) * 16,
+                        RGB_UNPACK_BLUE(end) * 16 };
+    /* a column past the width, as the gradient's rows */
+    const int sx = vp->x + x;
+    const int w = MIN(width + 1, LCD_WIDTH - sx);
+    if (height <= 0 || src_height <= 0 || w <= 0 || sx < 0)
+        return;
+    /* each channel's (from * src_height + (to - from) * k + src_height / 2)
+       / src_height at row k, rounded down: the same as C has it once
+       clamped at 0 */
+    struct stepped_div at[3];
+    for (int j = 0; j < 3; j++)
+        stepped_div_start(&at[j], from[j] * src_height + (to[j] - from[j]) * skip
+                                  + src_height / 2,
+                          to[j] - from[j], src_height);
+    for (int i = 0; i < height; i++)
+    {
+        const int sy = vp->y + y + i;
+        int c[3];
+        for (int j = 0; j < 3; j++)
+        {
+            c[j] = MIN(MAX((int)at[j].q, 0), 4080);
+            stepped_div_next(&at[j]);
+        }
+        fb_data four[4];
+        for (int q = 0; q < 4; q++)
+        {
+            const int d = (2 * gradient_bayer[((sy & 3) << 2) | q] + 1) * 4080;
+            four[q] = FB_RGBPACK_LCD(MIN((c[0] * 992 + d) / 130560, 31),
+                                     MIN((c[1] * 2016 + d) / 130560, 63),
+                                     MIN((c[2] * 992 + d) / 130560, 31));
+        }
+        for (int j = 0; j < w; j++)
+            row[sx + j] = four[(sx + j) & 3];
+        display->bitmap_part(row, sx, 0, STRIDE(SCREEN_MAIN, LCD_WIDTH + 1, 1),
+                             x, y + i, w, 1);
+    }
+}
+#endif
+
 /* A gradient selection bar's rows from y, height of them, those of an item
    src_height high from its row skip, as lcd_gradient_fillrect_part() has
-   them. With list_selector_bevel: the look's bevel, or, for a look without
-   one (Classic's), a stock iPod's top line: its top row a line of the
+   them, dithered in a theme that has it (gradient_dithered()). With
+   list_selector_bevel: the look's bevel, or, for a look without one
+   (Classic's), a stock iPod's top line: its top row a line of the
    gradient's dark end, the gradient from its start on the row under it to
-   its end on the last, and no edge at the foot. Without it (Modern's, Neo's)
-   the plain gradient */
+   its end on the last, and no edge at the foot; or a stock iPod classic's
+   two lines (UI_METRIC_SELECTION_LINES): the top row in
+   UI_COLOUR_SELECTOR_TOP_LINE, the last in UI_COLOUR_SELECTOR_FOOT_LINE,
+   the gradient on the rows between. Without it (Modern's, Neo's) the plain
+   gradient */
 static void selection_gradient(struct screen *display, int x, int y,
                                int width, int height, int src_height,
                                int skip, struct line_desc *line)
@@ -574,27 +900,46 @@ static void selection_gradient(struct screen *display, int x, int y,
     if (bevel && !bevel[0] && !bevel[1] && !bevel[2])
     {
         bevel = NULL;
-        if (src_height > 2)
+        const bool lines = ui_metric(UI_METRIC_SELECTION_LINES);
+        if (src_height > (lines ? 3 : 2))
         {
+            const unsigned fg = display->get_foreground();
+            /* the foot's line where these rows reach it, as wide as the
+               top's; the gradient's rows end over it */
+            if (lines && skip + height >= src_height)
+            {
+                display->set_foreground(ui_colour(UI_COLOUR_SELECTOR_FOOT_LINE));
+                display->hline(x, x + width, y + src_height - 1 - skip);
+                height = src_height - 1 - skip;
+            }
             if (skip == 0)
             {
-                const unsigned fg = display->get_foreground();
-                display->set_foreground(line->line_end_color);
+                display->set_foreground(lines ? ui_colour(UI_COLOUR_SELECTOR_TOP_LINE)
+                                              : line->line_end_color);
                 /* as wide as the gradient's rows, which go a column past
                    the width */
                 display->hline(x, x + width, y);
-                display->set_foreground(fg);
                 y++;
                 height--;
             }
             else
                 skip--;
+            display->set_foreground(fg);
             /* the gradient's steps one fewer than its rows, so that its
                last row is the end colour: lcd_gradient_fillrect_part()
                goes on a row past src_height */
-            src_height -= 2;
+            src_height -= lines ? 3 : 2;
+            if (height <= 0)
+                return;
         }
     }
+#if LCD_DEPTH == 16
+    if (display->screen_type == SCREEN_MAIN
+        && ui_metric(UI_METRIC_SELECTION_DITHER))
+        gradient_dithered(display, x, y, width, height, line->line_color,
+                          line->line_end_color, src_height, skip);
+    else
+#endif
     display->gradient_fillrect_part(x, y, width, height, line->line_color,
                                     line->line_end_color, src_height, skip);
     if (bevel)
@@ -605,7 +950,7 @@ static void selection_gradient(struct screen *display, int x, int y,
 /* How much of a pixel of a corner rounded to radius r is inside the
    rounding, in sixteenths, by 4x4 points of it: column and edge from the
    corner's outer side and outer edge, 0 to r - 1 */
-static int corner_cover(int r, int column, int edge)
+static int corner_points(int r, int column, int edge)
 {
     int cover = 0;
     for (int k = 0; k < 16; k++)
@@ -617,11 +962,41 @@ static int corner_cover(int r, int column, int edge)
     return cover;
 }
 
+/* corner_points() of each radius up to CORNER_TABLE_R, made the first time
+   it's asked for: the same across the corner's diagonal, each pair once */
+#define CORNER_TABLE_R 16
+static uint8_t corner_table[CORNER_TABLE_R * (CORNER_TABLE_R + 1)
+                            * (CORNER_TABLE_R + 2) / 6];
+static uint32_t corner_made; /* bit r - 1 */
+
+static int corner_cover(int r, int column, int edge)
+{
+    if (r < 1 || r > CORNER_TABLE_R || (unsigned)column >= (unsigned)r
+        || (unsigned)edge >= (unsigned)r)
+        return corner_points(r, column, edge);
+    uint8_t *table = &corner_table[(r - 1) * r * (r + 1) / 6];
+    if (!(corner_made & (1u << (r - 1))))
+    {
+        for (int a = 0; a < r; a++)
+            for (int b = 0; b <= a; b++)
+                table[a * (a + 1) / 2 + b] = corner_points(r, a, b);
+        corner_made |= 1u << (r - 1);
+    }
+    const int a = MAX(column, edge), b = MIN(column, edge);
+    return table[a * (a + 1) / 2 + b];
+}
+
+int line_corner_cover(int r, int column, int edge)
+{
+    return corner_cover(r, column, edge);
+}
+
 /* The selection as a rounded rectangle in colour, on the ground: the rows
    top to top + height of one row_h high, from clip_x to the right, the rest
    of it left alone. Its corners' pixels are the colour mixed with the ground
    by how much of each is inside the rounding, set rather than blended, so
    that drawing a strip of it again gives the same. */
+#ifdef HAVE_LCD_COLOR
 static void selection_rounded(struct screen *display, int clip_x, int y,
                               int top, int height, int row_h, int inset_y,
                               unsigned colour)
@@ -659,6 +1034,7 @@ static void selection_rounded(struct screen *display, int clip_x, int y,
     }
     display->set_foreground(fg);
 }
+#endif
 
 void line_fill_rounded(struct screen *display, int x, int y, int w, int h,
                        int r, unsigned colour)
@@ -859,16 +1235,15 @@ static int line_middle(struct screen *display, int y,
    the line's own background. */
 #define CHEVRON_MARGIN ui_metric(UI_METRIC_CHEVRON_MARGIN)
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
-/* drawn like anti-aliased glyphs: 9x11, lines 2.6 pixels thick, in Rockbox'
-   alpha format (4 bits from 0 opaque to 15 transparent, low nibble first,
-   rows run on without padding) */
-static const unsigned char chevron_alpha[] = {
-    0x3a, 0xf7, 0xff, 0xff, 0x5f, 0x00, 0xd3, 0xff, 0xff, 0x2d, 0x00, 0x90,
-    0xff, 0xff, 0x5e, 0x00, 0x50, 0xfe, 0xff, 0xaf, 0x01, 0x20, 0xfd, 0xff,
-    0xbf, 0x00, 0x70, 0xff, 0xaf, 0x01, 0x20, 0xfd, 0x5e, 0x00, 0x50, 0xfe,
-    0x2d, 0x00, 0x90, 0xff, 0x5f, 0x00, 0xd3, 0xff, 0xff, 0x3a, 0xf7, 0xff,
-    0xff, 0xff,
-};
+/* drawn like anti-aliased glyphs, in Rockbox' alpha format (4 bits from 0
+   opaque to 15 transparent, low nibble first, rows run on without
+   padding): Classic's chevron, a stock iPod classic's (Classic (7G)'s, whose
+   look Classic took, ui_theme.h UI_CLASSIC_7G) */
+#include "classic7g_glyphs.h"
+#ifdef UI_THEME_HAS_CLASSIC_5G
+/* Classic (5G)'s chevron, a stock 5G's */
+#include "classic5g_glyphs.h"
+#endif
 /* the speaker of the song playing, in the same format: made by
    themes/tools/make_list_glyphs.py */
 static const unsigned char speaker_alpha[] = {
@@ -952,7 +1327,8 @@ enum { GLYPH_CHEVRON, GLYPH_SPEAKER, GLYPH_PLAYLIST, GLYPH_FOLDER, GLYPH_SMART,
        GLYPH_SMALL_NOTE, GLYPH_DOT, GLYPH_HALF_DOT, GLYPH_COUNT };
 static const struct glyph glyphs[UI_THEME_COUNT][GLYPH_COUNT] = {
     [UI_THEME_CLASSIC] = {
-        [GLYPH_CHEVRON]    = { chevron_alpha, 9, 11, 0 },
+        [GLYPH_CHEVRON]    = { classic7g_chevron_alpha, CLASSIC7G_CHEVRON_W,
+                               CLASSIC7G_CHEVRON_H, 0 },
         [GLYPH_SPEAKER]    = { speaker_alpha, 15, 12, 0 },
         [GLYPH_PLAYLIST]   = { playlist_alpha, 13, 11, 0 },
         [GLYPH_FOLDER]     = { folder_alpha, 13, 10, 0 },
@@ -961,6 +1337,20 @@ static const struct glyph glyphs[UI_THEME_COUNT][GLYPH_COUNT] = {
         [GLYPH_DOT]        = { dot_alpha, 7, 7, 0 },
         [GLYPH_HALF_DOT]   = { half_dot_alpha, 7, 7, 0 },
     },
+#ifdef UI_THEME_HAS_CLASSIC_5G
+    /* Classic's but the chevron */
+    [UI_THEME_CLASSIC_5G] = {
+        [GLYPH_CHEVRON]    = { classic5g_chevron_alpha, CLASSIC5G_CHEVRON_W,
+                               CLASSIC5G_CHEVRON_H, 0 },
+        [GLYPH_SPEAKER]    = { speaker_alpha, 15, 12, 0 },
+        [GLYPH_PLAYLIST]   = { playlist_alpha, 13, 11, 0 },
+        [GLYPH_FOLDER]     = { folder_alpha, 13, 10, 0 },
+        [GLYPH_SMART]      = { smart_gear_alpha, 11, 11, 0 },
+        [GLYPH_SMALL_NOTE] = { small_note_alpha, 16, 19, 0 },
+        [GLYPH_DOT]        = { dot_alpha, 7, 7, 0 },
+        [GLYPH_HALF_DOT]   = { half_dot_alpha, 7, 7, 0 },
+    },
+#endif
     [UI_THEME_MODERN] = {
         [GLYPH_CHEVRON]    = { modern_chevron_alpha, MODERN_CHEVRON_W, MODERN_CHEVRON_H, 0 },
         [GLYPH_SPEAKER]    = { modern_speaker_alpha, MODERN_SPEAKER_W, MODERN_SPEAKER_H, 0 },
@@ -971,16 +1361,18 @@ static const struct glyph glyphs[UI_THEME_COUNT][GLYPH_COUNT] = {
         [GLYPH_DOT]        = { modern_episode_dots_alpha, MODERN_EPISODE_DOTS_W, MODERN_EPISODE_DOTS_H, 0 },
         [GLYPH_HALF_DOT]   = { modern_episode_dots_alpha, MODERN_EPISODE_DOTS_W, MODERN_EPISODE_DOTS_H, 1 },
     },
+    /* the owner's larger marks (2026-12-05), filling the marks' column */
     [UI_THEME_NEO] = {
         [GLYPH_CHEVRON]    = { neo_chevron_alpha, NEO_CHEVRON_W, NEO_CHEVRON_H, 0 },
         [GLYPH_SPEAKER]    = { neo_speaker_alpha, NEO_SPEAKER_W, NEO_SPEAKER_H, 0 },
-        [GLYPH_PLAYLIST]   = { neo_catalogue_marks_alpha, NEO_CATALOGUE_MARKS_W, NEO_CATALOGUE_MARKS_H, 0 },
-        [GLYPH_FOLDER]     = { neo_catalogue_marks_alpha, NEO_CATALOGUE_MARKS_W, NEO_CATALOGUE_MARKS_H, 1 },
-        [GLYPH_SMART]      = { neo_smart_gear_alpha, NEO_SMART_GEAR_W, NEO_SMART_GEAR_H, 0 },
+        [GLYPH_PLAYLIST]   = { neo_playlist_marks_alpha, NEO_PLAYLIST_MARKS_W, NEO_PLAYLIST_MARKS_H, 0 },
+        [GLYPH_FOLDER]     = { neo_playlist_marks_alpha, NEO_PLAYLIST_MARKS_W, NEO_PLAYLIST_MARKS_H, 1 },
+        [GLYPH_SMART]      = { neo_gear_alpha, NEO_GEAR_W, NEO_GEAR_H, 0 },
         [GLYPH_SMALL_NOTE] = { neo_note_small_alpha, NEO_NOTE_SMALL_W, NEO_NOTE_SMALL_H, 0 },
         [GLYPH_DOT]        = { neo_episode_dots_alpha, NEO_EPISODE_DOTS_W, NEO_EPISODE_DOTS_H, 0 },
         [GLYPH_HALF_DOT]   = { neo_episode_dots_alpha, NEO_EPISODE_DOTS_W, NEO_EPISODE_DOTS_H, 1 },
     },
+    /* Neo's first playlist marks and gear, which are Dieter's alone now */
     [UI_THEME_DIETER] = {
         [GLYPH_CHEVRON]    = { dieter_chevron_alpha, DIETER_CHEVRON_W, DIETER_CHEVRON_H, 0 },
         [GLYPH_SPEAKER]    = { dieter_speaker_alpha, DIETER_SPEAKER_W, DIETER_SPEAKER_H, 0 },
@@ -1056,11 +1448,13 @@ static int end_margin(struct screen *display)
 
 /* how much nearer the row's end than its margin a theme has the chevron,
    and with it the value beside it and where a name stops before them */
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
 static int chevron_shift(void)
 {
     const int inset = ui_metric(UI_METRIC_CHEVRON_INSET);
     return inset ? CHEVRON_MARGIN - inset : 0;
 }
+#endif
 
 static void draw_chevron(struct screen *display, int y, struct line_desc *line)
 {
@@ -1073,9 +1467,17 @@ static void draw_chevron(struct screen *display, int y, struct line_desc *line)
         /* on a row not selected, which only the theme with one on every
            row has, the list's ground is there already */
         if (selected || !ui_metric(UI_METRIC_CHEVRON_ALL))
-            style_strip(display, x - (ui_metric(UI_METRIC_ROW_RIGHT) ?
-                                      ui_metric(UI_METRIC_ROW_RIGHT_GAP) - 2
-                                      : CHEVRON_MARGIN), y, line);
+        {
+            int strip = x - (ui_metric(UI_METRIC_ROW_RIGHT) ?
+                             ui_metric(UI_METRIC_ROW_RIGHT_GAP) - 2
+                             : CHEVRON_MARGIN);
+            /* never over the value, which is drawn first: the gap less two
+               left of Modern's chevron would be two columns inside the
+               value beside it */
+            if (has_value(display, line))
+                strip = MAX(strip, value_right(display, line));
+            style_strip(display, strip, y, line);
+        }
         if (ui_metric(UI_METRIC_ROW_RIGHT))
             display->set_foreground(coloured(line, STYLE_INVERT|STYLE_COLORBAR|STYLE_GRADIENT) ?
                                     on_selection(line) : ui_colour(UI_COLOUR_QUIET));
@@ -1127,6 +1529,18 @@ static bool has_value(struct screen *display, const struct line_desc *line)
     return line->value[0] && display->screen_type == SCREEN_MAIN && !lang_is_rtl();
 }
 
+#if !defined(HAVE_LCD_COLOR) && LCD_DEPTH > 1
+/* On a greyscale screen, the iPod 4G's, a text beside the name: on the
+   selected row's inverted bar as the name is (put_text()), else in the
+   grey given */
+static unsigned grey_beside(struct screen *display, const struct line_desc *line,
+                            unsigned grey)
+{
+    return line->style & (STYLE_INVERT|STYLE_COLORBAR|STYLE_GRADIENT) ?
+           display->get_background() : grey;
+}
+#endif
+
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
 /* Where the theme lays the row's end out itself: the column a value ends
    before, right of the chevron's place if the row has one; or, past the
@@ -1143,6 +1557,21 @@ static int row_right(struct screen *display, const struct line_desc *line,
     return right;
 }
 #endif
+
+/* the column the value at the row's end ends before */
+static int value_right(struct screen *display, const struct line_desc *line)
+{
+    int right = display->getwidth() - end_margin(display);
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    if (line->style & STYLE_CHEVRON)
+        right -= CHEVRON_W + CHEVRON_MARGIN;
+    if (ui_metric(UI_METRIC_ROW_RIGHT))
+        right = row_right(display, line, false);
+#else
+    (void)line;
+#endif
+    return right;
+}
 
 /* The speaker of the song playing at the right end of its line, as on a stock
    iPod: in the blue of the selection's end on the list, and as the selection's
@@ -1192,20 +1621,16 @@ static void draw_value(struct screen *display, int y, struct line_desc *line)
 {
     if (!has_value(display, line))
         return;
-    int right = display->getwidth() - end_margin(display);
-#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
-    if (line->style & STYLE_CHEVRON)
-        right -= CHEVRON_W + CHEVRON_MARGIN;
-    if (ui_metric(UI_METRIC_ROW_RIGHT))
-        right = row_right(display, line, false);
-#endif
+    const int right = value_right(display, line);
     const int height = line->height == -1 ? display->getcharheight() : line->height;
     struct viewport *vp = *display->current_viewport;
     const int name_font = vp->font;
     /* in line with the name, in a row of two parts too */
-    /* but not with the theme's shift of a name in a row of one line */
+    /* but not with the theme's shift of a name in a row of one line, unless
+       the theme has its values on the name's line */
     y += height/2 - display->getcharheight()/2 + line->text_dy + line->value_shift
-         - (line->row_height <= 0 ? ui_metric(UI_METRIC_ROW_TEXT_DY) : 0);
+         - (line->row_height <= 0 && !ui_metric(UI_METRIC_VALUES_WITH_NAME)
+            ? ui_metric(UI_METRIC_ROW_TEXT_DY) : 0);
     int width;
     font_getstringsize(line->value, &width, NULL, line->value_font);
     const unsigned fg = display->get_foreground();
@@ -1216,6 +1641,8 @@ static void draw_value(struct screen *display, int y, struct line_desc *line)
         display->set_foreground(display->get_background());
     else
         display->set_foreground(LIST_VALUE_COLOUR);
+#elif LCD_DEPTH > 1
+    display->set_foreground(grey_beside(display, line, LIST_VALUE_COLOUR));
 #endif
     display->set_drawmode(DRMODE_FG);
     vp->font = line->value_font;
@@ -1363,7 +1790,7 @@ int line_lead_width(struct screen *display, int font, int digits, int *digit)
    false for a font without grey levels, whose bits are laid out otherwise,
    or a glyph without ink. A grey-level glyph is its rows one after another,
    a pixel a nibble, 0 drawn and 15 not (lcd-16bit-common.c) */
-static bool glyph_ink(int font, ucschar_t ch, int *top, int *bottom)
+static bool glyph_ink_scan(int font, ucschar_t ch, int *top, int *bottom)
 {
     struct font *pf = font_get(font);
     if (!pf->depth)
@@ -1386,6 +1813,48 @@ static bool glyph_ink(int font, ucschar_t ch, int *top, int *bottom)
         }
     }
     return *top >= 0;
+}
+
+/* glyph_ink_scan()'s answers for the few glyphs asked, kept while the fonts
+   are as they were (font_serial()), the oldest made over first: a list's
+   every line asks for its font's E, Now Playing's its H and 0 */
+#define GLYPH_INK_KEPT 8
+static struct glyph_ink_kept {
+    unsigned int serial;
+    int font;
+    ucschar_t ch;
+    bool ink;
+    int top, bottom;
+} glyph_ink_kept[GLYPH_INK_KEPT];
+static int glyph_ink_count, glyph_ink_next;
+
+static bool glyph_ink(int font, ucschar_t ch, int *top, int *bottom)
+{
+    /* as it is before the scan, which may read the font's file, and yield */
+    const unsigned int serial = font_serial();
+    for (int i = 0; i < glyph_ink_count; i++)
+    {
+        const struct glyph_ink_kept *k = &glyph_ink_kept[i];
+        if (k->serial == serial && k->font == font && k->ch == ch)
+        {
+            if (!k->ink)
+                return false;
+            *top = k->top;
+            *bottom = k->bottom;
+            return true;
+        }
+    }
+    struct glyph_ink_kept k = { serial, font, ch, false, -1, -1 };
+    k.ink = glyph_ink_scan(font, ch, &k.top, &k.bottom);
+    glyph_ink_kept[glyph_ink_next] = k;
+    glyph_ink_next = (glyph_ink_next + 1) % GLYPH_INK_KEPT;
+    glyph_ink_count = MAX(glyph_ink_count, glyph_ink_next == 0 ? GLYPH_INK_KEPT
+                                                               : glyph_ink_next);
+    if (!k.ink)
+        return false;
+    *top = k.top;
+    *bottom = k.bottom;
+    return true;
 }
 
 int line_ink_left(int font, const char *text)
@@ -1420,6 +1889,201 @@ int line_ink_left(int font, const char *text)
     }
     font_lock(font, false);
     return left;
+}
+
+/* the columns of the last glyph of the text's first len bytes (all of it
+   for (size_t)-1) after its ink, in that font: 0 for a glyph without ink,
+   a font without grey levels, or a letter it hasn't */
+static int ink_right_blank(int font, const char *text, size_t len)
+{
+    struct font *pf = font_get(font);
+    if (!text || !*text || !len || !pf->depth)
+        return 0;
+    ucschar_t ch = 0;
+    const unsigned char *next = (const unsigned char *)text;
+    while (*next && (size_t)(next - (const unsigned char *)text) < len)
+        next = utf8decode(next, &ch);
+    font_lock(font, true);
+    const int width = font_get_width(pf, ch);
+    const unsigned char *bits = font_get_bits(pf, ch);
+    if (ch != (ucschar_t)pf->defaultchar
+        && bits == font_get_bits(pf, pf->defaultchar))
+        bits = NULL;
+    int blank = 0;
+    for (int x = width - 1; bits && x >= 0; x--)
+    {
+        bool ink = false;
+        for (int row = 0; row < (int)pf->height && !ink; row++)
+        {
+            const int p = row * width + x;
+            ink = ((bits[p >> 1] >> ((p & 1) * 4)) & 0xf) < 8;
+        }
+        if (ink)
+            break;
+        blank++;
+    }
+    font_lock(font, false);
+    return blank < width ? blank : 0;
+}
+
+/* the column after the ink of a text with the badge after it, in font:
+   short of the spaces at its end, which MP4, Vorbis and APE tags keep, or
+   the badge would stand off by them */
+static int badge_text_ink(const char *text, int font)
+{
+    size_t len = strlen(text);
+    while (len > 0 && text[len - 1] == ' ')
+        len--;
+    if (len == 0)
+        return 0;
+    return font_getstringnsize((const unsigned char *)text, len, NULL, NULL, font)
+           - ink_right_blank(font, text, len);
+}
+
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+#include "explicit_badge.h"
+/* the screen's one, in every theme, never scaled (make_explicit_badge.py) */
+static const struct badge screen_badge =
+#ifdef UI_220X176
+    { explicit_cap9_alpha,  9,  EXPLICIT_CAP9_W,  EXPLICIT_CAP9_GAP };
+#else
+    { explicit_cap11_alpha, 11, EXPLICIT_CAP11_W, EXPLICIT_CAP11_GAP };
+#endif
+#endif
+
+/* the badge for a text in that font, with Explicit Badge on, and the row of
+   the font's cell its top goes on: its bottom on the baseline, so that it
+   covers capitals as tall as it, and by capitals taller than it, as Classic
+   (5G)'s, stands on the line with them rather than above it. NULL for none:
+   another screen's text, a font without grey levels, or one of capitals
+   shorter than it */
+static const struct badge *badge_for(int screen, int font, int *cap_top)
+{
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    int top, bottom;
+    if (screen != SCREEN_MAIN || !global_settings.explicit_badge
+        || !ui_metric(UI_METRIC_EXPLICIT_BADGE)
+        || !glyph_ink(font, 'E', &top, &bottom)
+        || bottom - top + 1 < screen_badge.cap)
+        return NULL;
+    *cap_top = bottom + 1 - screen_badge.cap;
+    return &screen_badge;
+#else
+    (void)screen; (void)font; (void)cap_top;
+    return NULL;
+#endif
+}
+
+int line_badge_room(struct screen *display, const struct viewport *vp)
+{
+    int cap_top;
+    const struct badge *badge = VP_IS_RTL(vp) ?
+                                NULL : badge_for(display->screen_type, vp->font, &cap_top);
+    return badge ? badge->gap + badge->w : 0;
+}
+
+/* The speaker after a title in that font, as Classic (5G)'s Smart Mixes
+   page has it after the name of the mix playing (smart-mix-s4b's mockups):
+   8 clear columns after the text's ink, 6 in the iPod photo's smaller
+   title, the theme's glyph's ink starting at its first column; the row of
+   the font's cell its top goes on: its rows' middle on the capitals', half
+   a row under theirs where the two can't be the same, as the lower case is
+   lower. NULL for none: another screen's text, or a font without grey
+   levels */
+#ifdef UI_220X176
+#define SPEAKER_AFTER_GAP 6
+#else
+#define SPEAKER_AFTER_GAP 8
+#endif
+static const struct badge *speaker_badge(int screen, int font, int *cap_top)
+{
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    static struct badge speaker;
+    int top, bottom;
+    if (screen != SCREEN_MAIN || !glyph_ink(font, 'E', &top, &bottom))
+        return NULL;
+    const struct glyph *g = glyph(GLYPH_SPEAKER);
+    speaker.alpha = g->alpha;
+    speaker.cap = g->h;
+    speaker.w = g->w;
+    speaker.gap = SPEAKER_AFTER_GAP;
+    *cap_top = (top + bottom + 2 - g->h) / 2;
+    return &speaker;
+#else
+    (void)screen; (void)font; (void)cap_top;
+    return NULL;
+#endif
+}
+
+int line_speaker_room(struct screen *display, const struct viewport *vp)
+{
+    int cap_top;
+    const struct badge *speaker = VP_IS_RTL(vp) ?
+                                  NULL : speaker_badge(display->screen_type, vp->font, &cap_top);
+    return speaker ? speaker->gap + speaker->w : 0;
+}
+
+int line_speaker_after_room(int font)
+{
+    int cap_top;
+    const struct badge *speaker = speaker_badge(SCREEN_MAIN, font, &cap_top);
+    return speaker ? speaker->gap + speaker->w : 0;
+}
+
+void line_draw_speaker_after(int font, const char *text, int x, int y)
+{
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    int cap_top;
+    const struct badge *speaker = speaker_badge(SCREEN_MAIN, font, &cap_top);
+    if (!speaker || !*text)
+        return;
+    lcd_set_drawmode(DRMODE_FG);
+    lcd_alpha_bitmap_part(speaker->alpha, 0, 0, speaker->w,
+                          x + badge_text_ink(text, font) + speaker->gap,
+                          y + cap_top, speaker->w, speaker->cap);
+    lcd_set_drawmode(DRMODE_SOLID);
+#else
+    (void)font; (void)text; (void)x; (void)y;
+#endif
+}
+
+unsigned line_speaker_colour(void)
+{
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    return speaker_colour();
+#else
+    return LCD_BLACK;
+#endif
+}
+
+/* in the badge's grey, or the selection's text colour on it */
+static void draw_badge(struct screen *display, const struct badge *badge,
+                       int x, int y, const struct line_desc *line)
+{
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    const unsigned fg = display->get_foreground();
+    /* the theme's grey for it; on a selection the selection's text colour;
+       with Now Playing filled with the cover's colour (Cover Colours >
+       Fill) its line's text colour, which reads on that ground where the
+       grey may not */
+    unsigned colour = ui_colour(UI_COLOUR_BADGE);
+    /* the speaker after a title in the lists' blue */
+    if (line->speaker)
+        colour = speaker_colour();
+    else if (coloured(line, STYLE_INVERT|STYLE_COLORBAR|STYLE_GRADIENT))
+        colour = on_selection(line);
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+    else if (cover_palette_filled())
+        colour = fg;
+#endif
+    display->set_foreground(colour);
+    display->set_drawmode(DRMODE_FG);
+    lcd_alpha_bitmap_part(badge->alpha, 0, 0, badge->w, x, y, badge->w,
+                          badge->cap);
+    display->set_foreground(fg);
+#else
+    (void)display; (void)badge; (void)x; (void)y; (void)line;
+#endif
 }
 
 int line_lead_shift(int name_font, int font)
@@ -1481,9 +2145,11 @@ void line_draw_lead(struct screen *display, int font, int shift, int x, int y,
     const int name_font = vp->font;
     /* by the name it's before; in the name's part of a row of two lines, as
        a song's number in Classic's All Songs, the name's text moved in it
-       too (text_dy), which a row of one line leaves out */
+       too (text_dy), which a row of one line leaves out, unless the theme
+       has its values on the name's line */
     y += height/2 - display->getcharheight()/2 + shift
-         + (line->row_height > 0 ? line->text_dy : 0);
+         + (line->row_height > 0 || ui_metric(UI_METRIC_VALUES_WITH_NAME)
+            ? line->text_dy : 0);
     const unsigned fg = display->get_foreground();
 #ifdef HAVE_LCD_COLOR
     if (coloured(line, STYLE_COLORED|STYLE_COLORBAR|STYLE_GRADIENT))
@@ -1492,6 +2158,8 @@ void line_draw_lead(struct screen *display, int font, int shift, int x, int y,
         display->set_foreground(display->get_background());
     else
         display->set_foreground(ui_colour(UI_COLOUR_LEAD));
+#elif LCD_DEPTH > 1
+    display->set_foreground(grey_beside(display, line, ui_colour(UI_COLOUR_LEAD)));
 #endif
     display->set_drawmode(DRMODE_FG);
     vp->font = font;
@@ -1514,13 +2182,8 @@ const char *line_fit(const char *text, int font, int width, char *buf,
     int n = MIN((int)strlen(text), (int)size - (int)sizeof(ellipsis));
     while (n > 0 && (text[n] & 0xc0) == 0x80)
         n--;
-    while (n > 0 && font_getstringnsize(text, n, NULL, NULL, font)
-                    + ellipsis_w > width)
-    {
-        do
-            n--;
-        while (n > 0 && (text[n] & 0xc0) == 0x80);
-    }
+    if (n > 0)
+        n = font_fitstring(text, n, width - ellipsis_w, 0, font);
     while (n > 0 && text[n - 1] == ' ')
         n--;
     if (n <= 0)
@@ -1538,7 +2201,8 @@ void line_draw_subline(struct screen *display, int font, int x, int y,
     char buf[MAX_PATH], accent[48];
     const int width = vp->width - x - decoration_width(display, line);
     /* cut short in the form of the whole, as when it isn't */
-    font_set_text_form(font_text_form((const unsigned char *)text, -1));
+    const int form = font_text_form((const unsigned char *)text, -1);
+    font_set_text_form(form);
     /* the accented start is a run of its own, placed as in the whole */
     const char *end = strchr(text, SUBLINE_ACCENT_END), *first = NULL;
     int first_w = 0, text_w = 0;
@@ -1588,22 +2252,56 @@ void line_draw_subline(struct screen *display, int font, int x, int y,
     if (ui_metric(UI_METRIC_PLAYING_SUBLINE) && (line->style & STYLE_PLAYING)
         && !coloured(line, STYLE_COLORBAR|STYLE_GRADIENT|STYLE_INVERT))
         colour = ui_colour(UI_COLOUR_ACCENT);
+#elif LCD_DEPTH > 1
+    /* the accented start in the name's own */
+    const unsigned colour = grey_beside(display, line, value_colour),
+                   accent_colour = grey_beside(display, line, fg);
+#else
+    (void)value_colour; /* in the line's own colour */
 #endif
     display->set_drawmode(DRMODE_FG);
     vp->font = font;
     if (first)
     {
-#ifdef HAVE_LCD_COLOR
+#if LCD_DEPTH > 1
         display->set_foreground(accent_colour);
 #endif
         display->putsxy(x + text_w, y + top_dy, first);
     }
     if (text)
     {
-#ifdef HAVE_LCD_COLOR
+#if LCD_DEPTH > 1
         display->set_foreground(colour);
 #endif
         display->putsxy(x + (text_w ? 0 : first_w), y + top_dy, text);
+    }
+    /* the row's whose name scrolls, its cell in the name's part: kept for
+       the scroller to draw again */
+    struct part_subline *ps = &part_sublines[display->screen_type];
+    const struct viewport *pv = &part_vps[display->screen_type];
+    const int top = vp->y + y + top_dy;
+    if (top_dy < 0 && ps->line && ps->line->used && ps->line->row_vp == vp
+        && top < pv->y + pv->height && top + display->getcharheight() > pv->y)
+    {
+        int w = 0;
+        if (text && (vp->flags & VP_FLAG_ALIGNMENT_MASK))
+            font_getstringsize(text, &w, NULL, font);
+        ps->font = font;
+        /* forced only where a run's own would differ, as a Japanese name's
+           in another language's menus: the scroll thread's setting it
+           clears the UI thread's */
+        ps->form = form == font_text_form((const unsigned char *)"", -1) ?
+                   -1 : form;
+        ps->first_x = text_left(vp, x + text_w, first_w);
+        ps->text_x = text_left(vp, x + (text_w ? 0 : first_w), w);
+        ps->y = top;
+#if LCD_DEPTH > 1
+        ps->first_colour = accent_colour;
+        ps->text_colour = colour;
+#endif
+        strlcpy(ps->first, first ? first : "", sizeof(ps->first));
+        strlcpy(ps->text, text ? text : "", sizeof(ps->text));
+        ps->kept = true;
     }
     font_set_text_form(-1);
     vp->font = name_font;
@@ -1666,6 +2364,8 @@ void line_fill_rounded_over(struct screen *display, int x, int y, int w, int h,
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
     r = MIN(r, MIN(w, h) / 2);
     if (r <= 0 || r > 16 || display->screen_type != SCREEN_MAIN)
+#else
+    (void)r; /* square */
 #endif
     {
         display->fillrect(x, y, w, h);
@@ -1696,6 +2396,17 @@ void line_fill_rounded_over(struct screen *display, int x, int y, int w, int h,
     }
     display->set_foreground(fg);
     display->set_drawmode(DRMODE_SOLID);
+#endif
+}
+
+void line_draw_speaker_at(int x, int y)
+{
+#if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
+    lcd_set_drawmode(DRMODE_FG);
+    draw_glyph(GLYPH_SPEAKER, x, y);
+    lcd_set_drawmode(DRMODE_SOLID);
+#else
+    (void)x; (void)y;
 #endif
 }
 
@@ -1778,23 +2489,35 @@ void line_draw_folder_tile(struct screen *display, int x, int y, int h)
     display->set_drawmode(DRMODE_SOLID);
 }
 
-/* Quick Scroll's box: as tall as three rows of the menus or two of 36 px, as
-   wide or as its text and a margin each side, its corners rounded */
+/* Quick Scroll's box: the theme's height (UI_METRIC_INITIAL_HEIGHT), as
+   wide or as its text and a margin each side, or the theme's width
+   (UI_METRIC_INITIAL_WIDTH), its corners rounded */
 #define INITIAL_HEIGHT ui_metric(UI_METRIC_INITIAL_HEIGHT)
+#define INITIAL_WIDTH  ui_metric(UI_METRIC_INITIAL_WIDTH)
 #define INITIAL_MARGIN ui_metric(UI_METRIC_INITIAL_MARGIN)
-#define INITIAL_RADIUS 11
+#define INITIAL_RADIUS_MAX 15  /* Classic (5G)'s, as 1.3's */
+#define INITIAL_RADIUS_NONE 11 /* where the theme gives none */
 #define INITIAL_CHARS  8   /* of its text, at most */
 
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
-/* corner_cover() of each pixel of a corner, made once: the top left one's,
-   its rows from the top */
-static uint8_t initial_corner[INITIAL_RADIUS][INITIAL_RADIUS];
-
-static void initial_corner_make(void)
+/* the theme's radius, INITIAL_RADIUS_NONE for none */
+static int initial_radius(void)
 {
-    for (int y = 0; y < INITIAL_RADIUS; y++)
-        for (int x = 0; x < INITIAL_RADIUS; x++)
-            initial_corner[y][x] = corner_cover(INITIAL_RADIUS, x, y);
+    const int r = ui_metric(UI_METRIC_INITIAL_RADIUS);
+    return r > 0 ? MIN(r, INITIAL_RADIUS_MAX) : INITIAL_RADIUS_NONE;
+}
+
+/* corner_cover() of each pixel of a corner of that radius, made again when
+   it changes: the top left one's, its rows from the top */
+static uint8_t initial_corner[INITIAL_RADIUS_MAX][INITIAL_RADIUS_MAX];
+static int initial_corner_r;
+
+static void initial_corner_make(int r)
+{
+    for (int y = 0; y < r; y++)
+        for (int x = 0; x < r; x++)
+            initial_corner[y][x] = corner_cover(r, x, y);
+    initial_corner_r = r;
 }
 
 /* The blitter's alpha for a pixel of so many sixteenths of the colour over
@@ -1816,9 +2539,9 @@ static void initial_row(unsigned char *mask, int w, int opacity, int edge)
 {
     const unsigned a = initial_alpha(opacity);
     memset(mask, a | a << 4, (w + 1) / 2);
-    if (edge >= INITIAL_RADIUS)
+    if (edge >= initial_corner_r)
         return;
-    for (int i = 0; i < INITIAL_RADIUS; i++)
+    for (int i = 0; i < initial_corner_r; i++)
     {
         const unsigned c = initial_alpha(opacity * initial_corner[edge][i] / 16);
         set_nibble(mask, i, c);
@@ -1844,24 +2567,26 @@ bool line_font_has(int font, const char *text)
 
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
 /* the box: rows of its alpha, its corners rounded, a lighter top and a
-   darker bottom, as the selection's bar has */
+   darker bottom, as the selection's bar has, unless the theme's is flat */
 static void draw_initial_box(struct screen *display, int x, int y, int w, int h)
 {
     const unsigned colour = LIST_INITIAL_COLOUR;
     const int opacity = LIST_INITIAL_OPACITY;
+    const bool flat = ui_metric(UI_METRIC_INITIAL_FLAT);
     unsigned char middle[(LCD_WIDTH + 1) / 2], corner[(LCD_WIDTH + 1) / 2];
-    initial_row(middle, w, opacity, INITIAL_RADIUS);
+    initial_row(middle, w, opacity, INITIAL_RADIUS_MAX);
     display->set_drawmode(DRMODE_FG);
     for (int row = 0; row < h; row++)
     {
         const int edge = MIN(row, h - 1 - row);
         const unsigned char *mask = middle;
-        if (edge < INITIAL_RADIUS)
+        if (edge < initial_corner_r)
         {
             initial_row(corner, w, opacity, edge);
             mask = corner;
         }
-        display->set_foreground(row == 0 ? mix_color(colour, LCD_WHITE, 45)
+        display->set_foreground(flat ? colour
+                                : row == 0 ? mix_color(colour, LCD_WHITE, 45)
                                 : row == h - 1 ? mix_color(colour, LCD_BLACK, 35)
                                 : colour);
         lcd_alpha_bitmap_part(mask, 0, 0, w, x, y + row, w, 1);
@@ -1927,15 +2652,9 @@ static void draw_initial_key(struct screen *display, const struct bitmap *key,
    rather than that of the glyphs' line, with room for accents */
 static int initial_ink_middle(int font, struct font *pf)
 {
-    static int ink_font = -1, ink_middle;
-    if (ink_font != font)
-    {
-        int top, bottom;
-        ink_middle = glyph_ink(font, 'H', &top, &bottom) ?
-                     (top + bottom + 1) / 2 : (int)pf->height / 2;
-        ink_font = font;
-    }
-    return ink_middle;
+    int top, bottom;
+    return glyph_ink(font, 'H', &top, &bottom) ? (top + bottom + 1) / 2
+                                                : (int)pf->height / 2;
 }
 
 static void draw_initial_glyphs(struct screen *display, struct font *pf, int font,
@@ -2112,15 +2831,13 @@ void line_draw_initial(struct screen *display, int cx, int cy, const char *text,
     if (!pf)
         font_getstringsize(text, &width, NULL, text_font);
 
-    static bool corner_made;
-    if (!corner_made)
-    {
-        initial_corner_make();
-        corner_made = true;
-    }
-    const int w = MIN(MAX(INITIAL_HEIGHT, width + 2 * INITIAL_MARGIN), LCD_WIDTH);
+    if (initial_corner_r != initial_radius())
+        initial_corner_make(initial_radius());
+    const int fixed = INITIAL_WIDTH;
+    const int w = MIN(MAX(MAX(INITIAL_HEIGHT, fixed),
+                          width + 2 * INITIAL_MARGIN), LCD_WIDTH);
     const int h = INITIAL_HEIGHT;
-    const int x = cx - w / 2, y = cy - h / 2;
+    const int x = fixed ? cx - (w + 1) / 2 : cx - w / 2, y = cy - h / 2;
     const unsigned fg = display->get_foreground();
     /* a theme's key in relief, its skin's picture, the letter cut into it */
     const struct bitmap *key = skin_image("qskey");
@@ -2135,7 +2852,18 @@ void line_draw_initial(struct screen *display, int cx, int cy, const char *text,
     else
         draw_initial_box(display, x, y, w, h);
     display->set_foreground(ui_colour(UI_COLOUR_INITIAL_TEXT));
-    if (pf)
+    int left, right, top, bottom;
+    if (fixed && pf
+        && glyphs_ink(pf, false, ucs, n, 0, &left, &right, &top, &bottom, NULL)
+        && glyph_ink(font, 'H', &top, &bottom))
+    {
+        /* 1.3's: the ink's middle column on the box's, the capitals' on
+           its middle row, the odd pixel of either to the left and up */
+        draw_initial_glyphs(display, pf, font, ucs, n,
+                            x + w / 2 - (right - left + 1) / 2 - left,
+                            y + (h - 1) / 2 + (bottom - top + 1) / 2 - bottom);
+    }
+    else if (pf)
         draw_initial_glyphs(display, pf, font, ucs, n, cx - width / 2,
                             cy - initial_ink_middle(font, pf));
     else
@@ -2195,7 +2923,9 @@ void vput_line(struct screen *display,
     }
 #endif
     style_line(display, x, y, line);
+    const bool badge = line->badge;
     print_line(display, x, y, line, fmt, ap);
+    line->badge = badge;
     /* the speaker first: its strip goes to the right end */
     if (line->style & STYLE_PLAYING)
         draw_speaker(display, y, line);

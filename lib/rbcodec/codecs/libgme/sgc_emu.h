@@ -18,6 +18,7 @@ typedef struct Z80_Cpu Sgc_Cpu;
 
 // SGC file header
 enum { header_size = 0xA0 };
+enum { rom_bank_size = 0x4000 };
 struct header_t
 {
 	char tag       [4]; // "SGC\x1A"
@@ -92,6 +93,7 @@ struct Sgc_Emu {
 	
 	// large items
 	struct Rom_Data rom;
+	byte rom_tail [rom_tail_size( rom_bank_size )];
 	byte vectors [page_size + page_padding];
 	byte unmapped_write [0x4000];
 	byte ram [0x2000 + page_padding];

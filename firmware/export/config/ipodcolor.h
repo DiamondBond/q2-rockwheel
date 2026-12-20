@@ -19,8 +19,8 @@
 #define HAVE_RECORDING
 
 /* Define bitmask of input sources - recordable bitmask can be defined
-   explicitly if different */
-#define INPUT_SRC_CAPS (SRC_CAP_MIC | SRC_CAP_LINEIN | SRC_CAP_FMRADIO)
+   explicitly if different. No FM radio, as there is no tuner below */
+#define INPUT_SRC_CAPS (SRC_CAP_MIC | SRC_CAP_LINEIN)
 
 /* define the bitmask of hardware sample rates */
 #define HW_SAMPR_CAPS   (SAMPR_CAP_44)
@@ -70,15 +70,18 @@
 #define HAVE_LCD_SHUTDOWN
 
 #ifndef BOOTLOADER
-/* The panel of lcd_type 0 powered off while the iPod sleeps (HAVE_IDLE_SLEEP),
-   and on again as it wakes, with the framebuffer's picture before the light
-   (lcd-color_nano.c; backlight.c, powermgmt.c). Awake and dark it stays on,
-   readable in daylight: the backlight's timeout doesn't turn it off, as it
-   does the Video's BCM (LCD_SLEEP_TIMEOUT never). Types 1 to 3 stay on,
-   dark */
+/* The panel powered off while the iPod sleeps (HAVE_IDLE_SLEEP), and on again
+   as it wakes, with the framebuffer's picture before the light, every
+   lcd_type as Apple's firmware 1.2.1 switches it (lcd-color_nano.c;
+   backlight.c, powermgmt.c). Awake and dark it stays on, readable in
+   daylight: the backlight's timeout doesn't turn it off, as it does the
+   Video's BCM (LCD_SLEEP_TIMEOUT never) */
 #define HAVE_LCD_SLEEP
 #define LCD_SLEEP_TIMEOUT (-1)
 #define LCD_SLEEP_ASLEEP_ONLY
+/* The panel's type as lcd_init_device() found it, for health.log
+   (lcd_get_panel_info()) */
+#define HAVE_LCD_PANEL_INFO
 #endif
 
 /* LCD stays visible without backlight - simulator hint */
@@ -111,13 +114,26 @@
 #ifndef BOOTLOADER
 /* Idle, a held Play and the Sleep Timer put the iPod to sleep, dark with all
    kept in memory, as on the iPod Video; it powers off after the hours Turn
-   Off After Sleep sets, or sooner on a low battery (powermgmt.c). The WM8975
-   stays on: there's no standby for it (HAVE_DAC_STANDBY) */
+   Off After Sleep sets, or sooner on a low battery (powermgmt.c) */
 #define HAVE_IDLE_SLEEP
-/* The sleep's current for Turn Off After Sleep's Auto, in microamps: the
-   iPod Video's, measured asleep with its codec on at 24 MHz, until this
-   iPod's own is measured */
-#define SLEEP_CURRENT_UA 19300
+/* each sleep's battery in health.log, at its start, each hour of it on
+   battery and at its end, kept in memory until USB, a power-off or the next
+   sleep's start writes it: what a sleep takes, as measured; with
+   HAVE_SLEEP_32KHZ its time at 32 kHz and what woke it there too
+   (powermgmt.c, health_log.c) */
+#define HAVE_SLEEP_LOG
+#ifndef SIMULATOR
+/* The WM8975's DACs and outputs off, and the master clock kept out of its
+   core, while the iPod sleeps and no PCM plays, as the iPod Video's codec
+   (wm8975.c, dac_standby.h) */
+#define HAVE_DAC_STANDBY
+/* Asleep with all done, the PP5020 stops on its 32 kHz clock with SDRAM in
+   self-refresh, as Apple's firmware sleeps, until a use, Hold, the
+   headphones, USB, FireWire, a charger, a remote or the PMU's alarm wakes
+   it, as on the iPod Video; only with the panel off asleep, switched off
+   all the way (lcd_switched_off(); sleep32.h, powermgmt.c) */
+#define HAVE_SLEEP_32KHZ
+#endif
 #endif
 
 /* The number of bytes reserved for loadable codecs */
@@ -159,9 +175,11 @@
 #define HAVE_HEADPHONE_DETECTION
 
 #define BATTERY_CAPACITY_DEFAULT 700 /* default battery capacity */
-#define BATTERY_CAPACITY_MIN 700  /* min. capacity selectable */
-#define BATTERY_CAPACITY_MAX 1200 /* max. capacity selectable */
-#define BATTERY_CAPACITY_INC 10   /* capacity increment */
+/* Battery Capacity's range, as the iPod Video's and the classic's
+   (ipodvideo.h) */
+#define BATTERY_CAPACITY_MIN 300  /* min. capacity selectable */
+#define BATTERY_CAPACITY_MAX 5000 /* max. capacity selectable */
+#define BATTERY_CAPACITY_INC 50   /* capacity increment */
 
 
 #define CONFIG_BATTERY_MEASURE VOLTAGE_MEASURE
@@ -189,11 +207,26 @@
    CURRENT_NORMAL's 69, the light and 80 MHz. The level shown on battery
    falls no faster than this would take a percent (powermgmt.c). */
 #define CURRENT_MAX_DRAW  500
+/* The battery's current as the level shown models it, the photo measuring
+   none, in mA: asleep, awake dark (playing), lit, and added at 80 MHz. About
+   0.85 of the currents estimated: 19.3 asleep (the iPod Video's at 24 MHz
+   with its codec on), 45 dark (CURRENT_NORMAL's 69 less the disk's
+   refills), 85 lit and the boost's 35. With Battery Capacity set to the
+   battery's, a part of the load's sag is left in rather than a level read
+   high; left at the default under a large replacement, the resistance
+   taken from it is 1.5 to 2 times the battery's, and the level reads up to
+   about 5 to 7 % high in use (powermgmt.c, level_current(),
+   level_r_mohm()). PROVISIONAL, as the estimates are */
+#define LEVEL_COMP_SLEEP_MA 16
+#define LEVEL_COMP_DARK_MA  38
+#define LEVEL_COMP_LIT_MA   72
+#define LEVEL_COMP_BOOST_MA 30
 
-/* Define Apple remote tuner */
-#define CONFIG_TUNER IPOD_REMOTE_TUNER
-#define HAVE_RDS_CAP
-#define CONFIG_RDS RDS_CFG_PUSH
+/* No Apple remote tuner (CONFIG_TUNER), so no Radio: Apple never offered
+   the Radio Remote's radio on the iPod photo. Nor would it be heard
+   here, as wm8975.c turns the outputs off for the line-in the remote's tuner
+   comes in on. The remote's Play, volume and skips work as any remote's,
+   through the simple remote's lingo (iap-lingo2.c) */
 
 /* Define this if you have a PortalPlayer PP5020 */
 #define CONFIG_CPU PP5020
@@ -262,6 +295,12 @@
 #define HAVE_HARDWARE_CLICK
 
 #ifndef BOOTLOADER
+/* Settings > Clicker > Hold Clicks: two pulses of the clicker as Hold is
+   switched (backlight.c, piezo_pulse()) */
+#define HAVE_HOLD_CLICKS
+#endif
+
+#ifndef BOOTLOADER
 /* Four thread slots more than the 17: those in use reach 17 in normal use,
    the serial iAP thread made at boot among them, 18 once a car or dock over
    USB was used (its iAP worker, usbstack/usb_iap.c) and 19 with a voice file
@@ -288,11 +327,9 @@
 #define IPOD_ACCESSORY_PROTOCOL
 #define HAVE_IAP_MULTIPORT
 #define HAVE_SERIAL
-#if !defined(SIMULATOR) && !defined(BOOTLOADER)
-/* The dock's accessory detect, read through the PCF's I2C, is polled from
-   the iAP thread to end a session when the accessory goes (iap-core.c) */
-#define HAVE_IAP_ACCESSORY_POLL
-#endif
+/* No HAVE_IAP_ACCESSORY_POLL: the PCF's input 4 (ADC_ACCESSORY) is not the
+   dock's accessory detect here. Apple's photo firmware 1.2.1 never reads it,
+   and reads an accessory's ID on input 7 (0x1477d4) */
 
 /* DMA is used only for reading on PP502x because although reads are ~8x faster
  * writes appear to be ~25% slower.

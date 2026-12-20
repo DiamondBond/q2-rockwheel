@@ -1,69 +1,103 @@
 > **Shanling Q2:** this fork's `shanlingq2` branch runs RockWheel on the Shanling Q2 under [Q2 Pod](https://github.com/DiamondBond/q2-pod): install it from **Library › App Store › RockWheel** and start it from **Library › Apps**. The Q2's notes are in [tools/shanlingq2/README](tools/shanlingq2/README). Releases here are the Q2's; RockWheel for the iPod is [ssarkisy/RockWheel](https://github.com/ssarkisy/RockWheel), and the rest of this page is about the iPod.
 
-![RockWheel 2.2 for iPod Video and iPod Photo](docs/images/banner-2.2.png)
+![RockWheel 3.0 on iPod Video, iPod Photo and iPod classic](docs/images/banner-3.0.png)
 
 <a href="https://github.com/sponsors/ssarkisy"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sponsor-dark.svg"><img src="docs/images/sponsor-light.svg" alt="Sponsor" width="104" height="32"></picture></a> <a href="https://buymeacoffee.com/sarkisian"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/coffee-dark.svg"><img src="docs/images/coffee-light.svg" alt="Buy me a coffee" width="158" height="32"></picture></a>
 
 **Supporters: u/Bauhaus0, ArmstRNG, Ryan Muniz, Martina Cadi, u/mrstorey, u/armanverma**<br>
 Thank you for your donations! They help me keep the project going.
 
-RockWheel is free firmware for the iPod Video and iPod Photo. Everything on it is fast: menus, Cover Flow, album covers, starting a song, library updates and copying music over USB.
+RockWheel is free firmware for the iPod Video, the iPod Photo and the iPod classic. On the iPod Video and iPod Photo, everything is fast: menus, Cover Flow, album covers, starting a song, library updates and copying music over USB.
 
-It feels like the iPod you remember. The main menu looks like Apple's, the click wheel works the same way, and you keep syncing with Finder or iTunes. It also adds things your iPod never had: Cover Flow, FLAC and other formats, lyrics that follow the song and a dark theme.
+It feels like the iPod you remember. The main menu looks like Apple's, the click wheel works the same way, and you keep syncing with Finder or iTunes. It also adds things Apple's firmware never had, such as FLAC and other formats, lyrics that follow the song, smart playlists you make on the iPod and a dark theme. The iPod Video and iPod Photo get Cover Flow too.
 
 A free app for Mac, Windows and Linux installs RockWheel and keeps it up to date. Apple's firmware stays on the iPod, so you can still start it whenever you like.
 
 **[Download for Mac](https://github.com/ssarkisy/RockWheel/releases/latest/download/RockWheel-mac.dmg) · [Download for Windows](https://github.com/ssarkisy/RockWheel/releases/latest/download/RockWheel-windows-setup.exe) · [Download for Linux](https://github.com/ssarkisy/RockWheel/releases/latest/download/RockWheel-linux-x86_64.AppImage)** · [Which iPods](#supported-ipods)
 
-<img src="docs/screenshots/2.2/home-playing.png" width="320" alt="The main menu with the playing album's cover beside it"> <img src="docs/screenshots/2.2/now-playing.png" width="320" alt="Now Playing with the cover, the song's details and a FLAC 16/44.1 line">
+<img src="docs/screenshots/3.0/1-main-menu.gif" width="320" alt="Classic's main menu with an album cover beside it">
 
-<img src="docs/screenshots/2.2/album.png" width="320" alt="An album in Albums, with its cover, year and tracks"> <img src="docs/screenshots/2.2/up-next.png" width="320" alt="Up Next: two songs in the queue, then the next songs from the album">
+Album covers slide by beside the main menu, and each row has a picture of its own.
 
-<img src="docs/screenshots/2.2/dark-albums.png" width="320" alt="Albums with covers in Classic dark"> <img src="docs/screenshots/2.2/lyrics.png" width="320" alt="Live Lyrics with the line being sung in bold">
+<img src="docs/screenshots/3.0/2-cover-flow.gif" width="320" alt="Cover Flow, then an album's songs on the back of its cover">
 
-<img src="docs/screenshots/2.2/dieter-now-playing.png" width="320" alt="Now Playing in the Dieter theme, with a needle on a tuning scale"> <img src="docs/screenshots/2.2/neo-dark.png" width="320" alt="The main menu in Neo dark">
+Turn the wheel through Cover Flow, then flip an album over to see its songs.
+
+<img src="docs/screenshots/3.0/3-large-lyrics.gif" width="320" alt="Large Lyrics in Now Playing, with the word being sung lit up">
+
+Large Lyrics fills the screen and lights up each word as it's sung.
+
+<img src="docs/screenshots/3.0/4-control-center.gif" width="320" alt="The Control Center's two pages">
+
+Press Select and Menu together to open the Control Center.
+
+<img src="docs/screenshots/3.0/5-smart-mixes.gif" width="320" alt="Smart Mixes, each with a collage of its covers">
+
+Turn the wheel through your Smart Mixes and press Select to play one.
+
+<img src="docs/screenshots/3.0/6-history-highlights.gif" width="320" alt="A year's Highlights in Listening History">
+
+Listening History sums up your year in Highlights.
+
+<img src="docs/screenshots/3.0/7-smart-playlist.gif" width="320" alt="A new smart playlist's conditions and its song count">
+
+Build a smart playlist and watch the song count change as you choose.
+
+<img src="docs/screenshots/3.0/8-classic-5g.gif" width="320" alt="Albums and Now Playing in the Classic (5G) theme">
+
+The Classic (5G) theme, from Albums into Now Playing.
 
 ## Syncing with Finder and iTunes
 
 RockWheel syncs with Finder on a Mac and iTunes on Windows, as Apple's firmware does.
 
-Finder doesn't copy playlist folders to these iPods. To get yours, use the **Playlist folders** feature in the RockWheel desktop app. It reads the folders from Music on a Mac or iTunes on Windows, and they appear under Playlists after your next sync. Bring them over again whenever you rearrange them.
+Finder doesn't copy playlist folders to the iPod Video and iPod Photo. To get yours, use the **Playlist folders** feature in the RockWheel desktop app. It reads the folders from Music on a Mac or iTunes on Windows, and they appear under Playlists after your next sync. Bring them over again whenever you rearrange them.
 
 You can also sideload music by dragging a folder of FLAC, ALAC, AAC or MP3 files onto the iPod. RockWheel reads their tags and artwork and adds them to the same library as your synced music. Ratings and play counts for sideloaded music stay on the iPod. If a cover is a PNG or a progressive JPEG, the iPod can't show it on its own. Choose **Make Covers for Sideloaded Songs** in the app, and it prepares those covers for the iPod.
 
-If synced covers go missing or look blurry, choose **Rebuild Synced Covers** in Settings and then sync. Finder can take more than one sync to bring every cover back. The iPod tells you when to sync again.
+On the iPod Video and iPod Photo, if synced covers go missing or look blurry, choose **Rebuild Synced Covers** in Settings and then sync. Your old covers stay until the new ones arrive. Finder can take more than one sync to bring every cover back. The iPod tells you when to sync again. The iPod classic gets every cover size from Finder at its first sync, so it doesn't have this row.
 
 On Linux, you can sideload music the same way. Linux apps that sync iPods, such as Rhythmbox, write the iPod's library the way Finder does. I haven't tried them with RockWheel yet. [Sync on Linux](docs/advanced.md#sync-on-linux) has the details.
 
-<img src="docs/screenshots/2.2/usb.png" width="320" alt="The iPod connected to the computer, with Connected and Eject before disconnecting on its screen"> <img src="docs/screenshots/2.2/updating-library.png" width="320" alt="Updating Library after you eject the iPod">
+<img src="docs/screenshots/3.0/9-syncing.gif" width="320" alt="The USB screen with sync arrows, then OK to Disconnect, then Updating Library and its steps">
+
+Sync arrows show while the computer moves data. After you eject, the iPod says **OK to Disconnect**, and Updating Library counts its steps.
 
 ## Cover Flow
 
-Apple's firmware for these iPods never had Cover Flow: it came later, with the iPod classic. On RockWheel you can flip through your synced and sideloaded albums together. To hear an album after the current song, hold Select on its cover and choose **Play Next**. Flick the wheel and the covers keep scrolling after you lift your thumb; rest your thumb on the wheel to stop. Albums are sorted by artist or by year. In Now Playing, press Select and Play together to jump to the playing album in Cover Flow.
+Apple's firmware for the iPod Video and iPod Photo never had Cover Flow: it came later, with the iPod classic. On RockWheel you can flip through your synced and sideloaded albums together, on all three iPods. To hear an album after the current song, hold Select on its cover and choose **Play Next**. Albums are sorted by artist or by year. In Now Playing, press Select and Play together to jump to the playing album in Cover Flow.
 
-<img src="docs/screenshots/2.2/cover-flow.png" width="320" alt="Cover Flow with Midnight FM by The Northern Lights in the middle"> <img src="docs/screenshots/2.2/cover-flow-album.png" width="320" alt="An album's songs opened from its cover in Cover Flow">
+<img src="docs/screenshots/3.0/15-cover-flow-play-next.gif" width="320" alt="Select and Play in Now Playing open Cover Flow at the playing album; a cover's menu then offers Play Next">
+
+In Now Playing, press Select and Play together to jump to the playing album in Cover Flow, then hold Select on a cover and choose **Play Next**.
 
 ## Finding music
 
-An artist's albums come in release order, and All Songs above them groups the songs by album. Songs can be sorted by name, artist, album or year, and Recently Added shows the albums you added last. To change the order of Albums, Songs, an artist's albums, Podcasts or Playlists, hold Select on any row and choose **Sort By**, or press Select and Play together.
+An artist's albums come in release order, and All Songs above them groups the songs by album. Songs can be sorted by name, artist, album or year. Recently Added shows the albums you added last. It's off until you turn it on in Settings › Music Menu. To change the order of Albums, Songs, an artist's albums, Podcasts or Playlists, hold Select on any row and choose **Sort By**, or press Select and Play together.
 
-Compilations have their own section, so artists who appear only on those records don't fill up your Artists list. To keep Artists as it was, turn Compilations off in Settings › Music Menu. In Cover Flow and Search, a compilation is one album. When its songs have several album artists, it shows **Various Artists** under its name, as iTunes does.
+Compilations have their own section, so artists who appear only on those records don't fill up your Artists list. To keep Artists as it was, turn Compilations off in Settings › Music Menu. Two compilations with the same title and different album artists are two albums, as in iTunes.
 
 In Search, the wheel skips letters that wouldn't give you a match.
 
-<img src="docs/screenshots/2.2/artists.png" width="320" alt="Artists, each with a cover and its number of albums and songs"> <img src="docs/screenshots/2.2/all-songs.png" width="320" alt="An artist's All Songs in Classic, each album's songs under a heading with its cover, year and number of songs">
+<img src="docs/screenshots/3.0/11-search.gif" width="320" alt="Typing in Search with the wheel, results under Artists, Albums and Songs, then Play">
 
-<img src="docs/screenshots/2.2/search.png" width="320" alt="Typing HA finds a-ha under Artists, Hackney Diamonds under Albums and a song under Songs"> <img src="docs/screenshots/2.2/compilations.png" width="320" alt="Compilations with three soundtracks by various artists">
+Type with the wheel in Search, then press Play and the letters slide away.
 
 ## Playlists and Up Next
 
 If you're halfway through a playlist and feel like hearing a whole album, hold Select on the album and choose **Play Next**. RockWheel finishes the current song, plays the album, then picks up with the next song in your playlist. **Play Last** adds a song after the ones already queued. **Up Next** shows the queue and what follows it. You'll find it at the top of the Now Playing menu.
 
-<img src="docs/screenshots/2.2/song-menu.png" width="320" alt="A song's menu with Play Next and Play Last at the top">
+<img src="docs/screenshots/3.0/song-menu.png" width="320" alt="A song's menu with Play Next and Play Last at the top">
 
-<img src="docs/screenshots/2.2/playlists.png" width="320" alt="Playlists with collages of their albums, a smart playlist and two folders"> <img src="docs/screenshots/2.2/playlist-songs.png" width="320" alt="A playlist's songs under its collage, with its length">
+<img src="docs/screenshots/3.0/playlists.png" width="320" alt="Playlists with collages of their albums, a smart playlist and two folders"> <img src="docs/screenshots/3.0/playlist-songs.png" width="320" alt="A playlist's songs under its collage, with its length">
 
-Give a song five stars on the iPod and it appears in your five-star smart playlist, even if you sideloaded the song. You can also make and name your own playlists on the iPod.
+Give a song five stars on the iPod and it appears in your five-star smart playlist, even if you sideloaded the song. You can also make and name your own playlists on the iPod, smart ones included. In Playlists, hold Select and choose **New Smart Playlist**, then pick a genre, artists, decades or years, how recently songs were added, rating and plays. The count of matching songs updates as you go.
+
+## Smart Mixes and Listening History
+
+**Smart Mixes** in Music are endless shuffled mixes of your largest genres and decades, plus Forgotten Favorites and songs you haven't played yet. Each mix has a page with a collage of its covers, as Genius Mixes do on an iPod classic. **Start Mix** in a song's menu plays a mix of songs like it.
+
+The iPod keeps a log of what you play. **Listening History** in Music shows your top songs, artists and albums for each year and for all time. It also shows the time of day you listen. A year's **Highlights** tells its story in full-screen pages. The log stays on the iPod. To stop it, turn off Listening History in Settings › Listening History.
 
 ## Podcasts and audiobooks
 
@@ -71,45 +105,63 @@ Episodes and audiobooks can play up to twice as fast. You can sort shows by name
 
 In Audiobooks, the books you've started appear first, with the listening time left in each. Choose **Resume** to pick up where you left off, even in a book split across several files.
 
-<img src="docs/screenshots/2.2/now-playing-episode.png" width="320" alt="A podcast episode playing at 1.5×, with its chapter and the time left"> <img src="docs/screenshots/2.2/audiobook.png" width="320" alt="An audiobook's screen with Resume and its parts">
+<img src="docs/screenshots/3.0/now-playing-episode.png" width="320" alt="A podcast episode playing at 1.5×, with its chapter and the time left"> <img src="docs/screenshots/3.0/audiobook.png" width="320" alt="An audiobook's screen with Resume and its parts">
 
 ## Themes and Now Playing
 
-Classic looks like Apple's own menus and Now Playing. Modern and Neo are flatter and use more color. Dieter shows your place in the song as a needle on a radio dial. Choose one in Settings › Appearance › Theme. In Classic and Neo, **Cover Colors** can take the background from the album cover. Neo can show Music in red, Podcasts in purple and Audiobooks in orange, as on a Mac. It can also use one of thirteen colors instead. Classic comes in the accent color you choose.
+Classic looks like the iPod classic's own firmware, with a pane beside the main menu where your covers slide by. Classic (5G) looks like the iPod Video's. Modern and Neo are flatter and use more color. Dieter shows your place in the song as a needle on a radio dial. Choose one in Settings › Appearance › Theme. In Classic, Classic (5G) and Neo, **Cover Colors** can take the background from the album cover. Neo can show Music in red, Podcasts in purple and Audiobooks in orange, as on a Mac. It can also use one of thirteen colors instead. Classic comes in the accent color you choose.
 
-<img src="docs/screenshots/2.2/cover-fill-dark.png" width="320" alt="Classic Now Playing with a dark blue background taken from the album cover"> <img src="docs/screenshots/2.2/dieter-home.png" width="320" alt="The main menu in the Dieter theme, with the playing album's cover beside it">
+<img src="docs/screenshots/3.0/10-side-panes.gif" width="320" alt="The main menu's side pane in Modern, Neo and Dieter">
 
-When a song has timed lyrics, **Live Lyrics** highlights each line as it's sung. Set **Sound Check** to Albums and it uses the album gain in the files, so each album keeps its own balance between quiet and loud songs.
+On iPod Video, Modern, Neo and Dieter have the side pane too: covers in Music, a clock in Extras, the song count in Shuffle Songs.
+
+<img src="docs/screenshots/3.0/12-ipod-photo.gif" width="220" alt="The iPod Photo's main menu with Cover Beside Menu on">
+
+On iPod Photo, Cover Beside Menu previews the selected row in the side pane, and the list and pane slide apart as you open a menu.
+
+<img src="docs/screenshots/3.0/13-fill-notes.gif" width="320" alt="Now Playing's pages with Cover Colors set to Fill, ending on Album Notes">
+
+With Cover Colors set to Fill, every page of Now Playing takes the cover's colors, Album Notes included.
+
+<img src="docs/screenshots/3.0/14-fill-songs.gif" width="320" alt="Now Playing changing color from song to song with Cover Colors set to Fill">
+
+With Cover Colors set to Fill, Now Playing changes color with each album's cover.
+
+When a song has timed lyrics, **Large Lyrics** shows them in large type, with the line being sung at the top. Lyrics with word timings light up word by word. Set **Sound Check** to Albums and it uses the album gain in the files, so each album keeps its own balance between quiet and loud songs.
 
 The equalizer has iTunes' presets, presets for some headphones and user presets. Make a new preset in the editor or copy AutoEq's files to the iPod. In the editor, hold Play to hear the music without the equalizer, at the same loudness.
 
-<img src="docs/screenshots/2.2/equalizer.png" width="320" alt="The equalizer's editor with ten bands and their curve"> <img src="docs/screenshots/2.2/eq-presets.png" width="320" alt="My Presets with Custom, two folders and presets for several headphones">
+**Settings › Effects** has crossfeed in three strengths and a **Crossfeed Delay**. It also has **Surround**, which widens only what differs between the two sides. **Analog Effect** gives your music the sound of cassette, reel or worn tape, or vinyl. A car connected by USB gets your music without the EQ and these effects unless you turn on **Effects in Car**.
+
+<img src="docs/screenshots/3.0/equalizer.png" width="320" alt="The equalizer's editor with ten bands and their curve"> <img src="docs/screenshots/3.0/eq-presets.png" width="320" alt="The EQ list: Off, General Presets, and My Presets with Custom, two folders and presets for several headphones">
 
 **Pitch** plays your music faster and higher, or slower and lower, as on a turntable. It goes from 50 to 200%. Set it in Settings › Playback, or hold Select in Now Playing and choose Pitch. With **Pitch in Now Playing** on, Now Playing also gets a Pitch view. Podcasts and audiobooks keep their own speed.
 
-Half-star ratings from your library show as half stars on the iPod. Turn on **Half Stars** in Settings › Appearance to give half stars with the wheel too.
+Half-star ratings from your library show as half stars on the iPod. Turn on **Half-Star Ratings** in Settings to give half stars with the wheel too.
 
-Now Playing can show each song's format and bitrate, such as FLAC 16/44.1 at 950 kbps.
+Now Playing can show each song's format and bitrate, such as FLAC 16/44.1 at 950 kbps. Songs marked explicit show a small E badge after their title. An album's song list ends with its ℗ copyright line.
 
-<img src="docs/screenshots/2.2/pitch.png" width="320" alt="Now Playing's Pitch view at 85%, with a tortoise and a hare at the ends of the bar"> <img src="docs/screenshots/2.2/half-stars.png" width="320" alt="Now Playing's rating view with four and a half stars">
+<img src="docs/screenshots/3.0/pitch.png" width="320" alt="Now Playing's Pitch view at 85%, with a tortoise and a hare at the ends of the bar"> <img src="docs/screenshots/3.0/half-stars.png" width="320" alt="Now Playing's rating view with four and a half stars">
 
 ## Settings and languages
 
-**Battery Percentage** shows the battery level next to its icon, and **Wheel Sensitivity** sets how far you turn the wheel for each row. With **Brightness Shortcut** on, press Select and Menu together on most screens, then turn the wheel to set the brightness. **Always On When Charging** keeps the screen lit while the iPod has power. Turn on **Dark on Hold** to have the screen go dark as soon as you slide Hold on. The menus come in more than forty languages, and fonts for Korean, Japanese, Chinese, Hebrew, Arabic and Thai song titles are built in.
+Press Select and Menu together on almost any screen to open the **Control Center**. Its first page has Volume, Brightness, Shuffle and Repeat. The second holds up to 16 settings you choose. To add one, hold Select on its row in Settings and choose **Add to Control Center**.
 
-Settings › USB has three choices for when you connect the iPod to a computer: Sync, Charge Only and Ask Every Time.
+**Battery Percentage** shows the battery level next to its icon, and **Wheel Sensitivity** sets how far you turn the wheel for each row. The menus come in more than forty languages, and fonts for Korean, Japanese, Chinese, Hebrew, Arabic and Thai song titles are built in.
 
-<img src="docs/screenshots/2.2/settings.png" width="320" alt="Settings in sections, with a hint under the setting chosen">
+Settings › Connections › USB has three choices for when you connect the iPod to a computer: Sync, Charge Only and Ask Every Time.
+
+<img src="docs/screenshots/3.0/settings.png" width="320" alt="The Settings list: About, then the Music section with Shuffle selected, and a line under the list saying what Shuffle does">
 
 ## Cars, docks and the Radio Remote
 
-Car stereos and docks made for the iPod can play your music from RockWheel. In a car that connects over USB, you browse your artists, albums and playlists on the car's screen. If your car only takes an iPhone, choose **iPhone Mode** in Settings › Car. It's experimental. If your car plays music from a USB stick, choose **USB Drive** there. A car that won't take an iPod then gets a plain USB drive after about four seconds. Your computer still sees an ordinary iPod in that mode.
+Car stereos and docks made for the iPod can play your music from RockWheel. In a car that connects over USB, you browse your artists, albums and playlists on the car's screen. If your car only takes an iPhone, choose **iPhone Mode** in Settings › Connections › Car. It's experimental. If your car plays music from a USB stick, choose **USB Drive** there. A car that won't take an iPod then gets a plain USB drive after about four seconds. Your computer still sees an ordinary iPod in that mode.
 
 I don't have a car to test with. David Codesido tested cars over USB in their own car, with their own version of the code. Since then, two users have played music from RockWheel in their cars, one in iPhone Mode and one in Standard. I check each change with a simulated car on my computer. If something doesn't work in your car or dock, please send me the `accessory.log` file from the iPod's `.rockbox` folder. It records what the car asked for, even if the car gave up early.
 
-Plug in Apple's Radio Remote and **Radio** appears in the main menu.
+On the iPod Video, plug in Apple's Radio Remote and **Radio** appears in the main menu.
 
-<img src="docs/screenshots/2.2/radio.png" width="320" alt="The radio at 101.9 MHz, with favorites marked on the dial"> <img src="docs/screenshots/2.2/car-setting.png" width="320" alt="Settings › Car with Standard (iAP), iPhone Mode (iAP 2) and USB Drive, and the hint for Standard">
+<img src="docs/screenshots/3.0/radio.png" width="320" alt="The radio at 101.9 MHz, with favorites marked on the dial"> <img src="docs/screenshots/3.0/car-setting.png" width="320" alt="Settings › Connections › Car with Standard (iAP), iPhone Mode (iAP 2) and USB Drive, and the hint for Standard">
 
 ## Last.fm
 
@@ -117,9 +169,9 @@ Turn on **Send my plays to Last.fm** in the RockWheel desktop app on a Mac or Wi
 
 ## Dark theme
 
-Every theme has a dark version, and your covers stand out against it. Turn on **Dark Theme** by holding Select in Now Playing, or in Settings › Appearance › Dark Theme.
+Every theme has a dark version, and your covers stand out against it. Turn on **Dark Theme** in the Control Center, or in Settings › Appearance › Dark Theme.
 
-<img src="docs/screenshots/2.2/dark-home.png" width="320" alt="The main menu in Classic dark, with the playing album beside it"> <img src="docs/screenshots/2.2/dieter-dark.png" width="320" alt="Now Playing in Dieter dark">
+<img src="docs/screenshots/3.0/dark-home.png" width="320" alt="The main menu in Classic dark, with the playing album beside it"> <img src="docs/screenshots/3.0/dieter-dark.png" width="320" alt="Now Playing in Dieter dark">
 
 ## Night Mode
 
@@ -127,19 +179,20 @@ If you listen in bed, **Night Mode** can switch to the dark theme, dim and warm 
 
 **Night Shift** makes the screen warmer and less blue, from 10 to 100%. Set it in Settings to keep it on all day.
 
-<img src="docs/screenshots/2.2/night-mode.png" width="320" alt="Night Mode set to Automatic, with its night hours, dark theme, Night Shift at 40%, silent wheel and dim screen"> <img src="docs/screenshots/2.2/dark-now-playing.png" width="320" alt="Now Playing in the dark theme">
+<img src="docs/screenshots/3.0/night-mode.png" width="320" alt="Night Mode set to Automatic, with its night hours, dark theme, Night Shift at 40%, silent wheel and dim screen"> <img src="docs/screenshots/3.0/dark-now-playing.png" width="320" alt="Now Playing in Classic dark, with the angled cover">
 
 ## Photos and Extras
 
-Extras has five games: Brick, Solitaire, Jewels, Minesweeper and Blackjack. The app can add eight more.
+Extras has five games: Brick, Solitaire, Jewels, Minesweeper and Blackjack. The app can add any of eight more.
 
-<img src="docs/screenshots/2.2/photos.png" width="320" alt="Synced photos in a grid"> <img src="docs/screenshots/2.2/games.png" width="320" alt="Extras › Games with the five built-in games">
+<img src="docs/screenshots/3.0/photos.png" width="320" alt="Synced photos in a grid"> <img src="docs/screenshots/3.0/games.png" width="320" alt="Extras › Games with the five built-in games">
 
 ## Also
 
 - Shuffle by album from the main menu (**Shuffle Albums**)
 - Chapters in episodes, audiobooks and long mixes
-- A cover that drifts beside the main menu (**Moving Cover**)
+- Albums that play in order while everything else shuffles (**Except Albums** in Settings › Shuffle)
+- A page of a song's notes after the lyrics (**Album Notes**)
 - Buttons that work while the screen is dark (**Wake Screen**)
 
 ## Coming from Rockbox
@@ -150,18 +203,20 @@ RockWheel keeps Rockbox's formats, its EQ and copying files straight onto the iP
 - Songs opened in 0.21 s instead of 0.85 s, with 13,000 songs;
 - a cover appeared 0.07–0.25 s after a track change, instead of 2–3 s.
 
-[Performance measurements](docs/performance.md) has the rest. RockWheel uses its own four themes. Of Rockbox's plugins, it keeps Cover Flow, Photos, the clock, the calendar, the stopwatch and the games.
+[Performance measurements](docs/performance.md) has the rest. RockWheel uses its own five themes. Of Rockbox's plugins, it keeps Cover Flow, Photos, the clock, the calendar, the stopwatch and the games.
 
 ## Good to know
 
-- Apple's firmware stays on the iPod. To start it, slide the Hold switch on while the iPod starts. RockWheel doesn't play videos, so on the Video that's how you watch them. The iPod also starts Apple's firmware if Hold is on when it restarts after an update.
+- Apple's firmware stays on the iPod. To start it, slide the Hold switch on while the iPod starts. RockWheel doesn't play videos, so on the Video and the classic that's how you watch them. The iPod also starts Apple's firmware if Hold is on when it restarts after an update.
 - Playlists you make on the iPod, On-The-Go included, stay on the iPod. Finder and iTunes don't import them.
 - Your place in a podcast and the episodes you've finished stay on the iPod and don't reach Podcasts on the Mac.
 - DRM-free iTunes purchases play. Copy-protected songs and audiobooks don't, and neither do Apple Music downloads.
 - If RockWheel detects a freeze, it tells you on screen how to restart it. Please send me the `crash.log` it mentions.
 - I haven't tested RockWheel in a car myself. If your car stereo or dock doesn't work with it, please send me the `accessory.log` it writes. If your car has an AUX input, you can also use the iPod's headphone jack or line out.
-- On Linux, the app doesn't send plays to Last.fm or convert a Mac-formatted iPod yet.
-- The app installs and updates RockWheel but doesn't remove it. To go back to Apple's firmware for good, use the command in [Removing RockWheel](docs/advanced.md#removing-rockwheel). You can also restore the iPod in Finder or iTunes, but that erases it.
+- RockWheel holds about 45,000 songs on an iPod with 32 MB of memory and about 120,000 on one with 64 MB. The iPod Photo and the 30 GB iPod Video have 32 MB. The iPod classic and the 60 and 80 GB iPod Video have 64 MB. These figures come from an emulator. Very long titles lower them. Above them, the library still works, but Songs is shown in parts. On an iPod, the largest library I've tried has 46,000 songs, on my iPod classic. Cover Flow and covers have limits of their own: see [Limits](docs/advanced.md#limits).
+- On Linux, the app doesn't send plays to Last.fm or convert a Mac-formatted iPod Video or Photo yet.
+- Installed over Rockbox without Apple's disk mode, an iPod classic describes itself to Finder as a 120 GB model. The RockWheel app or the script gives it its own description the next time it updates the iPod in Apple's disk mode.
+- To go back to Apple's firmware for good, choose **Remove RockWheel…** in the app. The iPod then starts it again, and your music stays. On the iPod Video and iPod Photo, the app's removal has so far been checked only on disk images, not on an iPod. The script can do the same: see [Removing RockWheel](docs/advanced.md#removing-rockwheel). You can also restore the iPod in Finder or iTunes, but that erases it. On an iPod classic, choose **Remove RockWheel…** first.
 
 ## Supported iPods
 
@@ -169,8 +224,9 @@ RockWheel keeps Rockbox's formats, its EQ and copying files straight onto the iP
 | --- | --- |
 | iPod Video (5th and 5.5th generation) | I use a 30 GB 5.5G with about 13,000 songs and a flash card (iFlash) in place of its hard drive. With the original hard drive, covers take longer to appear when the disk spins up, the battery runs down sooner and library updates take longer. The 60 and 80 GB models have more memory, and I haven't tested RockWheel on one yet. |
 | iPod Photo, and the 4th-generation iPod with a color screen | Beta. Support for it is newer than for the Video, and so far I've tested it on a single 30 GB iPod Photo. At first it had its original hard drive, and now it has a 256 GB SD card in its place. |
+| iPod classic (6th, 6.5th and 7th generation) | Beta. I've tested it on one 120 GB iPod classic (late 2008, Apple's software 2.0.1) with a flash card (iFlash) in place of its hard drive. I haven't tried the 80 and 160 GB models or the original hard drive. If you try RockWheel on another iPod classic, please send me its logs with **Send Logs…** in the app. |
 
-I tested both models with Finder on macOS 26. On Windows, I've updated an iPod Video with the app and brought playlist folders over from iTunes. A first install, Last.fm and making covers haven't been tried on Windows yet, and neither has syncing an iPod Photo with iTunes. On Linux, I've installed RockWheel on my iPod Photo from a Steam Deck, with both the app and the script. The iPod Video hasn't been tried on Linux yet. [Tested setups](docs/advanced.md#tested-setups)
+I tested all three models with Finder on macOS 26. On Windows, I've updated an iPod Video with the app and brought playlist folders over from iTunes. With the app on Windows, I've also installed RockWheel on an iPod classic that ran Apple's software. Then I synced it with iTunes. My iPod Photo syncs with iTunes too. Last.fm and making covers haven't been tried on Windows yet. On Linux, I've installed RockWheel on my iPod Photo and my iPod classic from a Steam Deck. The iPod Video hasn't been tried on Linux yet. [Tested setups](docs/advanced.md#tested-setups)
 
 ## Install
 
@@ -185,20 +241,21 @@ On a Steam Deck, switch to Desktop Mode. The app and the script need your accoun
 ### Before your first install
 
 - Sync once to save your ratings and play counts to your computer, and back up any files you sideloaded.
-- The Video needs Apple's iPod software 1.3 and about 160 MB of free space. The Photo needs 1.2.1 and about 100 MB. Finder or iTunes shows the version on the iPod's page. If you need a newer one, choose **Update** there. Apple's software can't be updated from Linux, so use a Mac or a Windows PC for this step.
-- RockWheel uses FAT32. A first install on a FAT32 iPod keeps your music, and an iPod set up with iTunes on Windows is already FAT32. **Converting a Mac-formatted iPod to FAT32 erases it.** On a Mac, the RockWheel app can do the conversion after you type `ERASE`. On Windows, use **Restore** in iTunes to convert a Mac-formatted iPod before you install. On Linux, neither the app nor the script converts it yet, so convert it on a Mac or a Windows PC first. The app tells you which format your iPod has before it changes anything.
+- The Video needs Apple's iPod software 1.3 and about 230 MB of free space. The Photo needs 1.2.1 and about 110 MB. The iPod classic needs Apple's latest software for its model and about 230 MB. Finder or iTunes shows the version on the iPod's page. If you need a newer one, choose **Update** there. Apple's software can't be updated from Linux, so use a Mac or a Windows PC for this step.
+- On an iPod classic, update Apple's software first, not afterwards: an Update in Finder or iTunes removes RockWheel's bootloader.
+- On an iPod classic, the first install puts the bootloader into the iPod's own memory through its update mode. The app or the script shows you when to hold Menu and the center button. Keep the cable in meanwhile. On Windows, install iTunes from Apple's website first.
+- To restore an iPod classic in Finder or iTunes later, choose **Remove RockWheel…** in the app first.
+- RockWheel uses FAT32. A first install on a FAT32 iPod keeps your music, and an iPod set up with iTunes on Windows is already FAT32. **Converting a Mac-formatted iPod to FAT32 erases it.** On a Mac, the RockWheel app can do the conversion after you type `ERASE`. On Windows, use **Restore** in iTunes to convert a Mac-formatted iPod Video or Photo before you install. On Linux, neither the app nor the script converts an iPod Video or Photo yet, so convert it on a Mac or a Windows PC first. On all three systems, the app and the script convert a Mac-formatted iPod classic after you type `ERASE`. The app tells you which format your iPod has before it changes anything.
 
 ### Install with the app
 
-1. Connect the iPod, open the RockWheel app and choose **Install**. macOS and Linux ask for your password, and Windows asks for administrator permission. Before it writes the bootloader, the app backs up the part of the iPod it replaces and keeps that backup on your computer. It reads every file back to check it. If the iPod already has Rockbox, the app keeps Rockbox's folder and renames it to `.rockbox-old-` followed by the date. Your Rockbox settings stay in that folder.
+1. Connect the iPod, open the RockWheel app and choose **Install**. macOS and Linux ask for your password, and Windows asks for administrator permission. On an iPod Video or Photo, before it writes the bootloader, the app backs up the part of the iPod it replaces and keeps that backup on your computer. On an iPod classic, it shows you the steps for the iPod's update mode. The app reads every file back to check it. If the iPod already has Rockbox, the app asks before it renames Rockbox's folder to `.rockbox-old-` followed by the date. Your Rockbox settings stay in that folder.
 2. Wait until the app says it has ejected the iPod, then unplug it. If it doesn't restart by itself, hold Menu and Select until it does.
 3. Connect it again and choose **Sync** in Finder or iTunes. Don't choose Restore: that erases the iPod and removes RockWheel. When the sync is done, eject and unplug the iPod. Your music is ready once Updating Library finishes. On Linux, copy your music to the iPod in your file manager instead, or try an app that syncs iPods (see [Sync on Linux](docs/advanced.md#sync-on-linux)).
 
 For future updates, connect your iPod and choose **Update** in the app. Your settings, ratings, play counts and playback positions carry over. If you're coming from 1.4.1, read Before you update in the [2.0 release notes](https://github.com/ssarkisy/RockWheel/releases/tag/v2.0.0), because the wheel, the queue and Artists work a little differently.
 
-In **Options** you can add eight games from Rockbox: Rockblox, 2048, Sudoku, Sokoban, Reversi, Space Rocks, Bubbles and Clix. The **Covers** card there tells you whether any covers are missing and what brings them back.
-
-<img src="docs/screenshots/2.2/app-options.png" width="720" alt="The RockWheel app with an iPod connected, an update ready, and Options with the Covers card beside it">
+In **Options** you can add eight games from Rockbox: Rockblox, 2048, Sudoku, Sokoban, Reversi, Space Rocks, Bubbles and Clix. You can check just the ones you want. The app applies your choice the next time you install, update or reinstall. Later updates keep it. If you take a game off, its high scores and saves stay on the iPod. The **Covers** card there tells you whether any covers are missing and what brings them back.
 
 ### Install with a script
 
@@ -222,13 +279,13 @@ On Windows, in PowerShell, not as administrator:
 irm https://raw.githubusercontent.com/ssarkisy/RockWheel/main/install.ps1 | iex
 ```
 
-The script finds the iPod, downloads and checks the files for its model, installs the bootloader if needed, copies the firmware and ejects the iPod. macOS and Linux ask for your password, and Windows asks for administrator permission. On a Mac, the script can also convert a Mac-formatted iPod after you type `ERASE`. It asks whether to add the extra games. After the install, sync as in step 3 above. To update later, run the same line again. The script's options are in the [advanced guide](docs/advanced.md#script-options).
+The script finds the iPod, downloads and checks the files for its model, installs the bootloader if needed, copies the firmware and ejects the iPod. Before it writes the bootloader of an iPod Video or Photo, it saves a backup of the iPod's firmware partition on your computer. macOS and Linux ask for your password, and Windows asks for administrator permission. On a Mac, the script can also convert a Mac-formatted iPod after you type `ERASE`. On Linux and Windows, it can convert an iPod classic the same way. On an iPod classic, it guides you through the iPod's update mode to install the bootloader. It asks whether to add the extra games. One of its options adds only the games you name. After the install, sync as in step 3 above. To update later, run the same line again. The script's options are in the [advanced guide](docs/advanced.md#script-options).
 
 [Advanced guide](docs/advanced.md) · [Removing RockWheel](docs/advanced.md#removing-rockwheel) · [Report a problem](https://github.com/ssarkisy/RockWheel/issues)
 
 ## Credits and license
 
-RockWheel is based on [Rockbox](https://www.rockbox.org). It includes fixes and the ALAC decoder's assembly code from [PodBox](https://github.com/anthonyfletcher/podbox), and reliability ideas from [ProkBox5g](https://github.com/prokbox/prokbox5g). The equalizer editor follows PodBox's design, and its curve uses PodBox's math. Support for cars over USB comes from David Codesido's [work on RockWheel](https://github.com/ssarkisy/RockWheel/pull/27). iPhone Mode is built on PodBox's iAP2 code.
+RockWheel is based on [Rockbox](https://www.rockbox.org). It includes fixes and the ALAC and Ogg Vorbis decoders' assembly code from [PodBox](https://github.com/anthonyfletcher/podbox), and reliability ideas from [ProkBox5g](https://github.com/prokbox/prokbox5g). Some of the PodBox code came by way of [AstraPod](https://github.com/gfhdhytghd/AstraPod). The equalizer editor follows PodBox's design, and its curve uses PodBox's math. Support for cars over USB comes from David Codesido's [work on RockWheel](https://github.com/ssarkisy/RockWheel/pull/27). iPhone Mode is built on PodBox's iAP2 code. Nick Andrade sent fixes for a car's song and list numbers, damaged files and the build ([#41](https://github.com/ssarkisy/RockWheel/pull/41), [#42](https://github.com/ssarkisy/RockWheel/pull/42), [#43](https://github.com/ssarkisy/RockWheel/pull/43)), and the install scripts' backups and checks ([#44](https://github.com/ssarkisy/RockWheel/pull/44)). He also found an iPod Video whose hard drive was taken for flash ([#45](https://github.com/ssarkisy/RockWheel/pull/45)). The idea for Except Albums comes from harry42203's [pull request #33](https://github.com/ssarkisy/RockWheel/pull/33). The Yes-or-No cards are adapted from [GlossySlate](https://github.com/H0NG-MUSH1/GlossySlate).
 
 The firmware is licensed under the GNU General Public License, version 2 or later. The installer uses version 3 or later of the same license. [Firmware license](LICENSE) · [Installer source and license](https://github.com/ssarkisy/RockWheel-Installer) · [Theme and font credits](themes/README.md)
 

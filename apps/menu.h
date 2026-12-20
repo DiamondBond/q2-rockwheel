@@ -146,6 +146,10 @@ enum menu_panel {
     MENU_PANEL_EXTRAS,
     MENU_PANEL_PHOTOS,
     MENU_PANEL_RADIO,   /* a skin of four options shows its last, the music's */
+    /* Music and Shuffle Songs: a skin of five options shows its last for
+       them, as for a row without a panel */
+    MENU_PANEL_MUSIC,
+    MENU_PANEL_SHUFFLE,
     MENU_PANEL_NONE,
 };
 enum menu_panel menu_selected_panel(void);
@@ -159,22 +163,27 @@ bool menu_wide(void);
 /* a value of Car's, its hint (menu.c) */
 const char *car_value_hint(int value);
 #endif
+/* a value of Shuffle's, its hint (menu.c) */
+const char *shuffle_value_hint(int value);
 #ifdef HAVE_USB_ASK
 /* a value of USB's, its hint (menu.c) */
 const char *usb_value_hint(int value);
 #endif
-#ifdef UI_MAIN_MENU_PANE
-/* and as the theme lays it out (%LW, a wide backdrop): the main menu too
-   with Cover Beside Menu off */
+/* and as the theme lays it out (%LW, a wide backdrop): every screen in a
+   theme without the pane (UI_METRIC_NO_PANE); on the iPod photo the main
+   menu too with Cover Beside Menu off */
 bool menu_theme_wide(void);
-#else
-#define menu_theme_wide() menu_wide()
-#endif
 void menu_set_wide(bool wide);
 /* the same, the theme drawn so when it next is: for Now Playing next, which
    has the screen without it. Drawn at once, it took 110-230 ms then. */
 void menu_set_wide_later(bool wide);
 void menu_draw_value_line(struct list_putlineinfo_t *info);
+/* the same, the value beside the name drawn as a setting's whatever the
+   list, in the theme's colour for them, or the text's where that is no
+   colour beside the grey, and on a bar of colour in the name's; or else grey
+   as another value: a smart playlist's conditions, set and at their
+   defaults (smart_editor.c) */
+void menu_draw_value_line_as(struct list_putlineinfo_t *info, bool setting);
 /* the colour of a value under its name in Settings' rows of two lines, not
    selected: grey; in the lists of settings, Settings' own and those of the
    menu over Now Playing, the theme's for them (ui_theme_settings_value()). A
@@ -204,6 +213,17 @@ bool menu_in_now_playing(void);
    Add to Playlist's catalogue or a hotkey's, opened (true) and closed
    (false): its own menus aren't that menu's */
 void menu_now_playing_away(bool away);
+/* The Control Center's lists, opened inside another list's get_action()
+   (control_center.c): what this file keeps of the lists open (the rows the
+   list on the screen shows, the tree, the menu over Now Playing's, the
+   panel) kept aside, and no list open, until it's given back. One at a
+   time */
+void menu_state_save(void);
+void menu_state_restore(void);
+struct gui_synclist;
+/* the item of its menu the row selected in a list of do_menu()'s is: its
+   index in the menu, its hidden rows counted */
+int menu_selected_row(struct gui_synclist *lists);
 int do_menu(const struct menu_item_ex *menu, int *start_selected,
             struct viewport parent[NB_SCREENS], bool hide_theme);
 
@@ -332,6 +352,19 @@ int do_menu(const struct menu_item_ex *menu, int *start_selected,
         {MT_MENU|MENU_HAS_DESC|                                                \
          MENU_ITEM_COUNT(sizeof( name##_)/sizeof(*name##_)),                   \
             { (void*)name##_},{.callback_and_desc = & name##__}};
-            
+
+/* As above, except the text is dynamic: a folder whose row shows a value
+   beside its name, as Settings' Backlight ("Backlight\t10 s"); it opens and
+   closes with a slide as any folder. text_callback gets -1 for the folder's
+   title, which is its name alone */
+#define MAKE_MENU_DYNTEXT( name, text_callback, callback, icon, ... )          \
+    static const struct menu_item_ex *name##_[]  = {__VA_ARGS__};              \
+    static const struct menu_get_name_and_icon name##__ =                      \
+        {callback, text_callback, NULL, NULL, icon};                           \
+    const struct menu_item_ex name =                                           \
+        {MT_MENU|MENU_DYNAMIC_DESC|                                            \
+         MENU_ITEM_COUNT(sizeof( name##_)/sizeof(*name##_)),                   \
+            { (void*)name##_},{.menu_get_name_and_icon = & name##__}};
+
 
 #endif /* End __MENU_H__ */

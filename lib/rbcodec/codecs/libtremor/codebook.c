@@ -16,6 +16,7 @@
  ********************************************************************/
 
 #include "config-tremor.h"
+#include <stddef.h>
 #include <string.h>
 #include <math.h>
 #include "ogg.h"
@@ -107,6 +108,12 @@ static_codebook *vorbis_staticbook_unpack(oggpack_buffer *opb){
   case 1: case 2:
     /* implicitly populated value mapping */
     /* explicitly populated value mapping */
+
+    /* A value mapping needs vectors of at least one value. With dimension
+       0, _book_maptype1_quantvals() divides by it when
+       vorbis_book_init_decode() sets the book up, as it does every book,
+       used or not. stb_vorbis and FFmpeg refuse such a book too. */
+    if(s->dim<1)goto _errout;
 
     s->q_min=oggpack_read(opb,32);
     s->q_delta=oggpack_read(opb,32);
@@ -239,6 +246,26 @@ static inline long bisect_codelist(long lo, long hi, ogg_uint32_t cache,
   }
   return lo;
 }
+
+/* The codeword decoders of the residues and of floor 0, in IRAM with the
+   rest of the decode on the targets that have the room (config-tremor.h) */
+STIN long decode_packed_entry_number(codebook *book, oggpack_buffer *b)
+    ICODE_ATTR_TREMOR_CODEBOOK;
+static long decode_packed_block(codebook *book, oggpack_buffer *b,
+                                long *buf, int n) ICODE_ATTR_TREMOR_CODEBOOK;
+long vorbis_book_decodevs_add(codebook *book,ogg_int32_t *a,
+                              oggpack_buffer *b,int n,int point)
+    ICODE_ATTR_TREMOR_CODEBOOK;
+long vorbis_book_decodev_add(codebook *book,ogg_int32_t *a,
+                             oggpack_buffer *b,int n,int point)
+    ICODE_ATTR_TREMOR_CODEBOOK;
+long vorbis_book_decodev_set(codebook *book,ogg_int32_t *a,
+                             oggpack_buffer *b,int n,int point)
+    ICODE_ATTR_TREMOR_CODEBOOK;
+long vorbis_book_decodevv_add(codebook *book,ogg_int32_t **a,
+                              long offset,int ch,
+                              oggpack_buffer *b,int n,int point)
+    ICODE_ATTR_TREMOR_CODEBOOK;
 
 STIN long decode_packed_entry_number(codebook *book, 
                                               oggpack_buffer *b){
@@ -479,6 +506,72 @@ long vorbis_book_decodev_set(codebook *book,ogg_int32_t *a,
   return(0);
 }
 
+#ifdef CPU_ARM_CLASSIC
+/* codebook_arm.S: vorbis_book_decodevv_add_2ch_even() below for books of
+   dimension 2 and 4, adding each vector into the two channels as its
+   codeword is read. It reads these structures by offset. */
+struct vv2_arm {
+  ogg_int32_t *p0;  /* the channels' next values, as p0 and p1 below */
+  ogg_int32_t *p1;
+  int shift;        /* as below: >= 0 for the _asr functions, < 0 for the
+                       _lsl ones, which shift left by its negation */
+};
+_Static_assert(offsetof(codebook, used_entries) == 8 &&
+               offsetof(codebook, valuelist) == 16 &&
+               offsetof(codebook, codelist) == 20 &&
+               offsetof(codebook, dec_codelengths) == 28 &&
+               offsetof(codebook, dec_firsttable) == 32 &&
+               offsetof(codebook, dec_firsttablen) == 36 &&
+               offsetof(codebook, dec_maxlength) == 40 &&
+               offsetof(oggpack_buffer, endbyte) == 0 &&
+               offsetof(oggpack_buffer, endbit) == 4 &&
+               offsetof(oggpack_buffer, ptr) == 12 &&
+               offsetof(oggpack_buffer, storage) == 16 &&
+               offsetof(struct vv2_arm, shift) == 8,
+               "the offsets codebook_arm.S reads");
+
+long vorbis_vv2_d2_asr_arm(codebook *book, oggpack_buffer *b,
+                           struct vv2_arm *s, unsigned int n);
+long vorbis_vv2_d2_lsl_arm(codebook *book, oggpack_buffer *b,
+                           struct vv2_arm *s, unsigned int n);
+long vorbis_vv2_d4_asr_arm(codebook *book, oggpack_buffer *b,
+                           struct vv2_arm *s, unsigned int n);
+long vorbis_vv2_d4_lsl_arm(codebook *book, oggpack_buffer *b,
+                           struct vv2_arm *s, unsigned int n);
+
+/* For codebook_arm.S, one codeword where decode_packed_block() decodes one
+   at a time, within 8 bytes of the packet's end: its vector added into the
+   channels at s->p0 and s->p1, which move on past it. 0, or -1 where that
+   function ends its block early. */
+long vorbis_vv2_slow(codebook *book, oggpack_buffer *b, struct vv2_arm *s)
+    ICODE_ATTR_TREMOR_CODEBOOK;
+long vorbis_vv2_slow(codebook *book, oggpack_buffer *b, struct vv2_arm *s){
+  long entry = decode_packed_entry_number(book, b);
+  if (entry == -1)
+    return -1;
+
+  const ogg_int32_t *t = book->valuelist + entry*book->dim;
+  const ogg_int32_t *u = t + book->dim;
+  ogg_int32_t *p0 = s->p0;
+  ogg_int32_t *p1 = s->p1;
+  const int shift = s->shift;
+  if (shift >= 0) {
+    do{
+      *p0++ += *t++>>shift;
+      *p1++ += *t++>>shift;
+    }while(t<u);
+  } else {
+    do{
+      *p0++ += *t++<<-shift;
+      *p1++ += *t++<<-shift;
+    }while(t<u);
+  }
+  s->p0 = p0;
+  s->p1 = p1;
+  return 0;
+}
+#endif /* CPU_ARM_CLASSIC */
+
 /* decode vector / dim granularity gaurding is done in the upper layer */
 static long vorbis_book_decodevv_add_2ch_even(codebook *book,ogg_int32_t **a,
                                               long offset,oggpack_buffer *b,
@@ -490,6 +583,18 @@ static long vorbis_book_decodevv_add_2ch_even(codebook *book,ogg_int32_t **a,
   ogg_int32_t *p1 = &(a[1][offset]);
   const unsigned long dim = book->dim;
   const ogg_int32_t * const vlist = book->valuelist;
+
+#ifdef CPU_ARM_CLASSIC
+  /* the same codewords into the same values, with the same result */
+  if (dim == 2 || dim == 4) {
+    struct vv2_arm s = { p0, p1, shift };
+    if (dim == 2)
+      return shift>=0 ? vorbis_vv2_d2_asr_arm(book,b,&s,n)
+                      : vorbis_vv2_d2_lsl_arm(book,b,&s,n);
+    return shift>=0 ? vorbis_vv2_d4_asr_arm(book,b,&s,n)
+                    : vorbis_vv2_d4_lsl_arm(book,b,&s,n);
+  }
+#endif
 
   if(shift>=0){
     while(n>0){

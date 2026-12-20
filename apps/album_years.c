@@ -21,8 +21,16 @@
 #include "config.h"
 #include "system.h"
 #include "core_alloc.h"
+#include "file.h"
+#include "rbpaths.h"
+#include "crc32.h"
+#include "version.h"
+#include "file_write.h"
+#include "plugin.h"
+#include "audio.h"
 #include "tagcache.h"
 #include "album_years.h"
+#include "root_menu.h"
 
 int32_t album_date_order(int32_t date)
 {
@@ -43,12 +51,21 @@ struct album {
     int32_t album, albumartist;
     int32_t date;       /* date_of()'s value, 0 for none */
     int32_t first;      /* the song's number in the database, FIRST_SONG's
-                           bits, and FIRST_COMPILATION */
+                           bits, FIRST_COMPILATION and FIRST_ALBUMARTIST */
 };
 /* a song of music of the album is marked part of a compilation
-   (tagcache_song_compilation()): the album is one, all its songs */
+   (tagcache_song_compilation()): the album is one, all its songs; and one
+   of those has its album artist given (tagcache_song_albumartist()): the
+   album is of its name and album artist, else merged, one of its name's */
 #define FIRST_SONG        0x00ffffff
 #define FIRST_COMPILATION 0x40000000
+#define FIRST_ALBUMARTIST 0x20000000
+#define FIRST_MARKS       (FIRST_COMPILATION | FIRST_ALBUMARTIST)
+
+static bool merged(const struct album *a)
+{
+    return (a->first & FIRST_MARKS) == FIRST_COMPILATION;
+}
 
 static int handle;          /* the albums, sorted by name and album artist,
                                after them the rows' dates, then each album's
@@ -84,6 +101,64 @@ static unsigned generation;
 /* of the albums' seeks as numbered, for what's kept by their numbers to
    know it's of this table */
 static uint32_t table_hash;
+
+/* What the table is made of, kept with it on disk (YEARS_FILE): read back
+   at boot only if the library gives the same now, whatever changed it
+   meanwhile (an import, a check, Finder, another firmware). make() takes
+   it from the songs as it counts them, with commits held off; load()
+   counts them again so (key_count()) before it reads the table. */
+struct years_key {
+    uint32_t firmware;      /* crc_32() of rbversion: the table's maker */
+    int32_t commitid;
+    int32_t entries;        /* tagcache_entry_count() */
+    uint32_t compilations;  /* tagcache_compilation_songs_hash() */
+    uint64_t songs;         /* key_song() of each song counted, in order */
+    /* the albums' and album artists' files (tagcache_tag_file_hash()): the
+       names at the seeks, which recent_pick() and place_by_artist() ask
+       about and the lists show */
+    uint64_t albums, artists;
+};
+static struct years_key made_key;   /* of the table made, if made_keyed */
+static bool made_keyed;
+
+static uint64_t key_add(uint64_t h, uint32_t w)
+{
+    return (h ^ w) * 0x100000001b3ull;
+}
+
+#define KEY_START 0xcbf29ce484222325ull
+
+/* All of a song that make() reads: its number, its album's and album
+   artist's seeks, its date and year, when it was added, and its marks
+   (song_marks()) */
+static uint64_t key_song(uint64_t h, int idx_id, const int32_t *tag_seek,
+                         unsigned marks)
+{
+    h = key_add(h, idx_id);
+    h = key_add(h, tag_seek[tag_album]);
+    h = key_add(h, tag_seek[tag_albumartist]);
+    h = key_add(h, tag_seek[tag_date]);
+    h = key_add(h, tag_seek[tag_year]);
+    h = key_add(h, tag_seek[tag_dateadded]);
+    return key_add(h, marks);
+}
+
+static void key_begin(struct years_key *k)
+{
+    memset(k, 0, sizeof(*k));
+    k->firmware = crc_32(rbversion, strlen(rbversion), 0xffffffff);
+    k->commitid = tagcache_get_commitid();
+    k->entries = tagcache_entry_count();
+    k->compilations = tagcache_compilation_songs_hash();
+    k->songs = KEY_START;
+}
+
+/* once the songs are counted, with no yield since */
+static void key_end(struct years_key *k)
+{
+    k->albums = tagcache_tag_file_hash(tag_album);
+    k->artists = tagcache_tag_file_hash(tag_albumartist);
+}
 
 /* those with no year, or with a year that can't be one, as 0 */
 static int year_of(int32_t year)
@@ -139,6 +214,7 @@ struct counting {
     unsigned mask;
     int used, most;
     bool full;
+    uint64_t key;       /* key_song() of the songs so far */
 };
 
 static unsigned place_of(int32_t album, int32_t albumartist, unsigned mask)
@@ -154,10 +230,27 @@ static bool is_music(int idx_id)
     return tagcache_track_kind(idx_id) == 0;
 }
 
-/* a song of music marked part of a compilation */
-static bool song_compilation(int idx_id)
+/* a song's marks, as the table goes by them: SONG_MUSIC, and of music
+   SONG_COMPILATION, and of that SONG_ALBUMARTIST */
+#define SONG_MUSIC       1
+#define SONG_COMPILATION 2
+#define SONG_ALBUMARTIST 4
+
+static unsigned song_marks(int idx_id)
 {
-    return is_music(idx_id) && tagcache_song_compilation(idx_id);
+    if (!is_music(idx_id))
+        return 0;
+    if (!tagcache_song_compilation(idx_id))
+        return SONG_MUSIC;
+    return SONG_MUSIC | SONG_COMPILATION
+           | (tagcache_song_albumartist(idx_id) ? SONG_ALBUMARTIST : 0);
+}
+
+/* and the album's marks it gives */
+static int32_t first_marks(unsigned marks)
+{
+    return ((marks & SONG_COMPILATION) ? FIRST_COMPILATION : 0)
+           | ((marks & SONG_ALBUMARTIST) ? FIRST_ALBUMARTIST : 0);
 }
 
 /* a song: its album's date, as date_after() has it so far, and when it was
@@ -168,6 +261,9 @@ static void count_song(int idx_id, const int32_t *tag_seek, void *data)
     struct counting *c = data;
     if (c->full)
         return;
+    const unsigned marks = song_marks(idx_id);
+    const bool music = marks & SONG_MUSIC;
+    c->key = key_song(c->key, idx_id, tag_seek, marks);
     const int32_t album = tag_seek[tag_album];
     const int32_t albumartist = tag_seek[tag_albumartist];
     const int32_t date = date_of(tag_seek[tag_date] ? tag_seek[tag_date]
@@ -180,10 +276,9 @@ static void count_song(int idx_id, const int32_t *tag_seek, void *data)
         {
             if (date_after(date, a->date))
                 a->date = date;
-            if (tag_seek[tag_dateadded] > c->added[i] && is_music(idx_id))
+            if (tag_seek[tag_dateadded] > c->added[i] && music)
                 c->added[i] = tag_seek[tag_dateadded];
-            if (song_compilation(idx_id))
-                a->first |= FIRST_COMPILATION;
+            a->first |= first_marks(marks);
             return;
         }
         i = (i + 1) & c->mask;
@@ -195,9 +290,8 @@ static void count_song(int idx_id, const int32_t *tag_seek, void *data)
         return;
     }
     c->table[i] = (struct album){ album, albumartist, date,
-                                  idx_id | (song_compilation(idx_id)
-                                            ? FIRST_COMPILATION : 0) };
-    c->added[i] = tag_seek[tag_dateadded] > 0 && is_music(idx_id)
+                                  idx_id | first_marks(marks) };
+    c->added[i] = tag_seek[tag_dateadded] > 0 && music
                   ? tag_seek[tag_dateadded] : 0;
     c->used++;
 }
@@ -314,18 +408,21 @@ static void mark_song(int idx_id, const int32_t *tag_seek, void *data)
     const struct album *albums = data;
     const int i = album_in(albums, tag_seek[tag_album], tag_seek[tag_albumartist]);
     if (i >= 0 && (albums[i].first & FIRST_COMPILATION))
-        tagcache_compilation_album_song(idx_id);
+        tagcache_compilation_album_song(idx_id, merged(&albums[i]));
 }
 
-/* As the table is made, the other threads let run between its parts: the
-   step took 0.3 to 0.4 s on an iPod of 13,000 songs, without a yield.
-   With commits held off (tagcache_hold(), album_years_make()), which would
-   change the places the table is of; the table isn't ready meanwhile
-   (made_commitid), and only this thread writes it. */
+/* As the table is made, between its parts: Updating Library's screen
+   turned, if it is up (library_update_poll(), which draws nothing
+   otherwise), and the other threads let run: the step took 0.3 to 0.4 s on
+   an iPod of 13,000 songs, without a yield. They run only with commits
+   held off (tagcache_hold(), album_years_make()), which would change the
+   places the table is of; the table isn't ready meanwhile (made_commitid),
+   and only this thread writes it. */
 static bool years_held;
 
 static void make_yield(void)
 {
+    library_update_poll();
     if (years_held)
         yield();
 }
@@ -347,10 +444,11 @@ static void mark_compilations(void)
     tagcache_compilation_albums_done();
 }
 
-/* A name's compilations are one album in Music's lists, Search and Cover
-   Flow (album_years_compilation_first()): each takes the latest date of
-   them, so that the album has one year wherever it is shown or sorted. And
-   the hash of which albums are compilations, 0 for none */
+/* A name's merged compilations are one album in Music's lists, Search and
+   Cover Flow (album_years_compilation_first()): each takes the latest date
+   of them, so that the album has one year wherever it is shown or sorted.
+   And the hash of which albums are compilations and which merged, 0 for
+   none */
 static uint32_t compilation_dates(struct album *albums, int n)
 {
     uint32_t hash = 0;
@@ -364,19 +462,37 @@ static uint32_t compilation_dates(struct album *albums, int n)
         {
             if (!(albums[k].first & FIRST_COMPILATION))
                 continue;
+            hash = ((hash ? hash : 2166136261u)
+                    ^ ((uint32_t)k * 2 + merged(&albums[k]))) * 16777619u;
+            if (!merged(&albums[k]))
+                continue;
             many++;
-            hash = ((hash ? hash : 2166136261u) ^ (uint32_t)k) * 16777619u;
             if (date_after(albums[k].date, date))
                 date = albums[k].date;
         }
         for (int k = i; many > 1 && k < end; k++)
         {
-            if (albums[k].first & FIRST_COMPILATION)
+            if (merged(&albums[k]))
                 albums[k].date = date;
         }
         i = end;
     }
     return hash;
+}
+
+/* the counting's room for places: each place's album and latest date
+   added, then the rows' room, where the newest are picked */
+static size_t counting_size(unsigned places)
+{
+    return places * (sizeof(struct album) + sizeof(int32_t))
+           + ROW_PLACES * sizeof(struct row);
+}
+
+/* make()'s callers start it only while no music plays, but its passes yield:
+   core memory is taken only if none has begun meanwhile */
+static bool music_plays(void)
+{
+    return audio_status() & AUDIO_STATUS_PLAY;
 }
 
 static bool make(void)
@@ -387,35 +503,54 @@ static bool make(void)
     recent_count = 0;
     by_artist = false;
     made_commitid = -1;
+    made_keyed = false;
     if (!tagcache_finds_entries())
         return false;
     /* the songs' compilation marks the table goes by, as they are before the
        pass reads them: changed meanwhile, the table isn't ready */
-    const uint32_t compilations = tagcache_compilation_songs_hash();
+    struct years_key key;
+    key_begin(&key);
+    const uint32_t compilations = key.compilations;
+    /* Counted in the plugin buffer, free at Updating Library and in the
+       menu, where this runs, and copied out into core memory of the
+       table's own size: the counting's places are 20 bytes each, of which
+       the albums use a half to three quarters. Past its room, or with a
+       plugin running, in core memory, shrunk to the table */
+    size_t room = 0;
+    unsigned char *buf = plugin_is_running() ? NULL : plugin_get_buffer(&room);
+    unsigned char *base = buf ? (unsigned char *)ALIGN_UP((uintptr_t)buf, 8)
+                              : NULL;
+    room = base ? room - MIN(room, (size_t)(base - buf)) : 0;
     /* about one album for each eight songs: room for twice that many to
-       begin with, four times the places */
+       begin with, four times the places, or what the buffer holds */
     unsigned places = 64;
     while (places < (unsigned)tagcache_entry_count() / 2)
         places *= 2;
+    while (base && places > 64 && counting_size(places) > room)
+        places /= 2;
     for (;;)
     {
-        /* with each place's date added while they're counted, and the
-           newest picked in the rows' room, not yet used */
-        handle = core_alloc(places * (sizeof(struct album) + sizeof(int32_t))
-                            + ROW_PLACES * sizeof(struct row));
-        if (handle <= 0)
+        const bool in_buffer = counting_size(places) <= room;
+        struct album *table = (struct album *)base;
+        if (!in_buffer)
         {
-            handle = 0;
-            return false;
+            handle = music_plays() ? 0 : core_alloc(counting_size(places));
+            if (handle <= 0)
+            {
+                handle = 0;
+                return false;
+            }
+            table = core_get_data_pinned(handle);
         }
-        struct album *table = core_get_data_pinned(handle);
         for (unsigned i = 0; i < places; i++)
             table[i].album = -1;
         struct counting c = { table, (int32_t *)(table + places), places - 1,
-                              0, places / 4 * 3, false };
+                              0, places / 4 * 3, false, KEY_START };
         const bool ok = tagcache_for_each_track_yielding(count_song, &c);
         if (ok && !c.full)
         {
+            key.songs = c.key;
+            key_end(&key);
             struct recent *newest = (struct recent *)(c.added + places);
             const int picked = recent_pick(&c, newest);
             make_yield();
@@ -447,22 +582,44 @@ static bool make(void)
                 place_by_artist(table, n);
                 make_yield();
             }
-            core_put_data_pinned(table);
-            if (n > 0)
-                core_shrink(handle, core_get_data(handle), n * sizeof(*table)
-                                    + ROW_PLACES * sizeof(struct row)
-                                    + (by_artist ? n * sizeof(uint16_t) : 0));
-            else
-                handle = core_free(handle);
+            const size_t made = n * sizeof(*table)
+                                + ROW_PLACES * sizeof(struct row)
+                                + (by_artist ? n * sizeof(uint16_t) : 0);
+            if (in_buffer && n > 0)
+            {
+                handle = music_plays() ? 0 : core_alloc(made);
+                if (handle <= 0)
+                {
+                    handle = 0;
+                    count = 0;
+                    recent_count = 0;
+                    by_artist = false;
+                    return false;
+                }
+                memcpy(core_get_data(handle), table, made);
+            }
+            else if (!in_buffer)
+            {
+                core_put_data_pinned(table);
+                if (n > 0)
+                    core_shrink(handle, core_get_data(handle), made);
+                else
+                    handle = core_free(handle);
+            }
             rows_used = ROWS_MOST; /* none begun */
             made_commitid = tagcache_get_commitid();
             made_compilations = compilations;
+            made_key = key;
+            made_keyed = made_commitid == key.commitid;
             generation++;
             mark_compilations();
             return true;
         }
-        core_put_data_pinned(table);
-        handle = core_free(handle);
+        if (!in_buffer)
+        {
+            core_put_data_pinned(table);
+            handle = core_free(handle);
+        }
         if (!ok)
             return false;
         places *= 2;
@@ -481,6 +638,220 @@ bool album_years_make(void)
     years_held = false;
     cpu_boost(false);
     return made;
+}
+
+/** Kept on disk: made at Updating Library, read at the next boot **/
+
+#define YEARS_FILE    ROCKBOX_DIR "/album_years.dat"
+#define YEARS_MAGIC   0x52594c41 /* "ALYR" */
+/* Raised with any change of what the file holds or means, of the key, the
+   table or how make() orders and dates the albums: the key's firmware is
+   crc_32() of rbversion, which two builds of one revision on one day share */
+#define YEARS_VERSION 2
+
+/* The file: this, then the albums (count of struct album), then their
+   places by artist (count of uint16_t) if by_artist, then a 64-bit sum of
+   all before it (sum_add()). Of this firmware's layout alone, which the
+   key's firmware says. */
+struct years_head {
+    uint32_t magic, version;
+    struct years_key key;
+    uint32_t count, by_artist, recent_count;
+    uint32_t compilations_hash, table_hash;
+    int32_t recent_no[RECENT_MOST];
+};
+
+static uint64_t sum_add(uint64_t h, const void *data, size_t bytes)
+{
+    const uint8_t *p = data;
+    for (; bytes >= 4; p += 4, bytes -= 4)
+    {
+        uint32_t w;
+        memcpy(&w, p, 4);
+        h = key_add(h, w);
+    }
+    for (; bytes > 0; p++, bytes--)
+        h = key_add(h, *p);
+    return h;
+}
+
+/* a song, as count_song() keys it */
+static void key_count(int idx_id, const int32_t *tag_seek, void *data)
+{
+    *(uint64_t *)data = key_song(*(uint64_t *)data, idx_id, tag_seek,
+                                 song_marks(idx_id));
+}
+
+/* the table as the file has it, if it's of the library as it is: else
+   nothing, and it's made. With commits held off, as make() is. */
+static bool load(void)
+{
+    if (handle > 0)
+        handle = core_free(handle);
+    count = 0;
+    recent_count = 0;
+    by_artist = false;
+    made_commitid = -1;
+    made_keyed = false;
+    if (!tagcache_finds_entries())
+        return false;
+    const int fd = open(YEARS_FILE, O_RDONLY);
+    if (fd < 0)
+        return false;
+    struct years_key now;
+    key_begin(&now);
+    struct years_head h;
+    /* what's cheap to tell first: no pass over the songs for a file of
+       another firmware or of a database committed since */
+    bool ok = read(fd, &h, sizeof(h)) == sizeof(h)
+              && h.magic == YEARS_MAGIC && h.version == YEARS_VERSION
+              && h.key.firmware == now.firmware
+              && h.key.commitid == now.commitid
+              && h.key.entries == now.entries
+              && h.key.compilations == now.compilations
+              && h.count <= (uint32_t)now.entries
+              && h.by_artist == (h.count > 0 && h.count <= INT16_MAX)
+              && h.recent_count <= RECENT_MOST;
+    for (uint32_t i = 0; ok && i < h.recent_count; i++)
+        ok = h.recent_no[i] >= -1 && h.recent_no[i] < (int32_t)h.count;
+    /* then the songs, as make() would count them, and the names */
+    ok = ok && tagcache_for_each_track_yielding(key_count, &now.songs);
+    key_end(&now);
+    ok = ok && now.songs == h.key.songs && now.albums == h.key.albums
+         && now.artists == h.key.artists;
+    uint64_t sum = sum_add(KEY_START, &h, sizeof(h));
+    const size_t albums_bytes = h.count * sizeof(struct album);
+    const size_t places_bytes = h.by_artist ? h.count * sizeof(uint16_t) : 0;
+    if (ok && h.count > 0)
+    {
+        /* as make() leaves it: the albums, the rows' room, the places */
+        handle = core_alloc(albums_bytes + ROW_PLACES * sizeof(struct row)
+                            + places_bytes);
+        ok = handle > 0;
+        if (!ok)
+            handle = 0;
+    }
+    if (ok && h.count > 0)
+    {
+        count = h.count;
+        struct album *albums = core_get_data_pinned(handle);
+        uint16_t *places = places_of(albums);
+        ok = read(fd, albums, albums_bytes) == (ssize_t)albums_bytes
+             && read(fd, places, places_bytes) == (ssize_t)places_bytes;
+        sum = sum_add(sum_add(sum, albums, albums_bytes), places, places_bytes);
+        /* and whole: the albums in their order, numbers in range, their
+           hash as kept, which what's kept by their numbers goes by */
+        uint32_t hash = 2166136261u;
+        for (uint32_t i = 0; ok && i < h.count; i++)
+        {
+            ok = !(albums[i].first & ~(FIRST_SONG | FIRST_MARKS))
+                 && (albums[i].first & FIRST_SONG) < (uint32_t)now.entries
+                 && (i == 0 || cmp_album(&albums[i - 1], &albums[i]) < 0)
+                 && (!places_bytes || places[i] < h.count);
+            hash = ((hash ^ (uint32_t)albums[i].album) * 16777619u
+                    ^ (uint32_t)albums[i].albumartist) * 16777619u;
+        }
+        ok = ok && hash == h.table_hash;
+        core_put_data_pinned(albums);
+    }
+    uint64_t kept;
+    ok = ok && read(fd, &kept, sizeof(kept)) == sizeof(kept) && kept == sum
+         && tagcache_get_commitid() == now.commitid;
+    close(fd);
+    if (!ok)
+    {
+        if (handle > 0)
+            handle = core_free(handle);
+        count = 0;
+        return false;
+    }
+    by_artist = h.by_artist;
+    compilations_hash = h.compilations_hash;
+    table_hash = h.table_hash;
+    memcpy(recent_no, h.recent_no, sizeof(recent_no));
+    recent_count = h.recent_count;
+    rows_used = ROWS_MOST; /* none begun */
+    made_commitid = now.commitid;
+    made_compilations = now.compilations;
+    made_key = now;
+    made_keyed = true;
+    generation++;
+    /* the albums' marks of the songs, which aren't kept */
+    mark_compilations();
+    return true;
+}
+
+int album_years_saved_count(int32_t *entries)
+{
+    const int fd = open(YEARS_FILE, O_RDONLY);
+    if (fd < 0)
+        return -1;
+    struct years_head h;
+    const bool ok = read(fd, &h, sizeof(h)) == sizeof(h)
+                    && h.magic == YEARS_MAGIC && h.version == YEARS_VERSION
+                    && h.key.entries > 0
+                    && h.count <= (uint32_t)h.key.entries;
+    close(fd);
+    if (!ok)
+        return -1;
+    *entries = h.key.entries;
+    return h.count;
+}
+
+size_t album_years_bytes(void)
+{
+    return handle > 0 ? count * sizeof(struct album)
+                        + ROW_PLACES * sizeof(struct row)
+                        + (by_artist ? count * sizeof(uint16_t) : 0) : 0;
+}
+
+bool album_years_load(void)
+{
+    cpu_boost(true);
+    years_held = tagcache_hold();
+    const bool loaded = load();
+    if (years_held)
+        tagcache_release();
+    years_held = false;
+    cpu_boost(false);
+    return loaded;
+}
+
+bool album_years_save(void)
+{
+    if (!made_keyed || !album_years_ready()
+        || made_key.commitid != tagcache_get_commitid())
+        return false;
+    struct years_head h;
+    memset(&h, 0, sizeof(h));
+    h.magic = YEARS_MAGIC;
+    h.version = YEARS_VERSION;
+    h.key = made_key;
+    h.count = count;
+    h.by_artist = by_artist;
+    h.recent_count = recent_count;
+    h.compilations_hash = compilations_hash;
+    h.table_hash = table_hash;
+    memcpy(h.recent_no, recent_no, sizeof(h.recent_no));
+    struct fw w;
+    /* a full disk only leaves it to be made again at the next boot */
+    bool ok = fw_open(&w, YEARS_FILE, FW_OPTIONAL, NULL, 0)
+              && fw_put(&w, &h, sizeof(h));
+    uint64_t sum = sum_add(KEY_START, &h, sizeof(h));
+    if (ok && count > 0)
+    {
+        /* held still as the disk is written from it */
+        const struct album *albums = core_get_data_pinned(handle);
+        const size_t albums_bytes = count * sizeof(struct album);
+        const size_t places_bytes = by_artist ? count * sizeof(uint16_t) : 0;
+        const uint16_t *places = places_of(albums);
+        ok = fw_put(&w, albums, albums_bytes)
+             && fw_put(&w, places, places_bytes);
+        sum = sum_add(sum_add(sum, albums, albums_bytes), places, places_bytes);
+        core_put_data_pinned((void *)albums);
+    }
+    ok = ok && fw_put(&w, &sum, sizeof(sum));
+    return fw_close(&w, ok);
 }
 
 bool album_years_ready(void)
@@ -623,14 +994,20 @@ bool album_years_compilation(int no)
     return a && (a->first & FIRST_COMPILATION);
 }
 
+bool album_years_compilation_merged(int no)
+{
+    const struct album *a = album_no(no);
+    return a && merged(a);
+}
+
 int album_years_compilation_first(int no)
 {
     const struct album *a = album_no(no);
-    if (!a || !(a->first & FIRST_COMPILATION))
+    if (!a || !merged(a))
         return -1;
     const struct album *albums = core_get_data(handle);
     int i = first_of(albums, a->album);
-    while (!(albums[i].first & FIRST_COMPILATION))
+    while (!merged(&albums[i]))
         i++;
     return i;
 }
@@ -644,7 +1021,7 @@ bool album_years_compilation_shared(int no)
     for (int i = first + 1; i < count && albums[i].album == albums[first].album;
          i++)
     {
-        if (albums[i].first & FIRST_COMPILATION)
+        if (merged(&albums[i]))
             return true;
     }
     return false;
@@ -676,6 +1053,11 @@ int album_years_artist_place(int no)
     if (!by_artist || !album_no(no))
         return -1;
     return places_of(core_get_data(handle))[no];
+}
+
+bool album_years_artist_places(void)
+{
+    return album_years_ready() && by_artist;
 }
 
 int album_years_recent_count(void)
@@ -784,6 +1166,8 @@ unsigned album_years_generation(void)
 #else /* !HAVE_TC_RAMCACHE */
 
 bool album_years_make(void) { return false; }
+bool album_years_load(void) { return false; }
+bool album_years_save(void) { return false; }
 bool album_years_ready(void) { return false; }
 bool album_years_date_after(int32_t date, int32_t had)
 {
@@ -828,12 +1212,23 @@ int32_t album_years_name_date_of(int no) { (void)no; return 0; }
 int album_years_name_year_of(int no) { (void)no; return 0; }
 int32_t album_years_first_track(int no) { (void)no; return -1; }
 bool album_years_compilation(int no) { (void)no; return false; }
+bool album_years_compilation_merged(int no) { (void)no; return false; }
 int album_years_compilation_first(int no) { (void)no; return -1; }
 bool album_years_compilation_shared(int no) { (void)no; return false; }
 uint32_t album_years_compilations_hash(void) { return 0; }
 int album_years_count(void) { return 0; }
+int album_years_saved_count(int32_t *entries)
+{
+    (void)entries;
+    return -1;
+}
+size_t album_years_bytes(void)
+{
+    return 0;
+}
 uint32_t album_years_hash(void) { return 0; }
 int album_years_artist_place(int no) { (void)no; return -1; }
+bool album_years_artist_places(void) { return false; }
 int album_years_recent_count(void) { return 0; }
 int album_years_recent(int i) { (void)i; return -1; }
 

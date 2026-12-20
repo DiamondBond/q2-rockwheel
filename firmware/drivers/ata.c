@@ -199,17 +199,13 @@ static inline bool ata_power_off_timed_out(void)
    the sector in under a second. Only a read after the power was off is timed: a
    disk can take a write into its cache before it spins, and from standby it can
    have what is read in its cache; with its power gone it has nothing there. The
-   fastest seen is kept: the CPU going to other threads in between only makes it
-   longer, never a disk quick. */
-#define FLASH_POWER_ON_MS 1000
-static unsigned short power_on_ms; /* the fastest seen, 0 before one */
+   fastest that a power-on can give is kept: the CPU going to other threads in
+   between only makes it longer. The rules are in ata_flash.h. */
+static unsigned short power_on_ms; /* the fastest kept, 0 before one */
 
 bool ata_flash_by_power_on(void)
 {
-    /* one that says how fast it turns is a disk, however quick */
-    if (identify_info[217] >= 0x0401 && identify_info[217] <= 0xfffe)
-        return false;
-    return power_on_ms && power_on_ms < FLASH_POWER_ON_MS;
+    return ata_power_on_says_flash(identify_info, power_on_ms);
 }
 
 int ata_power_on_ms(void)
@@ -219,8 +215,7 @@ int ata_power_on_ms(void)
 
 void ata_set_power_on_ms(int ms)
 {
-    if (ms > 0 && (!power_on_ms || ms < power_on_ms))
-        power_on_ms = MIN(ms, 0xffff);
+    power_on_ms = ata_power_on_fastest(power_on_ms, ms);
 }
 #endif
 
@@ -238,44 +233,6 @@ static inline void spun_up(long start, bool read_from_off)
 #endif
 }
 
-#if !defined(BOOTLOADER) && defined(USEC_TIMER)
-/* The thread, if any, whose waits for the disk keep the CPU, ATA_SPIN_USEC
-   at most a wait: one that draws what it reads at once, as a list the covers
-   of its frame, which a thread it yielded to kept from it for milliseconds
-   at a time (ata_spin_waits()) */
-#define ATA_SPIN_USEC 4000
-static unsigned int ata_spinning_thread;
-
-void ata_spin_waits(bool on)
-{
-    if (on)
-        ata_spinning_thread = thread_self();
-    else if (ata_spinning_thread == thread_self())
-        ata_spinning_thread = 0;
-}
-#endif
-
-unsigned long ata_wait_begin(void)
-{
-#ifdef USEC_TIMER
-    return USEC_TIMER;
-#else
-    return 0;
-#endif
-}
-
-void ata_wait_yield(unsigned long begun)
-{
-#if !defined(BOOTLOADER) && defined(USEC_TIMER)
-    if (ata_spinning_thread && ata_spinning_thread == thread_self()
-        && USEC_TIMER - begun < ATA_SPIN_USEC)
-        return;
-#else
-    (void)begun;
-#endif
-    yield();
-}
-
 #ifndef ATA_TARGET_POLLING
 static ICODE_ATTR int wait_for_bsy(void)
 {
@@ -285,7 +242,10 @@ static ICODE_ATTR int wait_for_bsy(void)
     do
     {
         if (!(ATA_IN8(ATA_STATUS) & STATUS_BSY))
+        {
+            ata_wait_done();
             return 1;
+        }
         keep_ata_active();
         ata_wait_yield(begun);
     } while (TIME_BEFORE(current_tick, timeout));
@@ -438,13 +398,13 @@ int ata_flush(void)
 {
     int rc = 0;
     if (ata_state >= ATA_SPINUP) {
-        mutex_lock(&ata_mutex);
+        ata_lock();
         /* looked at again under the lock, as ata_sleepnow() does: a drive
            that went to standby meanwhile has nothing to flush, and a flush
            could spin it up behind the driver's back */
         if (ata_state == ATA_ON)
             rc = ata_perform_flush_cache();
-        mutex_unlock(&ata_mutex);
+        ata_unlock();
     }
     return rc;
 }
@@ -835,9 +795,9 @@ int ata_read_sectors(IF_MD(int drive,)
     (void)drive; /* unused for now */
 #endif
 
-    mutex_lock(&ata_mutex);
+    ata_lock();
     int rc = ata_transfer_sectors(start, incount, inbuf, false);
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
     return rc;
 }
 
@@ -850,9 +810,9 @@ int ata_write_sectors(IF_MD(int drive,)
     (void)drive; /* unused for now */
 #endif
 
-    mutex_lock(&ata_mutex);
+    ata_lock();
     int rc = ata_transfer_sectors(start, count, (void*)buf, true);
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
     return rc;
 }
 #endif /* ndef MAX_PHYS_SECTOR_SIZE */
@@ -915,11 +875,39 @@ bool ata_disk_is_on(void)
     return ata_state == ATA_ON;
 }
 
+#ifdef HAVE_CPUFREQ_TURBO
+/* Overclock's check (apps/overclock.c) runs the clock above 80 MHz in a
+   round only with no command under way and none begun until it gives this
+   back: the drive's lock, which a command holds from its start to its end,
+   its DMA's included, taken only if free, without waiting, and without the
+   command's hold (ata_lock()), as the check raises the clock itself */
+bool ata_turbo_take(void)
+{
+    if (ata_mutex.blocker.thread != NULL)
+        return false;
+    mutex_lock(&ata_mutex);
+    return true;
+}
+
+void ata_turbo_give(void)
+{
+    mutex_unlock(&ata_mutex);
+}
+
+/* After a fault the check found, the lock for good, waited for if a
+   command is under way: until the restart no other thread's write reaches
+   the disk */
+void ata_turbo_hold(void)
+{
+    mutex_lock(&ata_mutex);
+}
+#endif /* HAVE_CPUFREQ_TURBO */
+
 void ata_sleepnow(void)
 {
     if (ata_state >= ATA_SPINUP) {
         logf("ata SLEEPNOW %ld", current_tick);
-        mutex_lock(&ata_mutex);
+        ata_lock();
         if (ata_state == ATA_ON) {
             /* a flush the drive refused (-3) doesn't keep it awake, as
                before that was looked at */
@@ -933,7 +921,7 @@ void ata_sleepnow(void)
 #endif
             }
         }
-        mutex_unlock(&ata_mutex);
+        ata_unlock();
     }
 }
 
@@ -951,7 +939,7 @@ static int STORAGE_INIT_ATTR ata_hard_reset(void)
 {
     int ret;
 
-    mutex_lock(&ata_mutex);
+    ata_lock();
 
     ata_reset();
 
@@ -962,7 +950,7 @@ static int STORAGE_INIT_ATTR ata_hard_reset(void)
     /* Massage the return code so it is 0 on success and -1 on failure */
     ret = ret?0:-1;
 
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
 
     return ret;
 }
@@ -1000,9 +988,9 @@ static int ata_smart(uint16_t *buf, uint8_t cmd)
 }
 int ata_read_smart(struct ata_smart_values* smart_data, uint8_t cmd)
 {
-    mutex_lock(&ata_mutex);
+    ata_lock();
     int rc = ata_smart((uint16_t*)smart_data, cmd);
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
     return rc;
 }
 #endif /* HAVE_ATA_SMART */
@@ -1100,13 +1088,13 @@ int ata_soft_reset(void)
 {
     int ret = -6;
 
-    mutex_lock(&ata_mutex);
+    ata_lock();
 
     if (ata_state > ATA_OFF) {
         ret = perform_soft_reset();
     }
 
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
     return ret;
 }
 
@@ -1343,7 +1331,7 @@ int STORAGE_INIT_ATTR ata_init(void)
         mutex_init(&ata_mutex);
     }
 
-    mutex_lock(&ata_mutex);
+    ata_lock();
 
     /* must be called before ata_device_init() */
     coldstart = ata_is_coldstart();
@@ -1449,7 +1437,7 @@ error:
     if (rc)
         ata_state = ATA_BOOT;
 #endif
-    mutex_unlock(&ata_mutex);
+    ata_unlock();
     return rc;
 }
 
@@ -1481,18 +1469,6 @@ int ata_get_dma_mode(void)
     return dma_mode;
 }
 
-/* the thread, if any, whose transfers give the CPU up at once, wherever the
-   target's ata_dma_finish() would otherwise wait out a short one first */
-unsigned int ata_dma_yielding_thread;
-
-void ata_dma_yield_always(bool on)
-{
-    if (on)
-        ata_dma_yielding_thread = thread_self();
-    else if (ata_dma_yielding_thread == thread_self())
-        ata_dma_yielding_thread = 0;
-}
-
 /* Needed to allow updating while waiting for DMA to complete */
 void ata_keep_active(void)
     __attribute__((alias("ata_spin")));
@@ -1516,17 +1492,22 @@ int ata_event(long id, intptr_t data)
        if statements are in a switch statement, so we'll do it this way. Only
        the first case is frequently hit anyway. */
     if (LIKELY(id == Q_STORAGE_TICK)) {
+#ifdef HAVE_CPUFREQ_TURBO
+        /* Overclock's clock up again once the last command's hold is
+           over, the boost still up */
+        cpu_turbo_poll();
+#endif
         /* won't see ATA_BOOT in here */
         if (ata_state != ATA_ON || !ata_sleep_timed_out()) {
 #ifdef HAVE_ATA_POWER_OFF
             if (ata_state == ATA_SLEEPING && ata_power_off_timed_out()
                 && !ata_keeps_power()) {
                 power_off_tick = 0;
-                mutex_lock(&ata_mutex);
+                ata_lock();
                 logf("ata OFF %ld", current_tick);
                 ide_power_enable(false);
                 ata_state = ATA_OFF;
-                mutex_unlock(&ata_mutex);
+                ata_unlock();
             }
 #endif
             STG_EVENT_ASSERT_ACTIVE(STORAGE_ATA);
@@ -1546,7 +1527,7 @@ int ata_event(long id, intptr_t data)
            spinning up as for a read's spin-up (ata_troubled_since()), which
            flash isn't; a drive already on has its idle time counted from
            now. */
-        mutex_lock(&ata_mutex);
+        ata_lock();
         const bool flash = ata_disk_isssd();
         if ((ata_state == ATA_OFF || ata_state == ATA_SLEEPING)
             && (flash || data)) {
@@ -1562,13 +1543,17 @@ int ata_event(long id, intptr_t data)
                 keep_ata_active();
             }
             else {
+                /* ata_power_on() turned the power on before anything that
+                   failed: taken again, the drive is off as its state says */
+                if (state == ATA_OFF)
+                    ide_power_enable(false);
                 ata_state = state;
             }
         }
         else if (data && ata_state == ATA_ON) {
             keep_ata_active();
         }
-        mutex_unlock(&ata_mutex);
+        ata_unlock();
     }
 #endif
 #ifndef USB_NONE
@@ -1579,15 +1564,19 @@ int ata_event(long id, intptr_t data)
             STG_EVENT_ASSERT_ACTIVE(STORAGE_ATA);
         }
         else {
-            mutex_lock(&ata_mutex);
+            ata_lock();
             if (ata_state < ATA_ON) {
                 ata_led(true);
-                if (!(rc = ata_perform_wakeup(ata_state))) {
+                /* a wake from off that failed has the power on
+                   (ata_power_on()): the drive is on, for the computer, and
+                   put to sleep and off after USB as any */
+                if (!(rc = ata_perform_wakeup(ata_state))
+                    || ata_state == ATA_OFF) {
                     ata_state = ATA_ON;
                 }
                 ata_led(false);
             }
-            mutex_unlock(&ata_mutex);
+            ata_unlock();
         }
     }
 #endif /* ndef USB_NONE */

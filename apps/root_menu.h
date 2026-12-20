@@ -51,6 +51,8 @@ void root_menu_ask_go_to_track(const char *path, bool artist);
 void root_menu_ask_go_to_song(int idx, bool artist);
 void root_menu_ask_go_to_name(int tag, const char *name);
 void root_menu_ask_go_to_album(const char *name, int32_t artist);
+/* Smart Mixes at the mix playing (smart_mix.h) */
+void root_menu_ask_smart_mixes(void);
 /* Cover Flow's Go to Artist, the song's file, as it quits: false if it isn't
    offered, as Cover Flow isn't open as the root loop's screen; with NULL, that
    alone. And Cover Flow's state as it quits, which it is opened with again
@@ -64,8 +66,12 @@ bool root_menu_back_to_cover_flow(void);
    from its row in Albums or Artists, the lists left as they were. True if
    the music plays */
 bool root_menu_play_found(int tag, const char *name, int32_t artist);
+/* Music's lists open, on the screen or under a screen of theirs, as a held
+   Select's menu */
+bool root_menu_db_lists_open(void);
 /* Settings > Music Menu > Group by Album Artist's callback: the lists of
-   artists change, and where the lists were left in them with them */
+   artists change, and where the lists were left in them with them, or where
+   they are, on the screen under the Control Center (tree_db_lists_shown()) */
 void root_menu_artists_grouping_changed(bool on);
 /* and Music Menu > Compilations', which Artists' rows go by; and the same
    only if it changed since the last call, as settings applied from a .cfg
@@ -89,13 +95,17 @@ bool root_menu_playlist_ready(void);
    if a screen showed or the library changed, for the screen under it to be
    drawn again */
 bool show_library_update(void);
-/* the bytes of text's first line in width, in the UI's font: up to a space,
-   or the characters that fit in a line with none */
-int text_line_bytes(const unsigned char *text, int width);
+/* the bytes of text's first line in width in font: up to a space, or the
+   characters that fit in a line with none */
+int text_line_bytes(const unsigned char *text, int width, int font);
 /* The menu language just chosen: the library sorted for its alphabets at
    once, if they come first otherwise; true if it was */
 bool library_language_changed(void);
 void library_language_stop_music(void);
+/* and the same for Settings > Use Sort Fields, by its row, a reset or a
+   .cfg, as Updating Library's "Sorting Library" */
+bool library_sort_fields_changed(void);
+void library_sort_fields_stop_music(void);
 /* After USB, once the screen it came in has closed: from within a plugin's,
    it took the plugins' buffer from under the plugin itself */
 void library_update_after_usb(void);
@@ -103,29 +113,49 @@ void library_update_after_usb(void);
    Updating Library would be (free_space.h): USB or a switch off, come
    meanwhile, answered after it; true if USB was */
 bool library_free_recount(void);
-/* After it, if it didn't answer USB: the library's check, and its Updating
-   Library if it finds a change; else About's count of the disk's use, which
-   that screen would have made. As show_library_update()'s */
+/* After it, if it didn't answer USB: Cover Flow's slides a making left to
+   finish, then the library's check, on one Updating Library; else the
+   library's check, or an import USB stopped, and its Updating Library if it
+   finds a change; else About's count of the disk's use, which that screen
+   would have made. As show_library_update()'s */
 bool library_check_after_usb(void);
 /* on that screen, for a plugin working at the end of it: total is 0 when it
    only says that it still works */
 void library_update_progress(int done, int total);
 void library_update_covers_progress(int done, int total);
-/* the covers' count under the step's words: songs, or albums, done of
+/* the covers' count on the step's screen: songs, or albums, done of
    total; none for a total of 0 */
 void library_update_covers_count(int done, int total, bool songs);
 /* USB or power off, come meanwhile: answered once Updating Library is over */
 void library_update_hold(long event);
+/* In the loops of the library's work that has no progress of its own: a
+   time check, and the turn of Updating Library's screen when one is due
+   (the Classics' arrows), only while that screen is up: its words set,
+   which are cleared as each of its screens ends and, in its own loops,
+   before an event is answered under it; on the thread that drew it, and
+   the screen usb_screen.c drew last its own. Nothing is drawn over
+   another screen */
+void library_update_poll(void);
 void library_update_songs_progress(int done, int total);
-/* Work of the library's done at once, out of Updating Library, music maybe
-   playing, on its screen, the bar by the work's progress(): as the car's
-   table is made when iPhone Mode is chosen and its copy can't stand for it
-   (firmware/usbstack/iap2/library.c). Nothing else of the update runs, and
-   no event is read meanwhile. On the UI thread; the screen under it is the
-   caller's to draw again, whole. Each is counted: a menu doesn't slide back
-   off that screen to its list (menu.c), which comes up whole. */
+/* Work of the library's done at once on a screen of its own, the bar by
+   the work's progress(): as the car's table is made when iPhone Mode is
+   chosen, music maybe playing, or at an Updating Library that showed
+   nothing, as after USB, and its copy can't stand for it
+   (firmware/usbstack/iap2/library.c). The screen is the car's in the
+   theme's look (usb_screen.c's car_screen_show()), which every theme has.
+   Nothing else of the update runs, and no event is
+   read meanwhile but by the work itself, as Updating Library's go_on given
+   it after USB reads them: presses dropped, USB and a switch off held for
+   that screen to answer. The presses and wake-ups left at its
+   end are dropped too, their releases and the system's events kept. On the
+   UI thread; the screen under it is the caller's to draw again, whole. Each
+   is counted: a menu doesn't slide back off that screen to its list
+   (menu.c), which comes up whole. */
 void library_work_shown(void (*work)(void (*progress)(int done, int total)));
 unsigned int library_work_screens(void);
+#else
+/* without the library's screens, nothing to turn (playlist.c's polls) */
+static inline void library_update_poll(void) {}
 #endif
 struct menu_table {
     char *string;
@@ -185,7 +215,10 @@ enum {
     GO_TO_GENRES,
     GO_TO_COMPOSERS,
     GO_TO_AUDIOBOOKS,
-    GO_TO_COMPILATIONS, /* last, as it came last: its number is kept */
+    GO_TO_COMPILATIONS, /* its number is kept */
+    GO_TO_HISTORY, /* Listening History, a screen of its own as Search */
+    GO_TO_SMART_MIXES, /* in Music, a screen of its own, as Search; last, as
+                          it came last */
 #endif
 };
 #ifndef PLUGIN

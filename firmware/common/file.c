@@ -99,22 +99,6 @@ void file_get_counters(struct file_counters *c)
     c->slots = MAX_OPEN_FILES;
 }
 
-/* file_watch_reads(): a read of it that failed, which readwrite() reports
-   as < 0 even after some bytes; one that met the end returns fewer */
-static int watched_fildes = -1;
-static bool watched_failed;
-
-void file_watch_reads(int fildes)
-{
-    watched_fildes = fildes;
-    watched_failed = false;
-}
-
-bool file_watched_reads_failed(void)
-{
-    return watched_failed;
-}
-
 /* find a free file descriptor */
 static int alloc_filestr(struct filestr_desc **filep)
 {
@@ -828,6 +812,10 @@ static ssize_t readwrite(struct filestr_desc *file, void *buf, size_t nbyte,
             nbyte -= sector_size;
             sector++;
             sectorcount--;
+            /* count it as the direct runs count theirs: a transfer of just
+               this sector would otherwise return 0, as at the end of the
+               file, though its bytes were moved */
+            rc = 1;
         }
     }
 
@@ -1035,12 +1023,12 @@ ssize_t rbfs_read(int fildes, void *buf, size_t nbyte)
     {
         if ((unsigned int)fildes < MAX_OPEN_FILES && errno == EBADF)
             counters.bad_reads++;
-        if (fildes == watched_fildes)
-            watched_failed = true;
+        file_watch_read(fildes, 0, -1);
         FILE_ERROR_RETURN(ERRNO, -1);
     }
 
     ssize_t rc;
+    const file_size_t at = file->offset;
 
     if (file->stream.flags & FD_WRONLY)
     {
@@ -1055,8 +1043,9 @@ ssize_t rbfs_read(int fildes, void *buf, size_t nbyte)
         FILE_ERROR(ERRNO, rc * 10 - 3);
 
 file_error:
-    if (rc < 0 && fildes == watched_fildes)
-        watched_failed = true;
+    /* one that failed: < 0 from readwrite() even after some bytes; one that
+       met the end returns fewer */
+    file_watch_read(fildes, at, rc);
     RELEASE_FILESTR(READER, file);
     return rc;
 }
@@ -1278,6 +1267,10 @@ int rbfs_modtime(const char *path, time_t modtime)
         DEBUGF("I/O error during modtime: %d\n", rc);
         FILE_ERROR(ERRNO, rc * 10 - 2);
     }
+
+    /* and in the dircache, whose entry had the time of the last write or of
+       its scan */
+    fileop_onmodtime_internal(&pathstr, modtime);
 
 file_error:
     if (open1rc >= 0)

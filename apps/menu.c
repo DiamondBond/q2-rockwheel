@@ -56,6 +56,7 @@
 #include "menus/exported_menus.h"
 #include "string-extra.h"
 #include "root_menu.h"
+#include "listening_history.h"
 #if CONFIG_TUNER
 #include "radio.h"
 #endif
@@ -65,6 +66,7 @@
 #include "quickscreen.h"
 #include "shortcuts.h"
 #include "statusbar-skinned.h"
+#include "gui/control_center.h"
 
 #include "icons.h"
 
@@ -132,16 +134,37 @@ static int get_menu_selection(int selected_item, const struct menu_item_ex *menu
 #define IN_PLACE_CHOICES 4
 #define HASFLAG(setting, flag) (((setting)->flags & (flag)) == (flag))
 
-extern const struct menu_item_ex main_menu_, settings_sound, settings_playback,
-                                 settings_general;
+/* Settings' folders (main_menu.c, display_menu.c) */
+extern const struct menu_item_ex main_menu_, settings_stereo, settings_playback,
+                                 settings_history, settings_sleep,
+                                 settings_battery, settings_connections,
+                                 backlight_folder, theme_folder;
 
 /* Settings and what opens from it, and any list as wide: the menu over Now Playing */
 static bool menu_shows_values(const struct menu_item_ex *menu)
 {
     return menu_wide() || menu == &main_menu_ || menu == &ipod_keyclick_menu
+#ifdef HAVE_CONTROL_CENTER
+           || control_center_menu(menu)
+#endif
            || menu == &night_menu || menu == &appearance_menu
-           || menu == &settings_sound || menu == &settings_playback
-           || menu == &settings_general
+#ifdef HAVE_LCD_COLOR
+           || menu == &theme_folder
+#endif
+           || menu == &settings_stereo || menu == &settings_playback
+           || menu == &settings_sleep
+#ifdef HAVE_BACKLIGHT
+           || menu == &backlight_folder
+#endif
+#ifdef HAVE_LISTENING_HISTORY
+           || menu == &settings_history
+#endif
+#if (CONFIG_BATTERY_MEASURE != 0) || defined(HAVE_BATTERY_CAPACITY_ROW)
+           || menu == &settings_battery
+#endif
+#if defined(HAVE_USB_ASK) || defined(HAVE_CAR_SETTING)
+           || menu == &settings_connections
+#endif
            || menu == &wps_menu_items
 #ifdef HAVE_TAGCACHE
            || menu == &music_menu_items || menu == &main_menu_items
@@ -162,9 +185,16 @@ static const struct {
     { &global_settings.cuesheet, LANG_HINT_CUESHEET },
     { &global_settings.replaygain_settings.type, LANG_HINT_SOUND_CHECK },
     { &global_settings.crossfeed, LANG_HINT_CROSSFEED },
-    { &global_settings.playlist_shuffle, LANG_HINT_SHUFFLE },
+    { &global_settings.crossfeed_delay, LANG_HINT_CROSSFEED_DELAY },
+    { &global_settings.surround_level, LANG_HINT_SURROUND },
+    { &global_settings.tape_kind, LANG_HINT_ANALOG_EFFECT },
 #ifdef HAVE_CROSSFADE
     { &global_settings.crossfade, LANG_HINT_CROSSFADE },
+#endif
+#ifdef HAVE_TAGCACHE
+    { &global_settings.after_album, LANG_HINT_AFTER_ALBUM },
+    /* in Settings' own list, under Half-Star Ratings */
+    { &global_settings.use_sort_fields, LANG_HINT_USE_SORT_FIELDS },
 #endif
 #ifdef HAVE_PITCHCONTROL
     { &global_settings.music_pitch, LANG_HINT_MUSIC_PITCH },
@@ -182,15 +212,15 @@ static const struct {
     { &global_settings.cover_colours, LANG_HINT_COVER_COLOURS },
     { &global_settings.status_icons, LANG_HINT_STATUS_ICONS },
     { &global_settings.angled_cover, LANG_HINT_ANGLED_COVER },
+    { &global_settings.angled_cover_7g, LANG_HINT_ANGLED_COVER },
 #endif
 #ifdef HAVE_MOVING_COVER
     { &global_settings.moving_cover, LANG_HINT_MOVING_COVER },
 #endif
+#ifdef HAVE_LCD_COLOR
     { &global_settings.theme_colour, LANG_HINT_THEME_COLOUR },
     { &global_settings.classic_colour, LANG_HINT_THEME_COLOUR },
     { &global_settings.tinted_background, LANG_HINT_TINTED_BACKGROUND },
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    { &global_settings.brightness_shortcut, LANG_HINT_BRIGHTNESS_SHORTCUT },
 #endif
 #ifdef HAVE_BACKLIGHT
     { &global_settings.wake_screen, LANG_HINT_WAKE_SCREEN },
@@ -199,18 +229,25 @@ static const struct {
 #endif
     { &global_settings.return_to_wps, LANG_HINT_RETURN_TO_WPS },
 #endif
+#ifdef HAVE_COVER_FLOW
     { &global_settings.coverflow_pause, LANG_HINT_COVER_FLOW_PAUSE },
+    { &global_settings.coverflow_effects_rest,
+      LANG_HINT_COVER_FLOW_EFFECTS_REST },
+#endif
+#ifdef UI_THEME_FONTS
+    { &global_settings.large_lyrics, LANG_HINT_LARGE_LYRICS },
+#endif
+    { &global_settings.album_notes, LANG_HINT_ALBUM_NOTES },
 #ifdef HAVE_ALBUMART
     { &global_settings.cover_caution, LANG_HINT_MISSING_COVERS_CAUTION },
-#endif
-#ifdef HAVE_TAGCACHE
-    { &global_settings.smart_search, LANG_HINT_SMART_SEARCH },
 #endif
 #if CONFIG_KEYPAD == IPOD_4G_PAD && !defined(IPOD_MINI)
     { &global_settings.wheel_sensitivity, LANG_HINT_WHEEL_SENSITIVITY },
 #endif
 #ifdef HAVE_IDLE_SLEEP
 #if BATTERY_CAPACITY_INC > 0
+    /* the level shown goes by it: none on the iPod 4G, whose screen has no
+       band for hints (list.c) */
     { &global_settings.battery_capacity, LANG_HINT_BATTERY_CAPACITY },
 #endif
     { &global_settings.sleep_poweroff, LANG_HINT_SLEEP_POWEROFF },
@@ -218,6 +255,13 @@ static const struct {
 #ifdef HAVE_LCD_TINT
     { &global_settings.night_night_shift, LANG_HINT_NIGHT_SHIFT },
     { &global_settings.night_shift, LANG_HINT_DISPLAY_NIGHT_SHIFT },
+#endif
+#ifdef HAVE_LISTENING_HISTORY
+    { &global_settings.listening_history, LANG_HINT_LISTENING_HISTORY },
+#endif
+#ifdef HAVE_CPU_OVERCLOCK
+    /* in red, as its name (menu_draw_value_line(), list.c) */
+    { &global_settings.overclock, LANG_HINT_OVERCLOCK },
 #endif
 };
 
@@ -238,6 +282,19 @@ const char *car_value_hint(int value)
     return (unsigned)value < CAR_MODES ? str(hints[value]) : NULL;
 }
 #endif
+
+/* Shuffle's values, the hint of each: its row's is its value's, which Select
+   changes in place, and its list's rows have theirs (option_select.c) */
+const char *shuffle_value_hint(int value)
+{
+    static const int hints[] = {
+        [SHUFFLE_OFF] = LANG_HINT_SHUFFLE_OFF,
+        [SHUFFLE_SONGS] = LANG_HINT_SHUFFLE_SONGS,
+        [SHUFFLE_ALBUMS] = LANG_HINT_SHUFFLE_ALBUMS,
+        [SHUFFLE_EXCEPT_ALBUMS] = LANG_HINT_SHUFFLE_EXCEPT_ALBUMS,
+    };
+    return (unsigned)value < ARRAYLEN(hints) ? str(hints[value]) : NULL;
+}
 
 #ifdef HAVE_USB_ASK
 /* USB's list: the hint of each value (option_select.c) */
@@ -270,6 +327,8 @@ static const char *item_hint(const struct menu_item_ex *item)
     if (item->variable == &global_settings.car_mode)
         return car_value_hint(global_settings.car_mode);
 #endif
+    if (item->variable == &global_settings.playlist_shuffle)
+        return shuffle_value_hint(global_settings.playlist_shuffle);
 #ifdef HAVE_USB_ASK
     /* the row's own, which tells of the other values (mockup 7E) */
     if (item->variable == &global_settings.usb_mode)
@@ -415,9 +474,11 @@ static int find_menu_selection(int selected)
 }
 /* A setting's name on its row. On the iPod photo the two settings of the
    sleep have a shorter one where a language's leaves their values no room
-   beside it in Settings > General's narrower rows (LANG_*_SHORT, ipodcolor
-   only), and in the hidden Battery menu too; their screens keep the whole
-   name as their title, as speech does */
+   beside it in the narrower rows of Settings > Sleep and Settings > Battery
+   (LANG_*_SHORT, ipodcolor only), and in the hidden Battery menu too; on the
+   iPod 4G, whose rows are narrower still, Battery Capacity has one
+   (LANG_BATTERY_CAPACITY_4G, ipod4g only). Their screens keep the whole name
+   as their title, as speech does */
 static int setting_row_name(const struct settings_list *setting)
 {
 #if defined(IPOD_COLOR) && defined(HAVE_IDLE_SLEEP)
@@ -425,6 +486,9 @@ static int setting_row_name(const struct settings_list *setting)
         return LANG_BATTERY_CAPACITY_SHORT;
     if (setting->lang_id == LANG_SLEEP_POWEROFF)
         return LANG_SLEEP_POWEROFF_SHORT;
+#elif defined(IPOD_4G) && defined(HAVE_BATTERY_CAPACITY_ROW)
+    if (setting->lang_id == LANG_BATTERY_CAPACITY)
+        return LANG_BATTERY_CAPACITY_4G;
 #endif
     return setting->lang_id;
 }
@@ -582,7 +646,7 @@ static bool menu_is_group(int item, void *data)
 
 /* A line of "name\tvalue": the name as usual, then the value at the right end,
    grey, or a setting's (row_is_setting()) in the theme's colour for them,
-   left of where a chevron can come in a list that has them. The value
+   left of the chevron's room where menu_values_end() keeps one. The value
    always whole: a name too long for the room before it ends in "…" there,
    and scrolls in it while selected. The name of a group has a bar of its
    own. */
@@ -749,7 +813,14 @@ static void draw_row_end(struct screen *display, int y,
             /* two strokes as thick as a letter's, the short one down to the
                long one's foot, their edges soft as the letters' are; in the
                row's text colour, the selection's on the selected row */
+#if defined(HAVE_LCD_COLOR) || LCD_DEPTH < 2
             display->set_foreground(end->inked ? line->text_color : end->colour);
+#else
+            /* on a greyscale screen's inverted bar, the iPod 4G's, as the
+               name is on it */
+            display->set_foreground(end->inked ? display->get_background()
+                                               : end->colour);
+#endif
 #if defined(HAVE_LCD_COLOR) && !defined(DISABLE_ALPHA_BITMAP)
             if (display->screen_type == SCREEN_MAIN)
             {
@@ -784,14 +855,16 @@ static void draw_row_end(struct screen *display, int y,
     display->set_foreground(old_fg);
 }
 
-/* Where a row's value ends: left of where a chevron can come in the list;
-   or, where the theme lays the row's end out itself, of this row's own,
-   selected or not. Right to left no row has a chevron: where every row that
-   leads on would have one, their values end with the others' */
+/* Where a row's value ends: left of where a chevron can come in the list,
+   where only the selected row has one; where every row that leads on has
+   one (UI_METRIC_CHEVRON_ALL), or the theme lays the row's end out itself,
+   left of this row's own, and at the margin on a row without one, as stock
+   1.3's Shuffle Off. Right to left no row has a chevron: where every row
+   that leads on would have one, their values end with the others' */
 static int menu_values_end(const struct list_putlineinfo_t *info)
 {
     const bool chevron = info->list->callback_has_children
-        && (!ui_metric(UI_METRIC_ROW_RIGHT)
+        && ((!ui_metric(UI_METRIC_ROW_RIGHT) && !ui_metric(UI_METRIC_CHEVRON_ALL))
             || info->list->callback_has_children(info->line, info->list->data))
         && !(ui_metric(UI_METRIC_CHEVRON_ALL) && VP_IS_RTL(info->vp));
     return info->vp->width - UI_END_MARGIN(info->vp, chevron ? VALUE_MARGIN_CHEVRON
@@ -854,7 +927,86 @@ static bool row_is_setting(const struct gui_synclist *list, const char *text)
            || menu_of_settings(list);
 }
 
-void menu_draw_value_line(struct list_putlineinfo_t *info)
+#ifdef UI_THEME_HAS_CLASSIC_5G
+/* Classic (5G)'s Settings > Main Menu as a stock 5G's: the rows of Music's
+   own sections (main_menu_show[] from MAIN_MENU_SECTION) and the row of
+   Smart Mixes (main_menu_smart_mixes), among them, under Music's, their
+   names further in by three quarters of a row's height: stock's 18 px of
+   the 5G's 24, the photo's in proportion. None in another theme or list,
+   nor for the title, which the list draws with line -1 */
+static int music_row_indent(const struct list_putlineinfo_t *info)
+{
+    const struct gui_synclist *list = info->list;
+    if (global_settings.ui_theme != UI_THEME_CLASSIC_5G || info->is_title
+        || info->line < 0 || list->callback_get_item_name != get_menu_item_name)
+        return 0;
+    const struct menu_item_ex *menu = (const struct menu_item_ex *)list->data;
+    if ((menu->flags & MENU_TYPE_MASK) != MT_MENU)
+        return 0;
+    const struct menu_item_ex *item =
+        menu->submenus[get_menu_selection(info->line, menu)];
+    if ((item->flags & MENU_TYPE_MASK) != MT_SETTING)
+        return 0;
+    const bool *first = &global_settings.main_menu_show[MAIN_MENU_SECTION];
+    const bool *row = (const bool *)item->variable;
+    if ((row < first || row >= first + MUSIC_SECTIONS)
+        && row != &global_settings.main_menu_smart_mixes)
+        return 0;
+    return list->line_height[info->display->screen_type] * 3 / 4;
+}
+#endif
+
+#ifdef HAVE_CPU_OVERCLOCK
+/* the row of Settings > Overclock, the experimental setting */
+static bool row_is_overclock(const struct list_putlineinfo_t *info)
+{
+    const struct gui_synclist *list = info->list;
+    if (info->is_title || info->line < 0
+        || list->callback_get_item_name != get_menu_item_name)
+        return false;
+    const struct menu_item_ex *menu = (const struct menu_item_ex *)list->data;
+    if ((menu->flags & MENU_TYPE_MASK) != MT_MENU)
+        return false;
+    const struct menu_item_ex *item =
+        menu->submenus[get_menu_selection(info->line, menu)];
+    return (item->flags & MENU_TYPE_MASK) == MT_SETTING
+           && item->variable == &global_settings.overclock;
+}
+#endif
+
+/* a value beside its name drawn as a setting's or grey: as the list and
+   the row are (row_is_setting()), or as its caller says */
+enum value_as { VALUE_AS_ROW, VALUE_AS_PLAIN, VALUE_AS_SETTING };
+
+#ifdef HAVE_LCD_COLOR
+/* how much more colourful than the grey a setting's colour is to be, of
+   255, to stand out from it beside grey values (set_value_colour()) */
+#define SET_VALUE_CHROMA 32
+
+static int chroma(unsigned colour)
+{
+    const int r = RGB_UNPACK_RED(colour), g = RGB_UNPACK_GREEN(colour),
+              b = RGB_UNPACK_BLUE(colour);
+    return MAX(r, MAX(g, b)) - MIN(r, MIN(g, b));
+}
+#endif
+
+/* A set value among grey ones (VALUE_AS_SETTING): the theme's colour for
+   a setting's, or the text's where that is less than SET_VALUE_CHROMA
+   more colourful than the grey (Classic's Graphite; Neo's Tinted
+   Background, which gives both the same tint) */
+static unsigned set_value_colour(void)
+{
+    const unsigned accent = ui_theme_settings_value();
+#ifdef HAVE_LCD_COLOR
+    if (chroma(accent) < chroma(VALUE_COLOUR) + SET_VALUE_CHROMA)
+        return ui_colour(UI_COLOUR_TEXT);
+#endif
+    return accent;
+}
+
+static void draw_value_line(struct list_putlineinfo_t *info,
+                            enum value_as value_as)
 {
     struct screen *display = info->display;
     const char *text = info->dsp_text;
@@ -862,6 +1014,9 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
     /* as long as the row's text can be: a name of 64 bytes and more, as Thai
        has, was cut in the middle of a word */
     char name[MAX_PATH];
+#ifdef UI_THEME_HAS_CLASSIC_5G
+    info->item_indent += music_row_indent(info);
+#endif
 
     if (info->list->callback_is_group
         && info->list->callback_is_group(info->line, info->list->data))
@@ -975,10 +1130,24 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
            before its skins are loaded on a screen that can change them */
         if (group_style == 1 && display->screen_type == SCREEN_MAIN)
         {
-            list_group_ground(display, bar_y, info->vp->width, linedes.height);
+            /* in a row a pixel row higher at its top (UI_METRIC_ROW_SPREAD),
+               that one too */
+            list_group_ground(display, bar_y - linedes.row_top, info->vp->width,
+                              linedes.height + linedes.row_top);
             linedes.style = STYLE_NONE | STYLE_COLORED;
             linedes.text_color = global_settings.fg_color;
         }
+#elif LCD_DEPTH > 1
+        /* A greyscale screen, the iPod 4G's, inverts a colour bar as the
+           selected row (line.c): the name in the grey nearest the theme's
+           on the list's ground, as the bar's grey is nearest that */
+        linedes.style = STYLE_DEFAULT;
+        const unsigned old_fg = display->get_foreground();
+        display->set_foreground(GROUP_COLOUR);
+        display->put_line(info->x, bar_y, &linedes, "$*s$*t", info->item_indent,
+                          info->item_offset, text);
+        display->set_foreground(old_fg);
+        return;
 #endif
         display->put_line(info->x, bar_y, &linedes, "$*s$*t", info->item_indent,
                           info->item_offset, text);
@@ -998,7 +1167,9 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
                           info->item_indent, info->item_offset, whole);
         int name_width, height;
         display->getstringsize(whole, &name_width, &height);
-        const int x = info->x + info->item_indent + name_width + VALUE_GAP;
+        /* after an explicit song's badge (line_desc.badge) */
+        const int x = info->x + info->item_indent + name_width + VALUE_GAP
+                      + (info->linedes->badge ? line_badge_room(display, info->vp) : 0);
         const int right = info->vp->width
             - UI_END_MARGIN(info->vp, info->list->callback_has_children ?
                                       VALUE_MARGIN_CHEVRON : VALUE_MARGIN);
@@ -1158,14 +1329,19 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
         end.x = end_x;
         end.dy = (info->linedes->height - height) / 2
                  + font_get(name_font)->ascent - font_get(end.font)->ascent;
-        /* a setting's in the theme's colour for them, and on a selected
+        /* a setting's in the theme's colour for them (one set among grey
+           ones as set_value_colour() has it), and on a selected
            bar of colour in its name's (Dieter's signal colour on its band);
            another value grey, and on the selected row the theme's for values
            there, as on a pointer's or an inverse bar's, which set no colour
            for the name */
-        const bool setting = row_is_setting(info->list, text);
+        const bool setting = value_as == VALUE_AS_ROW
+                             ? row_is_setting(info->list, text)
+                             : value_as == VALUE_AS_SETTING;
         const bool bar = info->linedes->style & (STYLE_COLORBAR|STYLE_GRADIENT);
-        end.colour = !inked ? (setting ? ui_theme_settings_value() : VALUE_COLOUR)
+        end.colour = !inked ? (!setting ? VALUE_COLOUR
+                               : value_as == VALUE_AS_SETTING ? set_value_colour()
+                               : ui_theme_settings_value())
                    : setting && bar ? (unsigned)info->linedes->text_color
                    : ui_colour(UI_COLOUR_VALUE_SELECTED);
     }
@@ -1196,6 +1372,33 @@ void menu_draw_value_line(struct list_putlineinfo_t *info)
     }
     display->put_line(info->x, info->y, &linedes, "$*s$*t", info->item_indent,
                       info->item_offset, name);
+}
+
+void menu_draw_value_line(struct list_putlineinfo_t *info)
+{
+#ifdef HAVE_CPU_OVERCLOCK
+    /* Overclock's name in red, the warning's (ui_theme_warning()), its value
+       as any setting's; selected, in the selection's colours, as any row.
+       The list's line_desc is the list's for its other rows: a copy */
+    struct line_desc *const linedes = info->linedes;
+    struct line_desc warning;
+    if (!info->is_selected && row_is_overclock(info))
+    {
+        warning = *linedes;
+        warning.style |= STYLE_COLORED;
+        warning.text_color = ui_theme_warning(ui_theme_dark());
+        info->linedes = &warning;
+    }
+    draw_value_line(info, VALUE_AS_ROW);
+    info->linedes = linedes;
+#else
+    draw_value_line(info, VALUE_AS_ROW);
+#endif
+}
+
+void menu_draw_value_line_as(struct list_putlineinfo_t *info, bool setting)
+{
+    draw_value_line(info, setting ? VALUE_AS_SETTING : VALUE_AS_PLAIN);
 }
 
 static enum themable_icons  menu_get_icon(int selected_item, void * data)
@@ -1478,12 +1681,14 @@ bool menu_wide(void)
     return wide;
 }
 
-#ifdef UI_MAIN_MENU_PANE
 bool menu_theme_wide(void)
 {
-    return wide || !global_settings.menu_pane;
-}
+#ifdef UI_MAIN_MENU_PANE
+    if (!global_settings.menu_pane)
+        return true;
 #endif
+    return wide || ui_metric(UI_METRIC_NO_PANE);
+}
 
 void menu_set_wide(bool on)
 {
@@ -1514,7 +1719,12 @@ static const struct menu_item_ex *tree_root;
 
 bool menu_in_settings(void)
 {
-    return tree_root == &main_menu_;
+    return tree_root == &main_menu_
+#ifdef HAVE_CONTROL_CENTER
+        /* the Control Center's page 2, whose rows are Settings' */
+        || control_center_menu(tree_root)
+#endif
+        ;
 }
 
 /* The screens a row of the menu over Now Playing opens over it, as Chapters,
@@ -1527,6 +1737,51 @@ static int now_playing_away;
 void menu_now_playing_away(bool away)
 {
     now_playing_away += away ? 1 : -1;
+}
+
+#ifdef HAVE_CONTROL_CENTER
+static struct {
+    struct menu_item_ex *submenus_menu;
+    uint16_t subitems[MAX_MENU_SUBITEMS];
+    int subitems_count;
+    const struct menu_item_ex *tree_root;
+    int now_playing_away;
+    enum menu_panel selected_panel;
+    bool root_requested;
+} kept_state;
+
+void menu_state_save(void)
+{
+    kept_state.submenus_menu = current_submenus_menu;
+    memcpy(kept_state.subitems, current_subitems,
+           current_subitems_count * sizeof(current_subitems[0]));
+    kept_state.subitems_count = current_subitems_count;
+    kept_state.tree_root = tree_root;
+    kept_state.now_playing_away = now_playing_away;
+    kept_state.selected_panel = selected_panel;
+    kept_state.root_requested = root_requested;
+    tree_root = NULL;
+    now_playing_away = 0;
+    selected_panel = MENU_PANEL_NONE;
+    root_requested = false;
+}
+
+void menu_state_restore(void)
+{
+    current_submenus_menu = kept_state.submenus_menu;
+    memcpy(current_subitems, kept_state.subitems,
+           kept_state.subitems_count * sizeof(current_subitems[0]));
+    current_subitems_count = kept_state.subitems_count;
+    tree_root = kept_state.tree_root;
+    now_playing_away = kept_state.now_playing_away;
+    selected_panel = kept_state.selected_panel;
+    root_requested = kept_state.root_requested;
+}
+#endif
+
+int menu_selected_row(struct gui_synclist *lists)
+{
+    return get_menu_selection(gui_synclist_get_sel_pos(lists), lists->data);
 }
 
 bool menu_in_now_playing(void)
@@ -1551,6 +1806,11 @@ static enum menu_panel item_panel(const struct menu_item_ex *menu, int selected)
     if (menu != &root_menu_)
         return MENU_PANEL_NONE;
     const struct menu_item_ex *item = menu->submenus[selected];
+    /* Shuffle with Shuffle Albums on, which opens the choice */
+    if ((item->flags & MENU_TYPE_MASK) == MT_FUNCTION_CALL
+        && (item->flags & MENU_HAS_DESC)
+        && item->callback_and_desc->desc == ID2P(LANG_SHUFFLE_MENU))
+        return MENU_PANEL_SHUFFLE;
     if ((item->flags & MENU_TYPE_MASK) != MT_RETURN_VALUE)
         return MENU_PANEL_NONE;
     switch (item->value)
@@ -1565,6 +1825,10 @@ static enum menu_panel item_panel(const struct menu_item_ex *menu, int selected)
         case GO_TO_FM:
             return MENU_PANEL_RADIO;
 #endif
+        case GO_TO_DBBROWSER:
+            return MENU_PANEL_MUSIC;
+        case GO_TO_SHUFFLE_SONGS:
+            return MENU_PANEL_SHUFFLE;
         default:
             return MENU_PANEL_NONE;
     }
@@ -1685,6 +1949,19 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
             }
         }
 #endif
+#ifdef HAVE_CONTROL_CENTER
+        /* a setting changed on the Control Center's page 2 over the main
+           menu, as a row of Main Menu: its rows at once, as for the Radio
+           Remote; what it gave back, never a key of the list, goes on */
+        if (menu == &root_menu_ && control_center_main_menu_changed())
+        {
+            init_menu_lists(menu, &lists,
+                            get_menu_selection(gui_synclist_get_sel_pos(&lists),
+                                               menu),
+                            false, vps, buf, sizeof buf);
+            redraw_lists = true;
+        }
+#endif
 
 #ifdef HAVE_TOUCHSCREEN
         /* need to translate touch actions *first* so the menu callback has
@@ -1767,6 +2044,18 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                 else
                     type = -1;
 
+#ifdef HAVE_CONTROL_CENTER
+                /* in Settings, its rows' Add to Control Center or Remove;
+                   its list made again after that menu, whose rows its were */
+                if (type != -1 && tree_root == &main_menu_
+                    && control_center_settings_context(temp))
+                {
+                    init_menu_lists(menu, &lists, selected, false, vps,
+                                    buf, sizeof buf);
+                    redraw_lists = true;
+                }
+                else
+#endif
                 if ((type == MT_SETTING_W_TEXT || type == MT_SETTING)
                     && !menu_shows_values(menu))
                 {
@@ -1947,6 +2236,8 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                         /* Reload menu but don't run the calback again FS#8117 */
                         init_menu_lists(menu, &lists, selected, false, vps,
                                         buf, sizeof buf);
+                        /* shown again after a screen of its own */
+                        list_thumb_anew(&lists);
                     }
                     if (temp->flags&MENU_FUNC_CHECK_RETVAL)
                     {
@@ -1991,9 +2282,10 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                     transition_begin(TRANSITION_FORWARD);
                     do_setting_from_menu(temp, vps);
                     /* back with a slide, but not off the old theme's
-                       screen into another, nor off Updating Library's, as
-                       iPhone Mode's table made when it's chosen: it comes
-                       up whole, as after a change in place */
+                       screen into another, nor off the car's (or Updating
+                       Library's) that iPhone Mode's table is made on when
+                       it's chosen: it comes up whole, as after a change in
+                       place */
                     if (global_settings.ui_theme == theme
 #ifdef HAVE_TAGCACHE
                         && library_work_screens() == work
@@ -2001,6 +2293,7 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
                         )
                         transition_begin(TRANSITION_BACK);
                     init_menu_lists(menu, &lists, selected, false, vps, buf, sizeof buf);
+                    list_thumb_anew(&lists);
                     redraw_lists = true;
 
                     break;
@@ -2057,7 +2350,8 @@ int do_menu(const struct menu_item_ex *start_menu, int *start_selected,
         }
         else
         {
-            if (action == SYS_USB_CONNECTED)
+            /* not for one already over, which the menu goes on after */
+            if (action == SYS_USB_CONNECTED && usb_handover_wanted())
                 gui_synclist_scroll_stop(&lists);
 
             switch(default_event_handler(action))

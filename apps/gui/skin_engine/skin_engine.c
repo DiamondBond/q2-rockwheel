@@ -42,15 +42,17 @@
 #include "skin_buffer.h"
 #include "statusbar-skinned.h"
 #include "wps_internals.h"
+#include "cover_palette.h"
 #include "menu_cover.h"
 #include "hang_text.h"
 #include "gui/classic_power.h"
+#include "gui/lyrics.h"
 
 #define FAILSAFENAME "rockbox_failsafe"
 
 void skin_data_free_buflib_allocs(struct wps_data *wps_data);
 #ifdef HAVE_ALBUMART
-void playback_release_aa_slot(int slot);
+void playback_release_aa_slot(int slot, bool pane);
 #endif
 char* wps_default_skin(enum screen_type screen);
 char* default_radio_skin(enum screen_type screen);
@@ -173,9 +175,11 @@ static void skin_reset_buffers(int item, int screen)
     skin_data_free_buflib_allocs(&skins[item][screen].data);
 #ifdef HAVE_ALBUMART
     if (skins[item][screen].data.playback_aa_slot >= 0)
-        playback_release_aa_slot(skins[item][screen].data.playback_aa_slot);
+        playback_release_aa_slot(skins[item][screen].data.playback_aa_slot,
+                                 skins[item][screen].data.aa_pane);
     if (skins[item][screen].data.playback_aa_slot2 >= 0)
-        playback_release_aa_slot(skins[item][screen].data.playback_aa_slot2);
+        playback_release_aa_slot(skins[item][screen].data.playback_aa_slot2,
+                                 skins[item][screen].data.aa_pane);
 #endif
 #ifdef HAVE_BACKDROP_IMAGE
     if (skins[item][screen].data.backdrop_id >= 0)
@@ -229,10 +233,12 @@ static void skins_reload(bool music_stopped)
 
     /* Quick Scroll's, for good, after the skins', which come first for the
        fonts' places; its memory taken with the music stopped: at boot, or at
-       a change of theme if it isn't loaded yet */
+       a change of theme if it isn't loaded yet. Large Lyrics' before it, the
+       one that gives its place up */
     if (music_stopped)
     {
         list_load_fonts();
+        lyrics_large_apply();
         list_load_initial_font();
     }
 
@@ -286,13 +292,16 @@ unsigned skin_surface(const struct wps_data *data, const struct viewport *vp,
     if (data == &skins[WPS][SCREEN_MAIN].data
         && vp->y + vp->height <= ui_metric(UI_METRIC_STATUS_ROWS))
         return ui_theme_status_surface(plain);
+#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
+    if (data == &skins[CUSTOM_STATUSBAR][SCREEN_MAIN].data)
+        plain = cover_palette_status_surface(plain, vp);
+#endif
     return ui_theme_surface(plain);
 }
 
-static void skin_surfaces(struct wps_data *data)
+/* each viewport's background by skin_surface() */
+static void set_surfaces(struct wps_data *data)
 {
-    if (!data->wps_loaded || !ui_theme_current()->cover_tone)
-        return;
     char *const buffer = get_skin_buffer(data);
     for (struct skin_element *viewport = SKINOFFSETTOPTR(buffer, data->tree);
          viewport; viewport = SKINOFFSETTOPTR(buffer, viewport->next))
@@ -303,10 +312,24 @@ static void skin_surfaces(struct wps_data *data)
     }
 }
 
+static void skin_surfaces(struct wps_data *data)
+{
+    if (!data->wps_loaded || !ui_theme_current()->cover_tone)
+        return;
+    set_surfaces(data);
+}
+
 void skin_surfaces_changed(void)
 {
     for (int skin = 0; skin < SKINNABLE_SCREENS_COUNT; skin++)
         skin_surfaces(&skins[skin][SCREEN_MAIN].data);
+}
+
+void skin_status_surfaces_changed(void)
+{
+    struct wps_data *const data = &skins[CUSTOM_STATUSBAR][SCREEN_MAIN].data;
+    if (data->wps_loaded)
+        set_surfaces(data);
 }
 
 static void skin_load(enum skinnable_screens skin, enum screen_type screen,

@@ -41,8 +41,12 @@
 #include "storage.h"
 #include "lcd.h"
 #include "screendump.h"
+#include "turbo.h"
 #ifdef HAVE_IDLE_SLEEP
 #include "powermgmt.h"
+#endif
+#if defined(HAVE_HOLD_CLICKS) && !defined(SIMULATOR)
+#include "piezo.h"
 #endif
 
 #ifdef HAVE_REMOTE_LCD
@@ -115,6 +119,9 @@ enum {
 #ifdef BACKLIGHT_DRIVER_CLOSE
     BACKLIGHT_QUIT,
 #endif
+#ifdef HAVE_HOLD_CLICKS
+    BACKLIGHT_HOLD_CLICKS,
+#endif
 };
 
 static void backlight_thread(void);
@@ -138,6 +145,118 @@ static int backlight_timer SHAREDBSS_ATTR;
    its oldest event when full, and a lost let-go would keep the light on */
 static volatile int keep_on_holds = 1;
 static volatile int keep_on_aside;
+
+#ifdef HAVE_HOLD_CLICKS
+/* Hold Clicks: two pulses of the clicker as Hold is switched, felt through a
+   Taptic Engine mod that the clicker's signal drives. Hold on is "t-TOK", a
+   short pulse and a long one close behind; Hold off "TOK... tok", a long one
+   and a short one later: told apart by their rhythm too, as a mod may give
+   one tap for any length. Each pulse's length in us, and the second's start
+   after the first's in ms, counted in whole ticks */
+static const struct hold_clicks_pattern
+{
+    unsigned short first_us;
+    unsigned short gap_ms;
+    unsigned short second_us;
+} hold_clicks_patterns[2] =
+{
+    /* Hold off */ { 12000, 120,  4000 },
+    /* Hold on */  {  4000,  50, 12000 },
+};
+/* Hold's switches, counted in twos by backlight_hold_changed(), which alone
+   writes it, so that a switch is posted as its count with Hold as it left it
+   in the lowest bit. Then the thread's: the pattern whose second pulse is
+   still to play, -1 for none, its tick, and the count of the switch it plays
+   for */
+static volatile unsigned int hold_clicks_switches;
+static int hold_clicks_pending = -1;
+static long hold_clicks_due;
+static unsigned int hold_clicks_switch;
+#ifdef HAVE_SLEEP_32KHZ
+/* the last switch posted and its tick, and the last the thread read, played
+   or not: unequal while its event waits in the queue, for
+   backlight_hold_clicks_busy() */
+static volatile unsigned int hold_clicks_posted;
+static volatile long hold_clicks_posted_tick;
+static unsigned int hold_clicks_read;
+#endif
+
+static void hold_clicks_pulse(unsigned int usec)
+{
+#ifdef SIMULATOR
+    (void)usec; /* no clicker: the DEBUGF lines say what it would play */
+#else
+    piezo_pulse(usec);
+#endif
+}
+
+/* A switch of Hold, as posted: its pattern's first pulse now, and what was
+   left of one under way not played. Only the last switch plays: one that a
+   later switch followed is skipped. With the setting On, the later one's
+   event is queued behind it, as an unread event takes a later switch in its
+   place only while nothing but ONs is behind it (backlight_hold_changed()) */
+static void hold_clicks_start(unsigned int posted)
+{
+    const unsigned int sw = posted & ~1u;
+    hold_clicks_pending = -1;
+    if (sw != hold_clicks_switches)
+    {
+        DEBUGF("hold clicks: switch %u skipped, switch %u came since\n",
+               sw / 2, hold_clicks_switches / 2);
+        return;
+    }
+
+    const bool hold = posted & 1;
+    const struct hold_clicks_pattern *p = &hold_clicks_patterns[hold];
+    hold_clicks_switch = sw;
+    hold_clicks_due = current_tick + (p->gap_ms * HZ + 500) / 1000;
+    hold_clicks_pending = hold;
+    DEBUGF("hold clicks: switch %u, %s, %u us at tick %ld, "
+           "%u us due at tick %ld\n",
+           sw / 2, hold ? "on" : "off", p->first_us, current_tick,
+           p->second_us, hold_clicks_due);
+    hold_clicks_pulse(p->first_us);
+}
+
+/* The second pulse, once its tick has come, whatever event woke the thread.
+   Not played if Hold was switched again since the first, even back as it
+   was: what is left of a pattern never plays after a later switch */
+static FORCE_INLINE void hold_clicks_step(void)
+{
+    if (hold_clicks_pending < 0 || TIME_BEFORE(current_tick, hold_clicks_due))
+        return;
+
+    const struct hold_clicks_pattern *p =
+        &hold_clicks_patterns[hold_clicks_pending];
+    hold_clicks_pending = -1;
+    if (hold_clicks_switch != hold_clicks_switches)
+    {
+        DEBUGF("hold clicks: switch %u, %u us due at tick %ld not played "
+               "at tick %ld, switch %u came since\n",
+               hold_clicks_switch / 2, p->second_us, hold_clicks_due,
+               current_tick, hold_clicks_switches / 2);
+        return;
+    }
+    DEBUGF("hold clicks: switch %u, %u us at tick %ld, due at tick %ld\n",
+           hold_clicks_switch / 2, p->second_us, current_tick,
+           hold_clicks_due);
+    hold_clicks_pulse(p->second_us);
+}
+
+#ifdef HAVE_SLEEP_32KHZ
+/* For the sleep at 32 kHz (sleep32.h), which stops the tick the
+   second pulse waits on: a switch posted that the thread hasn't read yet,
+   or a second pulse still to play. A pulse sounding is piezo_busy()'s. On
+   the CPU, as the thread. An event unread a second on is taken as one the
+   full queue dropped */
+bool backlight_hold_clicks_busy(void)
+{
+    return hold_clicks_pending >= 0
+           || (hold_clicks_read != hold_clicks_posted
+               && TIME_BEFORE(current_tick, hold_clicks_posted_tick + HZ));
+}
+#endif
+#endif /* HAVE_HOLD_CLICKS */
 
 static bool keep_on_held(void)
 {
@@ -221,8 +340,8 @@ static int remote_backlight_on_button_hold = 0;
 #ifdef HAVE_LCD_SLEEP
 #ifdef HAVE_LCD_SLEEP_SETTING
 /* Keep Picture's (settings_list.c), in ticks: 0, the LCD sleeps as the light
-   goes out; below 0, it stays awake (but in the Video's iPod sleep,
-   LCD_SLEEPS_ASLEEP) */
+   goes out; below 0, it stays awake (but in the Video's and the classic's
+   iPod sleep, LCD_SLEEPS_ASLEEP) */
 static int lcd_sleep_timeout = 10*HZ;
 #else
 /* Target defines needed value */
@@ -230,14 +349,41 @@ static int lcd_sleep_timeout = 10*HZ;
 #endif
 
 #if defined(HAVE_LCD_SLEEP_SETTING) && defined(HAVE_IDLE_SLEEP) \
-    && (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM)
+    && (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM \
+        || defined(HAVE_BACKLIGHT_HW_LIT))
 /* The Video's iPod sleep is dark, its LCD asleep whatever Keep Picture says,
    as a stock iPod's: with Always it would keep the BCM powered all the hours
-   of the sleep. The photo's panel sleeps only then (LCD_SLEEP_ASLEEP_ONLY) */
+   of the sleep. So is the classic's, its light's fade by its PMU. The photo's
+   panel sleeps only then (LCD_SLEEP_ASLEEP_ONLY) */
 #define LCD_SLEEPS_ASLEEP
 #endif
 
+#if defined(HAVE_BACKLIGHT_HW_LIT) \
+    && (CONFIG_BACKLIGHT_FADING != BACKLIGHT_FADING_PWM)
+/* the light out, its fade over (the classic's PMU dims it out itself): the
+   LCD put to sleep under it shows white */
+static inline bool backlight_out(void)
+{
+    return !backlight_hw_lit();
+}
+#endif
+
 static int lcd_sleep_timer SHAREDBSS_ATTR;
+
+/* True, the LCD's sleep put off, while the host has the disk: asked again
+   at each timeout, so Keep Picture holds again within a second of the
+   session's end */
+static bool lcd_sleep_put_off(void)
+{
+#ifdef LCD_AWAKE_IN_USB_SESSION
+    if (usb_exclusive_storage())
+    {
+        lcd_sleep_timer = 1;
+        return true;
+    }
+#endif
+    return false;
+}
 
 static void backlight_lcd_sleep_countdown(bool start)
 {
@@ -250,7 +396,12 @@ static void backlight_lcd_sleep_countdown(bool start)
 
     /* Start LCD sleep countdown, as the light has gone out */
     int timeout = lcd_sleep_timeout;
-#ifdef LCD_SLEEPS_ASLEEP
+    /* asleep, the Video's LCD sleeps at once, this called as its fade ends;
+       the classic's within a second of its PMU's fade's end, from
+       backlight_timeout_handler(), this being called as that fade begins,
+       as with Keep Picture Off */
+#if defined(LCD_SLEEPS_ASLEEP) \
+    && (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM)
     if (powermgmt_asleep())
         timeout = 0;
 #endif
@@ -262,6 +413,10 @@ static void backlight_lcd_sleep_countdown(bool start)
             /* Ensure lcd_sleep() is called from backlight_thread() */
 #if (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM)
             queue_post(&backlight_queue, LCD_SLEEP, 0);
+#elif defined(HAVE_BACKLIGHT_HW_LIT)
+            /* the classic's at the next timeout, after its PMU's fade: put
+               to sleep under the fading light, the LCD shows white */
+            lcd_sleep_timer = 1;
 #else
             lcd_sleep();
 #endif
@@ -565,7 +720,7 @@ static bool backlight_lit_now(void)
 {
 #if CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM
     return bl_dim_target != 0;
-#elif defined(LCD_SLEEP_ASLEEP_ONLY)
+#elif defined(LCD_SLEEP_ASLEEP_ONLY) || defined(HAVE_BACKLIGHT_HW_LIT)
     return backlight_hw_lit();
 #else
     return is_backlight_on(true);
@@ -575,6 +730,11 @@ static bool backlight_lit_now(void)
 
 static inline void do_backlight_off(void)
 {
+#ifdef HAVE_CPUFREQ_TURBO
+    /* Overclock only while the screen is lit: dark playback, the sleep and
+       Hold in the dark as without it */
+    cpu_turbo_hold(TURBO_HOLD_DARK, true);
+#endif
     backlight_off_count++;
     backlight_off_tick = current_tick;
     backlight_timer = 0;
@@ -636,6 +796,10 @@ static void backlight_update_state(void)
 #else
         backlight_hw_on();
 #endif
+#ifdef HAVE_CPUFREQ_TURBO
+        /* lit, the LCD awake (lcd_awake() in _backlight_hw_enable()) */
+        cpu_turbo_hold(TURBO_HOLD_DARK, false);
+#endif
     }
 }
 
@@ -658,15 +822,29 @@ static void remote_backlight_update_state(void)
 }
 #endif /* HAVE_REMOTE_LCD */
 
-static void backlight_queue_wait(struct queue_event *ev)
+/* Whether the wait was cut short for Hold Clicks' second pulse: a timeout
+   then is not the light's, nor a fade's step */
+static bool backlight_queue_wait(struct queue_event *ev)
 {
+    int ticks = BACKLIGHT_THREAD_TIMEOUT;
 #if  (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_SW_SETTING) \
     || (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_SW_HW_REG)
     if (backlight_fading_state != NOT_FADING)
-        queue_wait_w_tmo(&backlight_queue, ev, FADE_DELAY);
-    else
+        ticks = FADE_DELAY;
 #endif
-        queue_wait_w_tmo(&backlight_queue, ev, BACKLIGHT_THREAD_TIMEOUT);
+#ifdef HAVE_HOLD_CLICKS
+    if (hold_clicks_pending >= 0)
+    {
+        const long left = hold_clicks_due - current_tick;
+        if (left < ticks)
+        {
+            queue_wait_w_tmo(&backlight_queue, ev, MAX(left, 0));
+            return true;
+        }
+    }
+#endif
+    queue_wait_w_tmo(&backlight_queue, ev, ticks);
+    return false;
 }
 
 void backlight_thread(void)
@@ -676,7 +854,17 @@ void backlight_thread(void)
 
     while(1)
     {
-        backlight_queue_wait(&ev);
+        const bool for_pulse = backlight_queue_wait(&ev);
+#ifdef HAVE_HOLD_CLICKS
+#ifdef HAVE_SLEEP_32KHZ
+        if (ev.id == BACKLIGHT_HOLD_CLICKS)
+            hold_clicks_read = (unsigned int)ev.data & ~1u; /* locked too */
+#endif
+        hold_clicks_step();
+#endif
+        if (for_pulse && ev.id == SYS_TIMEOUT)
+            continue; /* the light's time counts again from here, as after
+                         any event */
         switch(ev.id)
         {   /* These events must always be processed */
 #ifdef _BACKLIGHT_FADE_BOOST
@@ -732,11 +920,12 @@ void backlight_thread(void)
                        setting: by its timeout it stayed lit a whole one,
                        and with Always On, which has none, until the sleep
                        ended. Lit, it stays a few seconds for the refusal's
-                       message; dark already, do_backlight_off() at once
-                       puts the LCD that SYS_POWEROFF woke to sleep again.
-                       Either is a new time dark for backlight_off_since(),
-                       counted as one even if dark already: only Return to
-                       Now Playing reads it, and only with music playing. */
+                       message; dark already, do_backlight_off() puts the LCD
+                       that SYS_POWEROFF woke to sleep again, at once (the
+                       classic's within a second). Either is a new time dark
+                       for backlight_off_since(), counted as one even if dark
+                       already: only Return to Now Playing reads it, and only
+                       with music playing. */
                     if (backlight_lit_now())
                     {
                         if (backlight_timer <= 0
@@ -749,7 +938,8 @@ void backlight_thread(void)
                 }
 #endif
 #if defined(HAVE_LCD_SLEEP) && !defined(LCD_SLEEP_ASLEEP_ONLY) \
-    && (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM)
+    && (CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM \
+        || defined(HAVE_BACKLIGHT_HW_LIT))
                 /* Awake and dark (Show Shutdown Message off), the Video's
                    LCD controller would stay powered until the light's next
                    time: its sleep is counted down again, as the light's
@@ -757,8 +947,9 @@ void backlight_thread(void)
                    out (a fade's end starts the countdown in
                    backlight_isr()), never under a lit light: lit, the LCD
                    stays awake with it and sleeps as it goes out. The
-                   photo's panel stays on awake, by design; other targets
-                   are only unlocked. */
+                   classic's likewise, its light out by backlight_hw_lit().
+                   The photo's panel stays on awake, by design; other
+                   targets are only unlocked. */
                 if (backlight_out())
                     backlight_lcd_sleep_countdown(true);
 #endif
@@ -803,6 +994,11 @@ void backlight_thread(void)
                 if (!keep_on_held() && backlight_timer > 0)
                     backlight_update_state();
                 break;
+#ifdef HAVE_HOLD_CLICKS
+            case BACKLIGHT_HOLD_CLICKS:
+                hold_clicks_start((unsigned int)ev.data);
+                break;
+#endif
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
             case BACKLIGHT_BRIGHTNESS_CHANGED:
                 backlight_brightness = (int)ev.data;
@@ -824,7 +1020,8 @@ void backlight_thread(void)
                 if (!backlight_out())
                     break;
 #endif
-                lcd_sleep();
+                if (!lcd_sleep_put_off())
+                    lcd_sleep();
                 break;
 #endif
 #ifdef LCD_SLEEP_ASLEEP_ONLY
@@ -883,8 +1080,14 @@ static void backlight_timeout_handler(void)
 {
     if(backlight_timer > 0)
     {
-        /* held, it stays lit as it is */
-        if (!keep_on_held())
+        /* held, it stays lit as it is; and while a finger rests on the click
+           wheel, which sends nothing while it stays still: lit by its last
+           reading, the light's time counts from the lift */
+        if (!keep_on_held()
+#ifdef HAVE_WHEEL_POSITION
+            && !button_wheel_holds_light()
+#endif
+           )
         {
             backlight_timer -= BACKLIGHT_THREAD_TIMEOUT;
             if(backlight_timer <= 0)
@@ -897,6 +1100,14 @@ static void backlight_timeout_handler(void)
     else if(lcd_sleep_timer > 0)
     {
         lcd_sleep_timer -= BACKLIGHT_THREAD_TIMEOUT;
+#if defined(HAVE_BACKLIGHT_HW_LIT) \
+    && (CONFIG_BACKLIGHT_FADING != BACKLIGHT_FADING_PWM)
+        /* the classic's: never under its light, still fading out or lit
+           again: tried again at the next timeout */
+        if(lcd_sleep_timer <= 0 && !backlight_out())
+            lcd_sleep_timer = 1;
+        else
+#endif
         if(lcd_sleep_timer <= 0
 #if CONFIG_BACKLIGHT_FADING == BACKLIGHT_FADING_PWM
            /* as at LCD_SLEEP: not under the light, which a fade's end may
@@ -904,7 +1115,7 @@ static void backlight_timeout_handler(void)
               light timer holds this one back */
            && backlight_out()
 #endif
-          )
+           && !lcd_sleep_put_off())
         {
             lcd_sleep();
         }
@@ -912,14 +1123,17 @@ static void backlight_timeout_handler(void)
 #endif /* HAVE_LCD_SLEEP */
 #ifdef LCD_SLEEPS_ASLEEP
     /* the iPod's sleep begun in the dark, the LCD kept awake by Keep Picture
-       (its time not over yet, or Always): to sleep too, within a second. A
+       (its time not over yet, or Always), or the Video's BCM given up and
+       still powered (lcd_powered()): to sleep too, within a second. A
        light going out in the sleep puts it to sleep at once
-       (backlight_lcd_sleep_countdown()); locked for a power-off, this isn't
-       reached, and the LCD it woke stays awake */
-    if (powermgmt_asleep() && lcd_active() && backlight_out())
+       (backlight_lcd_sleep_countdown()), the classic's here, once its fade
+       is over; locked for a power-off, this isn't reached, and the LCD it
+       woke stays awake */
+    if (powermgmt_asleep() && lcd_powered() && backlight_out())
     {
         lcd_sleep_timer = 0;
-        lcd_sleep();
+        if (!lcd_sleep_put_off())
+            lcd_sleep();
     }
 #endif
 #ifdef HAVE_REMOTE_LCD
@@ -1018,13 +1232,25 @@ void backlight_close(void)
 }
 #endif /* BACKLIGHT_DRIVER_CLOSE */
 
+/* An ON lights the light by its settings as they are then, with a whole
+   timeout, so one just behind another adds nothing. The wheel posts one for
+   each of its packets while it's touched and lit, or, in a touch begun dark,
+   touched 300 ms without a press, and another as it steps. Folded at the head
+   alone, they would pile up behind any other event not yet read, and the full
+   queue would drop that one as its oldest (queue_make_room()): a brightness,
+   a USB connection the thread must acknowledge, a power-off's lock or its
+   unlock. Folded at the tail too, an ON is queued only behind another kind of
+   event, or into an empty queue. */
+static void backlight_post_on(void)
+{
+    queue_remove_from_head(&backlight_queue, BACKLIGHT_ON);
+    queue_post_unless_last(&backlight_queue, BACKLIGHT_ON, 0);
+}
+
 void backlight_on(void)
 {
     if(!ignore_backlight_on)
-    {
-        queue_remove_from_head(&backlight_queue, BACKLIGHT_ON);
-        queue_post(&backlight_queue, BACKLIGHT_ON, 0);
-    }
+        backlight_post_on();
 }
 
 void backlight_on_ignore(bool value, int timeout)
@@ -1133,19 +1359,46 @@ void backlight_hold_changed(bool hold_button)
     skin_request_update_locked(hold_button);
 #endif
 #ifdef HAVE_IDLE_SLEEP
-    /* unlocked by a hand: wakes the sleep. Not locked: holding Play, then
-       sliding Hold on, is how Apple's firmware is put to sleep */
+    /* unlocked by a hand: wakes the sleep, at 24 MHz or at 32 kHz, whose
+       wake by Hold the tick takes here too; and it lights the screen below,
+       so the next press acts, not only wakes it (button.c). Not locked:
+       holding Play, then sliding Hold on, is how Apple's firmware is put to
+       sleep */
     if (!hold_button)
+    {
         reset_poweroff_timer();
+        button_wake_silence(false);
+    }
 #endif
     if (!hold_button || (backlight_on_button_hold > 0))
     {
         /* if unlocked or override in effect */
 
         /*backlight_on(); REMOVED*/
-        queue_remove_from_head(&backlight_queue, BACKLIGHT_ON);
-        queue_post(&backlight_queue, BACKLIGHT_ON, 0);
+        backlight_post_on();
     }
+#ifdef HAVE_HOLD_CLICKS
+    /* the pattern by the thread, never here in the tick. Every switch is
+       counted. With the setting On it is posted as a brightness is
+       (backlight_set_brightness()): an event not yet read with only ONs
+       behind it takes the new switch in its place, so switches the thread
+       hasn't read keep one slot while nothing else comes between them.
+       Behind any other event a new one is queued, and hold_clicks_start()
+       skips the one before it: either way only the last switch plays. None
+       for Hold on at boot: button_init() finds it before settings_load(), the
+       setting Off until then */
+    const unsigned int switches = hold_clicks_switches + 2;
+    hold_clicks_switches = switches;
+    if (global_settings.hold_clicks)
+    {
+#ifdef HAVE_SLEEP_32KHZ
+        hold_clicks_posted_tick = current_tick;
+        hold_clicks_posted = switches;
+#endif
+        queue_post_or_update(&backlight_queue, BACKLIGHT_HOLD_CLICKS,
+                             (intptr_t)(switches | hold_button), BACKLIGHT_ON);
+    }
+#endif
 }
 #endif /* HAS_BUTTON_HOLD */
 
@@ -1253,6 +1506,18 @@ bool is_remote_backlight_on(bool ignore_always_off)
 #endif /* HAVE_REMOTE_LCD */
 
 #ifdef HAVE_BACKLIGHT_BRIGHTNESS
+/* Only the last level set matters. The wheel sets it step by step (the
+   Control Center and the slider, Night Mode's brightness) and posts ONs for
+   its packets in between: BR ON BR ON... The ONs fold at the tail
+   (backlight_post_on()), but a BR for each step would still fill the queue
+   in one long stall of the backlight thread, and the full queue drops its
+   oldest event, which may be one that nothing posts again: a USB connection
+   to acknowledge, a power-off's lock or its unlock. So a BR not yet read,
+   with only ONs behind it, takes the new level in its place, and is read
+   before those ONs rather than after them: either way the light ends as
+   they leave it, at the last level. Behind any other event a BR is queued
+   as before: one set after a power-off's unlock, say, must not be read in
+   its lock, which ignores it. */
 void backlight_set_brightness(int val)
 {
     if (val < MIN_BRIGHTNESS_SETTING)
@@ -1260,7 +1525,8 @@ void backlight_set_brightness(int val)
     else if (val > MAX_BRIGHTNESS_SETTING)
         val = MAX_BRIGHTNESS_SETTING;
 
-    queue_post(&backlight_queue, BACKLIGHT_BRIGHTNESS_CHANGED, val);
+    queue_post_or_update(&backlight_queue, BACKLIGHT_BRIGHTNESS_CHANGED, val,
+                         BACKLIGHT_ON);
 }
 #endif /* HAVE_BACKLIGHT_BRIGHTNESS */
 
@@ -1275,6 +1541,24 @@ void buttonlight_set_brightness(int val)
      queue_post(&backlight_queue, BUTTON_LIGHT_BRIGHTNESS_CHANGED, val);
 }
 #endif /* HAVE_BUTTONLIGHT_BRIGHTNESS */
+
+#if defined(HAVE_HOLD_CLICKS) && defined(LCD_SLEEP_ASLEEP_ONLY)
+/* On the thread only, before the photo's panel switching holds it up longer
+   than a pattern's gap (lcd-color_nano.c): a pending second pulse played at
+   its tick, at most 12 ticks on. Played after, Hold on's short gap would be
+   felt as Hold off's long one */
+void backlight_hold_clicks_finish(void)
+{
+    while (hold_clicks_pending >= 0)
+    {
+        const long left = hold_clicks_due - current_tick;
+        if (left <= 0)
+            break;
+        sleep(left);
+    }
+    hold_clicks_step();
+}
+#endif
 
 #else /* !defined(HAVE_BACKLIGHT) || !defined(BACKLIGHT_FULL_INIT)
     -- no backlight, empty dummy functions */

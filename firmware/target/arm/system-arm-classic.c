@@ -23,6 +23,7 @@
 #include "lcd.h"
 #include "font.h"
 #include "gcc_extensions.h"
+#include "turbo.h"
 
 #include <get_sp.h>
 #include <backtrace.h>
@@ -113,6 +114,13 @@ static inline bool on_crash_stack(unsigned int sp)
 static void NORETURN_ATTR uie_show(unsigned int pc, unsigned int num,
                                    unsigned int sp, unsigned int lr)
 {
+#ifdef HAVE_CPUFREQ_TURBO
+    /* Overclock: a fault it marks for the next boot stops the other core
+       for good before all, and from above 80 MHz drops the clock to 24 MHz
+       (turbo_fault()); nothing here sets the clock, which would wake that
+       core */
+    turbo_fault(TURBO_FAULT_EXCEPTION);
+#endif
     /* safe guard variable - we call backtrace() only on first
      * UIE call. This prevent endless loop if backtrace() touches
      * memory regions which cause abort

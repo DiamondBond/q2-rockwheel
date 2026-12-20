@@ -26,6 +26,7 @@
 #include "pcf50605.h"
 #include "timefuncs.h"
 
+#if defined(HAVE_RTC_ALARM) || !defined(HAVE_SLEEP_32KHZ)
 /* Values which each disable one alarm time register */
 static const char alarm_disable[] = {
     0x7f, 0x7f, 0x3f, 0x07, 0x3f, 0x1f, 0xff
@@ -46,6 +47,7 @@ static bool alarm_armed(void)
         && (at[2] & 0x0f) <= 9 && at[2] <= 0x23
         && memcmp(at + 3, alarm_disable + 3, 4) == 0;
 }
+#endif
 
 #ifdef HAVE_RTC_ALARM
 void rtc_init(void)
@@ -64,8 +66,14 @@ void rtc_init(void)
    (pcf50605_standby_mode()) */
 void rtc_init(void)
 {
+#ifdef HAVE_SLEEP_32KHZ
+    /* and the sleep's own, set for a date (sleep32-ipod.c), left on by a
+       reset or a crash while it slept: off whatever is there */
+    pcf50605_write(0x17, 0x99);
+#else
     if (alarm_armed())
         pcf50605_write(0x17, 0x99);
+#endif
 }
 #endif /* HAVE_RTC_ALARM */
 

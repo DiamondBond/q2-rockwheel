@@ -22,6 +22,7 @@
 
 #include <sys/types.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <fcntl.h>
 #ifdef WIN32
 /* this has SEEK_SET et al */
@@ -69,10 +70,36 @@ struct file_counters
 void file_get_counters(struct file_counters *c);
 /* One descriptor's reads watched, as the library's check reads a song's
    tags (tagcache.c): whether one failed since, a read cut short by the
-   file's end aside, which is the file's own. -1 for none. The iPod's file
-   layer and the simulator's. */
+   file's end aside, which is the file's own; and where the bytes read lie.
+   -1 for none. The iPod's file layer and the simulator's tell of each read
+   of it (file_watch_read(), file_watch.c). */
 void file_watch_reads(int fildes);
 bool file_watched_reads_failed(void);
+/* The bytes read since, as at most FILE_WATCH_RANGES ranges [start, end),
+   in order and apart, every byte read in one: past that many places read,
+   the two nearest are joined with the bytes between them. Put in ranges;
+   their number, 0 for none read. */
+#define FILE_WATCH_RANGES 8
+struct file_range
+{
+    uint32_t start, end;
+};
+int file_watched_ranges(struct file_range *ranges);
+/* for the file layers: whether fildes is the one watched, and a read of it
+   at the offset at that returned rc, < 0 for one that failed */
+bool file_watching(int fildes);
+#ifdef BOOTLOADER
+/* a bootloader has no library to check, so nothing is watched there:
+   file_watch.c is left out of it (SOURCES) */
+static inline void file_watch_read(int fildes, uint64_t at, ssize_t rc)
+{
+    (void)fildes;
+    (void)at;
+    (void)rc;
+}
+#else
+void file_watch_read(int fildes, uint64_t at, ssize_t rc);
+#endif
 
 #ifndef FILEFUNCTIONS_DEFINED
 #ifndef open

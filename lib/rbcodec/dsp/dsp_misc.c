@@ -31,6 +31,7 @@
 #include "tone_controls.h"
 #endif
 #include "eq.h"
+#include "tape.h"
 #include <string.h>
 
 /** Replaygain settings **/
@@ -100,6 +101,7 @@ static void dsp_replaygain_set_gains(const struct dsp_replay_gains *gains)
 
 void dsp_replaygain_set_settings(const struct replaygain_settings *settings)
 {
+    dsp_changing(NULL);
     dsp_replaygain_update(settings, &current_gains);
 }
 
@@ -117,6 +119,7 @@ static void dsp_pitch_update(struct dsp_config *dsp)
 
 void dsp_set_pitch(int32_t percent)
 {
+    dsp_changing(NULL);
     if (percent <= 0)
         percent = PITCH_SPEED_100;
 
@@ -137,6 +140,7 @@ int32_t dsp_get_pitch(void)
 /* Set output samplerate for all DSPs */
 void dsp_set_all_output_frequency(unsigned int samplerate)
 {
+    dsp_changing(NULL);
 
     struct dsp_config *dsp;
     for (int i = 0; (dsp = dsp_get_config(i)); i++)
@@ -191,8 +195,60 @@ DSP_PROC_DB_ENTRY(
     MISC_HANDLER,
     misc_handler_configure);
 
+static bool light_now;
+
 void dsp_set_light(bool light)
 {
+    dsp_changing(NULL);
+    light_now = light;
     dsp_eq_set_light(light);
     dsp_dither_set_light(light);
+}
+
+bool dsp_get_light(void)
+{
+    return light_now;
+}
+
+/** The effects left out (Effects in Car) **/
+
+/* The effects that shape the sound for the listener's own headphones, and
+   their precuts: the EQ (its presets and AutoEq's are its bands), Crossfeed
+   and Crossfeed Delay (one stage), Surround, Tape, PBE (its precut is its
+   own) and the compressor, which a .cfg alone can turn on, and AFR, which
+   settings_apply() keeps off. Kept: Sound Check (the PGA's ReplayGain),
+   pitch and speed, the resampler, the dither, and the channel mode, whose
+   Mono and Swap are chosen for the listener's ears or the wiring, as a
+   stock iPod's Mono Audio is on every output. */
+#define EFFECT_STAGES (BIT_N(DSP_PROC_CROSSFEED) | BIT_N(DSP_PROC_EQUALIZER) | \
+                       BIT_N(DSP_PROC_PBE) | BIT_N(DSP_PROC_AFR) | \
+                       BIT_N(DSP_PROC_SURROUND) | BIT_N(DSP_PROC_TAPE) | \
+                       BIT_N(DSP_PROC_COMPRESSOR))
+#define EFFECT_GAINS (BIT_N(PGA_EQ_PRECUT) | BIT_N(PGA_SURROUND_PRECUT) | \
+                      BIT_N(PGA_CROSSFEED_PRECUT) | BIT_N(PGA_TAPE_PRECUT))
+
+bool dsp_effects_bypass(bool bypass)
+{
+    dsp_changing(NULL);
+    struct dsp_config *dsp = dsp_get_config(CODEC_IDX_AUDIO);
+    const bool stages = dsp_proc_bypass(dsp, bypass ? EFFECT_STAGES : 0);
+    const bool gains = pga_bypass_gains(bypass ? EFFECT_GAINS : 0);
+    return stages || gains;
+}
+
+/** The effects at rest (while Cover Flow is open, apps/misc.h) **/
+
+static bool rest_now;
+
+/* The EQ's bands and Tape: each into its rest and out of it on its own
+   (eq.c, tape.c), the rest of the DSP as set. Nothing else changes, so
+   nothing is done for a call that asks for what is */
+void dsp_effects_rest(bool rest)
+{
+    if (rest == rest_now)
+        return;
+    dsp_changing(NULL);
+    rest_now = rest;
+    dsp_eq_set_rest(rest);
+    dsp_tape_rest(rest);
 }

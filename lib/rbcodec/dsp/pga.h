@@ -27,10 +27,15 @@ enum pga_gain_ids
 {
     PGA_EQ_PRECUT = 0,
     PGA_REPLAYGAIN,
+    PGA_SURROUND_PRECUT, /* while Surround is on (surround.c) */
+    PGA_CROSSFEED_PRECUT, /* while Crossfeed Delay is on (crossfeed.c) */
+    PGA_TAPE_PRECUT,      /* while Tape is on (tape.c) */
     PGA_NUM_GAINS,
 };
 
 void pga_set_gain(enum pga_gain_ids id, int32_t value);
 void pga_enable_gain(enum pga_gain_ids id, bool enable);
+/* the gains of mask (by id bit) left out, as set; 0 brings them all back */
+bool pga_bypass_gains(uint32_t mask);
 
 #endif /* PGA_H */

@@ -538,6 +538,9 @@ static size_t ci_read_filebuf(void *ptr, size_t size)
  * file, whichever is smaller. Packet audio has an additional maximum of 32
  * KiB. The returned buffer remains valid until the next time read_filebuf,
  * request_buffer, advance_buffer, or seek_buffer is called.
+ *
+ * As on the iPod (codec_thread.c's codec_request_buffer_callback()), at the
+ * end of the file it is NULL with a size of 0.
  */
 static void *ci_request_buffer(size_t *realsize, size_t reqsize)
 {
@@ -550,6 +553,10 @@ static void *ci_request_buffer(size_t *realsize, size_t reqsize)
     input_buffer_size = *realsize;
     input_buffer_used = 0;
     lseek(input_fd, -*realsize, SEEK_CUR);
+    if (!*realsize) {
+        free(input_buffer);
+        input_buffer = NULL;
+    }
     return input_buffer;
 }
 
@@ -561,11 +568,24 @@ static void *ci_request_buffer(size_t *realsize, size_t reqsize)
  * until the next request, read or seek, which the pipelined MP3 decoder
  * (mpa.c) relies on; the part advanced over is invalid, as the firmware may
  * fill it again: with AddressSanitizer, a read of it is reported.
+ *
+ * The amount moves as on the iPod (codec_thread.c's
+ * codec_advance_buffer_counters()): bufadvance()'s 32-bit off_t takes one
+ * of 2 GB or more back, and a move before the start or past the end of the
+ * file goes to its end.
  */
 static void ci_advance_buffer(size_t amount)
 {
+    const off_t step = (int32_t)(uint32_t)amount;
+    off_t to = ci.curpos + step;
+
+    if (to < 0 || to > ci.filesize)
+        to = ci.filesize;
+
     if (input_buffer) {
-        size_t over = MIN(amount, input_buffer_size - input_buffer_used);
+        size_t left = input_buffer_size - input_buffer_used;
+        size_t over = to - ci.curpos == step && step >= 0 ?
+                      MIN((size_t)step, left) : left;
 #if defined(__has_feature)
 #if __has_feature(address_sanitizer)
         ASAN_POISON_MEMORY_REGION(input_buffer + input_buffer_used, over);
@@ -574,8 +594,8 @@ static void ci_advance_buffer(size_t amount)
         input_buffer_used += over;
     }
 
-    lseek(input_fd, amount, SEEK_CUR);
-    ci.curpos += amount;
+    lseek(input_fd, to, SEEK_SET);
+    ci.curpos = to;
     ci.id3->offset = ci.curpos;
 }
 
@@ -839,12 +859,20 @@ static void print_mp3entry(const struct mp3entry *id3, FILE *f)
                 (int)id3->albumart.type, (long)id3->albumart.pos,
                 (long)id3->albumart.size);
 #endif
+    /* where the comment is that Album Notes reads whole (embedded_comment),
+       as check_comments.py reads it from the file */
+    if (id3->embedded_comment.size > 0)
+        fprintf(f, "Comment text: encoding %d at %ld, %d bytes\n",
+                (int)id3->embedded_comment.encoding,
+                (long)id3->embedded_comment.pos, id3->embedded_comment.size);
     /* TODO: replaygain; cuesheet */
     if (id3->mb_track_id) fprintf(f, "Musicbrainz track ID: %s\n", id3->mb_track_id);
 }
 
 /* -m: the file's tags printed, and nothing decoded */
 static bool metadata_only = false;
+/* -g: every genre value (METADATA_ALL_GENRES) */
+static bool all_genres = false;
 
 static void decode_file(const char *input_fn)
 {
@@ -872,7 +900,8 @@ static void decode_file(const char *input_fn)
     /* get_metadata() doesn't set every field; don't leave stack garbage in the
        pointers that print_mp3entry() dereferences */
     memset(&id3, 0, sizeof(id3));
-    if (!get_metadata(&id3, input_fd, input_fn)) {
+    if (!get_metadata_ex(&id3, input_fd, input_fn,
+                         all_genres ? METADATA_ALL_GENRES : 0)) {
         fprintf(stderr, "error: metadata parsing failed\n");
         exit(1);
     }
@@ -941,6 +970,7 @@ static void print_help(const char *progname)
                     "  -c a=1:b=2    Configuration (see below)\n"
                     "  -h            Show this help\n"
                     "  -m            Print the tags and the album art's place only\n"
+                    "  -g            Every genre value, as \"; \" joins them\n"
                     "\n"
                     "write to WAV options:\n"
                     "  -f            Write raw codec output converted to 64-bit float\n"
@@ -969,13 +999,16 @@ static void print_help(const char *progname)
 int main(int argc, char **argv)
 {
     int opt;
-    while ((opt = getopt(argc, argv, "c:fhmr")) != -1) {
+    while ((opt = getopt(argc, argv, "c:fghmr")) != -1) {
         switch (opt) {
         case 'c':
             config = optarg;
             break;
         case 'm':
             metadata_only = true;
+            break;
+        case 'g':
+            all_genres = true;
             break;
         case 'f':
             use_dsp = false;

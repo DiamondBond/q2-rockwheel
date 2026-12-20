@@ -39,6 +39,11 @@ blargg_err_t Rom_load( struct Rom_Data* this, const void* data, long size,
 	memset( this->unmapped, fill, this->rom_size );
 	memcpy( &this->unmapped [file_offset], this->file_data, 
 		this->file_size < this->pad_size ? this->file_size : this->pad_size );
+
+	unsigned last = this->file_size < this->pad_size ? this->file_size : this->pad_size;
+	memset( this->tail, fill, this->rom_size );
+	memcpy( &this->tail [this->pad_size - last],
+		this->file_data + this->file_size - last, last );
 	
 	return 0;
 }

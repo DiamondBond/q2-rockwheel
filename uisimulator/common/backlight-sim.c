@@ -52,7 +52,7 @@ void backlight_hw_brightness(int val)
 #endif /* HAVE_BACKLIGHT_BRIGHTNESS */
 
 
-#ifdef LCD_SLEEP_ASLEEP_ONLY
+#if defined(LCD_SLEEP_ASLEEP_ONLY) || defined(HAVE_BACKLIGHT_HW_LIT)
 static bool lit;
 
 bool backlight_hw_lit(void)
@@ -63,7 +63,7 @@ bool backlight_hw_lit(void)
 
 void backlight_hw_on(void)
 {
-#ifdef LCD_SLEEP_ASLEEP_ONLY
+#if defined(LCD_SLEEP_ASLEEP_ONLY) || defined(HAVE_BACKLIGHT_HW_LIT)
     lit = true;
 #endif
 #if defined(HAVE_LCD_ENABLE)
@@ -85,7 +85,7 @@ void backlight_hw_on(void)
 
 void backlight_hw_off(void)
 {
-#ifdef LCD_SLEEP_ASLEEP_ONLY
+#if defined(LCD_SLEEP_ASLEEP_ONLY) || defined(HAVE_BACKLIGHT_HW_LIT)
     lit = false;
 #endif
     sim_backlight(0);

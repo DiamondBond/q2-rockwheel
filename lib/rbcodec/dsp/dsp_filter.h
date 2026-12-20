@@ -60,6 +60,9 @@ void filter_copy(struct dsp_filter *dst, const struct dsp_filter *src);
 void filter_flush(struct dsp_filter *f);
 void filter_process(struct dsp_filter *f, int32_t * const buf[], int count,
                     unsigned int channels);
+/* filter_process() with each of f[] in turn, up to a NULL */
+void filter_process_chain(struct dsp_filter * const f[], int32_t * const buf[],
+                          int count, unsigned int channels);
 /* ring buffer */
 void enqueue(int32_t var, int32_t* buffer, int *head, int boundary);
 int32_t dequeue(int32_t* buffer, int *head, int boundary);

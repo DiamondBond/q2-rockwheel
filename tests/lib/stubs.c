@@ -44,6 +44,8 @@
 #include "audio.h"
 #include "smart_playlists.h"
 #include "library_playlists.h"
+#include "album_copyright.h"
+#include "root_menu.h"
 #include "synced_covers.h"
 #include "album_header.h"
 #include "list_covers.h"
@@ -71,6 +73,12 @@ unsigned sleep(unsigned ticks)
     (void)ticks;
     stubs.yields++;
     return 0;
+}
+
+/* the one thread there is */
+unsigned int thread_self(void)
+{
+    return 1;
 }
 
 void mutex_init(struct mutex *m)
@@ -171,6 +179,11 @@ void library_no_room(void)
     stubs.no_room++;
 }
 
+/* no Updating Library's screen to turn */
+void library_update_poll(void)
+{
+}
+
 void health_note(const char *fmt, ...)
 {
     stubs.health_notes++;
@@ -190,10 +203,13 @@ void health_tally(const char *name)
     stubs.health_notes++;
 }
 
-/* no music playing */
 int audio_status(void)
 {
-    return 0;
+    return stubs.audio_status;
+}
+
+void audio_hard_stop(void)
+{
 }
 
 /* the database: empty, not restoring */
@@ -253,14 +269,37 @@ bool tagcache_update_runtime(int (*update)(const char *filename,
     return true;
 }
 
+/* that pass looked at none */
+void tagcache_update_runtime_counts(long *looked, long *set, long *removed)
+{
+    *looked = *set = *removed = 0;
+}
+
+/* none seen, as from the names in memory when the database is there (a
+   case's "ram 1"); else false, for the pass above */
+bool tagcache_runtime_by_hash(void (*seen)(uint64_t hash,
+                                           const struct tagcache_runtime *rt,
+                                           void *data),
+                              void *data)
+{
+    (void)seen;
+    (void)data;
+    return stub_ram_loaded;
+}
+
+void tagcache_counts_unsent(bool going)
+{
+    (void)going;
+}
+
 int tagcache_entry_count(void)
 {
-    return 0;
+    return stubs.tracks ? stubs.n_tracks : 0;
 }
 
 bool tagcache_finds_entries(void)
 {
-    return false;
+    return stubs.tracks != NULL;
 }
 
 int tagcache_track_kind(int idx_id)
@@ -271,6 +310,12 @@ int tagcache_track_kind(int idx_id)
 
 /* no song marked part of a compilation, and so no album's marks to set */
 bool tagcache_song_compilation(int idx_id)
+{
+    (void)idx_id;
+    return false;
+}
+
+bool tagcache_song_albumartist(int idx_id)
 {
     (void)idx_id;
     return false;
@@ -290,9 +335,10 @@ void tagcache_compilation_albums_begin(void)
 {
 }
 
-void tagcache_compilation_album_song(int idx_id)
+void tagcache_compilation_album_song(int idx_id, bool merged)
 {
     (void)idx_id;
+    (void)merged;
 }
 
 void tagcache_compilation_albums_done(void)
@@ -345,9 +391,12 @@ bool tagcache_for_each_track_yielding(void (*f)(int idx_id,
                                                 void *data),
                                       void *data)
 {
-    (void)f;
-    (void)data;
-    return false;
+    if (!stubs.tracks)
+        return false;
+    for (int i = 0; i < stubs.n_tracks; i++)
+        f(i, stubs.tracks + (size_t)i * TAG_COUNT, data);
+    stubs.audio_status = stubs.audio_status_after_pass;
+    return true;
 }
 
 /* no database here: nothing to hold */
@@ -363,10 +412,19 @@ void tagcache_release(void)
 bool tagcache_tag_string(int tag, int32_t seek, char *buf, size_t size)
 {
     (void)tag;
-    (void)seek;
     if (size)
         buf[0] = '\0';
-    return false;
+    if (!stubs.tracks || seek < 0)
+        return false;
+    snprintf(buf, size, "%ld", (long)seek);
+    return true;
+}
+
+/* no tag files in memory */
+uint64_t tagcache_tag_file_hash(int tag)
+{
+    (void)tag;
+    return 0;
 }
 
 /* smart playlists: the rules noted, not worked out */
@@ -395,17 +453,27 @@ void smart_import_end(bool complete)
     (void)complete;
 }
 
-/* the covers and the screens that show them */
-
-void synced_covers_imported(bool covers)
-{
-    (void)covers;
-}
+/* the covers and the screens that show them: synced_covers.c's, with no
+   artwork set aside, for a test that doesn't link it */
 
 #ifdef HAVE_SYNCED_MENU_COVERS
-bool synced_covers_waiting(void)
+__attribute__((weak)) bool synced_covers_aside(void)
 {
     return false;
+}
+
+__attribute__((weak)) bool synced_covers_waiting(void)
+{
+    return false;
+}
+
+__attribute__((weak)) bool synced_covers_put_back(void)
+{
+    return false;
+}
+
+__attribute__((weak)) void synced_covers_aside_unused(void)
+{
 }
 #endif
 
@@ -435,6 +503,47 @@ void lp_index_forget(const char *file)
     (void)file;
 }
 
+/* as library_playlists.c's: the columns lp_merge() places songs by */
+bool lp_column_orders(uint32_t sort)
+{
+    switch (sort)
+    {
+        case ITUNESDB_SORT_ARTIST:
+        case ITUNESDB_SORT_ALBUM:
+        case ITUNESDB_SORT_TITLE:
+        case ITUNESDB_SORT_GENRE:
+        case ITUNESDB_SORT_COMPOSER:
+            return true;
+        default:
+            return false;
+    }
+}
+
+/* the albums' copyright lines Finder's songs give: none kept */
+
+void album_copyright_finder_begin(uint32_t db_size, uint32_t db_mtime)
+{
+    (void)db_size;
+    (void)db_mtime;
+}
+
+uint32_t album_copyright_finder_text(const char *text)
+{
+    (void)text;
+    return 0;
+}
+
+void album_copyright_finder_song(uint64_t hash, uint32_t text)
+{
+    (void)hash;
+    (void)text;
+}
+
+void album_copyright_finder_end(bool ok)
+{
+    (void)ok;
+}
+
 void menu_cover_kept_forget(void)
 {
 }
@@ -449,4 +558,23 @@ uint32_t cover_palette_colour(const fb_data *pixels, int width, int height)
     (void)width;
     (void)height;
     return 0;
+}
+
+void *plugin_get_buffer(size_t *size)
+{
+    static void *buf;
+    static size_t had;
+    if (stubs.plugin_buffer != had)
+    {
+        free(buf);
+        buf = stubs.plugin_buffer ? malloc(stubs.plugin_buffer) : NULL;
+        had = buf ? stubs.plugin_buffer : 0;
+    }
+    *size = had;
+    return buf;
+}
+
+bool plugin_is_running(void)
+{
+    return false;
 }

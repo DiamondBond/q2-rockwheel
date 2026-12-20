@@ -38,6 +38,7 @@
 #include "cpu.h"
 #endif
 #include "settings.h"
+#include "playlist.h"
 #include "audio.h"
 #include "voice_thread.h"
 
@@ -427,7 +428,7 @@ static void stamp_chunk(struct chunkdesc *desc, unsigned long elapsed,
 /* Set priority of the codec thread */
 #ifdef HAVE_PRIORITY_SCHEDULING
 /*
- * expects pcm_fill_state in tenth-% units (e.g. full pcm buffer is 10) */
+ * expects pcm_fill_state in tenths of MIN_BUFFER_SIZE, 0.8 s each, 0 to 10 */
 static void boost_codec_thread(int pcm_fill_state)
 {
     /* What it's decoding is about to be dropped, and raised it would keep from running
@@ -441,19 +442,19 @@ static void boost_codec_thread(int pcm_fill_state)
        Then just over the UI, and then even with it. */
     static const int8_t prios[11] =
     {
-        PRIORITY_PLAYBACK_MAX,      /*   0 - 10% */
-        PRIORITY_PLAYBACK-1,        /*  10 - 20% */
-        PRIORITY_PLAYBACK,          /*  20 - 30% */
-        PRIORITY_PLAYBACK,          /*  30 - 40% */
+        PRIORITY_PLAYBACK_MAX,      /* 0   - 0.8 s */
+        PRIORITY_PLAYBACK-1,        /* 0.8 - 1.6 s */
+        PRIORITY_PLAYBACK,          /* 1.6 - 2.4 s */
+        PRIORITY_PLAYBACK,          /* 2.4 - 3.2 s */
         /* over 3 s buffered: after the UI, which it catches up on as soon as
            the UI has nothing to do */
-        PRIORITY_PLAYBACK+2,        /*  40 - 50% */
-        PRIORITY_PLAYBACK+2,        /*  50 - 60% */
-        PRIORITY_PLAYBACK+2,        /*  60 - 70% */
-        PRIORITY_PLAYBACK+2,        /*  70 - 80% */
-        PRIORITY_PLAYBACK+2,        /*  80 - 90% */
-        PRIORITY_PLAYBACK+2,        /*  90 -100% */
-        PRIORITY_PLAYBACK+2,        /*      100% */
+        PRIORITY_PLAYBACK+2,        /* 3.2 - 4   s */
+        PRIORITY_PLAYBACK+2,        /* 4   - 4.8 s */
+        PRIORITY_PLAYBACK+2,        /* 4.8 - 5.6 s */
+        PRIORITY_PLAYBACK+2,        /* 5.6 - 6.4 s */
+        PRIORITY_PLAYBACK+2,        /* 6.4 - 7.2 s */
+        PRIORITY_PLAYBACK+2,        /* 7.2 - 8   s */
+        PRIORITY_PLAYBACK+2,        /* 8 s or more */
     };
 
     int new_prio = prios[pcm_fill_state];
@@ -509,6 +510,11 @@ static size_t hold_floor(void)
                            BYTERATE);
 #endif
     return floor;
+}
+
+bool pcmbuf_ui_held(void)
+{
+    return TIME_BEFORE(current_tick, light_until);
 }
 
 bool pcmbuf_decode_light(void)
@@ -909,11 +915,15 @@ void pcmbuf_start_track_change(enum pcm_track_change_type type)
             case CROSSFADE_ENABLE_MANSKIP:
                 crossfade = !auto_skip;
                 break;
+            /* the list's songs shuffled: with Except Albums, any list's but
+               an album played as one */
             case CROSSFADE_ENABLE_SHUFFLE:
-                crossfade = global_settings.playlist_shuffle == SHUFFLE_SONGS;
+                crossfade = playlist_shuffle_order(
+                    global_settings.playlist_shuffle) == SHUFFLE_SONGS;
                 break;
             case CROSSFADE_ENABLE_SHUFFLE_OR_MANSKIP:
-                crossfade = global_settings.playlist_shuffle == SHUFFLE_SONGS
+                crossfade = playlist_shuffle_order(
+                    global_settings.playlist_shuffle) == SHUFFLE_SONGS
                             || !auto_skip;
                 break;
             case CROSSFADE_ENABLE_ALWAYS:

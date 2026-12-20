@@ -134,6 +134,7 @@ __pycache__
 /tools/convttf
 /tools/bmp2rb
 /tools/codepages
+/tools/genretable
 /tools/rdf2binary
 /tools/reggen
 /tools/mkboot

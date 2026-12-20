@@ -79,6 +79,9 @@ void eq_files_shown_name(const char *path, char *buf, size_t size);
 bool eq_files_load(const char *path, struct eq_band_setting *bands, int *precut);
 /* whether a file, or a folder, is at that path from /.rockbox/eqs */
 bool eq_files_exists(const char *path);
+/* nothing at that path, or a path no preset can have: false where it
+   couldn't be told, as after a read error */
+bool eq_files_gone(const char *path);
 /* whether a band from a file or a .cfg is one the EQ takes: its values within
    the settings' ranges and played as the curve shows it */
 bool eq_files_band_ok(const struct eq_band_setting *band);

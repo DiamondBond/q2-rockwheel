@@ -47,4 +47,24 @@ void volume_limit_bar(const struct volume_limit_row *r, int fill);
 void volume_limit_text(const struct viewport *vp, const char *text,
                        const struct volume_limit_row *r);
 
+/* The theme's bar of a part done, one look wherever it shows: the Control
+   Center's page 1 (control_center.c), Listening History's while its report
+   is made, Classic (5G)'s Updating Library's (classic_power.c). The last
+   two THEME_BAR_WIDTH wide */
+#ifdef UI_220X176
+#define THEME_BAR_WIDTH 140
+#else
+#define THEME_BAR_WIDTH 204
+#endif
+/* its rows width wide: Now Playing's volume bar's body, or the plain
+   bar's where Now Playing has none (Dieter's knob) */
+int theme_bar_rows(int width);
+/* it from x, y of the screen, width wide, in rows rows, its first fill
+   columns filled: Now Playing's volume bar in the theme's colours, a
+   hairline round Classic's (and Classic (5G)'s and 7G's) in the row and
+   column outside it, so that its light track holds on a light ground; or
+   Volume Limit's plain bar (volume_limit_bar()). The viewport, colour and
+   draw mode set before stay set */
+void theme_bar_draw(int x, int y, int width, int rows, int fill);
+
 #endif /* _VOLUME_LIMIT_H_ */

@@ -25,6 +25,7 @@
 #include "fs_defines.h" /* MAX_PATH */
 #include <string.h>    /* size_t */
 #include <sys/types.h> /* ssize_t */
+#include <time.h>      /* time_t */
 
 #ifdef HAVE_DIRCACHE
 
@@ -142,6 +143,7 @@ void dircache_fileop_rename(struct file_base_info *dirinfop,
 void dircache_fileop_remove(struct file_base_binding *bindp);
 void dircache_fileop_sync(struct file_base_binding *infop,
                           const struct dirinfo_native *dinp);
+void dircache_fileop_modtime(struct file_base_binding *bindp, time_t modtime);
 
 
 /** Dircache paths, files and shortcuts **/

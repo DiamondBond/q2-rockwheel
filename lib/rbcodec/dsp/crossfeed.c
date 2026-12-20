@@ -21,279 +21,345 @@
  ****************************************************************************/
 #include "rbcodecconfig.h"
 #include "fixedpoint.h"
-#include "fracmul.h"
-#include "replaygain.h"
 #include "dsp_misc.h"
 #include "dsp_proc_entry.h"
-#include "dsp_filter.h"
 #include "crossfeed.h"
+#include "pga.h"
+#include "replaygain.h"
 #include <string.h>
 
-/* Implemented here or in target assembly code */
-void crossfeed_process(struct dsp_proc_entry *this,
-                       struct dsp_buffer **buf_p);
-void crossfeed_meier_process(struct dsp_proc_entry *this,
-                             struct dsp_buffer **buf_p);
-
-
 /**
- * Applies crossfeed to the stereo signal.
+ * Stereo crossfeed: a little of each channel, low-passed, in the other, as
+ * from speakers in front of the listener; hard-panned old stereo is then
+ * less split between the ears on headphones.
  *
- * Crossfeed is a process where listening over speakers is simulated. This
- * is good for old hard panned stereo records, which might be quite fatiguing
- * to listen to on headphones with no crossfeed.
+ * Jan Meier's passive circuit, as Rockbox's "meier" ran it, and bs2b's: with
+ * D = L - R and a one-pole low-pass LP,
+ *     L' = L - g*LP(D),  R' = R + g*LP(D).
+ * What a channel loses the other gains, so the two paths add up to 1 at every
+ * frequency: centred sound (L = R, D = 0) passes unchanged, with no comb. The
+ * low-pass delays the fed sound by 1/wp at low frequencies, and the direct
+ * path's shelf leads by a little more: the ears' delay for speakers at +-30
+ * degrees, 1/(wp - k2) here, 0.32-0.36 ms.
+ *
+ * The low-pass is the bilinear transform of the analog one, without
+ * prewarping (wp/fs is small): its gain falls to 0 at Nyquist, so that a
+ * full-scale sine comes out no louder than it went in, panned or not.
+ * Rockbox's forward-Euler form went up to 0.4 dB over at high frequencies.
+ * With K = wp/(2*fs):
+ *     LP(z) = K/(1+K) * (1 + z^-1) / (1 - (1-K)/(1+K) z^-1)
+ * and g*K/(1+K) = k2/(2*fs + wp).
+ *
+ * Crossfeed Delay, a setting of its own, makes the fed sound later still, by
+ * CROSSFEED_DELAY_US, as Rockbox's custom crossfeed did:
+ *     L' = L - y(t - T),  R' = R + y(t - T),  y = g*LP(D).
+ * Centred sound still passes unchanged, but what is panned meets its own
+ * late copy in the direct path: a mild comb, a gain over 1 at some
+ * frequencies. A full-scale sine on each side, at the worst phase between
+ * them, comes out up to 1.97, 2.52 and 2.98 dB over full scale at the
+ * levels; hard-panned, up to 0.98, 1.28 and 1.53 dB. So while it is on, the
+ * pre-gain amp cuts everything by the level's precut (PGA_CROSSFEED_PRECUT),
+ * and the analog volume makes it up (dsp_crossfeed_precut()), as for
+ * Surround. With the EQ on, whose precut is there already, the delay's is
+ * only what that leaves of the peak of the two together, the EQ's and its own
+ * no less: the comb's gain, a hump from about 0.1 to 12 kHz, adds to the EQ's
+ * boosts only where they meet (dsp_crossfeed_delay_gain(),
+ * crossfeed_delay_precut() in settings_list.c).
  */
 
-#define DELAY_LEN(fs)   ((300*(fs) / 1000000)*2) /* ~300 uS */
+/* Rockbox's was 0.3 ms: at 0.27 and over, Strong's worst gain goes over its
+   3 dB, Light's over 2 at 0.275 */
+#define CROSSFEED_DELAY_US 265
+/* The most whole samples of the delay, at the highest rate the DSP puts out */
+#define CROSSFEED_LINE_MAX \
+    (CROSSFEED_DELAY_US * DSP_OUT_MAX_HZ / 1000000)
 
-/* Crossfeed */
+/* Each level's circuit, in rad/s: wp = 1/(R*C) of the low-pass, k2 = g*wp
+   the feed. Feed level is the direct over the fed sound at low frequencies,
+   20*log10((wp - k2)/k2). */
+static const struct
+{
+    int wp, k2;
+    /* Crossfeed Delay's, in hundredths of a dB: its worst gain above,
+       rounded up to a whole dB, as the codecs' volume steps are, so that
+       the analog volume makes it up exactly */
+    int precut;
+} crossfeed_levels[CROSSFEED_NUM_TYPES] =
+{
+    [CROSSFEED_TYPE_LIGHT]  = { 4128, 1000, 200 }, /* Meier's: 657 Hz, 9.9 dB */
+    [CROSSFEED_TYPE_MEDIUM] = { 4398, 1358, 300 }, /* 700 Hz, 7.0 dB */
+    [CROSSFEED_TYPE_STRONG] = { 4398, 1642, 300 }, /* 700 Hz, 4.5 dB, bs2b's default */
+};
+
 static struct crossfeed_state
 {
-    union
-    {
-        struct /* Data for meier crossfeed */
-        {
-            int32_t reserved;   /* 00h: Reserved: overlaps gain */
-            int32_t vcl;        /* 04h: Left filter output */
-            int32_t vcr;        /* 08h: Right filter output */
-            int32_t vdiff;      /* 0ch: L-R difference signal */
-            int32_t coef1;      /* 10h: Left/right filter coef */
-            int32_t coef2;      /* 14h: Crossfeed filter coef */
-        };
-        struct /* Data for custom crossfeed */
-        {
-            int32_t gain;       /* 00h: Direct path gain */
-            int32_t coefs[3];   /* 04h: Filter coefficients: b0, b1, a1 */
-            int32_t history[4]; /* 10h: Format is x[n - 1], y[n - 1] (L + R) */
-            int32_t *index;     /* 20h: Current pointer into the delay line */
-            int32_t *index_max; /* 24h: Current max pointer of delay line */
-                                /* 28h: Delay line buffer (L + R interleaved) */
-            int32_t delay[DELAY_LEN(DSP_OUT_MAX_HZ)]; /* Target-dependent size */
-        };
-    };
+    int32_t b;      /* g*K/(1+K), s0.31 */
+    int32_t a;      /* (1-K)/(1+K), s0.31 */
+    int32_t y;      /* g*LP(D) last out, as the samples */
+    int64_t bd1;    /* b * D[n-1], s.31 more fraction bits than the samples */
 } crossfeed_state IBSS_ATTR;
 
+/* Crossfeed Delay's: y of the last samples, as many as the delay's whole
+   samples N, and the fraction f of a sample left over, between y[n-N] and
+   y[n-N-1] */
+static struct crossfeed_delay
+{
+    int32_t w0;     /* 1 - f, s1.30 */
+    int32_t w1;     /* f, s1.30 */
+    int32_t late1;  /* y[n-N-1] */
+    int pos;        /* where y[n-N] is in the line */
+    int len;        /* N */
+    int32_t line[CROSSFEED_LINE_MAX];
+} crossfeed_delay IBSS_ATTR;
+
 static int crossfeed_type = CROSSFEED_TYPE_NONE;
-/* Cached custom settings */
-static long crossfeed_lf_gain;
-static long crossfeed_hf_gain;
-static long crossfeed_cutoff;
+/* the level the settings have with Crossfeed Delay, CROSSFEED_TYPE_NONE
+   without it */
+static int crossfeed_delay_level = CROSSFEED_TYPE_NONE;
+/* and its precut, tenths of a dB */
+static int crossfeed_delay_cut;
+
+/* Crossfeed Delay's line from silence */
+static void crossfeed_delay_flush(void)
+{
+    crossfeed_delay.late1 = 0;
+    crossfeed_delay.pos = 0;
+    memset(crossfeed_delay.line, 0, sizeof (crossfeed_delay.line));
+}
 
 /* Discard the sample histories */
 static void crossfeed_flush(struct dsp_proc_entry *this)
 {
     struct crossfeed_state *state = (void *)this->data;
-
-    if (crossfeed_type != CROSSFEED_TYPE_CUSTOM)
-    {
-        state->vcl = state->vcr = state->vdiff = 0;
-    }
-    else
-    {
-        memset(state->history, 0, sizeof (state->history));
-        memset(state->delay, 0, sizeof (state->delay));
-        state->index = state->delay;
-    }
+    state->y = 0;
+    state->bd1 = 0;
+    crossfeed_delay_flush();
 }
 
-static void crossfeed_meier_update_filter(struct crossfeed_state *state,
-                                          unsigned int fout)
+static void crossfeed_update_filter(struct crossfeed_state *state,
+                                    unsigned int fout)
 {
-    /* 1 / (F.Rforward.C) */
-    state->coef1 = fp_div(2128, fout, 31);
-    /* 1 / (F.Rcross.C) */
-    state->coef2 = fp_div(1000, fout, 31);
+    const int wp = crossfeed_levels[crossfeed_type].wp;
+    const long den = 2 * (long)fout + wp;
+    state->b = fp_div(crossfeed_levels[crossfeed_type].k2, den, 31);
+    state->a = fp_div(2 * (long)fout - wp, den, 31);
+
+    /* Crossfeed Delay's whole samples and fraction: the same time at every
+       rate */
+    const unsigned long d = (unsigned long)fout * CROSSFEED_DELAY_US;
+    int len = d / 1000000;
+    int32_t f = fp_div(d % 1000000, 1000000, 30);
+    if (len > CROSSFEED_LINE_MAX || len < 1)
+    {
+        len = len < 1 ? 1 : CROSSFEED_LINE_MAX;
+        f = 0;
+    }
+
+    crossfeed_delay.len = len;
+    crossfeed_delay.w0 = (1 << 30) - f;
+    crossfeed_delay.w1 = f;
+    /* the line's samples are of another rate, or none yet */
+    crossfeed_delay_flush();
 }
-
-static void crossfeed_custom_update_filter(struct crossfeed_state *state,
-                                           unsigned int fout)
-{
-    long lf_gain = crossfeed_lf_gain;
-    long hf_gain = crossfeed_hf_gain;
-    long cutoff  = crossfeed_cutoff;
-    int32_t *c = state->coefs;
-
-    long scaler = get_replaygain_int(lf_gain * 10) << 7;
-
-    cutoff = fp_div(cutoff, fout, 32);
-    hf_gain -= lf_gain;
-    /* Divide cutoff by sqrt(10^(hf_gain/20)) to place cutoff at the -3 dB
-     * point instead of shelf midpoint. This is for compatibility with the old
-     * crossfeed shelf filter and should be removed if crossfeed settings are
-     * ever made incompatible for any other good reason.
-     */
-    cutoff = fp_div(cutoff, get_replaygain_int(hf_gain*5), 24);
-
-    filter_shelf_coefs(cutoff, hf_gain, false, c);
-    /* Scale coefs by LF gain and shift them to s0.31 format. We have no gains
-     * over 1 and can do this safely
-     */
-    c[0] = FRACMUL_SHL(c[0], scaler, 4);
-    c[1] = FRACMUL_SHL(c[1], scaler, 4);
-    c[2] <<= 4;
-}
-
 
 /** DSP interface **/
 
-/* Set the type of crossfeed to use */
+/* Set the level of crossfeed: CROSSFEED_TYPE_NONE for none */
 void dsp_set_crossfeed_type(int type)
 {
+    dsp_changing(NULL);
+    if (type < CROSSFEED_TYPE_NONE || type >= CROSSFEED_NUM_TYPES)
+        type = CROSSFEED_TYPE_NONE;
+
     if (type == crossfeed_type)
         return; /* No change */
 
     crossfeed_type = type;
 
+    /* Already enabled, this sends DSP_PROC_INIT again: the new level's
+       coefficients */
     struct dsp_config *dsp = dsp_get_config(CODEC_IDX_AUDIO);
     dsp_proc_enable(dsp, DSP_PROC_CROSSFEED, type != CROSSFEED_TYPE_NONE);
 }
 
-/* Set the gain of the dry mix */
-void dsp_set_crossfeed_direct_gain(int gain)
+/* A level's own precut for Crossfeed Delay, in tenths of a dB, rounded; 0
+   for none */
+int dsp_crossfeed_delay_own_precut(int level)
 {
-    uint32_t gain32 = get_replaygain_int(gain * 10);
-    crossfeed_state.gain =
-        gain32 >= (0x80000000ul >> 7) ? 0x7ffffffful: (gain32 << 7);
+    if (level <= CROSSFEED_TYPE_NONE || level >= CROSSFEED_NUM_TYPES)
+        return 0;
+    return (crossfeed_levels[level].precut + 5) / 10;
 }
 
-/* Both gains should be below 0 dB */
-void dsp_set_crossfeed_cross_params(long lf_gain, long hf_gain, long cutoff)
+/* Crossfeed Delay on at the settings' level 'level' with a precut of
+   'precut' tenths of a dB, no more than the level's own, or off at
+   CROSSFEED_TYPE_NONE. The precut stays whatever the crossfeed runs at, so
+   that a plugin turning the crossfeed off (mpegplayer) keeps the loudness
+   the analog volume makes up for */
+void dsp_set_crossfeed_delay(int level, int precut)
 {
-    crossfeed_lf_gain = lf_gain;
-    crossfeed_hf_gain = hf_gain;
-    crossfeed_cutoff  = cutoff;
+    dsp_changing(NULL);
+    if (level < CROSSFEED_TYPE_NONE || level >= CROSSFEED_NUM_TYPES)
+        level = CROSSFEED_TYPE_NONE;
+    const int own = dsp_crossfeed_delay_own_precut(level);
+    precut = precut < 0 ? 0 : precut > own ? own : precut;
 
-    if (crossfeed_type != CROSSFEED_TYPE_CUSTOM)
-        return;
+    if (level == crossfeed_delay_level && precut == crossfeed_delay_cut)
+        return; /* No change */
 
-    struct dsp_config *dsp = dsp_get_config(CODEC_IDX_AUDIO);
-    crossfeed_custom_update_filter(&crossfeed_state,
-                                   dsp_get_output_frequency(dsp));
+    const bool was_on = crossfeed_delay_level != CROSSFEED_TYPE_NONE;
+    const bool on = level != CROSSFEED_TYPE_NONE;
+    crossfeed_delay_level = level;
+    crossfeed_delay_cut = precut;
+
+    pga_set_gain(PGA_CROSSFEED_PRECUT, get_replaygain_int(-precut * 10));
+    pga_enable_gain(PGA_CROSSFEED_PRECUT, on);
+
+    /* Running, this sends DSP_PROC_INIT again: the process with the line or
+       without */
+    if (on != was_on && crossfeed_type != CROSSFEED_TYPE_NONE)
+        dsp_proc_enable(dsp_get_config(CODEC_IDX_AUDIO), DSP_PROC_CROSSFEED,
+                        true);
 }
 
-#if (!defined(CPU_COLDFIRE) && !defined(CPU_ARM)) || defined(CPU_ARM_MICRO)
-/* Apply the crossfade to the buffer in place */
-void crossfeed_process(struct dsp_proc_entry *this, struct dsp_buffer **buf_p)
+/* Crossfeed Delay's precut as set, in tenths of a dB; 0 while it is off */
+int dsp_crossfeed_precut(void)
+{
+    return crossfeed_delay_cut;
+}
+
+/* Crossfeed Delay's worst gain at a level, at 'hz', for 44.1 kHz as the EQ's
+   curve has it (apps/eq_curve.c): how far over full scale a full-scale sine
+   on each side, at the worst phase between them, comes out, in hundredths of
+   a dB, 0 where it doesn't. With G the fed sound's response, L' = (1 - G) L
+   + G R, so that the worst, the two terms in step, is |1 - G| + |G|: a hump
+   over most of the band, highest near 0.9 kHz at the 1.97, 2.52 and 2.98 dB
+   above. Fixed point, as the line runs:
+       H = b ((1 - a)(1 + cos w) - j sin w (1 + a)) / (1 - 2 a cos w + a^2)
+       G = H (w0 e^-jNw + w1 e^-j(N+1)w) */
+int dsp_crossfeed_delay_gain(int level, int hz)
+{
+    const long fs = 44100;
+    if (level <= CROSSFEED_TYPE_NONE || level >= CROSSFEED_NUM_TYPES
+        || hz <= 0 || hz >= fs / 2)
+        return 0;
+
+    const int64_t one = 1 << 30;
+    const int wp = crossfeed_levels[level].wp;
+    const long den = 2 * fs + wp;
+    /* as crossfeed_update_filter() has them, s.30 */
+    const int64_t b = fp_div(crossfeed_levels[level].k2, den, 31) >> 1;
+    const int64_t a = fp_div(2 * fs - wp, den, 31) >> 1;
+    const unsigned long d = (unsigned long)fs * CROSSFEED_DELAY_US;
+    const unsigned long len = d / 1000000;
+    const int64_t w1 = fp_div(d % 1000000, 1000000, 30);
+    const int64_t w0 = one - w1;
+
+    /* the turn as 2^32, wrapping */
+    const uint32_t phase = ((uint64_t)hz << 32) / fs;
+    long c;
+    const int64_t sw = fp_sincos(phase, &c) >> 1;
+    const int64_t cw = c >> 1;
+    const int64_t h2 = one - 2 * ((a * cw) >> 30) + ((a * a) >> 30);
+    const int64_t hr = b * (((one - a) * (one + cw)) >> 30) / h2;
+    const int64_t hi = -b * ((sw * (one + a)) >> 30) / h2;
+
+    long c0, c1;
+    const int64_t s0 = fp_sincos((uint32_t)(phase * len), &c0) >> 1;
+    const int64_t s1 = fp_sincos((uint32_t)(phase * (len + 1)), &c1) >> 1;
+    const int64_t dr = (w0 * (c0 >> 1) + w1 * (c1 >> 1)) >> 30;
+    const int64_t di = -((w0 * s0 + w1 * s1) >> 30);
+
+    const int64_t gr = (hr * dr - hi * di) >> 30;
+    const int64_t gi = (hr * di + hi * dr) >> 30;
+    /* |G|^2, under 1, and |1 - G|^2, under 4: their roots at 30 and 28 bits
+       of fraction, as |G| falls to a few thousandths high up, then summed at
+       16 */
+    const int64_t g2 = ((gr * gr) >> 30) + ((gi * gi) >> 30);
+    const int64_t e2 = (((one - gr) * (one - gr)) >> 30) + ((gi * gi) >> 30);
+    const long m = (fp_sqrt((long)g2, 30) >> 14) + (fp_sqrt((long)(e2 >> 2), 28) >> 12);
+    if (m <= 65536)
+        return 0;
+    /* 20 log10(x) = 8.6859 ln(x); 55590 / 2^22 is 8.6859 / 65536 * 100 */
+    return ((int64_t)fp16_log((int)m) * 55590 + (1 << 21)) >> 22;
+}
+
+/* As crossfeed_process(), with Crossfeed Delay: the fed sound from the line,
+   between its two samples. D in 64 bits, for anti-phase full scale at 31
+   fraction bits */
+static void crossfeed_delay_process(struct dsp_proc_entry *this,
+                                    struct dsp_buffer **buf_p)
+{
+    struct crossfeed_state *state = (void *)this->data;
+    struct crossfeed_delay *dl = &crossfeed_delay;
+    struct dsp_buffer *buf = *buf_p;
+    int32_t *left = buf->p32[0];
+    int32_t *right = buf->p32[1];
+    const int32_t b = state->b;
+    const int32_t a = state->a;
+    const int32_t w0 = dl->w0;
+    const int32_t w1 = dl->w1;
+    const int len = dl->len;
+    int32_t y = state->y;
+    int64_t bd1 = state->bd1;
+    int32_t late1 = dl->late1;
+    int pos = dl->pos;
+    int count = buf->remcount;
+
+    for (int i = 0; i < count; i++)
+    {
+        int64_t bd = (int64_t)b * left[i] - (int64_t)b * right[i];
+        y = (int32_t)((bd + bd1 + (int64_t)a * y + (1 << 30)) >> 31);
+        bd1 = bd;
+
+        const int32_t late = dl->line[pos]; /* y[n-N] */
+        dl->line[pos] = y;
+        if (++pos >= len)
+            pos = 0;
+
+        const int32_t yd = (int32_t)(((int64_t)w0 * late
+                                      + (int64_t)w1 * late1
+                                      + (1 << 29)) >> 30);
+        late1 = late;
+        left[i] -= yd;
+        right[i] += yd;
+    }
+
+    state->y = y;
+    state->bd1 = bd1;
+    dl->late1 = late1;
+    dl->pos = pos;
+}
+
+/* Apply the crossfeed to the buffer in place */
+static void crossfeed_process(struct dsp_proc_entry *this,
+                              struct dsp_buffer **buf_p)
 {
     struct crossfeed_state *state = (void *)this->data;
     struct dsp_buffer *buf = *buf_p;
-   
-    int32_t *hist_l = &state->history[0];
-    int32_t *hist_r = &state->history[2];
-    int32_t *delay = state->delay;
-    int32_t *coefs = &state->coefs[0];
-    int32_t gain = state->gain;
-    int32_t *di = state->index;
-    int32_t *di_max = state->index_max;
-
+    int32_t *left = buf->p32[0];
+    int32_t *right = buf->p32[1];
+    const int32_t b = state->b;
+    const int32_t a = state->a;
+    int32_t y = state->y;
+    int64_t bd1 = state->bd1;
     int count = buf->remcount;
 
     for (int i = 0; i < count; i++)
     {
-        int32_t left = buf->p32[0][i];
-        int32_t right = buf->p32[1][i];
-
-        /* Filter delayed sample from left speaker */
-        int32_t acc = FRACMUL(*di, coefs[0]);
-        acc += FRACMUL(hist_l[0], coefs[1]);
-        acc += FRACMUL(hist_l[1], coefs[2]);
-        /* Save filter history for left speaker */
-        hist_l[1] = acc;
-        hist_l[0] = *di;
-        *di++ = left;
-        /* Filter delayed sample from right speaker */
-        acc = FRACMUL(*di, coefs[0]);
-        acc += FRACMUL(hist_r[0], coefs[1]);
-        acc += FRACMUL(hist_r[1], coefs[2]);
-        /* Save filter history for right speaker */
-        hist_r[1] = acc;
-        hist_r[0] = *di;
-        *di++ = right;
-        /* Now add the attenuated direct sound and write to outputs */
-        buf->p32[0][i] = FRACMUL(left, gain) + hist_r[1];
-        buf->p32[1][i] = FRACMUL(right, gain) + hist_l[1];
-
-        /* Wrap delay line index if bigger than delay line size */
-        if (di >= di_max)
-            di = delay;
+        /* b*(D[n] + D[n-1]) as two 64-bit products: the sum of two
+           differences could overflow 32 bits on loud input */
+        int64_t bd = (int64_t)b * (left[i] - right[i]);
+        /* rounded: after the sound, y settles within a few LSBs of 0, far
+           below what the output keeps */
+        y = (int32_t)((bd + bd1 + (int64_t)a * y + (1 << 30)) >> 31);
+        bd1 = bd;
+        left[i] -= y;
+        right[i] += y;
     }
 
-    /* Write back local copies of data we've modified */
-    state->index = di;
-}
-#endif /* CPU */
-
-#if (!defined(CPU_COLDFIRE) && !defined(CPU_ARM)) || defined(CPU_ARM_MICRO)
-/**
- * Implementation of the "simple" passive crossfeed circuit by Jan Meier.
- * See also: http://www.meier-audio.homepage.t-online.de/passivefilter.htm
- */
-
-void crossfeed_meier_process(struct dsp_proc_entry *this,
-                             struct dsp_buffer **buf_p)
-{
-    struct dsp_buffer *buf = *buf_p;
-
-    /* Get filter state */
-    struct crossfeed_state *state = (struct crossfeed_state *)this->data;
-    int32_t vcl = state->vcl;
-    int32_t vcr = state->vcr;
-    int32_t vdiff = state->vdiff;
-    int32_t coef1 = state->coef1;
-    int32_t coef2 = state->coef2;
-
-    int count = buf->remcount;
-
-    for (int i = 0; i < count; i++)
-    {
-        /* Calculate new output */
-        int32_t lout = buf->p32[0][i] + vcl;
-        int32_t rout = buf->p32[1][i] + vcr;
-        buf->p32[0][i] = lout;
-        buf->p32[1][i] = rout;
-
-        /* Update filter state */
-        int32_t common = FRACMUL(vdiff, coef2);
-        vcl -= FRACMUL(vcl, coef1) + common;
-        vcr -= FRACMUL(vcr, coef1) - common;
-
-        vdiff = lout - rout;
-    }
-
-    /* Store filter state */
-    state->vcl = vcl;
-    state->vcr = vcr;
-    state->vdiff = vdiff;
-}
-#endif /* CPU */
-
-/* Update the processing function according to crossfeed type */
-static void update_process_fn(struct dsp_proc_entry *this,
-                              struct dsp_config *dsp)
-{
-    struct crossfeed_state *state = (struct crossfeed_state *)this->data;
-    dsp_proc_fn_type fn;
-
-    unsigned int fout = dsp_get_output_frequency(dsp);
-
-    if (crossfeed_type != CROSSFEED_TYPE_CUSTOM)
-    {
-        crossfeed_meier_update_filter(state, fout);
-        fn = crossfeed_meier_process;
-    }
-    else
-    {
-        state->index_max = state->delay + DELAY_LEN(fout);
-        crossfeed_custom_update_filter(state, fout);
-        fn = crossfeed_process;
-    }
-
-    if (this->process != fn)
-    {
-        this->process = fn;    /* Set proper function */
-        if (dsp_proc_active(dsp, DSP_PROC_CROSSFEED))
-            crossfeed_flush(this);
-    }
+    state->y = y;
+    state->bd1 = bd1;
 }
 
 /* Crossfeed boot/format change function */
@@ -332,11 +398,21 @@ static intptr_t crossfeed_configure(struct dsp_proc_entry *this,
     {
     case DSP_PROC_INIT:
         if (value == 0)
+        {
+            /* Coming online */
             this->data = (intptr_t)&crossfeed_state;
+            crossfeed_flush(this);
+        }
+        /* with Crossfeed Delay's line or without; the line from silence
+           below */
+        this->process =
+            crossfeed_delay_level != CROSSFEED_TYPE_NONE ?
+                crossfeed_delay_process : crossfeed_process;
         /* Fallthrough */
 
     case DSP_SET_OUT_FREQUENCY:
-        update_process_fn(this, dsp);
+        crossfeed_update_filter((void *)this->data,
+                                dsp_get_output_frequency(dsp));
         break;
 
     case DSP_FLUSH:

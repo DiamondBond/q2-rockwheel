@@ -45,5 +45,6 @@ bool button_wheel_is_press_quiet(void);
 int wheel_status(void);
 void wheel_send_events(bool send);
 long button_wheel_untouched_ticks(void);
+bool button_wheel_holds_light(void);
 
 #endif

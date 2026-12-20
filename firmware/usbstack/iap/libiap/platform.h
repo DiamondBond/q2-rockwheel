@@ -103,6 +103,9 @@ IAPBool iap_platform_get_power_status(struct IAPContext* iap_ctx, struct IAPPlat
 IAPBool iap_platform_get_shuffle_setting(struct IAPContext* iap_ctx, uint8_t* status /* IAPIPodStateShuffleSettingState */);
 /* restore_on_exit: the accessory wants the previous setting back when it detaches */
 IAPBool iap_platform_set_shuffle_setting(struct IAPContext* iap_ctx, uint8_t status /* IAPIPodStateShuffleSettingState */, IAPBool restore_on_exit);
+/* a Simple Remote's Shuffle Setting Advance, a lasting change: to the next of
+ * the player's own settings, which may be more than iAP's three */
+IAPBool iap_platform_advance_shuffle_setting(struct IAPContext* iap_ctx);
 IAPBool iap_platform_get_repeat_setting(struct IAPContext* iap_ctx, uint8_t* status /* IAPIPodStateRepeatSettingState */);
 IAPBool iap_platform_set_repeat_setting(struct IAPContext* iap_ctx, uint8_t status /* IAPIPodStateRepeatSettingState */, IAPBool restore_on_exit);
 IAPBool iap_platform_get_date_time(struct IAPContext* iap_ctx, struct IAPDateTime* time);

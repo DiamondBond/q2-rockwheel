@@ -171,6 +171,7 @@ void channel_mode_proc_mono_right(struct dsp_proc_entry *this,
 
 void channel_mode_set_config(int value)
 {
+    dsp_changing(NULL);
     if (value < 0 || value >= SOUND_CHAN_NUM_MODES)
         value = SOUND_CHAN_STEREO; /* Out of range */
 
@@ -184,6 +185,7 @@ void channel_mode_set_config(int value)
 
 void channel_mode_custom_set_width(int value)
 {
+    dsp_changing(NULL);
     long width, straight, cross;
 
     width = value * 0x7fffff / 100;

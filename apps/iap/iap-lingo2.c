@@ -148,8 +148,9 @@ void iap_handlepkt_mode2(const unsigned int len, const unsigned char *buf)
                 {
                     if (!iap_btnshuffle)
                     {
-                        iap_shuffle_state(global_settings.playlist_shuffle
-                                          ? SHUFFLE_OFF : SHUFFLE_SONGS);
+                        /* Off, Songs, Albums, as every accessory's button */
+                        iap_shuffle_state(shuffle_advance_mode(
+                                          global_settings.playlist_shuffle));
                         iap_btnshuffle = true;
                     }
                 }

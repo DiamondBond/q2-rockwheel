@@ -95,6 +95,19 @@ void piezo_button_beep(bool beep, bool force)
     }
 }
 
+#ifdef HAVE_HOLD_CLICKS
+/* A pulse in the click's tone, Hold Clicks' (backlight.c): 1.25 kHz, so its
+   length in whole periods of 0.8 ms, ended by the timer's interrupt as a
+   click is; dropped while a tone sounds, as a click is */
+void piezo_pulse(unsigned int usec)
+{
+    const unsigned int periods = (usec + 400) / 800;
+
+    if (!beeping && periods > 0)
+        piezo_start(40, periods);
+}
+#endif
+
 #ifdef BOOTLOADER
 void piezo_tone(uint32_t period /*uS*/, int32_t duration /*ms*/)
 {

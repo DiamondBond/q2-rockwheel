@@ -41,6 +41,12 @@
 #define DSP_PROCESS_END()
 #endif /* !DSP_PROCESS_START */
 
+#ifndef DSP_HOME
+/* The DSP always works on this core */
+#define DSP_HOME(dsp) do { (void)(dsp); } while (0)
+#define DSP_AT_HOME() true
+#endif
+
 /* Linked lists give fewer loads in processing loop compared to some index
  * list, which is more important than keeping occasionally executed code
  * simple */
@@ -71,6 +77,17 @@ dsp_proc_slot_arr[DSP_NUM_PROC_STAGES+DSP_VOICE_NUM_PROC_STAGES] IBSS_ATTR;
 
 /* General DSP config */
 static struct dsp_config dsp_conf[DSP_COUNT] IBSS_ATTR;
+
+/* Stages left out of the processing though enabled, by id bit
+   (dsp_proc_bypass()). Read only as a stage is activated or bypassed, the
+   slot's NACT_BIT carrying it to the processing loop: not in IRAM */
+static uint32_t proc_mask_bypass[DSP_COUNT];
+
+/* A change from outside the processing (dsp_changing()), or a stage's format
+   handler in the last dsp_process(): written on the DSP's own core, where
+   both are done; uncached, so that one made on the other by mistake still
+   holds the processing here */
+static volatile bool format_due[DSP_COUNT] SHAREDBSS_ATTR;
 
 static const dsp_proc_init_fn_type dsp_init_fn[] INITDATA_ATTR = {
     &dsp_timestretch_init,
@@ -231,6 +248,8 @@ static void dsp_empty_process(struct dsp_proc_entry *this, struct dsp_buffer **b
 void dsp_proc_enable(struct dsp_config *dsp, enum dsp_proc_ids id,
                      bool enable)
 {
+    dsp_changing(dsp);
+
     const uint32_t mask = BIT_N(id);
     bool enabled = dsp->proc_mask_enabled & mask;
 
@@ -277,10 +296,24 @@ bool dsp_proc_enabled(struct dsp_config *dsp, enum dsp_proc_ids id)
     return (dsp->proc_mask_enabled & BIT_N(id)) != 0;
 }
 
+/* A slot is passed over (NACT_BIT) while its stage is inactive or
+   bypassed */
+static void proc_slot_set_nact(struct dsp_config *dsp,
+                               struct dsp_proc_slot *s, uint32_t mask)
+{
+    if ((dsp->proc_mask_active & mask)
+        && !(proc_mask_bypass[dsp_get_id(dsp)] & mask))
+        s->mask &= ~NACT_BIT;
+    else
+        s->mask |= NACT_BIT;
+}
+
 /* Activate or deactivate a stage */
 void dsp_proc_activate(struct dsp_config *dsp, enum dsp_proc_ids id,
                        bool activate)
 {
+    dsp_changing(dsp);
+
     const uint32_t mask = BIT_N(id);
 
     if (!(dsp->proc_mask_enabled & mask))
@@ -292,15 +325,43 @@ void dsp_proc_activate(struct dsp_config *dsp, enum dsp_proc_ids id,
     struct dsp_proc_slot *s = find_proc_slot(dsp, id);
 
     if (activate)
-    {
         dsp->proc_mask_active |= mask;
-        s->mask &= ~NACT_BIT;
-    }        
     else
-    {
         dsp->proc_mask_active &= ~mask;
-        s->mask |= NACT_BIT;
+
+    proc_slot_set_nact(dsp, s, mask);
+}
+
+/* Leave the stages in mask out of the processing, by id bit, and bring back
+   any bypassed before that aren't in it. Their settings and their enabled
+   and active states stay as set, so that one brought back goes on as set:
+   from silence, as after a seek (DSP_FLUSH to it alone), since its history
+   is of the sound from before it was left out. A bypassed stage still gets
+   format changes and settings. Called outside the processing, as a setting
+   is. Returns true if a stage active now starts or stops processing. */
+bool dsp_proc_bypass(struct dsp_config *dsp, uint32_t mask)
+{
+    dsp_changing(dsp);
+
+    uint32_t *bypass = &proc_mask_bypass[dsp_get_id(dsp)];
+    const uint32_t changed = (*bypass ^ mask) & dsp->proc_mask_enabled;
+
+    *bypass = mask;
+
+    for (struct dsp_proc_slot *s = dsp->proc_slots; s; s = s->next)
+    {
+        const uint32_t m = BIT_N(proc_db_entry(s)->id);
+
+        if (!(changed & m))
+            continue;
+
+        proc_slot_set_nact(dsp, s, m);
+
+        if (!(mask & m))
+            proc_db_entry(s)->configure(&s->proc_entry, dsp, DSP_FLUSH, 0);
     }
+
+    return (changed & dsp->proc_mask_active) != 0;
 }
 
 /* Is the stage specified by the id currently active? */
@@ -309,11 +370,21 @@ bool dsp_proc_active(struct dsp_config *dsp, enum dsp_proc_ids id)
     return (dsp->proc_mask_active & BIT_N(id)) != 0;
 }
 
+/* Does it process what passes: active, and not bypassed? */
+bool dsp_proc_running(struct dsp_config *dsp, enum dsp_proc_ids id)
+{
+    const uint32_t mask = BIT_N(id);
+    return (dsp->proc_mask_active & mask)
+           && !(proc_mask_bypass[dsp_get_id(dsp)] & mask);
+}
+
 /* Force the specified stage to receive a format update before the next
  * buffer is sent to process() */
 void dsp_proc_want_format_update(struct dsp_config *dsp,
                                  enum dsp_proc_ids id)
 {
+    dsp_changing(dsp);
+
     struct dsp_proc_slot *s = find_proc_slot(dsp, id);
 
     if (s)
@@ -324,6 +395,8 @@ void dsp_proc_want_format_update(struct dsp_config *dsp,
 void dsp_proc_set_in_place(struct dsp_config *dsp, enum dsp_proc_ids id,
                            bool in_place)
 {
+    dsp_changing(dsp);
+
     struct dsp_proc_slot *s = find_proc_slot(dsp, id);
 
     if (!s)
@@ -344,6 +417,8 @@ static NO_INLINE bool dsp_proc_new_format(struct dsp_proc_slot *s,
 {
     struct dsp_proc_entry *this = &s->proc_entry;
     struct sample_format *format = &buf->format;
+
+    format_due[dsp_get_id(dsp)] = true;
 
     switch (proc_db_entry(s)->configure(
                 this, dsp, DSP_PROC_NEW_FORMAT, (intptr_t)format))
@@ -440,6 +515,12 @@ void dsp_process(struct dsp_config *dsp, struct dsp_buffer *src,
         return;
     }
 
+    DSP_HOME(dsp);
+    /* what changed is taken in by this pass; on the other core, which has
+       the processing only while nothing changes, there is nothing to take */
+    if (DSP_AT_HOME())
+        format_due[dsp_get_id(dsp)] = false;
+
     DSP_PROCESS_START(thread_yield);
 
     /* Tag input with codec-specified sample format */
@@ -487,7 +568,39 @@ void dsp_process(struct dsp_config *dsp, struct dsp_buffer *src,
 intptr_t dsp_configure(struct dsp_config *dsp, unsigned int setting,
                        intptr_t value)
 {
+    /* the one that only reads, as the stages' handlers do */
+    if (setting != DSP_GET_OUT_FREQUENCY)
+        dsp_changing(dsp);
     return proc_broadcast(dsp, setting, value);
+}
+
+void dsp_changing(struct dsp_config *dsp)
+{
+    if (!dsp)
+        dsp = &dsp_conf[CODEC_IDX_AUDIO];
+    /* noted first: the processing goes to the other core only with nothing
+       noted (codec_cop.c). The next pass here, which may come between two of
+       a setter's DSP calls, takes in what was set before it. Each of them
+       starts here and takes the processing back before it writes: from here
+       to the setter's first yield after the take-back no grant completes,
+       whatever the threads' priorities, as one is refused while a thread
+       other than the host's takes it back (codec_cop_dsp_home()). Noted
+       again after it: a pass the host made as the setter waited took in
+       nothing of what the setter writes after it, and the change holds a
+       grant off until a pass that does */
+    format_due[dsp_get_id(dsp)] = true;
+    DSP_HOME(dsp);
+    format_due[dsp_get_id(dsp)] = true;
+}
+
+bool dsp_format_settled(struct dsp_config *dsp)
+{
+    return !format_due[dsp_get_id(dsp)];
+}
+
+unsigned int dsp_get_input_frequency(struct dsp_config *dsp)
+{
+    return dsp->io_data.format.frequency;
 }
 
 struct dsp_config *dsp_get_config(unsigned int dsp_id)

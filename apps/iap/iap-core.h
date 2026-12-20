@@ -246,6 +246,9 @@ void iap_reset_auth(struct auth_t* auth);
 void iap_reset_device(struct device_t* device);
 
 void iap_shuffle_state(int mode);
+/* Shuffle as an accessory knows it, off, tracks or albums: Except Albums,
+ * which shuffles, as tracks */
+unsigned char iap_shuffle_byte(void);
 void iap_repeat_state(unsigned char state);
 void iap_repeat_next(void);
 void iap_fill_power_state(void);
@@ -270,6 +273,7 @@ extern bool iap_btnstop;
 bool iap_resume_playlist_pending(void);
 void iap_load_resume_playlist(void);
 bool iap_wait_resume_playlist(long timeout);
+bool iap_start_held_off(void);
 bool iap_play_or_resume(void);
 void iap_set_shuffle(int mode, bool restore);
 void iap_set_repeat(int mode, bool restore);
@@ -279,8 +283,9 @@ void iap_seek_stop(void);
  * long loops; true if one was */
 bool iap_answer_usb(void);
 /* Between a long reply's records, or in a long wait: the accessory has
- * left the dock, or a USB connect has been answered, since the packet
- * being handled came, and the handler stops */
+ * left the dock (where HAVE_IAP_ACCESSORY_POLL polls its detect), or a USB
+ * connect has been answered, since the packet being handled came, and the
+ * handler stops */
 bool iap_reply_must_stop(void);
 int iap_seek_dir(void);
 

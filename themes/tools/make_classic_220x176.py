@@ -2,9 +2,9 @@
 # Makes iClassic Square's pictures for the iPod photo's 220x176 screen from the
 # light theme's of 320x240, into themes/iClassic-Square/220x176/.rockbox:
 #
-#   themes/tools/make_classic_220x176.py && themes/tools/make_classic_np.py \
-#       && themes/tools/make_dark_theme.py && themes/tools/make_rtl_stars.py \
-#       && themes/tools/make_pane_shadow.py
+#   themes/tools/make_classic_220x176.py && themes/tools/make_pane_art_220x176.py \
+#       && themes/tools/make_classic_np.py && themes/tools/make_dark_theme.py \
+#       && themes/tools/make_rtl_stars.py && themes/tools/make_pane_shadow.py
 #
 # Nothing is scaled. What is the same on both screens is taken as it is: the
 # status bar's rows, cut to the screen's width (its texture repeats every 20
@@ -21,9 +21,10 @@
 # by the row selected, as on the Video: the music in the lists' backdrop;
 # Settings and Extras the About Backdrop, its pane the Video's scaled to the
 # pane's height, and Disk Fill at that scale, made from this branch's own
-# 320x240 pictures, whichever they are; Photos the collage, or the Photos
-# Icon drawn anew at the note's size. The other lists, and the main menu
-# with Cover Beside Menu off, have the Wide Backdrop.
+# 320x240 pictures, whichever they are (Extras' clock over it, and Shuffle
+# Songs' sign, are make_pane_art_220x176.py's); Photos their slideshow, or
+# the Photos Icon drawn anew at the note's size. The other lists, and the main
+# menu with Cover Beside Menu off, have the Wide Backdrop.
 
 import os
 import shutil

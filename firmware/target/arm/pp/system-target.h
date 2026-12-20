@@ -38,6 +38,13 @@
 #define CPUFREQ_DEFAULT 24000000
 #define CPUFREQ_NORMAL  30000000
 #define CPUFREQ_MAX     80000000
+#if defined(HAVE_CPU_OVERCLOCK) && (CONFIG_CPU == PP5022) \
+    && !defined(BOOTLOADER)
+/* Settings > Overclock's boost (turbo.h): above CPUFREQ_MAX, which keeps
+   its meaning, the boost's clock without Overclock or while a hold is up */
+#define HAVE_CPUFREQ_TURBO
+#define CPUFREQ_TURBO  100000000
+#endif
 #endif
 
 #define inl(a) (*(volatile unsigned long *) (a))
@@ -58,7 +65,33 @@ static inline void udelay(unsigned usecs)
     while (TIME_BEFORE(USEC_TIMER, stop));
 }
 
-static inline unsigned int current_core(void)
+/* The SoC's reset, interrupts already off: system_reboot()'s last steps,
+   inlined for rolo_restart(), whose copy has written over the code outside
+   IRAM by then */
+static inline __attribute__((always_inline, noreturn))
+void pp_system_reset(void)
+{
+#if CONFIG_CPU == PP5002
+    DEV_RS |= 4;
+#elif defined(SANSA_E200) || defined(SANSA_C200) || defined(PHILIPS_SA9200)
+    CACHE_CTL &= ~CACHE_CTL_VECT_REMAP;
+
+    /* Magic used by the c200 OF: 0x23066000
+       Magic used by the c200 BL: 0x23066b7b
+       In both cases, the OF executes these 2 commands from iram. */
+    STRAP_OPT_A = 0x23066b7b;
+    DEV_RS = DEV_SYSTEM;
+#else
+    DEV_RS |= DEV_SYSTEM;
+#endif
+    /* wait until reboot kicks in */
+    while (1);
+}
+
+/* Always inline: an out-of-line copy would be in SDRAM, which
+   rolo_restart()'s copy has written over by the time its IRAM cache flush
+   reads the core (tools/check_rolo_iram.py) */
+static inline __attribute__((always_inline)) unsigned int current_core(void)
 {
     /*
      * PROCESSOR_ID seems to be 32-bits:
@@ -76,8 +109,9 @@ static inline unsigned int current_core(void)
     return core;
 }
 
-/* Return the actual ID instead of core index */
-static inline unsigned int processor_id(void)
+/* Return the actual ID instead of core index; always inline, as
+   current_core() */
+static inline __attribute__((always_inline)) unsigned int processor_id(void)
 {
     unsigned int id;
 

@@ -35,8 +35,9 @@ all but the same colour. The play glyph's triangles are drawn anew from their
 shapes (PLAY_SHAPES) in the colours of the gloss inside them, so that their
 edges are smooth as the moon's (make_night_icon.py, which puts it on the bars
 the same way). The dark look's inks are make_dark_theme.py's header_pixel(),
-on the dark look's bar: an edge carried the light bar's colour before, which
-showed as a light fringe round the play glyph on the dark bar.
+the battery's its battery_pixel() by the pixel's place, a dark body, on the
+dark look's bar: an edge carried the light bar's colour before, which showed
+as a light fringe round the play glyph on the dark bar.
 """
 import os
 import struct
@@ -306,40 +307,63 @@ def layers(name, frames, top):
     return out
 
 
-def put_on_bar(rows, frames, bar, top, ink=lambda p: p):
+def put_on_bar(rows, frames, bar, top, ink=lambda p, x, y, frame: p):
     """the glyph's rows of (ink, coverage) over the bar's rows from top: the
-    ink as the look has it, and the magenta skins take as transparent where
-    it covers nothing"""
+    ink as the look has it, by the pixel's colour, its place in its frame and
+    its frame, and the magenta skins take as transparent where it covers
+    nothing"""
     fh = len(rows) // frames
     out = []
     for y, row in enumerate(rows):
         line = []
-        for p, a in row:
+        for x, (p, a) in enumerate(row):
             if a < LEAST:
                 line.append(TRANSPARENT)
                 continue
             bg = bar[top + y % fh]
             line.append(tuple(dark_tool.clamp(a * c + (1 - a) * bg[i])
-                              for i, c in enumerate(ink(p))))
+                              for i, c in enumerate(ink(p, x, y % fh, y // fh))))
         out.append(line)
     return out
 
 
-def status_glyphs(rows, frames, places):
+# The battery's frames (the original Battery.bmp's, 11 rows each): charging,
+# green with the bolt and silver with it in turn, then charged, green with
+# the plug, then its levels; its inside columns 1-21 of rows 1-9, the rest
+# its rim and terminal
+BATTERY_FRAMES = ('bolt', 'silver', 'bolt')
+BATTERY_INSIDE = (1, 1, 21, 9)
+
+
+def dark_battery_ink(p, x, y, frame):
+    """the dark look's battery: make_dark_theme.py's battery_pixel() by the
+    pixel's place, a dark body on the dark bar"""
+    x0, y0, x1, y1 = BATTERY_INSIDE
+    part = 'inside' if x0 <= x <= x1 and y0 <= y <= y1 else 'rim'
+    kind = BATTERY_FRAMES[frame] if frame < len(BATTERY_FRAMES) else 'level'
+    return dark_tool.battery_pixel(p, part, kind)
+
+
+def status_glyphs(rows, frames, places,
+                  dark_ink=lambda p, x, y, frame: dark_tool.header_pixel(p)):
     """the glyph's rows of (ink, coverage) on each screen's bar, light and
-    dark, at places: (file, row) of each screen"""
+    dark, at places: (file, row) of each screen; the dark look's ink by
+    dark_ink, header_pixel() but for the battery's"""
     for (light, dark), (lights, darks), (out, top) in zip(FOLDERS, bars(), places):
         dark_tool.write_bmp(os.path.join(light, out + '.bmp'),
                             put_on_bar(rows, frames, lights, top))
         dark_tool.write_bmp(os.path.join(dark, out + '.bmp'),
-                            put_on_bar(rows, frames, darks, top, dark_tool.header_pixel))
+                            put_on_bar(rows, frames, darks, top, dark_ink))
 
 
 def main():
     for path, end in BACKDROPS:
         taller_bar(path, end)
     for name, frames, top, video, photo in STATUS:
-        status_glyphs(layers(name, frames, top), frames, (video, photo))
+        if name == 'Battery':
+            status_glyphs(layers(name, frames, top), frames, (video, photo), dark_battery_ink)
+        else:
+            status_glyphs(layers(name, frames, top), frames, (video, photo))
 
 
 if __name__ == '__main__':

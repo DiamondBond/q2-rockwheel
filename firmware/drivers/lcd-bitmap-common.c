@@ -766,14 +766,18 @@ static bool LCDFN(puts_scroll_worker)(int x, int y, const unsigned char *string,
             return false;
         /* else restarting: prepare scroll line */
         s = &LCDFN(scroll_info).scroll[LCDFN(scroll_info).lines];
+        s->pace = NULL;
     }
 
     /* copy contents to the line buffer */
     strmemccpy(s->linebuffer, string, sizeof(s->linebuffer));
     s->line_stringsize = w;
 
-    /* scroll bidirectional or forward only depending on the string width */
-    if ( LCDFN(scroll_info).bidir_limit ) {
+    /* scroll bidirectional or forward only depending on the string width;
+       a line at a pace of its own forward */
+    if (s->pace)
+        s->bidir = false;
+    else if ( LCDFN(scroll_info).bidir_limit ) {
         s->bidir = w < (vp->width) *
             (100 + LCDFN(scroll_info).bidir_limit) / 100;
     }
@@ -825,6 +829,24 @@ bool LCDFN(puts_scroll)(int x, int y, const unsigned char *string)
 {
     return LCDFN(puts_scroll_worker)(x, y, string, 0, true, LCDFN(scroll_fn), NULL);
 }
+
+#if defined(MAIN_LCD) && !defined(BOOTLOADER)
+void lcd_scroll_set_pace(int x, int y, const struct scroll_pace *pace)
+{
+    struct scrollinfo *s = find_scrolling_line(x, y);
+    if (!s || s->pace == pace)
+        return;
+    s->pace = pace;
+    if (pace)
+    {
+        /* from its start, still for the pace's delay */
+        s->bidir = false;
+        s->backward = false;
+        s->offset = 0;
+        s->start_tick = current_tick + pace->delay;
+    }
+}
+#endif
 
 #if !defined(HAVE_LCD_COLOR) || !defined(MAIN_LCD)
 /* see lcd-16bit-common.c for others */

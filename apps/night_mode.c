@@ -59,6 +59,12 @@ static bool theme_changed;
 /* Loading the settings calls their callbacks as well: night_mode_boot() sorts it all
    out afterwards */
 static bool settings_loaded;
+/* the theme's files loaded anew, or its colours changed, counted
+   (night_mode_theme_serial()) */
+static unsigned int theme_serial;
+/* a change of the theme held for a screen it can change on, whatever made
+   it (night_mode_hold_theme()) */
+static bool theme_held;
 
 static void theme_set_names(bool dark)
 {
@@ -82,15 +88,17 @@ static void theme_apply(void)
        and the track starts again where it was, playing or paused */
     cover_palette_theme_changed();
     theme_set_names(global_settings.dark_theme);
-    screens[SCREEN_MAIN].set_foreground(global_settings.fg_color);
-    screens[SCREEN_MAIN].set_background(global_settings.bg_color);
+    screens[SCREEN_MAIN].set_foreground(UI_SETTINGS_TEXT);
+    screens[SCREEN_MAIN].set_background(UI_SETTINGS_GROUND);
     skin_reload_while_playing();
     theme_changed = true;
+    theme_serial++;
 }
 
 void night_mode_colours_changed(void)
 {
     theme_changed = true;
+    theme_serial++;
 }
 
 bool night_mode_theme_changed(void)
@@ -106,11 +114,15 @@ static void night_settings_on(void)
     struct user_settings *const s = &global_settings;
 
     s->night_changed = 0;
+#ifdef HAVE_LCD_COLOR
+    /* not on a greyscale screen, the iPod 4G's, whose looks don't change
+       with Dark Theme (UI_DARK_THEME): no theme applied anew for nothing */
     if (s->night_dark && !s->dark_theme)
     {
         s->night_changed |= NIGHT_CHANGED_DARK;
         s->dark_theme = true;
     }
+#endif
     if (s->night_silent)
     {
         s->night_changed |= NIGHT_CHANGED_WHEEL;
@@ -179,7 +191,7 @@ static void night_settings_off(bool by_schedule)
    over 6500 K's. A blackbody's values looked red rather than orange on the
    iPod Video's panel, so each is set again by the rule chosen there by eye
    at about 3000 K: green to the power 0.73, blue to 1.07, of its share. One
-   table for both iPods */
+   table for every iPod */
 static const unsigned char night_shift_gains[NIGHT_SHIFT_MAX / NIGHT_SHIFT_STEP][2] =
 {
     { 247, 227 }, /*  10 %, 5600 K */
@@ -234,8 +246,26 @@ static int theme_shown_dark = -1;
 
 static void apply_theme(void)
 {
+    /* held: the theme on the screen the one before the change, unless one
+       already waits, which says so */
+    if (theme_held)
+    {
+        if (theme_shown_dark < 0)
+            theme_shown_dark = !global_settings.dark_theme;
+        return;
+    }
     theme_shown_dark = -1;
     theme_apply();
+}
+
+void night_mode_hold_theme(bool hold)
+{
+    theme_held = hold;
+}
+
+unsigned int night_mode_theme_serial(void)
+{
+    return theme_serial;
 }
 
 /* What they now say, on the screen and in the sound: the theme at once only
@@ -249,6 +279,7 @@ static void night_apply_settings(bool old_dark, int old_volume, bool theme_now)
     if (global_status.volume != old_volume
         || global_status.volume > global_settings.volume_limit)
         setvol();
+#ifdef HAVE_LCD_COLOR
     if (global_settings.dark_theme != old_dark)
     {
         if (theme_now)
@@ -256,6 +287,14 @@ static void night_apply_settings(bool old_dark, int old_volume, bool theme_now)
         else if (theme_shown_dark < 0)
             theme_shown_dark = old_dark;
     }
+#else
+    /* no theme applied anew on a greyscale screen (dark_theme_changed()),
+       as the night ends with NIGHT_CHANGED_DARK too, which a colour iPod's
+       config.cfg may have; nothing held for night_mode_poll() either, and
+       no night shift to take theme_now */
+    (void)old_dark;
+    (void)theme_now;
+#endif
     /* everywhere, a plugin's screen too, from its next update on; at once
        where the theme would change */
     night_shift_apply(theme_now);
@@ -358,15 +397,16 @@ static bool theme_can_change_here(int context)
 /* The schedule goes by on every screen: in a plugin, Cover Flow's say, all the
    night went by without the volume limit or the dimming. Only the theme waits
    for a screen it can change on. */
+bool night_mode_theme_can_change(int context)
+{
+    return !theme_held && theme_can_change_here(context & ~ALLOW_SOFTLOCK);
+}
+
 bool night_mode_poll(int context)
 {
-#if CONFIG_RTC
-    static long next_poll;
-
-    if (!global_settings.night_schedule || TIME_BEFORE(current_tick, next_poll))
-        return false;
-    next_poll = current_tick + POLL_TIME;
-    const bool theme_here = theme_can_change_here(context & ~ALLOW_SOFTLOCK);
+    /* a change held, the schedule's or one made over a screen that couldn't
+       take it (the Control Center's), on the first screen that can */
+    const bool theme_here = night_mode_theme_can_change(context);
     if (theme_here && theme_shown_dark >= 0)
     {
         /* changed and changed back meanwhile, it isn't read again */
@@ -378,6 +418,12 @@ bool night_mode_poll(int context)
             return true;
         }
     }
+#if CONFIG_RTC
+    static long next_poll;
+
+    if (!global_settings.night_schedule || TIME_BEFORE(current_tick, next_poll))
+        return false;
+    next_poll = current_tick + POLL_TIME;
 
     struct tm *tm = get_time();
     if (!valid_time(tm))
@@ -399,7 +445,6 @@ bool night_mode_poll(int context)
     night_set(in, true, theme_here);
     return theme_here;
 #else
-    (void)context;
     return false;
 #endif
 }
@@ -412,8 +457,14 @@ void night_mode_settings_loading(void)
 void dark_theme_changed(bool dark)
 {
     (void)dark;
+#ifdef HAVE_LCD_COLOR
     if (settings_loaded)
         apply_theme();
+#else
+    /* nothing on a greyscale screen, the iPod 4G's, whose looks don't
+       change with Dark Theme (UI_DARK_THEME): a Quick Screen's or a
+       shortcut's change of it applies no theme anew */
+#endif
 }
 
 /* Another theme, or skins that aren't the table's: other fonts, skins and
@@ -429,21 +480,28 @@ void ui_theme_switch(void)
     /* an album's cover was read at the old theme's size */
     album_header_forget_cover();
     theme_set_names(global_settings.dark_theme);
-    screens[SCREEN_MAIN].set_foreground(global_settings.fg_color);
-    screens[SCREEN_MAIN].set_background(global_settings.bg_color);
+    screens[SCREEN_MAIN].set_foreground(UI_SETTINGS_TEXT);
+    screens[SCREEN_MAIN].set_background(UI_SETTINGS_GROUND);
     /* the list's font and the covers' buffers, then the skins and their fonts */
     settings_apply(true);
     settings_apply_skins();
     lyrics_forget();
     theme_changed = true;
+    theme_serial++;
     audio_reload_end();
 }
 
 void ui_theme_changed(int theme)
 {
     (void)theme;
+#ifdef HAVE_LCD_COLOR
     if (settings_loaded)
         ui_theme_switch();
+#else
+    /* Classic only on a greyscale screen (settings_load_config()), chosen
+       from a Quick Screen or a shortcut too */
+    global_settings.ui_theme = UI_THEME_CLASSIC;
+#endif
 }
 
 void theme_colour_changed(int colour)
@@ -482,18 +540,6 @@ void night_mode_changed(bool on)
 {
     if (settings_loaded)
         night_set(on, false, true);
-}
-
-void dark_theme_toggle(void)
-{
-    global_settings.dark_theme = !global_settings.dark_theme;
-    apply_theme();
-    settings_save();
-}
-
-void night_mode_toggle(void)
-{
-    night_set(!global_settings.night_mode, false, true);
 }
 
 /* What it does has changed while it's on: from what there was before it, again. A change

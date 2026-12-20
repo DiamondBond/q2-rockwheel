@@ -136,3 +136,12 @@ void lcd_shutdown(void)
 {
 }
 #endif
+
+#ifdef HAVE_LCD_PANEL_INFO
+/* no panel here: the test iPod's, so that health.log's line reads as there */
+void lcd_get_panel_info(struct lcd_panel_info *info)
+{
+    info->type = 0;
+    info->hw_revision = 0x60000;
+}
+#endif

@@ -19,6 +19,7 @@
  * KIND, either express or implied.
  *
  ****************************************************************************/
+#include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
 #ifdef ROCKBOX
@@ -44,7 +45,6 @@
 #define EQ_CURVE_FS 44100
 #define ONE30       (1LL << 30)
 #define LN1000_16   452709          /* ln(1000), s15.16 */
-#define PRECUT_MAX  240             /* the precut setting's top, tenths */
 
 /* |a| < 2^33 and |b| <= 2^30 */
 static int64_t mul30(int64_t a, int64_t b)
@@ -221,9 +221,20 @@ int eq_curve_total(const struct eq_curve *c, int point)
 /* the bands made ready, out of the stack: only the UI's thread works these out */
 static struct band_pre pre[EQ_NUM_BANDS];
 
+/* another stage's gain at a band's own frequency, between two points: the larger
+   of the two around it */
+static int extra_at(const int16_t *extra, int hz)
+{
+    const int pos = eq_curve_position(hz_limit(hz));
+    const int i = (int)(((int64_t)pos * (EQ_CURVE_POINTS - 1)) >> 16);
+    const int j = i < EQ_CURVE_POINTS - 1 ? i + 1 : i;
+    return extra[i] > extra[j] ? extra[i] : extra[j];
+}
+
 /* the bands together at each band's own frequency, and at the points too with
-   all_points, from peak on */
-static int peak_over(const struct eq_band_setting *bands, bool all_points, int peak)
+   all_points, from peak on; with extra's gain added if there is one */
+static int peak_over(const struct eq_band_setting *bands, bool all_points, int peak,
+                     const int16_t *extra)
 {
     for (int b = 0; b < EQ_NUM_BANDS; b++)
         band_prepare(&pre[b], &bands[b]);
@@ -231,13 +242,22 @@ static int peak_over(const struct eq_band_setting *bands, bool all_points, int p
     for (int i = first; i < EQ_CURVE_POINTS + EQ_NUM_BANDS; i++)
     {
         int32_t sphi;
+        int sum = 0;
         if (i < EQ_CURVE_POINTS)
+        {
             sphi = point_sin[i];
+            if (extra)
+                sum = extra[i];
+        }
         else if (bands[i - EQ_CURVE_POINTS].gain == 0)
             continue;
         else
-            sphi = sin_half((int64_t)hz_limit(bands[i - EQ_CURVE_POINTS].cutoff) << 16);
-        int sum = 0;
+        {
+            const int hz = bands[i - EQ_CURVE_POINTS].cutoff;
+            sphi = sin_half((int64_t)hz_limit(hz) << 16);
+            if (extra)
+                sum = extra_at(extra, hz);
+        }
         for (int b = 0; b < EQ_NUM_BANDS; b++)
             sum += band_eval(&pre[b], sphi);
         if (sum > peak)
@@ -246,22 +266,38 @@ static int peak_over(const struct eq_band_setting *bands, bool all_points, int p
     return peak;
 }
 
-int eq_curve_peak(const struct eq_curve *c, const struct eq_band_setting *bands)
+int eq_curve_peak_plus(const struct eq_curve *c, const struct eq_band_setting *bands,
+                       const int16_t *extra)
 {
     int peak = -32767;
     for (int i = 0; i < EQ_CURVE_POINTS; i++)
     {
-        const int sum = eq_curve_total(c, i);
+        const int sum = eq_curve_total(c, i) + (extra ? extra[i] : 0);
         if (sum > peak)
             peak = sum;
     }
-    return peak_over(bands, false, peak);
+    return peak_over(bands, false, peak, extra);
+}
+
+int eq_curve_peak(const struct eq_curve *c, const struct eq_band_setting *bands)
+{
+    return eq_curve_peak_plus(c, bands, NULL);
+}
+
+int eq_curve_peak_of_plus(const struct eq_band_setting *bands, const int16_t *extra)
+{
+    eq_curve_init();
+    return peak_over(bands, true, -32767, extra);
 }
 
 int eq_curve_peak_of(const struct eq_band_setting *bands)
 {
-    eq_curve_init();
-    return peak_over(bands, true, -32767);
+    return eq_curve_peak_of_plus(bands, NULL);
+}
+
+int eq_curve_point_hz(int point)
+{
+    return (int)((point_hz16(point) + (1 << 15)) >> 16);
 }
 
 /* filter_pk_coefs() holds alpha = sin(w0)/2Q as s1.30, and b0 = 1 + alpha A and
@@ -291,7 +327,9 @@ bool eq_curve_band_fits(const struct eq_band_setting *s)
 {
     if (s->gain == 0)
         return true;
-    /* the rates the DSP's output can have here */
+    /* the rates the DSP's output has, save with a car's or a dock's USB
+       audio that takes only 32 kHz, or under a plugin: there a band too wide
+       for the filter's formats is narrowed to what they hold (dsp_filter.c) */
     return band_fits_at(s, 44100)
 #if defined(HAVE_PLAY_FREQ) || !defined(ROCKBOX)
         && band_fits_at(s, 48000)
@@ -306,5 +344,5 @@ int eq_curve_precut(int peak_cdb)
     int db = peak_cdb / 100;
     if (peak_cdb % 100 >= 10)
         db++;
-    return db * 10 < PRECUT_MAX ? db * 10 : PRECUT_MAX;
+    return db * 10 < EQ_CURVE_PRECUT_MAX ? db * 10 : EQ_CURVE_PRECUT_MAX;
 }

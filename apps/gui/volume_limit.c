@@ -43,6 +43,12 @@
 #include "skin_engine/skin_engine.h"
 #include "menus/exported_menus.h"
 #include "volume_limit.h"
+#include "classic5g_power.h"
+#if defined(UI_CLASSIC_7G) && defined(USB_IPOD_IDENTITY) \
+    && defined(UI_CLASSIC_5G_POWER)
+/* Classic (7G)'s screen as stock 2.0.5's (draw_7g()) */
+#define VOLUME_LIMIT_7G
+#endif
 
 /* Settings > Volume Limit as a stock 5G has it (the 2.2.0 mockups' sheet 5
    v2): bold text in the middle of the upper half, Now Playing's volume bar
@@ -63,8 +69,10 @@
    Select puts the volume back as it was, under the new limit; any other way
    out, the volume and the limit as they were.
    The triangle's limit over the bar as Settings' row will show it once set,
-   "62%" or Off, whatever Volume Number is: there is no room for it under the
-   triangle in Classic and Modern. */
+   "62%" or Off, whatever Volume Number is. Classic (5G) shows none, as 1.3.
+   With VOLUME_LIMIT_7G, Classic has stock 2.0.5's screen (draw_7g()), the
+   triangle its pin, no number; its words say that Select sets the limit,
+   where stock's say that Play locks it. */
 
 #ifdef UI_220X176
 #define TEXT_MARGIN   10
@@ -100,7 +108,8 @@
 #define CLASSIC_LEFT_GAP  8   /* from the left speaker to the bar */
 #define CLASSIC_RIGHT_GAP 4   /* from the bar to the right speaker */
 /* a bar's body: a taller one has its reflection under it, as Classic's
-   (PB.bmp's rows 14-22), which the triangle stands on */
+   (PB.bmp's rows 14-22), which the triangle stands on and the theme's bar
+   leaves out (theme_bar_rows()) */
 #define BODY_ROWS     14
 #define MAX_LINES     6
 
@@ -112,7 +121,33 @@ static int seen_volume;  /* the volume as last drawn */
 
 static bool classic(void)
 {
-    return global_settings.ui_theme == UI_THEME_CLASSIC;
+    return ui_theme_classic_family();
+}
+
+/* Classic (5G)'s, as 1.3's frames have it: the text's lines 19 apart, two
+   of them with their capitals from y 77, their block's middle at
+   STOCK5G_MIDDLE of the screen; the row 6 px above Now Playing's bar, its
+   speakers with it; no number over it; the limit marked by a blue glass
+   triangle under the track (glass_triangle()). The photo's scaled from the
+   Video's, as there are no stock frames of it there */
+#ifdef UI_220X176
+#define STOCK5G_PITCH  15
+#define STOCK5G_MIDDLE 66
+#define STOCK5G_RAISE  4
+#else
+#define STOCK5G_PITCH  19
+#define STOCK5G_MIDDLE 90
+#define STOCK5G_RAISE  6
+#endif
+#define GLASS_HALF     5   /* the triangle's rows under its apex, its half width */
+
+static bool stock5g(void)
+{
+#ifdef UI_THEME_HAS_CLASSIC_5G
+    return global_settings.ui_theme == UI_THEME_CLASSIC_5G;
+#else
+    return false;
+#endif
 }
 
 /* the row as Now Playing has it: its bar there, its speakers ("v" and "V")
@@ -161,8 +196,9 @@ void volume_limit_row(struct volume_limit_row *r)
     }
 }
 
-/* the triangle's colour: Classic's blue, or its user's colour, as Settings'
-   values have it; another theme's bar's fill's, Dieter's signal */
+/* the triangle's colour, as Settings' values have it: Classic's blue or its
+   user's colour, Classic (5G)'s black; another theme's bar's fill's, Dieter's
+   signal */
 static unsigned triangle_colour(const struct volume_limit_row *r)
 {
     unsigned colour;
@@ -173,18 +209,160 @@ static unsigned triangle_colour(const struct volume_limit_row *r)
     return ui_colour(UI_COLOUR_SIGNAL);
 }
 
+/* Classic (5G)'s plain bar, where its Now Playing has no volume bar (the
+   iPod photo's): its progress bar's glass in the plain bar's rows, six of
+   the 15 rows of its pictures (Bar Fill.bmp, the track in Now Playing.bmp),
+   their dark middle kept; the fill's blue in either look */
+#define STOCK5G_GLASS_ROWS 6
+static const unsigned stock5g_fill[STOCK5G_GLASS_ROWS] = {
+    0x52a2ff, 0x7bbeff, 0x6bb2ff, 0x3196ff, 0x6bb6ff, 0x8cd3ff,
+};
+static const unsigned stock5g_track[2][STOCK5G_GLASS_ROWS] = {
+    { 0xd5d6d5, 0xeeeeee, 0xdedede, 0xc5c6c5, 0xe6e6e6, 0xf6f6f6 },
+    { 0x292c29, 0x393839, 0x313031, 0x202420, 0x313431, 0x393c39 },
+};
+
+static unsigned rgb_of(unsigned rgb)
+{
+    return UI_RGB(rgb >> 16, (rgb >> 8) & 0xff, rgb & 0xff);
+}
+
+static void stock5g_plain_bar(const struct volume_limit_row *r, int fill)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    const unsigned *track = stock5g_track[UI_DARK_THEME ? 1 : 0];
+    for (int i = 0; i < r->rows; i++)
+    {
+        const int k = i * STOCK5G_GLASS_ROWS / r->rows;
+        display->set_foreground(rgb_of(stock5g_fill[k]));
+        display->fillrect(r->x, r->y + i, fill, 1);
+        display->set_foreground(rgb_of(track[k]));
+        display->fillrect(r->x + fill, r->y + i, r->width - fill, 1);
+    }
+}
+
 /* the bar, Now Playing's, or a plain one in the theme's colours: Dieter's
-   signal for its fill. In the whole screen's coordinates */
+   signal for its fill; Classic (5G)'s its glass. In the whole screen's
+   coordinates */
 void volume_limit_bar(const struct volume_limit_row *r, int fill)
 {
     struct screen *display = &screens[SCREEN_MAIN];
     if (r->plain || !skin_volume_bar_draw(r->x, r->y, r->width, r->rows, fill))
     {
         display->set_drawmode(DRMODE_SOLID);
+        if (stock5g())
+        {
+            stock5g_plain_bar(r, fill);
+            return;
+        }
         display->set_foreground(ui_colour(UI_COLOUR_SIGNAL));
         display->fillrect(r->x, r->y, fill, r->rows);
         display->set_foreground(ui_colour(UI_COLOUR_RING_TRACK));
         display->fillrect(r->x + fill, r->y, r->width - fill, r->rows);
+    }
+}
+
+/* the theme's bar's rows where Now Playing has no bar (Dieter's knob) */
+#define THEME_BAR_PLAIN_ROWS 8
+
+int theme_bar_rows(int width)
+{
+    const int rows = skin_volume_bar_rows(width);
+    if (rows <= 0)
+        return THEME_BAR_PLAIN_ROWS;
+    return MIN(rows, BODY_ROWS);
+}
+
+void theme_bar_draw(int x, int y, int width, int rows, int fill)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    struct viewport *last = display->set_viewport(NULL);
+    const unsigned fg = display->get_foreground();
+    const int mode = lcd_get_drawmode();
+    fill = MAX(MIN(fill, width), 0);
+    if (!skin_volume_bar_draw(x, y, width, rows, fill))
+    {
+        const struct volume_limit_row plain = {
+            .x = x, .y = y, .width = width, .rows = rows, .plain = true,
+        };
+        volume_limit_bar(&plain, fill);
+    }
+    else if (classic())
+    {
+        display->set_drawmode(DRMODE_SOLID);
+        display->set_foreground(ui_theme_dark()
+                                ? UI_RGB(0x4a, 0x4e, 0x55)
+                                : UI_RGB(0x9c, 0xa2, 0xa5));
+        display->drawrect(x - 1, y - 1, width + 2, rows + 2);
+    }
+    display->set_foreground(fg);
+    display->set_drawmode(mode);
+    display->set_viewport(last);
+}
+
+/* the mark's top: under the bar's body, on its reflection */
+static int mark_y(const struct volume_limit_row *r)
+{
+    return r->y + MIN(r->rows, BODY_ROWS) + 1;
+}
+
+/* Classic (5G)'s mark of the limit, a model of 1.3's: a triangle 11 px wide
+   and 7 high, its apex at (cx, y), outlined in a dark blue, its foot a row of
+   it; inside, each row lighter from its sides to its middle, as glass, the
+   middle rows the lightest; on the light look's ground a grey shadow under
+   it */
+static void glass_triangle(int cx, int y)
+{
+    /* inside each row under the apex: its colour by the sides, and from two
+       pixels in */
+    static const unsigned char side[GLASS_HALF][3] = {
+        { 0x5a, 0x9a, 0xe7 }, { 0x73, 0xae, 0xef }, { 0x73, 0xb2, 0xef },
+        { 0x6b, 0xae, 0xef }, { 0x52, 0x96, 0xe7 },
+    };
+    static const unsigned char inner[GLASS_HALF][3] = {
+        { 0x5a, 0x9a, 0xe7 }, { 0x84, 0xba, 0xf7 }, { 0x94, 0xc7, 0xff },
+        { 0x8c, 0xc7, 0xff }, { 0x73, 0xb2, 0xf7 },
+    };
+    struct screen *display = &screens[SCREEN_MAIN];
+    const unsigned outline = UI_RGB(0x29, 0x69, 0xc6);
+    display->set_foreground(outline);
+    display->drawpixel(cx, y);
+    display->hline(cx - GLASS_HALF, cx + GLASS_HALF, y + GLASS_HALF + 1);
+    for (int i = 1; i <= GLASS_HALF; i++)
+    {
+        display->set_foreground(outline);
+        display->drawpixel(cx - i, y + i);
+        display->drawpixel(cx + i, y + i);
+        const unsigned char *s = side[i - 1], *m = inner[i - 1];
+        const int most = MIN(i - 1, 2);
+        for (int x = 1 - i; x < i; x++)
+        {
+            /* in from the nearer side, by halves to two pixels */
+            const int in = MIN(i - 1 - (x < 0 ? -x : x), 2);
+            int c[3];
+            for (int k = 0; k < 3; k++)
+                c[k] = most ? s[k] + (m[k] - s[k]) * in / most : s[k];
+            display->set_foreground(UI_RGB(c[0], c[1], c[2]));
+            display->drawpixel(cx + x, y + i);
+        }
+    }
+    if (!UI_DARK_THEME)
+    {
+        /* its two rows, the second faint, their ends lighter */
+        static const unsigned char shade[2][2][3] = {
+            { { 0xde, 0xdb, 0xde }, { 0xe7, 0xe3, 0xe7 } },
+            { { 0xf7, 0xf3, 0xf7 }, { 0xf7, 0xf7, 0xf7 } },
+        };
+        for (int i = 0; i < 2; i++)
+        {
+            const int row = y + GLASS_HALF + 2 + i;
+            const unsigned char *in = shade[i][0], *end = shade[i][1];
+            display->set_foreground(UI_RGB(in[0], in[1], in[2]));
+            display->hline(cx - GLASS_HALF + 1, cx + GLASS_HALF - 1, row);
+            display->set_foreground(UI_RGB(end[0], end[1], end[2]));
+            display->drawpixel(cx - GLASS_HALF, row);
+            display->drawpixel(cx + GLASS_HALF, row);
+        }
     }
 }
 
@@ -194,8 +372,19 @@ void volume_limit_bar(const struct volume_limit_row *r, int fill)
 static void draw_row(struct volume_limit_row *r)
 {
     volume_limit_row(r);
-    const int number_rows = font_get(vp.font)->height;
-    r->top -= number_rows + NUMBER_GAP;
+    const bool number = !stock5g();
+    if (!number)
+    {
+        r->y -= STOCK5G_RAISE;
+        r->top -= STOCK5G_RAISE;
+        r->bottom -= STOCK5G_RAISE;
+        for (int i = 0; i < 2; i++)
+            r->speaker_y[i] -= STOCK5G_RAISE;
+        /* the triangle's shadow in it too */
+        r->bottom = MAX(r->bottom, mark_y(r) + GLASS_HALF + 4);
+    }
+    else
+        r->top -= font_get(vp.font)->height + NUMBER_GAP;
     const int number_y = r->top;
     struct screen *display = &screens[SCREEN_MAIN];
     struct viewport *last = display->set_viewport(&vp);
@@ -221,11 +410,21 @@ static void draw_row(struct volume_limit_row *r)
 
     /* pointing up at the limit, the right end with none */
     const int cx = r->x + (limit * (r->width - 1) + 50) / 100;
-    const int top = r->y + MIN(r->rows, BODY_ROWS) + 1;
-    display->set_foreground(triangle_colour(r));
-    for (int i = 0; i < (r->triangle + 1) / 2; i++)
-        display->hline(cx - i, cx + i, top + i);
+    const int top = mark_y(r);
+    if (!number)
+        glass_triangle(cx, top);
+    else
+    {
+        display->set_foreground(triangle_colour(r));
+        for (int i = 0; i < (r->triangle + 1) / 2; i++)
+            display->hline(cx - i, cx + i, top + i);
+    }
     display->set_foreground(fg);
+    if (!number)
+    {
+        display->set_viewport(last);
+        return;
+    }
 
     /* the triangle's limit, centred as the text is and in its font: last,
        as its glyphs may wait on the disk (draw()) */
@@ -293,22 +492,27 @@ static int wrap(const char *text, int width, int font,
     return n;
 }
 
-/* the text in vp, which is set (volume_limit.h): in the middle of the room
-   above the row, a little higher */
-void volume_limit_text(const struct viewport *vp, const char *text,
-                       const struct volume_limit_row *r)
+/* the text in vp, which is set: in the middle of the room above the row, a
+   little higher, a line a font's height; Classic (5G)'s Volume Limit's
+   (stock) as 1.3's */
+static void text_lines(const struct viewport *vp, const char *text,
+                       const struct volume_limit_row *r, bool stock)
 {
     struct screen *display = &screens[SCREEN_MAIN];
     const int font = vp->font;
-    const int line_h = font_get(font)->height;
     const char *line[MAX_LINES];
     int len[MAX_LINES];
     const int n = wrap(text, vp->width - 2 * TEXT_MARGIN, font, line, len);
-    const int room = r->top - vp->y;
-    int y = MAX((room - n * line_h) / 2 - TEXT_RAISE, 0);
+    int pitch = font_get(font)->height;
+    int y = MAX((r->top - vp->y - n * pitch) / 2 - TEXT_RAISE, 0);
+    if (stock)
+    {
+        pitch = STOCK5G_PITCH;
+        y = MAX(STOCK5G_MIDDLE - n * pitch / 2 - vp->y, 0);
+    }
     display->set_drawmode(DRMODE_FG);
     display->set_foreground(ui_colour(UI_COLOUR_TEXT));
-    for (int i = 0; i < n; i++, y += line_h)
+    for (int i = 0; i < n; i++, y += pitch)
     {
         char buf[256];
         const int l = MIN(len[i], (int)sizeof(buf) - 1);
@@ -321,6 +525,13 @@ void volume_limit_text(const struct viewport *vp, const char *text,
     display->set_drawmode(DRMODE_SOLID);
 }
 
+/* volume_limit.h */
+void volume_limit_text(const struct viewport *vp, const char *text,
+                       const struct volume_limit_row *r)
+{
+    text_lines(vp, text, r, false);
+}
+
 /* the screen whole: the text, then the row, put on the display at once */
 static void draw(void)
 {
@@ -330,7 +541,7 @@ static void draw(void)
 
     struct volume_limit_row r;
     volume_limit_row(&r);
-    volume_limit_text(&vp, str(LANG_VOLUME_LIMIT_PROMPT), &r);
+    text_lines(&vp, str(LANG_VOLUME_LIMIT_PROMPT), &r, stock5g());
     /* made again: the text's drawing may have waited on the disk for its
        glyphs, and the skin's memory moved meanwhile */
     draw_row(&r);
@@ -338,6 +549,65 @@ static void draw(void)
     display->update_viewport();
     display->set_viewport(last);
 }
+
+#ifdef VOLUME_LIMIT_7G
+static bool own_7g(void)
+{
+    return global_settings.ui_theme == UI_THEME_CLASSIC;
+}
+
+/* Classic (7G)'s, as stock 2.0.5's, in the whole screen without the skin:
+   Brightness's dark title bar and ground, its box with the speakers, the
+   track filled as draw_row() fills the bar and the limit's pin under it at
+   the triangle's place (classic5g_power.c), the words under the box in
+   lines that fit, centred. Whole, or the box alone for a step, or the bar
+   alone for a change of what it shows */
+enum { PART_WHOLE, PART_BOX, PART_BAR };
+static int bar_shown;
+static void draw_7g(int part)
+{
+    struct screen *display = &screens[SCREEN_MAIN];
+    struct viewport *last = display->set_viewport(&vp);
+    const unsigned fg = display->get_foreground();
+    if (part != PART_BOX)
+    {
+        bar_shown = classic5g_title_bar_state();
+        classic7g_settings_bar(str(LANG_VOLUME_LIMIT), FONT_UI);
+    }
+    if (part == PART_WHOLE)
+    {
+        classic7g_settings_ground(0, 0, LCD_WIDTH, LCD_HEIGHT, CLASSIC7G_GROUND_BRIGHT);
+        const char *line[MAX_LINES];
+        int len[MAX_LINES];
+        const int n = wrap(str(LANG_VOLUME_LIMIT_PRESS_SELECT),
+                           LCD_WIDTH - 2 * TEXT_MARGIN, FONT_UI, line, len);
+        for (int i = 0; i < n; i++)
+        {
+            char buf[256];
+            const int l = MIN(len[i], (int)sizeof(buf) - 1);
+            memcpy(buf, line[i], l);
+            buf[l] = '\0';
+            classic7g_volume_line(buf, FONT_UI, i, n);
+        }
+    }
+    if (part != PART_BAR)
+    {
+        seen_volume = global_status.volume;
+        classic7g_volume_draw(moved ? limit * 10 : skin_volume_share(), 1000,
+                              limit, VOLUME_LIMIT_NONE);
+    }
+    display->set_foreground(fg);
+    display->set_drawmode(DRMODE_SOLID);
+    if (part == PART_WHOLE)
+        display->update();
+    else if (part == PART_BAR)
+        display->update_rect(0, 0, LCD_WIDTH, CLASSIC7G_SETTINGS_TOP);
+    else
+        display->update_rect(0, CLASSIC7G_BRIGHT_TOP, LCD_WIDTH,
+                             CLASSIC7G_VOLUME_FOOT - CLASSIC7G_BRIGHT_TOP);
+    display->set_viewport(last);
+}
+#endif
 
 /* The limit at a step, and the music heard at its volume at once, louder or
    quieter than the volume set, the codec's alone */
@@ -416,7 +686,13 @@ void volume_limit_screen(void)
         menu_set_wide(true);
     push_current_activity(ACTIVITY_OPTIONSELECT);
     sb_set_persistent_title(str(LANG_VOLUME_LIMIT), Icon_NOICON, SCREEN_MAIN);
-    viewportmanager_theme_enable(SCREEN_MAIN, true, &vp);
+#ifdef VOLUME_LIMIT_7G
+    const bool own = own_7g();
+#else
+    const bool own = false;
+#endif
+    /* Classic (7G)'s draws its own title bar in the whole screen */
+    viewportmanager_theme_enable(SCREEN_MAIN, !own, &vp);
     /* the text centred and the bar left to right in every language, as Now
        Playing's is */
     vp.flags &= ~VP_FLAG_ALIGNMENT_MASK;
@@ -426,15 +702,29 @@ void volume_limit_screen(void)
     {
         if (redraw)
         {
+#ifdef VOLUME_LIMIT_7G
+            if (own)
+                draw_7g(PART_WHOLE);
+            else
+#endif
             draw();
             redraw = dirty = false;
         }
         /* the wheel's next steps first, then the row once */
         else if (dirty && button_queue_empty())
         {
+#ifdef VOLUME_LIMIT_7G
+            if (own)
+                draw_7g(PART_BOX);
+            else
+#endif
             update_row();
             dirty = false;
         }
+#ifdef VOLUME_LIMIT_7G
+        else if (own && classic5g_title_bar_state() != bar_shown)
+            draw_7g(PART_BAR);
+#endif
         keyclick_set_callback(click, NULL);
         const int action = get_action(CONTEXT_TREE | ALLOW_SOFTLOCK, HZ / 2);
         /* the music's previous and next, as in the list of values it

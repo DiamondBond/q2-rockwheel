@@ -436,6 +436,14 @@ static bool enc_begin(struct enc *e, uint8_t *end, int w, int h,
     return !e->full;
 }
 
+#if LCD_DEPTH < 16
+/* Never made on a greyscale screen, the iPod 4G's: without the library's
+ * covers it has no reader, and a car gets no cover (album_header.c) */
+#define RGB_UNPACK_RED(p)   ((void)(p), 0)
+#define RGB_UNPACK_GREEN(p) ((void)(p), 0)
+#define RGB_UNPACK_BLUE(p)  ((void)(p), 0)
+#endif
+
 /* one row of macroblocks, from the band; past the picture's edge, its last
  * row and column repeat */
 static void code_row(struct enc *e)

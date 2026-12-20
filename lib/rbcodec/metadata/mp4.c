@@ -55,6 +55,7 @@
 #define MP4_clyr FOURCC(0xa9, 'l', 'y', 'r')
 #define MP4_covr FOURCC('c', 'o', 'v', 'r')
 #define MP4_cpil FOURCC('c', 'p', 'i', 'l')
+#define MP4_cprt FOURCC('c', 'p', 'r', 't')
 #define MP4_disk FOURCC('d', 'i', 's', 'k')
 #define MP4_drms FOURCC('d', 'r', 'm', 's')
 #define MP4_enca FOURCC('e', 'n', 'c', 'a')
@@ -71,6 +72,7 @@
 #define MP4_minf FOURCC('m', 'i', 'n', 'f')
 #define MP4_moov FOURCC('m', 'o', 'o', 'v')
 #define MP4_mp4a FOURCC('m', 'p', '4', 'a')
+#define MP4_rtng FOURCC('r', 't', 'n', 'g')
 #define MP4_soaa FOURCC('s', 'o', 'a', 'a')
 #define MP4_soal FOURCC('s', 'o', 'a', 'l')
 #define MP4_soar FOURCC('s', 'o', 'a', 'r')
@@ -164,6 +166,35 @@ static unsigned int read_mp4_tag_string(int fd, int size_left, char** buffer,
     }
 
     return length;
+}
+
+/* METADATA_ALL_GENRES: the value of each data atom of a ©gen atom of
+ * size_left bytes, after the genres before it */
+static void read_mp4_all_genres(int fd, unsigned int size_left,
+                                struct mp3entry *id3, char **buffer,
+                                unsigned int *buffer_left)
+{
+    while (size_left >= MP4_TAG_HEADER_SIZE && *buffer_left > 1)
+    {
+        unsigned char head[MP4_TAG_HEADER_SIZE];
+        if (read(fd, head, sizeof(head)) != (ssize_t)sizeof(head))
+            return;
+        uint32_t atom = (uint32_t)head[0] << 24 | head[1] << 16
+            | head[2] << 8 | head[3];
+        if (atom < MP4_TAG_HEADER_SIZE || atom > size_left
+            || memcmp(head + 4, "data", 4))
+            return;
+        size_left -= atom;
+        unsigned int n = MIN(atom - MP4_TAG_HEADER_SIZE, *buffer_left - 1);
+        if (read(fd, *buffer, n) != (ssize_t)n)
+            return;
+        (*buffer)[n] = '\0';
+        lseek(fd, atom - MP4_TAG_HEADER_SIZE - n, SEEK_CUR);
+        long len = add_genre(id3, *buffer, strlen(*buffer), *buffer,
+                             *buffer_left);
+        *buffer += len;
+        *buffer_left -= len;
+    }
 }
 
 /* Read an atom header.  Sets *size to the size of the atom's contents,
@@ -425,9 +456,10 @@ static void read_mp4_tag_i_from_n(int fd, int *i, char** i_from_n_string, uint32
     }
 }
 
-/* *smpb is set when iTunSMPB gives the trims */
-static bool read_mp4_tags(int fd, struct mp3entry* id3,
-                          uint32_t size_left, bool *smpb)
+/* *smpb is set when iTunSMPB gives the trims. Out of line, so that its
+ * buffers aren't in each of read_mp4_container()'s frames. */
+static NO_INLINE bool read_mp4_tags(int fd, struct mp3entry* id3,
+                                    uint32_t size_left, bool *smpb)
 {
     uint32_t size;
     uint32_t type;
@@ -494,6 +526,14 @@ static bool read_mp4_tags(int fd, struct mp3entry* id3,
             break;
 
         case MP4_ccmt:
+            /* whole, UTF-8 in a data atom, as (c)lyr: read when Album Notes
+               shows it */
+            if (size > 16 && id3->embedded_comment.size == 0)
+            {
+                id3->embedded_comment.pos = lseek(fd, 0, SEEK_CUR) + 16;
+                id3->embedded_comment.size = size - 16;
+                id3->embedded_comment.encoding = CHAR_ENC_UTF_8;
+            }
             read_mp4_tag_string(fd, size, &buffer, &buffer_left,
                 &id3->comment);
             break;
@@ -521,6 +561,20 @@ static bool read_mp4_tags(int fd, struct mp3entry* id3,
             {
                 unsigned short genre;
                 const unsigned int g_size = sizeof(genre);
+                if (id3->read_all_genres)
+                {
+                    /* its ID3 number as "(n)", added, for apps/genres.c */
+                    char number[8];
+                    if (read_mp4_tag(fd, size, (char *)&genre, g_size) != g_size
+                        || betoh16(genre) < 1 || betoh16(genre) > 256)
+                        break;
+                    snprintf(number, sizeof(number), "(%d)", betoh16(genre) - 1);
+                    long len = add_genre(id3, number, strlen(number), buffer,
+                                         buffer_left);
+                    buffer += len;
+                    buffer_left -= len;
+                    break;
+                }
                 id3->genre_string = NULL;
                 if (read_mp4_tag(fd, size, (char*) &genre, g_size) == g_size)
                     id3->genre_string = id3_get_num_genre(betoh16(genre) - 1);
@@ -528,8 +582,11 @@ static bool read_mp4_tags(int fd, struct mp3entry* id3,
             break;
 
         case MP4_cgen:
-            read_mp4_tag_string(fd, size, &buffer, &buffer_left,
-                &id3->genre_string);
+            if (id3->read_all_genres)
+                read_mp4_all_genres(fd, size, id3, &buffer, &buffer_left);
+            else
+                read_mp4_tag_string(fd, size, &buffer, &buffer_left,
+                    &id3->genre_string);
             break;
 
         case MP4_disk:
@@ -543,6 +600,22 @@ static bool read_mp4_tags(int fd, struct mp3entry* id3,
                 id3->compilation = read_mp4_tag(fd, size, (char *)&cpil, 1) == 1
                                    && cpil;
             }
+            break;
+
+        case MP4_rtng:
+            {
+                /* iTunes' content advisory: a byte, 1 or 4 explicit, 2 clean */
+                unsigned char rtng = 0;
+                if (read_mp4_tag(fd, size, (char *)&rtng, 1) == 1)
+                    id3->advisory = id3_advisory_of(rtng);
+            }
+            break;
+
+        case MP4_cprt:
+            /* for the database only */
+            if (id3->read_copyright)
+                read_mp4_tag_string(fd, size, &buffer, &buffer_left,
+                    &id3->copyright);
             break;
 
         case MP4_trkn: {
@@ -745,14 +818,28 @@ struct mp4_tracks {
     bool smpb_lead;
 };
 
+/* Containers in containers, the file's own atoms at depth 0: as encoders
+ * write a file, the deepest are a track's sample entries, at 6 in
+ * moov/trak/mdia/minf/stbl/stsd. Each depth is a frame of
+ * read_mp4_container() for 8 bytes of the file; a file nested deeper than
+ * this is refused. */
+#define MP4_MAX_DEPTH 12
+
 static bool read_mp4_container(int fd, struct mp3entry* id3,
-                               uint32_t size_left, struct mp4_tracks *tracks)
+                               uint32_t size_left, struct mp4_tracks *tracks,
+                               int depth)
 {
     uint32_t size    = 0;
     uint32_t type    = 0;
     uint32_t handler = 0;
     bool rc = true;
     bool done = false;
+
+    if (depth > MP4_MAX_DEPTH)
+    {
+        logf("MP4 atoms nested too deep");
+        return false;
+    }
 
     do
     {
@@ -806,7 +893,7 @@ static bool read_mp4_container(int fd, struct mp3entry* id3,
         case MP4_mdia:
         case MP4_stbl:
         case MP4_tref:
-            rc = read_mp4_container(fd, id3, size, tracks);
+            rc = read_mp4_container(fd, id3, size, tracks, depth + 1);
             size = 0;
             break;
 
@@ -815,7 +902,7 @@ static bool read_mp4_container(int fd, struct mp3entry* id3,
                 off_t pos = lseek(fd, 0, SEEK_CUR);
 
                 tracks->id = tracks->handler = 0;
-                rc = read_mp4_container(fd, id3, size, tracks);
+                rc = read_mp4_container(fd, id3, size, tracks, depth + 1);
                 if (tracks->id && tracks->count < MP4_MAX_TRACKS)
                 {
                     tracks->trak[tracks->count].id = tracks->id;
@@ -858,7 +945,7 @@ static bool read_mp4_container(int fd, struct mp3entry* id3,
         case MP4_minf:
             if (handler == MP4_soun)
             {
-                rc = read_mp4_container(fd, id3, size, tracks);
+                rc = read_mp4_container(fd, id3, size, tracks, depth + 1);
                 size = 0;
             }
             break;
@@ -871,7 +958,7 @@ static bool read_mp4_container(int fd, struct mp3entry* id3,
                 break;
             lseek(fd, 8, SEEK_CUR);
             size -= 8;
-            rc = read_mp4_container(fd, id3, size, tracks);
+            rc = read_mp4_container(fd, id3, size, tracks, depth + 1);
             size = 0;
             break;
 
@@ -1369,7 +1456,7 @@ bool get_mp4_metadata(int fd, struct mp3entry* id3)
     errno = 0;
     memset(&tracks, 0, sizeof(tracks));
 
-    if (read_mp4_container(fd, id3, ffilesize(fd), &tracks) && (errno == 0)
+    if (read_mp4_container(fd, id3, ffilesize(fd), &tracks, 0) && (errno == 0)
         && (id3->samples > 0) && (id3->frequency > 0)
         && (id3->filesize > 0))
     {

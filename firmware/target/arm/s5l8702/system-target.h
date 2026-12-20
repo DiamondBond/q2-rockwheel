@@ -61,4 +61,9 @@ void usb_remove_int(void);
 void system_preinit(void);
 #endif
 
+#if defined(IPOD_6G) && !defined(BOOTLOADER)
+/* by the model, thin or thick (powermgmt-6g.c) */
+int battery_default_capacity(void);
+#endif
+
 #endif /* SYSTEM_TARGET_H */

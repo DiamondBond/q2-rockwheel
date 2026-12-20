@@ -23,18 +23,18 @@
 /* iAP2's memory, its library on the database, and the player as a car
  * drives it.
  *
- * The memory is two blocks, held while Settings > Car is iPhone Mode
- * (iAP 2) and given back when it is not, or as a car's session that holds
- * them ends; nothing is allocated as a car connects, which it may do while
- * music plays:
+ * The memory is two blocks, held while Settings > Connections > Car is
+ * iPhone Mode and given back when it is not, or as a car's session
+ * that holds them ends; nothing is allocated as a car connects, which it
+ * may do while music plays:
  * - one of a fixed size, the link's buffers, a car's cover's room and the
  *   playlists, taken as the mode is chosen and at boot while it is on;
  * - the table of songs, 12 bytes a database entry, taken as the mode is
  *   chosen and at Updating Library, music stopped, when the database has
  *   outgrown it.
  * The audio buffer gives way to either: a playing track starts again where
- * it was. With the mode off, both are taken at Updating Library for its
- * step alone, music stopped, to make the table's copy again.
+ * it was. With the mode off, both are taken at the boot's Updating Library
+ * for its step alone, music stopped, to make the table's copy again.
  *
  * The table is ready from Updating Library (iap2_library_update()) and
  * from the moment the mode is chosen, never made as a car connects: read
@@ -133,7 +133,9 @@ static bool refused;
 
 /* the table as made */
 static volatile bool ready;
+static uint32_t table_gen;      /* one more each time it stops being ready */
 static int entries;             /* keys[] in use: the database's entries */
+static long table_numbering;    /* tagcache_numbering() they're numbered by */
 static int live;                /* of them, songs: order[] in use */
 static uint32_t revision;
 static uint32_t dbids_n;        /* of them, keyed by dbid */
@@ -162,10 +164,19 @@ static void give_lock(void)
     mutex_unlock(&lock);
 }
 
+/* Its entries' numbers are the database's: after a commit that numbered
+   the entries anew, none is taken from it until it is made again. With the
+   lock held. */
+static bool table_usable(void)
+{
+    return ready && table_numbering == tagcache_numbering();
+}
+
 static void free_table(void)
 {
     take_lock();
     ready = false;
+    table_gen++;
     if (table_handle > 0)
         core_free(table_handle);
     table_handle = 0;
@@ -293,32 +304,40 @@ void iap2_apply(bool on)
     }
 }
 
-static void library_update(bool (*go_on)(void), bool at_switch_now);
+/* Where the table is had: as iPhone Mode is chosen; at the boot's Updating
+ * Library; at another whose screen came; at one that showed nothing */
+enum table_when { AT_SWITCH, AT_BOOT, AT_UPDATE_SHOWN, AT_UPDATE_UNSHOWN };
+
+static bool library_update(bool (*go_on)(void), enum table_when when);
 
 /* Switched on in Settings: the block and the table at once, for a car
  * connected before the next Updating Library: read from its copy, or made
- * on Updating Library's screen (table_at_switch()), and its copy written
- * there. A refusal before is tried again here. */
+ * on a screen of its own (table_on_screen()), and its copy written there.
+ * A refusal before is tried again here. */
 void iap2_setting(bool on)
 {
     refused = false;
     iap2_apply(on);
     if (on && blk)
-        library_update(NULL, true);
+        library_update(NULL, AT_SWITCH);
     else if (on)
         health_note("newer cars: iPhone Mode chosen, no table (no memory for "
                     "its block)");
 }
 
-/* with iPhone Mode on, or its copy there to be kept up (copy_at_update()) */
-bool iap2_library_due(void)
+/* with iPhone Mode on; switched off during a car's session whose
+   SYS_IAP2_FREE was lost, its memory given back there (free_if_off()); or
+   at the boot with its copy there to be kept up (copy_at_update()) */
+bool iap2_library_due(bool at_boot)
 {
-    return wanted || file_exists(TABLE_FILE);
+    return wanted || free_at_end || (at_boot && file_exists(TABLE_FILE));
 }
 
-void iap2_library_update(bool (*go_on)(void))
+bool iap2_library_update(bool (*go_on)(void), bool at_boot, bool shown)
 {
-    library_update(go_on, false);
+    return library_update(go_on, at_boot ? AT_BOOT
+                                 : shown ? AT_UPDATE_SHOWN
+                                         : AT_UPDATE_UNSHOWN);
 }
 
 bool usb_iap2_enabled(void)
@@ -336,7 +355,13 @@ uint8_t *iap2_report_buf(void)
     if (!blk)
         return NULL;
     uint8_t *p = (uint8_t *)ALIGN_UP((uintptr_t)blk->report, 32);
+#ifdef UNCACHED_ADDR
     return UNCACHED_ADDR(p);
+#else
+    /* the USB driver writes the cache back before the controller reads it,
+       as the DesignWare driver does (usb_dw_epstart()) */
+    return p;
+#endif
 }
 
 struct mp3entry *iap2_reader_id3(void)
@@ -351,8 +376,9 @@ struct iap2_cover_mem *iap2_cover_mem(void)
 
 /* A car's session holds the memory for its length: switched off meanwhile,
  * it is given back once the session ends, on the UI thread, which the
- * end asks with SYS_IAP2_FREE (iap2_session_ended()); a plugin that keeps
- * that event leaves it to the next settings_apply() */
+ * end asks with SYS_IAP2_FREE (iap2_session_ended()); that event lost, as
+ * to a plugin's clear of the queue, leaves it to the next Updating Library
+ * (iap2_library_due()) or settings_apply() */
 bool iap2_session_begin(void)
 {
     init_lock();
@@ -600,11 +626,12 @@ static void not_ready(void)
 {
     take_lock();
     ready = false;
+    table_gen++;
     give_lock();
 }
 
-/* On Updating Library's screen at the switch: its bar by the entries read,
-   then by the steps after them */
+/* On the screen of its own (table_on_screen()): its bar by the entries
+   read, then by the steps after them */
 static void (*build_progress)(int done, int total);
 
 static void build_step(int done, int total)
@@ -626,6 +653,7 @@ static bool table_build(bool (*go_on)(void))
 {
     not_ready();
     build_failures = 0;
+    const long numbering = tagcache_numbering();
     entries = MIN(tagcache_entry_count(), capacity);
     live = 0;
     memset(keys, 0, (size_t)entries * sizeof(uint64_t));
@@ -656,6 +684,7 @@ static bool table_build(bool (*go_on)(void))
     build_step(10, 10);
 
     take_lock();
+    table_numbering = numbering;
     ready = true;
     give_lock();
     logf("iap2 table: %d songs, %lu by dbid, %d playlists",
@@ -693,18 +722,23 @@ static bool table_build(bool (*go_on)(void))
  * table made while a file failed for an error another build could see
  * through (build_failures) is a car's, but never written as the copy.
  *
- * Written under Updating Library's screen, never in the background:
- * - at Updating Library, music stopped: with iPhone Mode on, when it was
- *   made there; with it off, if a copy is there (iPhone Mode was used) and
- *   of another library, made for it in memory taken for that step alone;
- * - as iPhone Mode is chosen, when the table was made on that screen, music
- *   maybe playing: the write takes no memory (iap2_copy_save()), and comes
- *   after the build, which read the playlists' indexes from the disk. The
- *   table's memory, when taken then from the audio buffer, has had a
- *   playing track read again from the disk just before; kept from a car's
- *   session, it hasn't. The track's reads share the disk with the file's
- *   writes, a few hundred KB, request by request, and wait for its open,
- *   close and renames.
+ * Written under a screen that shows the work, never behind another:
+ * - at the boot's Updating Library, music stopped, under its screen or the
+ *   boot's logo: with iPhone Mode on, when it was made there; with it off,
+ *   if a copy is there (iPhone Mode was used) and of another library, made
+ *   for it in memory taken for that step alone (copy_at_update());
+ * - at any other Updating Library, as after USB, with iPhone Mode on, when
+ *   it was made there: under its screen if that came, else under a screen
+ *   of its own (table_on_screen()). With it off, never: a copy left stale
+ *   is made again at the next boot, or as iPhone Mode is chosen;
+ * - as iPhone Mode is chosen, when the table was made on that screen of its
+ *   own, music maybe playing: the write takes no memory (iap2_copy_save()),
+ *   and comes after the build, which read the playlists' indexes from the
+ *   disk. The table's memory, when taken then from the audio buffer, has
+ *   had a playing track read again from the disk just before; kept from a
+ *   car's session, it hasn't. The track's reads share the disk with the
+ *   file's writes, a few hundred KB, request by request, and wait for its
+ *   open, close and renames.
  * Read as iPhone Mode is chosen, and at Updating Library with it on. A table
  * read or made gives a car the same: the same keys, order, playlists and
  * revision. */
@@ -799,6 +833,7 @@ static enum iap2_copy_result table_load(uint64_t stamp)
     struct iap2_table t;
     not_ready();
     table_view(&t);
+    const long numbering = tagcache_numbering();
     const enum iap2_copy_result rc =
         iap2_copy_load(TABLE_FILE, &t, stamp, tagcache_entry_count(), capacity);
     if (rc != IAP2_COPY_LOADED)
@@ -814,6 +849,7 @@ static enum iap2_copy_result table_load(uint64_t stamp)
     dbids_n = t.dbids;
     revision = t.revision;
     take_lock();
+    table_numbering = numbering;
     ready = true;
     give_lock();
     return rc;
@@ -905,70 +941,78 @@ static bool table_memory(bool may_alloc, const char **why)
     return true;
 }
 
-/* the switch's, for its screen */
+/* The work under a screen of its own (table_on_screen()) */
 static struct
 {
     bool stamped, load;
     uint64_t stamp;
     enum iap2_copy_result rc;
     const char *not_saved;      /* table_save()'s */
-} at_switch;
+    bool (*go_on)(void);        /* table_build()'s */
+} on_screen;
 
-static void switch_work(void (*progress)(int done, int total))
+static void on_screen_work(void (*progress)(int done, int total))
 {
-    if (at_switch.load)
+    if (on_screen.load)
     {
-        at_switch.rc = table_load(at_switch.stamp);
-        if (at_switch.rc == IAP2_COPY_LOADED)
+        on_screen.rc = table_load(on_screen.stamp);
+        if (on_screen.rc == IAP2_COPY_LOADED)
             return;
     }
     build_progress = progress;
-    const bool whole = table_build(NULL);
+    const bool whole = table_build(on_screen.go_on);
     build_progress = NULL;
-    /* under the same screen, for the next switch to read */
-    at_switch.not_saved = table_save(whole, at_switch.stamped,
-                                     at_switch.stamp);
+    /* under the same screen, for the next switch or Updating Library */
+    on_screen.not_saved = table_save(whole, on_screen.stamped,
+                                     on_screen.stamp);
 }
 
-/* As iPhone Mode is chosen, music maybe playing: the copy read if it's of
-   the library now; else, or for a hard disk asleep, whose spin-up the read
-   would wait for, Updating Library's screen first, the table made under it
-   and its copy written (or the copy read first if it can be) */
-static void table_at_switch(void)
+/* As iPhone Mode is chosen (when: "iPhone Mode chosen"), music maybe
+   playing, and at an Updating Library that showed nothing, as after USB:
+   the copy read if it's of the library now; else, or for a hard disk
+   asleep, whose spin-up the read would wait for, a screen of its own
+   first, the car's (library_work_shown()), the table made under it and its
+   copy written (or
+   the copy read first if it can be). The one place that screen comes from.
+   True if it came, for the screen under it to be drawn again */
+static bool table_on_screen(bool (*go_on)(void), const char *when)
 {
     const unsigned long start = now_us();
     const char *why = NULL;
-    at_switch.stamped = table_stamp(&at_switch.stamp, &why);
-    at_switch.rc = IAP2_COPY_NONE;
-    at_switch.not_saved = "";
+    on_screen.stamped = table_stamp(&on_screen.stamp, &why);
+    on_screen.rc = IAP2_COPY_NONE;
+    on_screen.not_saved = "";
+    on_screen.go_on = go_on;
     const bool asleep = !disk_is_flash() && !storage_disk_is_active();
-    at_switch.load = at_switch.stamped && asleep;
-    if (at_switch.stamped && !asleep)
+    on_screen.load = on_screen.stamped && asleep;
+    if (on_screen.stamped && !asleep)
     {
-        at_switch.rc = table_load(at_switch.stamp);
-        if (at_switch.rc == IAP2_COPY_LOADED)
+        on_screen.rc = table_load(on_screen.stamp);
+        if (on_screen.rc == IAP2_COPY_LOADED)
         {
-            health_note("newer cars: iPhone Mode chosen, the table read, "
-                        "%d songs, %ld ms", live, ms_since(start));
-            return;
+            health_note("newer cars: %s, the table read, %d songs, %ld ms",
+                        when, live, ms_since(start));
+            return false;
         }
     }
-    library_work_shown(switch_work);
-    if (at_switch.rc == IAP2_COPY_LOADED)
-        health_note("newer cars: iPhone Mode chosen, the table read under "
-                    "Updating Library (the disk asleep), %d songs, %ld ms",
-                    live, ms_since(start));
+    library_work_shown(on_screen_work);
+    if (on_screen.rc == IAP2_COPY_LOADED)
+        health_note("newer cars: %s, the table read under its screen "
+                    "(the disk asleep), %d songs, %ld ms", when, live,
+                    ms_since(start));
     else
-        health_note("newer cars: iPhone Mode chosen, the table made under "
-                    "Updating Library (%s), %d songs, %ld ms, %s%s",
-                    copy_said(why, at_switch.rc), ready ? live : 0,
+        health_note("newer cars: %s, the table made under its screen "
+                    "(%s), %d songs, %ld ms, %s%s", when,
+                    copy_said(why, on_screen.rc), ready ? live : 0,
                     ms_since(start),
-                    *at_switch.not_saved ? "not written: " : "written",
-                    at_switch.not_saved);
+                    *on_screen.not_saved ? "not written: " : "written",
+                    on_screen.not_saved);
+    return true;
 }
 
-/* At Updating Library with iPhone Mode on: the copy read if it's of the
-   library now, else the table made and written */
+/* At the boot's Updating Library with iPhone Mode on, or at another whose
+   screen came: the copy read if it's of the library now, else the table
+   made and written, under that screen or the boot's logo */
 static void table_at_update(bool (*go_on)(void))
 {
     const unsigned long start = now_us();
@@ -993,9 +1037,10 @@ static void table_at_update(bool (*go_on)(void))
                 *not_saved ? "not written: " : "written", not_saved);
 }
 
-/* At Updating Library with iPhone Mode off, music stopped: a copy there, as
-   iPhone Mode was used, made again if the library changed since, in memory
-   taken for this step and given back after */
+/* At the boot's Updating Library with iPhone Mode off, music stopped: a
+   copy there, as iPhone Mode was used, made again if the library changed
+   since, in memory taken for this step and given back after. Only there,
+   under the boot's screen or logo: the first switch then reads it */
 static void copy_at_update(bool (*go_on)(void))
 {
     uint64_t was;
@@ -1008,7 +1053,7 @@ static void copy_at_update(bool (*go_on)(void))
     const bool stamped = table_stamp(&stamp, &why);
     if (!stamped)
     {
-        /* made again at the next one, or at the switch */
+        /* made again at the next boot, or at the switch */
         health_note("newer cars: the copy not looked at (%s), %ld ms", why,
                     ms_since(start));
         return;
@@ -1035,30 +1080,37 @@ static void copy_at_update(bool (*go_on)(void))
     free_blocks();
 }
 
-static void library_update(bool (*go_on)(void), bool at_switch_now)
+/* true if a screen of its own came */
+static bool library_update(bool (*go_on)(void), enum table_when when)
 {
     free_if_off();
     if (!wanted)
     {
-        if (!at_switch_now)
+        if (when == AT_BOOT)
             copy_at_update(go_on);
-        return;
+        return false;
     }
     /* memory is taken with music playing only at the switch; Updating
        Library's music is stopped, and a refused block is tried again there */
     const char *why;
-    if (!table_memory(at_switch_now
+    if (!table_memory(when == AT_SWITCH
                       || !(audio_status() & AUDIO_STATUS_PLAY), &why))
     {
         health_note("newer cars: %sno table (%s), %d entries",
-                    at_switch_now ? "iPhone Mode chosen, " : "", why,
+                    when == AT_SWITCH ? "iPhone Mode chosen, " : "", why,
                     tagcache_entry_count());
-        return;
+        return false;
     }
-    if (at_switch_now)
-        table_at_switch();
-    else
+    switch (when)
+    {
+    case AT_SWITCH:
+        return table_on_screen(NULL, "iPhone Mode chosen");
+    case AT_UPDATE_UNSHOWN:
+        return table_on_screen(go_on, "no screen up");
+    default:
         table_at_update(go_on);
+        return false;
+    }
 }
 
 /* ---- the library, for the control session ------------------------------- */
@@ -1071,6 +1123,11 @@ int iap2_lib_slots(void)
 uint32_t iap2_lib_revision(void)
 {
     return ready && live ? revision : 0;
+}
+
+uint32_t iap2_lib_table_gen(void)
+{
+    return table_gen;
 }
 
 static uint64_t name_id(int kind, const char *name, const char *also)
@@ -1096,7 +1153,7 @@ bool iap2_lib_track(int n, struct iap2_track *t)
     };
     memset(t, 0, sizeof(*t));
     take_lock();
-    if (!ready || n < 0 || n >= live)
+    if (!table_usable() || n < 0 || n >= live)
     {
         give_lock();
         return false;
@@ -1143,7 +1200,8 @@ uint64_t iap2_lib_list_key(const struct iap2_list *l, uint32_t i)
 {
     uint64_t key = 0;
     take_lock();
-    if (ready && l >= blk->lists && l < blk->lists + lists_n && i < l->count)
+    if (table_usable() && l >= blk->lists && l < blk->lists + lists_n
+        && i < l->count)
     {
         const uint32_t idx = blk->pool[blk->list_first[l - blk->lists] + i];
         key = idx < (uint32_t)entries ? keys[idx] : 0;
@@ -1152,12 +1210,14 @@ uint64_t iap2_lib_list_key(const struct iap2_list *l, uint32_t i)
     return key;
 }
 
-/* the key of the playing track: its entry's, else its path's */
+/* the key of the playing track: its entry's, else its path's, as after a
+   commit that numbered the entries anew until the table is made again */
 static uint64_t key_of(const struct mp3entry *id3)
 {
     uint64_t key = 0;
     take_lock();
-    if (ready && id3->tagcache_idx > 0 && id3->tagcache_idx <= entries)
+    if (table_usable() && id3->tagcache_idx > 0
+        && id3->tagcache_idx <= entries)
         key = keys[id3->tagcache_idx - 1];
     give_lock();
     return key ? key : key_of_path(id3->path);
@@ -1179,6 +1239,7 @@ enum { JOB_PLAY = 1, JOB_SHUFFLE = 2, JOB_REPEAT = 4 };
 static unsigned jobs;
 static unsigned int job_gen;        /* the session that asked */
 static int job_count, job_first;
+static long job_numbering;          /* tagcache_numbering() of the job's */
 
 void iap2_jobs_reset(void)
 {
@@ -1199,7 +1260,8 @@ bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start)
         return false;
     int count = 0, first = 0;
     take_lock();
-    for (size_t i = 0; ready && i < n && count < JOB_MAX; i++)
+    const bool usable = table_usable();
+    for (size_t i = 0; usable && i < n && count < JOB_MAX; i++)
     {
         uint64_t key = 0;
         for (int b = 0; b < 8; b++)
@@ -1211,6 +1273,7 @@ bool iap2_lib_play_keys(const uint8_t *keys, size_t n, uint32_t start)
             first = count;
         blk->job[count++] = order[at];
     }
+    job_numbering = table_numbering;
     give_lock();
     if (!count)
         return false;
@@ -1237,6 +1300,14 @@ static void play_job(unsigned int gen)
     if (tagcache_search_would_wait() || !tagcache_search(tcs, tag_filename))
     {
         iap2_log("iap2 play refused: the database is busy");
+        return;
+    }
+    /* the songs' numbers as they were when asked: a commit since may have
+       numbered them anew, none while the search is open */
+    if (job_numbering != tagcache_numbering())
+    {
+        tagcache_search_finish(tcs);
+        iap2_log("iap2 play refused: the library changed");
         return;
     }
     int songs = 0, start = 0;
@@ -1302,11 +1373,13 @@ void iap2_run_jobs(void)
         play_job(gen);
     if ((now & JOB_SHUFFLE) && iap2_port_live(gen))
     {
+        /* Off, Songs, Albums, as every accessory's button; a playing mix
+           shuffled again, as by the iPod's own Shuffle row, a show's or a
+           book's own list left in order but to sort it */
         global_settings.playlist_shuffle =
-            global_settings.playlist_shuffle ? SHUFFLE_OFF : SHUFFLE_SONGS;
+            shuffle_advance_mode(global_settings.playlist_shuffle);
         settings_save();
-        if (audio_status() & AUDIO_STATUS_PLAY)
-            playlist_reorder(global_settings.playlist_shuffle);
+        playlist_reorder_asked(global_settings.playlist_shuffle, true);
     }
     if ((now & JOB_REPEAT) && iap2_port_live(gen))
     {
@@ -1373,9 +1446,17 @@ int iap2_player_queue_count(void)
     return MAX(0, playlist_amount());
 }
 
-bool iap2_player_shuffle(void)
+int iap2_player_shuffle(void)
 {
-    return global_settings.playlist_shuffle != SHUFFLE_OFF;
+    switch (global_settings.playlist_shuffle)
+    {
+    case SHUFFLE_OFF:
+        return 0;
+    case SHUFFLE_ALBUMS:
+        return 2;
+    default:
+        return 1;
+    }
 }
 
 int iap2_player_repeat(void)
@@ -1415,7 +1496,8 @@ uint32_t iap2_player_change_lead(void)
         break;
     case CROSSFADE_ENABLE_SHUFFLE:
     case CROSSFADE_ENABLE_SHUFFLE_OR_MANSKIP:
-        fades = global_settings.playlist_shuffle == SHUFFLE_SONGS;
+        fades = playlist_shuffle_order(global_settings.playlist_shuffle)
+                == SHUFFLE_SONGS;
         break;
     default:
         fades = false;

@@ -78,6 +78,8 @@ void viewportmanager_outside_restore(void);
    viewport no splash since over what the theme has there. From any thread
    of the main core */
 bool viewportmanager_theme_shown(enum screen_type screen);
+/* The theme enabled, at the top of its stack, drawn or not */
+bool viewportmanager_theme_enabled(enum screen_type screen);
 
 void viewport_set_buffer(struct viewport *vp, struct frame_buffer_t *buffer,
                                                 const enum screen_type screen);

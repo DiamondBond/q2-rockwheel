@@ -133,6 +133,22 @@ struct usb_drv_counters
     unsigned int buffer_errors; /* with data not taken or given in time, */
     unsigned int xact_errors;   /* or with no good answer from the host */
     unsigned int prime_failed;  /* transfers the controller didn't take */
+    unsigned int waits_given_up; /* waits for the controller or its PHY
+                                    given up at their bound */
+};
+const struct usb_drv_counters *usb_drv_get_counters(void);
+/* A wait for the controller or its PHY given up at its bound, in any
+   context: counted, and marked in a restart's record */
+void usb_drv_wait_given_up(void);
+#elif CONFIG_USBOTG == USBOTG_DESIGNWARE
+/* What went wrong on the bus since boot (usb-designware.c), as the ARC's */
+struct usb_drv_counters
+{
+    unsigned int resets;        /* bus resets of a connection in use, as
+                                   the ARC's counts them */
+    unsigned int ahb_errors;    /* the endpoints' DMA's AHB errors */
+    unsigned int timeouts;      /* control transfers to the host that it
+                                   didn't take in time */
 };
 const struct usb_drv_counters *usb_drv_get_counters(void);
 #endif

@@ -98,11 +98,24 @@ static void count_live(int idx_id, const int32_t *tag_seek, void *data)
         (*(uint32_t *)data)++;
 }
 
-/* the songs of music not deleted, from memory: a few milliseconds at 13000 */
+/* the songs of music not deleted, from memory: a few milliseconds at 13000.
+   Counted again only as the entries change */
 static uint32_t live_songs(void)
 {
+    static struct {
+        unsigned long generation;
+        uint32_t n;
+    } kept;
+    const unsigned long generation = tagcache_entries_generation();
+    if (generation && kept.generation == generation)
+        return kept.n;
     uint32_t n = 0;
     tagcache_for_each_track(count_live, &n);
+    if (generation)
+    {
+        kept.generation = generation;
+        kept.n = n;
+    }
     return n;
 }
 
@@ -160,6 +173,12 @@ void artist_rows_free(void)
         handle = core_free(handle);
     loaded = false;
     count[0] = count[1] = 0;
+}
+
+size_t artist_rows_bytes(void)
+{
+    return handle > 0
+           ? (size_t)(count[0] + count[1]) * sizeof(struct file_entry) : 0;
 }
 
 bool artist_rows_load(void)
@@ -231,6 +250,27 @@ bool artist_rows_get(int tag, bool solo, int32_t seek, struct artist_row *row)
     return true;
 }
 
+int32_t artist_rows_find(int tag,
+                         int (*is)(int tag, int32_t seek, const void *data),
+                         const void *data)
+{
+    const int t = tag == tags[0] ? 0 : tag == tags[1] ? 1 : -1;
+    if (t < 0 || !artist_rows_ready() || count[t] == 0)
+        return -1;
+    const struct file_entry *e = (const struct file_entry *)core_get_data(handle)
+                                 + (t ? count[0] : 0);
+    int32_t near = -1;
+    for (uint32_t i = 0; i < count[t]; i++)
+    {
+        const int how = is(tag, e[i].seek, data);
+        if (how >= 2)
+            return e[i].seek;
+        if (how == 1 && near < 0)
+            near = e[i].seek;
+    }
+    return near;
+}
+
 bool artist_rows_stale(void)
 {
     /* none without the database in memory and its table of years, which it's
@@ -263,30 +303,35 @@ struct song {
     uint16_t solo;
 };
 
-struct collecting {
-    struct song *songs;
-    int n, most, tag;
-    bool full;
-};
-
-/* each song of music (Artists lists no other), from memory held still */
-static void collect(int idx_id, const int32_t *tag_seek, void *data)
+/* Each song of music not deleted (Artists lists no other), from memory, the
+   other threads let run every 2048 entries, into the window of artists the
+   room takes: false if the database's memory went meanwhile, or one artist
+   has more songs than the room */
+static bool collect(struct key_runs *r, int tag)
 {
-    struct collecting *c = data;
-    if (c->full || tagcache_track_kind(idx_id) != 0)
-        return;
-    if (c->n >= c->most)
+    const int entries = tagcache_entry_count();
+    for (int idx = 0; idx < entries; idx++)
     {
-        c->full = true;
-        return;
+        if ((idx & 2047) == 2047)
+        {
+            yield();
+            if (!tagcache_get_stat()->ramcache)
+                return false;
+        }
+        if (tagcache_entry_deleted(idx) || tagcache_track_kind(idx) != 0)
+            continue;
+        const int32_t album = tagcache_sort_key(idx, tag_album);
+        const int no = album_years_number(album,
+                                          tagcache_sort_key(idx, tag_albumartist));
+        const struct song s = {
+            tagcache_sort_key(idx, tag), album, idx,
+            no >= 0 && no < NO_ALBUM ? no : NO_ALBUM,
+            !tagcache_track_compilation(idx),
+        };
+        if (!key_runs_add(r, &s))
+            return false;
     }
-    const int no = album_years_number(tag_seek[tag_album],
-                                      tag_seek[tag_albumartist]);
-    c->songs[c->n++] = (struct song){
-        tag_seek[c->tag], tag_seek[tag_album], idx_id,
-        no >= 0 && no < NO_ALBUM ? no : NO_ALBUM,
-        !tagcache_track_compilation(idx_id),
-    };
+    return true;
 }
 
 static int cmp_song(const void *a, const void *b)
@@ -418,7 +463,7 @@ void artist_rows_make(void (*progress)(int done, int total), bool (*go_on)(void)
     if (!fw_open(&w, ARTISTS_FILE, FW_CACHE, out, out_size))
         return;
     bool ok = fw_put(&w, &h, sizeof(h));
-    bool stopped = false;
+    bool stopped = false, stuck = false;
     cpu_boost(true);
     /* The pass, the sort and the rows let the other threads run: a tag's
        pass over every entry and its sort of every song held the CPU
@@ -428,31 +473,45 @@ void artist_rows_make(void (*progress)(int done, int total), bool (*go_on)(void)
     const bool held = tagcache_hold();
     for (int t = 0; t < TAGS && ok && !stopped; t++)
     {
-        struct collecting c = { songs, 0, most, tags[t], false };
+        /* the artists by their seeks, as many as the room takes a pass, each
+           with all their songs; one with more songs than the room leaves
+           every tag's rows as names, the file made with none */
+        struct key_runs r = { .items = songs, .size = sizeof(*songs),
+                              .most = most, .cmp = cmp_song };
+        key_runs_begin(&r, 0);
         h.count[t] = 0;
-        progress(t * 2, TAGS * 2);
-        /* without room for every song, none of the tag's: its rows as names */
-        if (!tagcache_for_each_track_yielding(collect, &c) || c.full)
-            continue;
-        qsort_yielding(songs, c.n, sizeof(*songs), cmp_song);
-        progress(t * 2 + 1, TAGS * 2);
-        stopped = !go_on();
-        for (int i = 0, made = 0; i < c.n && ok && !stopped; made++)
+        while (ok && !stopped)
         {
-            int end = i + 1;
-            while (end < c.n && songs[end].artist == songs[i].artist)
-                end++;
-            struct file_entry e;
-            artist_entry(songs, i, end, covers, tags[t], &e);
-            ok = fw_put(&w, &e, sizeof(e));
-            h.count[t]++;
-            i = end;
-            if ((made & 63) == 63)
+            progress(t * 2, TAGS * 2);
+            if (!collect(&r, tags[t]))
             {
-                stopped = !go_on();
-                if (held)
-                    yield();
+                stuck = r.stuck;
+                ok = false;
+                break;
             }
+            key_runs_sort(&r);
+            progress(t * 2 + 1, TAGS * 2);
+            stopped = !go_on();
+            for (int i = 0, made = 0; i < r.n && ok && !stopped; made++)
+            {
+                int end = i + 1;
+                while (end < r.n && songs[end].artist == songs[i].artist)
+                    end++;
+                struct file_entry e;
+                artist_entry(songs, i, end, covers, tags[t], &e);
+                ok = fw_put(&w, &e, sizeof(e));
+                h.count[t]++;
+                i = end;
+                if ((made & 63) == 63)
+                {
+                    stopped = !go_on();
+                    if (held)
+                        yield();
+                }
+            }
+            if (!r.cut)
+                break;
+            key_runs_begin(&r, r.below);
         }
     }
     if (held)
@@ -460,7 +519,14 @@ void artist_rows_make(void (*progress)(int done, int total), bool (*go_on)(void)
     cpu_boost(false);
     ok = ok && !stopped && fw_seek(&w, 0) && fw_put(&w, &h, sizeof(h));
     if (!fw_close(&w, ok))
+    {
+        if (stuck)
+        {
+            h.count[0] = h.count[1] = 0;
+            whole_file_write(ARTISTS_FILE, &h, sizeof(h));
+        }
         return;
+    }
     /* in memory again, as the lists show it, music stopped */
     if (list_covers_taken() && global_settings.artist_covers)
         artist_rows_load();
@@ -475,6 +541,13 @@ bool artist_rows_get(int tag, bool solo, int32_t seek, struct artist_row *row)
     (void)tag; (void)solo; (void)seek; (void)row;
     return false;
 }
+int32_t artist_rows_find(int tag,
+                         int (*is)(int tag, int32_t seek, const void *data),
+                         const void *data)
+{
+    (void)tag; (void)is; (void)data;
+    return -1;
+}
 bool artist_rows_ready(void) { return false; }
 bool artist_rows_of(int tag) { (void)tag; return false; }
 unsigned artist_rows_generation(void) { return 0; }
@@ -487,5 +560,6 @@ void artist_rows_forget(void) {}
 bool artist_rows_load(void) { return false; }
 void artist_rows_free(void) {}
 bool artist_rows_loaded(void) { return false; }
+size_t artist_rows_bytes(void) { return 0; }
 
 #endif

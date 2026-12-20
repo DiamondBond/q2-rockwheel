@@ -23,14 +23,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Settings > Car, after USB (global_settings.car_mode): what a car, a
- * dock or a speaker finds on the iPod's USB port, and only that: a
+/* Settings > Connections > Car, after USB (global_settings.car_mode): what
+ * a car, a dock or a speaker finds on the iPod's USB port, and only that: a
  * computer, which takes configuration 1, the disk Finder syncs through,
  * sees the same iPod whatever Car is. iAP's configuration 2 is offered in
  * every value, in charge-only too, Finder's check of the iPod's
  * configurations going by it.
- * - Standard (iAP), the default: configuration 2 is iAP1's, as before;
- * - iPhone Mode (iAP 2): iAP1's configuration 2, also answering a car
+ * - Standard, the default: configuration 2 is iAP1's, as before;
+ * - iPhone Mode: iAP1's configuration 2, also answering over iAP 2 a car
  *   that takes only an iPhone in an iPhone's place, as below; experimental;
  * - USB Drive: the same descriptors, but nothing of iAP answers. A host
  *   that chooses configuration 2 is a car that plays iPods, and one that
@@ -102,19 +102,23 @@ void iap2_apply(bool on);
  * back if iPhone Mode was switched off during it */
 void iap2_session_ended(void);
 /* the setting's change in Settings: the table had too, at once, from its
- * copy, or made on Updating Library's screen and the copy written, music
- * playing on */
+ * copy, or made on a screen of its own (the car's) and the copy written,
+ * music playing on */
 void iap2_setting(bool on);
 /* the setting on and its memory had */
 bool usb_iap2_enabled(void);
 /* The table of the library's songs and playlists for the library as it
  * is, read from its copy or made again and the copy written: at Updating
  * Library, music stopped, while go_on says, the memory taken first if it
- * was refused before. UI thread. Due with the setting on, and with a copy
- * there (iPhone Mode used before), made again for a library changed since
- * in memory taken for the step alone. */
-bool iap2_library_due(void);
-void iap2_library_update(bool (*go_on)(void));
+ * was refused before. UI thread. Due with the setting on; with it off and
+ * the memory a car's session kept still held, given back; and at the boot
+ * (at_boot) with a copy there (iPhone Mode used before), made again for a
+ * library changed since in memory taken for the step alone. Made under
+ * Updating Library's screen if it came (shown) or the boot's logo, else
+ * under a screen of its own: true if that came, for the screen under it
+ * to be drawn again. */
+bool iap2_library_due(bool at_boot);
+bool iap2_library_update(bool (*go_on)(void), bool at_boot, bool shown);
 
 /* the USB stack's (usb_core.c), on the USB thread */
 bool usb_iap2_host_is_car(void);
@@ -165,8 +169,11 @@ static inline void car_mode_apply(int mode) { (void)mode; }
 static inline void car_mode_setting(int mode) { (void)mode; }
 static inline void iap2_apply(bool on) { (void)on; }
 static inline void iap2_setting(bool on) { (void)on; }
-static inline bool iap2_library_due(void) { return false; }
-static inline void iap2_library_update(bool (*go_on)(void)) { (void)go_on; }
+static inline bool iap2_library_due(bool at_boot)
+{ (void)at_boot; return false; }
+static inline bool iap2_library_update(bool (*go_on)(void), bool at_boot,
+                                       bool shown)
+{ (void)go_on; (void)at_boot; (void)shown; return false; }
 #endif
 
 #endif /* USB_IAP2_H */

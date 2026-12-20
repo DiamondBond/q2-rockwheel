@@ -173,7 +173,7 @@ static void toggle_theme(enum screen_type screen, bool force)
     else
     {
         if (screen == SCREEN_MAIN)
-            menu_cover_stop();
+            menu_cover_theme_off();
 #if LCD_DEPTH > 1 || (defined(LCD_REMOTE_DEPTH) && LCD_REMOTE_DEPTH > 1)
         screens[screen].backdrop_show(NULL);
 #endif
@@ -269,6 +269,11 @@ static void viewportmanager_update(unsigned short id, void* data)
     FOR_NB_SCREENS(i)
         if (skin_is_dirty(i))
             screens[i].update();
+    /* the theme on the display with the screen it is beside, as at each
+       get_action(): the pane's frames, held since the theme was switched
+       off, go again */
+    if (viewportmanager_theme_shown(SCREEN_MAIN))
+        menu_cover_theme_shown();
 }
 
 /* All of the theme drawn again, and not put on the screen: what's drawn over it
@@ -283,10 +288,11 @@ void viewportmanager_redraw_unshown(void)
    again covers only its own part of it, and the theme draws its parts that
    don't change only when drawn whole, nor what its viewports leave of the
    backdrop. So, before a list is drawn next, the columns beside the list's
-   viewport cleared to the backdrop, as a theme enabled again clears what's
-   around it (toggle_theme()), and the theme drawn whole, unshown, to go on
-   the screen with the list. Not as the splash goes: one waited on, as a
-   progress, is drawn again and again meanwhile */
+   viewport, and the rows above and below it, cleared to the backdrop, as a
+   theme enabled again clears what's around it (toggle_theme()), and the
+   theme drawn whole, unshown, to go on the screen with the list. A popup
+   over the status line marks it too (gui/popup.c). Not as the splash goes:
+   one waited on, as a progress, is drawn again and again meanwhile */
 static bool outside_dirty[NB_SCREENS];
 
 void viewportmanager_outside_dirty(enum screen_type screen)
@@ -314,6 +320,17 @@ void viewportmanager_outside_restore(void)
         side.x = user.x + user.width;
         side.width = screens[i].lcdwidth - side.x;
         set_clear_valid_vp(i, &side);
+        /* and above and below it, where a popup goes over the status line
+           (gui/popup.c): the theme drawn whole draws the status line's
+           parts again, not the backdrop they leave */
+        side.x = 0;
+        side.width = screens[i].lcdwidth;
+        side.y = 0;
+        side.height = user.y;
+        set_clear_valid_vp(i, &side);
+        side.y = user.y + user.height;
+        side.height = screens[i].lcdheight - side.y;
+        set_clear_valid_vp(i, &side);
         screens[i].set_viewport(last_vp);
         any = true;
     }
@@ -328,6 +345,11 @@ bool viewportmanager_theme_shown(enum screen_type screen)
 {
     return is_theme_enabled(screen) && !theme_undrawn[screen]
            && !outside_dirty[screen];
+}
+
+bool viewportmanager_theme_enabled(enum screen_type screen)
+{
+    return is_theme_enabled(screen);
 }
 
 void viewportmanager_init(void)

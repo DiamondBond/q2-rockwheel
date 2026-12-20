@@ -38,12 +38,10 @@
 #include "tree.h"
 #include "settings.h"
 #include "settings_list.h"
-#include "gui/ui_theme.h"
 #include "playlist_viewer.h"
 #include "talk.h"
 #include "onplay.h"
 #include "transition.h"
-#include "brightness_strip.h"
 #include "root_menu.h"
 #include "filetypes.h"
 #include "fileop.h"
@@ -61,7 +59,11 @@
 #ifdef HAVE_TAGCACHE
 #include "tagtree.h"
 #include "library_playlists.h"
+#include "smart_mix.h"
+#include "song_mix.h"
 #include "ipod_playlists.h"
+#include "smart_playlists.h"
+#include "smart_editor.h"
 #include "filetree.h"
 #endif
 #include "cuesheet.h"
@@ -77,11 +79,7 @@
 #include "storage.h"
 #endif
 #include "language.h"
-#include "night_mode.h"
 #include "on_the_go.h"
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-#include "skin_engine/cover_palette.h"
-#endif
 
 static int onplay_result = ONPLAY_OK;
 static bool in_queue_submenu = false;
@@ -1412,12 +1410,18 @@ MENUITEM_FUNCTION(go_to_album_item,
                   Icon_NOICON);
 
 /* Playing From: where the music playing was started, at the song playing: a
-   list of Music's, or a playlist, of Playlists, On-The-Go or another. None if
-   that isn't known, as for Search's songs, Cover Flow or Shuffle Songs; Up
-   Next is there anyway (the owner's decision, 2026-11-09) */
+   list of Music's, a playlist, of Playlists, On-The-Go or another, or Smart
+   Mixes at the mix. None if that isn't known, as for Search's songs, Cover
+   Flow, Shuffle Songs or a mix started from a song, which Smart Mixes doesn't
+   list; Up Next is there anyway (the owner's decision, 2026-11-09) */
 static int playing_from(void)
 {
     char name[MAX_PATH];
+    if (smart_mix_playing_listed())
+    {
+        root_menu_ask_smart_mixes();
+        return GO_TO_WPS;
+    }
     if (tagtree_playing_from_known())
         return go_to_lists(LISTS_AT_FROM, false);
     if (lp_playing_file(name, sizeof(name)))
@@ -1430,8 +1434,8 @@ static int playing_from_callback(int action, const struct menu_item_ex *this_ite
                                  struct gui_synclist *this_list)
 {
     (void)this_item; (void)this_list;
-    if (action == ACTION_REQUEST_MENUITEM && !tagtree_playing_from_known()
-        && !lp_playing_from_known())
+    if (action == ACTION_REQUEST_MENUITEM && !smart_mix_playing_listed()
+        && !tagtree_playing_from_known() && !lp_playing_from_known())
         return ACTION_EXIT_MENUITEM;
     return action;
 }
@@ -1497,237 +1501,74 @@ static int song_go_to_callback(int action, const struct menu_item_ex *this_item,
             return ACTION_EXIT_MENUITEM;
     }
 }
+
+/* Start Mix on a song of the library's music, as a stock iPod's Start
+   Genius: a mix of songs like it (song_mix.c), then Now Playing. On a song
+   of a list, of Search or of a playlist, before Go to Artist; over Now
+   Playing for the song playing, after Go to Album */
+static char mix_path[MAX_PATH];
+static bool start_mix_row(void)
+{
+    switch (selected_file.context)
+    {
+        case CONTEXT_ID3DB:
+            if (!tagtree_selected_song_file(mix_path, sizeof(mix_path)))
+                return false;
+            break;
+        case CONTEXT_STD:
+            if (!selected_file.path
+                || (selected_file.attr & FILE_ATTR_MASK) != FILE_ATTR_AUDIO)
+                return false;
+            strmemccpy(mix_path, selected_file.path, sizeof(mix_path));
+            break;
+        default:
+            return false;
+    }
+    return song_mix_possible(mix_path);
+}
+static int start_mix(void)
+{
+    onplay_result = start_mix_row() && song_mix_start(mix_path, false)
+                    ? ONPLAY_START_PLAY : ONPLAY_RELOAD_DIR;
+    return 0;
+}
+static int start_mix_callback(int action, const struct menu_item_ex *this_item,
+                              struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && !start_mix_row())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+MENUITEM_FUNCTION(start_mix_item, 0, ID2P(LANG_START_MIX), start_mix,
+                  start_mix_callback, Icon_NOICON);
+/* the song playing's, its path kept: the mix may stop it */
+static bool wps_start_mix_song(void)
+{
+    const struct mp3entry *id3 = audio_current_track();
+    if (!id3 || !(audio_status() & AUDIO_STATUS_PLAY))
+        return false;
+    strmemccpy(mix_path, id3->path, sizeof(mix_path));
+    return song_mix_possible(mix_path);
+}
+static int wps_start_mix(void)
+{
+    if (wps_start_mix_song())
+        song_mix_start(mix_path, false);
+    return 0;
+}
+static int wps_start_mix_callback(int action,
+                                  const struct menu_item_ex *this_item,
+                                  struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && !wps_start_mix_song())
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+MENUITEM_FUNCTION(wps_start_mix_item, 0, ID2P(LANG_START_MIX), wps_start_mix,
+                  wps_start_mix_callback, Icon_NOICON);
 #endif
-
-/* Shuffle, repeat and Sound Check, changed right here by selecting them, with the same effect
-   on what's playing as changing the settings */
-static int cycle_shuffle(void)
-{
-    const struct settings_list *setting =
-        find_setting(&global_settings.playlist_shuffle);
-
-    /* to the next mode: the setting, and the list playing with it */
-    switch (playlist_shuffle_shown())
-    {
-        case SHUFFLE_OFF:   global_settings.playlist_shuffle = SHUFFLE_SONGS; break;
-        case SHUFFLE_SONGS: global_settings.playlist_shuffle = SHUFFLE_ALBUMS; break;
-        default:            global_settings.playlist_shuffle = SHUFFLE_OFF; break;
-    }
-    if (setting)
-        setting->choice_setting->option_callback(global_settings.playlist_shuffle);
-    settings_save();
-    return 0;
-}
-
-static char *shuffle_item_name(int selected_item, void *data,
-                               char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    int value;
-    switch (playlist_shuffle_shown())
-    {
-        case SHUFFLE_SONGS:  value = LANG_SONGS; break;
-        case SHUFFLE_ALBUMS: value = LANG_ALBUMS; break;
-        default:             value = LANG_OFF; break;
-    }
-    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_SHUFFLE), str(value));
-    return buffer;
-}
-
-static int cycle_repeat(void)
-{
-    const struct settings_list *setting =
-        find_setting(&global_settings.repeat_mode);
-
-    switch (global_settings.repeat_mode)
-    {
-        case REPEAT_OFF: global_settings.repeat_mode = REPEAT_ALL; break;
-        case REPEAT_ALL: global_settings.repeat_mode = REPEAT_ONE; break;
-        default:         global_settings.repeat_mode = REPEAT_OFF; break;
-    }
-    if (setting)
-        setting->choice_setting->option_callback(global_settings.repeat_mode);
-    settings_save();
-    return 0;
-}
-
-static char *repeat_item_name(int selected_item, void *data,
-                              char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    int value;
-    switch (global_settings.repeat_mode)
-    {
-        case REPEAT_OFF:     value = LANG_OFF; break;
-        case REPEAT_ALL:     value = LANG_ALL; break;
-        case REPEAT_ONE:     value = LANG_REPEAT_ONE; break;
-        case REPEAT_SHUFFLE: value = LANG_SHUFFLE; break;
-#ifdef AB_REPEAT_ENABLE
-        case REPEAT_AB:      value = LANG_REPEAT_AB; break;
-#endif
-        default:             value = LANG_OFF; break;
-    }
-    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_REPEAT), str(value));
-    return buffer;
-}
-
-/* to Sound Check's next value, in its list's order, as Shuffle's row goes
-   through its own */
-static int cycle_sound_check(void)
-{
-    const struct settings_list *setting =
-        find_setting(&global_settings.replaygain_settings.type);
-    int *type = &global_settings.replaygain_settings.type;
-
-    switch (*type)
-    {
-        case REPLAYGAIN_OFF:   *type = REPLAYGAIN_TRACK; break;
-        case REPLAYGAIN_TRACK: *type = REPLAYGAIN_SHUFFLE; break;
-        default:               *type = REPLAYGAIN_OFF; break;
-    }
-    if (setting)
-        setting->table_setting->option_callback(*type);
-    settings_save();
-    return 0;
-}
-
-static char *sound_check_item_name(int selected_item, void *data,
-                                   char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_REPLAYGAIN_MODE),
-             str(sound_check_lang(global_settings.replaygain_settings.type)));
-    return buffer;
-}
-
-static int wps_set_volume_limit(void)
-{
-    volume_limit_screen();
-    setvol();
-    return 0;
-}
-
-/* by a shorter name for the narrow menu: its screen has the whole one */
-static char *volume_limit_item_name(int selected_item, void *data,
-                                    char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    char value[16];
-    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_VOLUME_LIMIT),
-             format_volume_limit(value, sizeof(value)));
-    return buffer;
-}
-
-MENUITEM_FUNCTION_DYNTEXT(wps_volume_limit_item,
-                          MENU_EXITAFTERTHISMENU|MENU_FUNC_OPENS_SCREEN,
-                          wps_set_volume_limit, volume_limit_item_name,
-                          NULL, NULL, NULL, Icon_NOICON);
-
-static int toggle_dark_theme(void)
-{
-    dark_theme_toggle();
-    return 0;
-}
-
-static char *dark_theme_item_name(int selected_item, void *data,
-                                  char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    snprintf(buffer, buffer_len, "%s\t%c%s", str(LANG_DARK_THEME),
-             MENU_SWITCH(global_settings.dark_theme),
-             str(global_settings.dark_theme ? LANG_ON : LANG_OFF));
-    return buffer;
-}
-
-MENUITEM_FUNCTION_DYNTEXT(wps_dark_theme_item, MENU_EXITAFTERTHISMENU,
-                          toggle_dark_theme, dark_theme_item_name,
-                          NULL, NULL, NULL, Icon_NOICON);
-
-static int toggle_night_mode(void)
-{
-    night_mode_toggle();
-    return 0;
-}
-
-static char *night_mode_item_name(int selected_item, void *data,
-                                  char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    snprintf(buffer, buffer_len, "%s\t%c%s", str(LANG_NIGHT_MODE),
-             MENU_SWITCH(global_settings.night_mode),
-             str(global_settings.night_mode ? LANG_ON : LANG_OFF));
-    return buffer;
-}
-
-MENUITEM_FUNCTION_DYNTEXT(wps_night_mode_item, MENU_EXITAFTERTHISMENU,
-                          toggle_night_mode, night_mode_item_name,
-                          NULL, NULL, NULL, Icon_NOICON);
-
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-static int cycle_cover_colours(void)
-{
-    const struct settings_list *setting =
-        find_setting(&global_settings.cover_colours);
-    int *mode = &global_settings.cover_colours;
-
-    *mode = *mode == COVER_COLOURS_FILL ? COVER_COLOURS_OFF : *mode + 1;
-    if (setting)
-        setting->choice_setting->option_callback(*mode);
-    settings_save();
-    return 0;
-}
-
-static char *cover_colours_item_name(int selected_item, void *data,
-                                     char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    int value = LANG_OFF;
-    if (global_settings.cover_colours == COVER_COLOURS_TEXT)
-        value = LANG_COVER_TEXT;
-    else if (global_settings.cover_colours == COVER_COLOURS_SCREEN)
-        value = LANG_COVER_SCREEN;
-    else if (global_settings.cover_colours == COVER_COLOURS_FILL)
-        value = LANG_COVER_FILL;
-    snprintf(buffer, buffer_len, "%s\t%s", str(LANG_COVER_COLOURS), str(value));
-    return buffer;
-}
-
-MENUITEM_FUNCTION_DYNTEXT(wps_cover_colours_item, MENU_EXITAFTERTHISMENU,
-                          cycle_cover_colours, cover_colours_item_name,
-                          NULL, NULL, NULL, Icon_NOICON);
-#endif
-
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-/* back to Now Playing, the brightness strip over it at its foot, as Select
-   and Menu together open it there */
-static int wps_set_brightness(void)
-{
-    brightness_strip_ask();
-    return GO_TO_WPS;
-}
-
-static char *brightness_item_name(int selected_item, void *data,
-                                  char *buffer, size_t buffer_len)
-{
-    (void)selected_item; (void)data;
-    snprintf(buffer, buffer_len, "%s\t%d%%", str(LANG_BRIGHTNESS),
-             brightness_percent(global_settings.brightness));
-    return buffer;
-}
-
-MENUITEM_FUNCTION_DYNTEXT(wps_brightness_item, MENU_FUNC_CHECK_RETVAL,
-                          wps_set_brightness, brightness_item_name,
-                          NULL, NULL, NULL, Icon_NOICON);
-#endif
-
-/* with this flag on an item, the menu with it stays open */
-MENUITEM_FUNCTION_DYNTEXT(wps_shuffle_item, MENU_EXITAFTERTHISMENU, cycle_shuffle,
-                          shuffle_item_name, NULL, NULL, NULL, Icon_NOICON);
-MENUITEM_FUNCTION_DYNTEXT(wps_repeat_item, MENU_EXITAFTERTHISMENU, cycle_repeat,
-                          repeat_item_name, NULL, NULL, NULL, Icon_NOICON);
-MENUITEM_FUNCTION_DYNTEXT(wps_sound_check_item, MENU_EXITAFTERTHISMENU,
-                          cycle_sound_check, sound_check_item_name,
-                          NULL, NULL, NULL, Icon_NOICON);
 
 #ifdef HAVE_PITCHCONTROL
 /* Pitch, of music: back to Now Playing, its view of it open there (wps.c),
@@ -1765,7 +1606,6 @@ MENUITEM_FUNCTION_DYNTEXT(wps_pitch_item, MENU_FUNC_CHECK_RETVAL,
 #endif
 
 MENUITEM_GROUP(wps_group_playback, ID2P(LANG_PLAYBACK));
-MENUITEM_GROUP(wps_group_settings, ID2P(LANG_SETTINGS));
 
 /* Chapters, of a track playing that has them: their list */
 static int chapters_callback(int action, const struct menu_item_ex *this_item,
@@ -1809,10 +1649,10 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
            &wps_view_cur_playlist_item,
 #ifdef HAVE_TAGCACHE
            &cover_flow_item, &go_to_artist_item, &go_to_album_item,
+           &wps_start_mix_item,
 #endif
            &chapters_item,
            &wps_group_playback,
-           &wps_shuffle_item, &wps_repeat_item,
            /* On-The-Go, as on a stock iPod, rather than a playlist picked or
               named with the keyboard */
 #ifdef HAVE_TAGCACHE
@@ -1822,23 +1662,12 @@ MAKE_ONPLAYMENU( wps_onplay_menu, ID2P(LANG_NOW_PLAYING),
 #ifdef HAVE_TAGCACHE
            &add_to_playlist_item,
 #endif
-           &wps_group_settings,
-           /* the two that change with the headphones first */
-           &wps_volume_limit_item, &ipod_eq_menu, &wps_sound_check_item,
 #ifdef HAVE_PITCHCONTROL
            /* music's, not one of the rows Settings > Now Playing Menu shows
-              or not */
+              or not. Shuffle, Repeat and Brightness are on the Control
+              Center's page 1, the settings that were here on its page 2 */
            &wps_pitch_item,
 #endif
-           /* then the screen's own */
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-           &wps_brightness_item,
-#endif
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-           &wps_cover_colours_item,
-#endif
-           &wps_dark_theme_item,
-           &wps_night_mode_item,
 #ifndef HAVE_HOTKEY
            &context_item_0,
 #endif
@@ -1861,8 +1690,6 @@ static const struct {
     { &go_to_artist_item, WPS_MENU_GO_TO_ARTIST },
     { &go_to_album_item, WPS_MENU_GO_TO_ALBUM },
 #endif
-    { &wps_shuffle_item, WPS_MENU_SHUFFLE },
-    { &wps_repeat_item, WPS_MENU_REPEAT },
     /* Up Next; Playing From, when it's known, has no row of its own */
     { &wps_view_cur_playlist_item, WPS_MENU_CURRENT_PLAYLIST },
     { &on_the_go_item, WPS_MENU_ON_THE_GO },
@@ -1870,17 +1697,6 @@ static const struct {
     /* with Add to On-The-Go, which the setting is of */
     { &add_to_playlist_item, WPS_MENU_ON_THE_GO },
 #endif
-    { &wps_volume_limit_item, WPS_MENU_VOLUME_LIMIT },
-    { &ipod_eq_menu, WPS_MENU_EQ },
-    { &wps_sound_check_item, WPS_MENU_SOUND_CHECK },
-#ifdef HAVE_BACKLIGHT_BRIGHTNESS
-    { &wps_brightness_item, WPS_MENU_BRIGHTNESS },
-#endif
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-    { &wps_cover_colours_item, WPS_MENU_COVER_COLOURS },
-#endif
-    { &wps_dark_theme_item, WPS_MENU_DARK_THEME },
-    { &wps_night_mode_item, WPS_MENU_NIGHT_MODE },
 };
 
 /* -1 for one that isn't of them */
@@ -1889,17 +1705,7 @@ static int wps_row(const struct menu_item_ex *item)
     for (unsigned i = 0; i < ARRAYLEN(wps_rows); i++)
     {
         if (wps_rows[i].item == item)
-        {
-#if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
-            /* not in a theme that takes nothing from the cover, where the
-               setting is as Off */
-            if (item == &wps_cover_colours_item
-                && !ui_theme_current()->cover_colours
-                && !ui_theme_current()->cover_tone)
-                return 0;
-#endif
             return global_settings.wps_menu_show[wps_rows[i].row];
-        }
     }
     return -1;
 }
@@ -2029,8 +1835,8 @@ static int ipod_playlist_rename(void)
     return 0;
 }
 
-/* the folders a playlist made on the iPod may go to: those of On This
-   iPod, none synced from the computer */
+/* the folders a playlist made on the iPod may go to: those of Unsynced,
+   none synced from the computer */
 static bool folders_only(char *name, int attr, struct tree_context *tc)
 {
     if (!(attr & ATTR_DIRECTORY))
@@ -2050,7 +1856,9 @@ static int ipod_playlist_move(void)
         .dirfilter = SHOW_M3U,
         .flags = BROWSE_SELECTONLY | BROWSE_NO_CONTEXT_MENU | BROWSE_PICK_FOLDER,
         .callback_show_item = folders_only,
-        .title = str(LANG_PLAYLISTS),
+        /* what it shows at its top, as it always opens there; a folder
+           below by its name (tree.c) */
+        .title = str(LANG_UNSYNCED),
         .icon = Icon_Playlist,
         .root = root,
         .buf = folder,
@@ -2112,6 +1920,28 @@ static int remove_song(void)
 MENUITEM_FUNCTION(remove_song_item, 0, ID2P(LANG_REMOVE),
                   remove_song, remove_song_callback, Icon_NOICON);
 
+/* a smart one of the iPod's own, of this version: its conditions in the
+   editor (smart_editor.c); not while the music plays from it, as they
+   couldn't be written */
+static int smart_edit_callback(int action, const struct menu_item_ex *this_item,
+                               struct gui_synclist *this_list)
+{
+    action = ipod_playlist_callback(action, this_item, this_list);
+    if (action == ACTION_REQUEST_MENUITEM
+        && (!smart_own_copy_head(selected_file.path, NULL)
+            || smart_own_playing(selected_file.path)))
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+
+static int smart_edit(void)
+{
+    ipod_playlist_done(smart_editor_edit(selected_file.path), NULL);
+    return 0;
+}
+
+MENUITEM_FUNCTION(smart_edit_item, 0, ID2P(LANG_SMART_EDIT_CONDITIONS),
+                  smart_edit, smart_edit_callback, Icon_NOICON);
 MENUITEM_FUNCTION(ipod_rename_item, 0, ID2P(LANG_RENAME),
                   ipod_playlist_rename, ipod_playlist_callback, Icon_NOICON);
 MENUITEM_FUNCTION(ipod_move_item, 0, ID2P(LANG_MOVE_TO_FOLDER),
@@ -2221,17 +2051,10 @@ void onplay_set_title(const char *title)
    playlist's Delete is, under the row's name, Cancel selected. */
 static bool delete_asked(const char *what)
 {
-    const struct opt_items items[] = {
-        { (const unsigned char *)what, -1 }, { STR(LANG_CANCEL_0) },
-    };
-    int choice = 1;
-    if (set_option(tree_menu_title, &choice, RB_INT, items, ARRAYLEN(items),
-                   NULL))
-    {
+    const int choice = confirm_option(tree_menu_title, (const unsigned char *)what, -1);
+    if (choice < 0)
         onplay_result = ONPLAY_MAINMENU;
-        return false;
-    }
-    return choice == 0;
+    return choice > 0;
 }
 static int episode_delete(void)
 {
@@ -2315,10 +2138,9 @@ static char *sort_by_name(int selected_item, void *data, char *buffer,
     return buffer;
 }
 
-static int sort_by_callback(int action, const struct menu_item_ex *this_item,
-                            struct gui_synclist *this_list)
+/* where the list open has an order to choose, ending the hint as it shows */
+static int sort_by_shown(int action)
 {
-    (void)this_item; (void)this_list;
     if (action != ACTION_REQUEST_MENUITEM)
         return action;
     if (!tree_sort_setting())
@@ -2331,29 +2153,196 @@ static int sort_by_callback(int action, const struct menu_item_ex *this_item,
     return action;
 }
 
+/* last before Cancel; not in Playlists, which has it at the top
+   (catalog_sort_by_item) */
+static int sort_by_callback(int action, const struct menu_item_ex *this_item,
+                            struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+#ifdef HAVE_TAGCACHE
+    if (action == ACTION_REQUEST_MENUITEM && tree_catalog_makes())
+        return ACTION_EXIT_MENUITEM;
+#endif
+    return sort_by_shown(action);
+}
+
 /* with this flag, the menu stays open */
 MENUITEM_FUNCTION_DYNTEXT(sort_by_item, MENU_EXITAFTERTHISMENU,
                           sort_by_do, sort_by_name, NULL, NULL,
                           sort_by_callback, Icon_NOICON);
 
-/* and the menu of a row with no other, as the catalogue's Unsynced: Sort By
-   and Cancel, by the row's name */
+#ifdef HAVE_TAGCACHE
+/* and in Playlists, after the New rows, as it sorts the list of playlists,
+   not a playlist's songs */
+static int catalog_sort_by_callback(int action,
+                                    const struct menu_item_ex *this_item,
+                                    struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM && !tree_catalog_makes())
+        return ACTION_EXIT_MENUITEM;
+    return sort_by_shown(action);
+}
+
+MENUITEM_FUNCTION_DYNTEXT(catalog_sort_by_item, MENU_EXITAFTERTHISMENU,
+                          sort_by_do, sort_by_name, NULL, NULL,
+                          catalog_sort_by_callback, Icon_NOICON);
+
+/* New Playlist, New Folder and New Smart Playlist, at the top of the menu
+   at any place of Playlists (tree_catalog_makes()), Sort By after them: made
+   where tree_catalog_new() puts them */
+static int catalog_new_callback(int action, const struct menu_item_ex *this_item,
+                                struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action != ACTION_REQUEST_MENUITEM)
+        return action;
+    if (!tree_catalog_makes())
+        return ACTION_EXIT_MENUITEM;
+    tree_catalog_new_shown();
+    return action;
+}
+
+static int catalog_new(int kind)
+{
+    onplay_result = tree_catalog_new(kind) < 0 ? ONPLAY_MAINMENU
+                                               : ONPLAY_RELOAD_DIR;
+    return 0;
+}
+
+static int catalog_new_playlist(void)
+{
+    return catalog_new(CATALOG_NEW_PLAYLIST);
+}
+
+static int catalog_new_smart(void)
+{
+    return catalog_new(CATALOG_NEW_SMART);
+}
+
+static int catalog_new_folder(void)
+{
+    return catalog_new(CATALOG_NEW_FOLDER);
+}
+
+MENUITEM_FUNCTION(catalog_new_playlist_item, 0, ID2P(LANG_NEW_PLAYLIST),
+                  catalog_new_playlist, catalog_new_callback, Icon_NOICON);
+MENUITEM_FUNCTION(catalog_new_smart_item, 0, ID2P(LANG_SMART_NEW),
+                  catalog_new_smart, catalog_new_callback, Icon_NOICON);
+MENUITEM_FUNCTION(catalog_new_folder_item, 0, ID2P(LANG_NEW_FOLDER),
+                  catalog_new_folder, catalog_new_callback, Icon_NOICON);
+
+/* A section's name, a bar none selects, drawn as Settings' are
+   (MENUITEM_GROUP), shown as its callback says */
+#define ONPLAY_GROUP(name, str, callback)                                   \
+    static const struct menu_callback_with_desc name##_ =                  \
+        {callback, str, Icon_NOICON};                                       \
+    static const struct menu_item_ex name =                                 \
+        { MT_GROUP|MENU_HAS_DESC, { .value = 0 },                           \
+          {.callback_and_desc = & name##_}};
+
+/* In Playlists, under the New rows and Sort By, the row's own rows below a
+   heading: This Playlist over a playlist's, of which Add to On-The-Go always
+   shows (on_the_go_callback()), so that a row is under it; a folder's in
+   onplay_sort_menu()'s */
+static int this_playlist_callback(int action,
+                                  const struct menu_item_ex *this_item,
+                                  struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM
+        && !(tree_catalog_makes() && selected_file.path
+             && (selected_file.attr & FILE_ATTR_MASK) == FILE_ATTR_M3U))
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+ONPLAY_GROUP(this_playlist_group, ID2P(LANG_THIS_PLAYLIST),
+             this_playlist_callback);
+
+/* and This Folder over the Rename and Delete of a folder made on the iPod,
+   the folder onplay_sort_menu() was given */
+static const char *menu_folder, *menu_folder_name;
+
+static int this_folder_callback(int action,
+                                const struct menu_item_ex *this_item,
+                                struct gui_synclist *this_list)
+{
+    (void)this_item; (void)this_list;
+    if (action == ACTION_REQUEST_MENUITEM
+        && !(menu_folder && tree_catalog_makes()))
+        return ACTION_EXIT_MENUITEM;
+    return action;
+}
+ONPLAY_GROUP(this_folder_group, ID2P(LANG_THIS_FOLDER), this_folder_callback);
+
+static int folder_rename(void)
+{
+    char done[MAX_PATH];
+    const int r = ip_rename(menu_folder, done, sizeof(done));
+    ipod_playlist_done(r, done);
+    return 0;
+}
+
+static int folder_delete(void)
+{
+    ipod_playlist_done(ip_delete(menu_folder, menu_folder_name), NULL);
+    return 0;
+}
+
+MENUITEM_FUNCTION(folder_rename_item, 0, ID2P(LANG_RENAME),
+                  folder_rename, this_folder_callback, Icon_NOICON);
+MENUITEM_FUNCTION(folder_delete_item, 0, ID2P(LANG_DELETE),
+                  folder_delete, this_folder_callback, Icon_NOICON);
+#endif
+
+/* and the menu of a row with no other, as the catalogue's Unsynced, or of a
+   place of it with no rows: its New rows, Sort By and Cancel, by the row's
+   name or the place's; of a folder made on the iPod, its own rows before
+   Cancel */
 static char sort_menu_title[MAX_PATH];
 MAKE_ONPLAYMENU(sort_onplay_menu, sort_menu_title, onplay_cancel_callback,
-                Icon_NOICON, &sort_by_item, &cancel_item);
+                Icon_NOICON,
+#ifdef HAVE_TAGCACHE
+                &catalog_new_playlist_item, &catalog_new_folder_item,
+                &catalog_new_smart_item, &catalog_sort_by_item,
+                &this_folder_group, &folder_rename_item, &folder_delete_item,
+#else
+                &sort_by_item,
+#endif
+                &cancel_item);
 
-void onplay_sort_menu(const char *title)
+int onplay_sort_menu(const char *title, const char *folder)
 {
+    onplay_result = ONPLAY_OK;
     strmemccpy(sort_menu_title, title, sizeof(sort_menu_title));
-    do_menu(&sort_onplay_menu, NULL, NULL, false);
+#ifdef HAVE_TAGCACHE
+    menu_folder = folder;
+    menu_folder_name = title;
+#else
+    (void)folder;
+#endif
+    const int r = do_menu(&sort_onplay_menu, NULL, NULL, false);
+#ifdef HAVE_TAGCACHE
+    menu_folder = menu_folder_name = NULL;
+#endif
+    if (r == MENU_ATTACHED_USB)
+        return ONPLAY_MAINMENU;
+    return onplay_result;
 }
 
 MAKE_ONPLAYMENU( tree_onplay_menu, tree_menu_title,
            onplaymenu_callback, Icon_file_view_menu,
+#ifdef HAVE_TAGCACHE
+           /* in Playlists first, as they're of the list of playlists */
+           &catalog_new_playlist_item, &catalog_new_folder_item,
+           &catalog_new_smart_item, &catalog_sort_by_item,
+           &this_playlist_group,
+#endif
            /* no Add to Playlist, as on a stock iPod: it picked any playlist,
               those of the library too, which the next sync writes again, and
               named a new one by its path with the keyboard; On-The-Go goes to
-              the Mac instead. Play Next and Play Last first, a Select away. */
+              the Mac instead. Play Next and Play Last first of the row's own,
+              a Select away outside Playlists. */
            &i_first_pl_item, &i_last_pl_item,
 #ifdef HAVE_TAGCACHE
            &episode_start_over_item, &book_start_over_item,
@@ -2362,8 +2351,10 @@ MAKE_ONPLAYMENU( tree_onplay_menu, tree_menu_title,
 #ifdef HAVE_TAGCACHE
            &add_to_playlist_item,
            &episode_played_item, &episode_unplayed_item, &book_finish_item,
+           &start_mix_item,
            &song_go_to_artist_item, &song_go_to_album_item,
            &remove_song_item,
+           &smart_edit_item,
            &ipod_rename_item, &ipod_move_item, &ipod_delete_item,
            &episode_delete_item, &show_delete_played_item,
 #endif
@@ -2378,7 +2369,7 @@ MAKE_ONPLAYMENU( tree_onplay_menu, tree_menu_title,
            &set_backdrop_item,
 #endif
            &add_to_faves_item, &set_as_dir_menu,
-           /* the list's order, last before Cancel */
+           /* the list's order, last before Cancel, outside Playlists */
            &sort_by_item,
            &cancel_item,
          );

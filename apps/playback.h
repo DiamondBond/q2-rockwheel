@@ -73,14 +73,18 @@ bool playback_skip_art(struct itunesdb_art *art);
  * The slot may be reused if other code calls this with the same dimensions
  * in dim, so if you change dim release and claim a new slot
  *
- * Save to call from other threads */
-int playback_claim_aa_slot(struct dim *dim);
-
-/*
- * Releases the albumart slot with given id
+ * pane: the claim is the main menu's pane's (the statusbar skin's %Cl), which
+ * makes the song's cover itself when it shows (menu_cover_ready()): a slot
+ * only the pane claims isn't buffered
  *
  * Save to call from other threads */
-void playback_release_aa_slot(int slot);
+int playback_claim_aa_slot(struct dim *dim, bool pane);
+
+/*
+ * Releases the albumart slot with given id, claimed with the same pane
+ *
+ * Save to call from other threads */
+void playback_release_aa_slot(int slot, bool pane);
 
 /*
  * Tells playback to sync buffered album art dimensions
@@ -111,6 +115,9 @@ unsigned int audio_seeks_posted(void);
 unsigned int audio_seeks_taken(void);
 void audio_pre_ff_rewind_wait(void);
 void audio_skip(int direction);
+/* a skip asked for and not yet taken up: audio_current_track() is then the
+   track it would go to, previewed */
+bool audio_pcmbuf_skip_pending(void);
 
 void audio_set_cuesheet(bool enable);
 #ifdef HAVE_CROSSFADE
@@ -150,6 +157,13 @@ void audio_reload_end(void);
    after it: a resume asked for meanwhile is what it goes on as */
 bool audio_reload_held(void);
 void audio_stop_for_other_music(void);
+#ifdef HAVE_TAGCACHE
+/* The database's entries numbered anew by a commit (tagcache.c): each id3
+   the playback holds, its tracks' in the buffer too, takes its track's new
+   number, renumber() of its old one, -1 for an entry left out. Nothing
+   yields: no thread sees them half done. */
+void audio_entries_renumber(long (*renumber)(long idx_id));
+#endif
 void allocate_playback_log(void);
 void add_playbacklog(struct mp3entry *id3);
 

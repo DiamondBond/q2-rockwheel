@@ -4,7 +4,7 @@
 %Fl(3,18-Inter-SemiBold.fnt)
 %Fl(4,17-Inter-Medium.fnt)
 %Fl(5,14-Inter-Medium.fnt)
-%xl(B,Battery.bmp,0,0,24)
+%xl(B,Battery.bmp,0,0,43)
 %xl(P,Playing Status.bmp,0,0,4)
 %xl(H,Hold.bmp,1,0)
 %xl(N,Night.bmp,0,0)
@@ -46,13 +46,13 @@
 %Vl(pnptitle1,95,8,122,14,2)%Vf(FFFFFF)%Vb(101010)
 %s%ac%Sx(Now Playing)
 %Vl(bat,288,10,24,10,-)%Vb(101010)
-%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
 %Vl(play,267,10,10,10,-)%Vb(101010)
 %?mh<%xd(H)|%?mp<|%xd(Pa)|%xd(Pb)|%xd(Pc)|%xd(Pd)>>
 %Vl(moon,251,10,10,10,-)%Vb(101010)
 %xd(N)
 %Vl(pbat,288,10,24,10,-)%Vb(101010)
-%?bp<%?bc<%t(1.0)%xd(Ba);%t(1.0)%xd(Bb)|%xd(Bc)>|%?bl<%xd(Bd)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bw)|%xd(Bx)|%xd(Bx)|%xd(Bx)>>
+%?bp<%?bc<%?bl<%xd(Bw)|%xd(Bw)|%xd(Bx)|%xd(By)|%xd(Bz)|%xd(BA)|%xd(BB)|%xd(BC)|%xd(BD)|%xd(BE)|%xd(BF)|%xd(BG)|%xd(BH)|%xd(BI)|%xd(BJ)|%xd(BK)|%xd(BL)|%xd(BM)|%xd(BN)|%xd(BO)|%xd(BP)|%xd(BQ)|%xd(BQ)|%xd(BQ)>|%xd(Ba)>|%?bl<%xd(Bb)|%xd(Bb)|%xd(Bc)|%xd(Bd)|%xd(Be)|%xd(Bf)|%xd(Bg)|%xd(Bh)|%xd(Bi)|%xd(Bj)|%xd(Bk)|%xd(Bl)|%xd(Bm)|%xd(Bn)|%xd(Bo)|%xd(Bp)|%xd(Bq)|%xd(Br)|%xd(Bs)|%xd(Bt)|%xd(Bu)|%xd(Bv)|%xd(Bv)|%xd(Bv)>>
 %Vl(ppct,253,8,32,14,2)%Vf(FFFFFF)%Vb(101010)
 %aR%?bl<|%bl%%>
 %Vl(pplay,239,10,10,10,-)%Vb(101010)
@@ -95,7 +95,7 @@
 %xl(G,Ratings.bmp,0,0,11)
 %xl(g,Ratings RTL.bmp,66,0,11)
 %Vl(s00,168,74,140,18,3)%Vf(FFFFFF)
-%s%al%?it<%it|%fn>
+%s%al%?it<%it|%fn>%iE
 %Vl(s00,168,93,140,17,4)%Vf(FF345A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s00,168,111,140,14,5)%Vf(B4B6BD)
@@ -107,7 +107,7 @@
 %Vl(s00p,276,129,32,14,5)%Vf(FF345A)
 %ar%?kp<%kp|>
 %Vl(s01,168,64,140,18,3)%Vf(FFFFFF)
-%s%al%?it<%it|%fn>
+%s%al%?it<%it|%fn>%iE
 %Vl(s01,168,83,140,17,4)%Vf(FF345A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s01,168,101,140,14,5)%Vf(B4B6BD)
@@ -121,7 +121,7 @@
 %Vl(s01,168,138,140,14,5)%Vf(B4B6BD)
 %fB
 %Vl(s10,168,65,140,18,3)%Vf(FFFFFF)
-%s%al%?it<%it|%fn>
+%s%al%?it<%it|%fn>%iE
 %Vl(s10,168,84,140,17,4)%Vf(FF345A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s10,168,102,140,14,5)%Vf(B4B6BD)
@@ -135,7 +135,7 @@
 %Vl(s10,167,140,142,12,-)
 %?Sr<%?rr<%xd(ga)|%xd(gb)|%xd(gc)|%xd(gd)|%xd(ge)|%xd(gf)|%xd(gg)|%xd(gh)|%xd(gi)|%xd(gj)|%xd(gk)>|%?rr<%xd(Ga)|%xd(Gb)|%xd(Gc)|%xd(Gd)|%xd(Ge)|%xd(Gf)|%xd(Gg)|%xd(Gh)|%xd(Gi)|%xd(Gj)|%xd(Gk)>>
 %Vl(s11,168,56,140,18,3)%Vf(FFFFFF)
-%s%al%?it<%it|%fn>
+%s%al%?it<%it|%fn>%iE
 %Vl(s11,168,75,140,17,4)%Vf(FF345A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Artist)>>
 %Vl(s11,168,93,140,14,5)%Vf(B4B6BD)
@@ -151,7 +151,7 @@
 %Vl(s11,168,146,140,14,5)%Vf(B4B6BD)
 %fB
 %Vl(e,168,64,140,18,3)%Vf(FFFFFF)
-%s%al%?it<%it|%fn>
+%s%al%?it<%it|%fn>%iE
 %Vl(e,168,83,140,17,4)%Vf(FF345A)
 %s%al%?id<%id|%Sx(Unknown Album)>
 %Vl(e,168,101,140,14,5)%Vf(B4B6BD)
@@ -161,7 +161,7 @@
 %Vl(e,168,138,140,14,5)%Vf(B4B6BD)
 %nx%al%kl%ar%?ks< %ks|>
 %Vl(b0,168,74,140,18,3)%Vf(FFFFFF)
-%s%al%?it<%it|%fn>
+%s%al%?it<%it|%fn>%iE
 %Vl(b0,168,93,140,17,4)%Vf(FF345A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
 %Vl(b0,168,111,140,14,5)%Vf(B4B6BD)
@@ -169,7 +169,7 @@
 %Vl(b0,168,129,140,14,5)%Vf(B4B6BD)
 %al%pp %Sx(of) %pe
 %Vl(b1,168,64,140,18,3)%Vf(FFFFFF)
-%s%al%?it<%it|%fn>
+%s%al%?it<%it|%fn>%iE
 %Vl(b1,168,83,140,17,4)%Vf(FF345A)
 %s%al%?ia<%ia|%?iA<%iA|%Sx(Unknown Author)>>
 %Vl(b1,168,101,140,14,5)%Vf(B4B6BD)

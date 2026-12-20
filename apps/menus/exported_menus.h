@@ -24,6 +24,15 @@
 /* not needed for plugins */
 #ifndef PLUGIN 
 #include "scrobbler.h"   /* HAVE_SCROBBLER */
+#include "powermgmt.h"   /* HAVE_BATTERY_LEVEL_HOLD */
+
+/* Battery Capacity in Settings > Battery, where the iPod goes by it: the
+   level shown, which moves and holds full by it (powermgmt.c), on the
+   iPod 4G too, which has no sleep */
+#if BATTERY_CAPACITY_INC > 0 \
+    && (defined(HAVE_IDLE_SLEEP) || defined(HAVE_BATTERY_LEVEL_HOLD))
+#define HAVE_BATTERY_CAPACITY_ROW
+#endif
 
 extern const struct menu_item_ex 
         display_menu,               /* display_menu.c   */
@@ -55,14 +64,19 @@ extern const struct menu_item_ex
 #ifdef HAVE_HEADPHONE_DETECTION
         unplug_mode,
 #endif
-        resume_rewind, cuesheet, coverflow_pause_item,
+        resume_rewind, cuesheet,
+#ifdef HAVE_COVER_FLOW
+        coverflow_pause_item, coverflow_effects_rest_item,
+#endif
 #ifdef HAVE_SCROBBLER
         lastfm_item,
 #endif
-        volume_limit, balance, crossfeed, afr_enabled, /* sound_menu.c  */
-        ipod_eq_menu, ipod_eq_row,                  /* eq_menu.c        */
+        volume_limit, balance, crossfeed, crossfeed_delay, /* sound_menu.c  */
+        surround, tape, afr_enabled,
+        ipod_eq_row,                                /* eq_menu.c        */
 #ifdef HAVE_BACKLIGHT
-        backlight_timeout, wake_screen_item, return_to_wps_item,
+        backlight_timeout, backlight_folder, wake_screen_item,
+        return_to_wps_item,
 #endif
 #ifdef HAVE_LCD_SLEEP_SETTING
         keep_picture_item,
@@ -73,15 +87,20 @@ extern const struct menu_item_ex
 #if defined(HAVE_ALBUMART) && (LCD_DEPTH >= 16)
         cover_colours_item, status_icons_item, angled_cover_item,
 #endif
-        dark_theme_item, appearance_menu,
-        night_menu, night_row,                      /* display_menu.c   */
+#if (CONFIG_BATTERY_MEASURE != 0)
+        battery_percentage_item,
+#endif
+#ifdef HAVE_LCD_COLOR
+        dark_theme_item,
+#endif
+        half_stars_item, appearance_menu,
+        night_menu,                                 /* display_menu.c   */
         battery_capacity, ipod_keyclick_menu,       /* settings_menu.c  */
 #ifdef HAVE_IDLE_SLEEP
         sleep_poweroff_item,
 #endif
         sleep_timer_item, language_item, wps_menu_items, wps_menu_row,
 #ifdef HAVE_TAGCACHE
-        smart_search_item,
         music_menu_items, music_menu_row, main_menu_items, main_menu_row,
 #endif
         browse_themes;                              /* theme_menu.c     */
@@ -97,5 +116,9 @@ int browse_folder(void *param); /* in theme_menu.c as it is mostly used there */
    chosen as it leaves (apps/gui/volume_limit.c) */
 void volume_limit_screen(void);
 int language_screen(void); /* settings_menu.c: the list of languages */
+int turn_off(void); /* main_menu.c: Settings > Turn Off's action */
+#ifdef HAVE_IDLE_SLEEP
+int sleep_from_menu(void); /* main_menu.c: the main menu's Sleep */
+#endif
 
 #endif /*_EXPORTED_MENUS_H */

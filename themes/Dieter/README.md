@@ -28,11 +28,17 @@ Quiet and precise, with a little depth:
 - A status line on its own strip with a hairline under it, a list's first
   row right under the hairline (on 220x176 a lit lip under the hairline, the
   list's first row over both).
-- The main menu's pane is a recess: the cover fills it, its wall's shadow over
-  the cover's first columns. With nothing playing it shows a speaker's
-  grille punched in its floor, the library's count under it; beside Settings
-  the disk's use as a ring in a printed scale of ticks; beside Photos the
-  collage.
+- The main menu's pane is a recess, which shows by the row selected, as
+  Classic's: beside Music the albums' pictures one after another,
+  panning and fading into each other, its wall's shadow over their first
+  columns; beside Extras a clock with a printed scale and the date; beside
+  Shuffle Songs the shuffle sign in ink with the iPod's name and the number
+  of songs; beside Settings the disk's use as a ring in a printed scale of
+  ticks; beside Photos the photos the same way as Music's pictures, or with
+  none to come the grille and their count; beside the others the song playing, its
+  cover of 111 px under glass in a recess with Now Playing's lips, its title,
+  artist and album under it, or without a cover a speaker's grille punched
+  in the floor; with nothing playing the grille and the library's count.
 - Now Playing: a square cover with a shadow of a pixel; the title, artist,
   album and place beside it as one block; the progress as a tuning scale
   behind glass, the played part in ink and a needle in the signal colour,
@@ -50,8 +56,8 @@ Quiet and precise, with a little depth:
 
 ## Settings
 
-- **Colour** (Settings > Appearance): the signal colour, Orange (the default),
-  Red, Yellow (a mustard in the light version) or Green.
+- **Colour** (Settings > Appearance > Theme): the signal colour, Orange (the
+  default), Red, Yellow (a mustard in the light version) or Green.
 - **Dark Theme**: the dark version; it changes while music plays.
 - **Rating** and **Format and Bitrate** (Appearance > Now Playing), as in the
   other themes. Dieter has no Cover Colours and no Angled Cover: the cover is
@@ -62,11 +68,13 @@ Quiet and precise, with a little depth:
 The same rules on 220x176: a margin of 14, a status line of 16 rows, rows of
 20 px in Inter SemiBold of 12 px, two-line rows of 32 with covers of 32 px;
 Now Playing's cover 96 px. The pane is beside the main menu alone, 110 px
-from column 110.
+from column 110: beside Settings and Photos as on the Video, beside the
+others the music, the cover filling the pane, or the grille.
 
 ## How it is built
 
-Nothing under `.rockbox/` is edited by hand. One script writes all of it:
+Nothing under `.rockbox/` is edited by hand. This script writes all of it
+but the pane's few pictures below:
 
     python3 themes/tools/make_dieter_theme.py
 
@@ -76,11 +84,16 @@ backdrops (`backdrops/Dieter.bmp`, with the main menu's pane, and
 `wps/<look>/Wide.bmp` for the screens of the whole width), and
 `apps/gui/dieter_glyphs.h`: the list marks, the missing covers' tiles, the
 dial's ticks, Search's keys and the USB screen's sign, which the firmware
-draws itself. Every picture is made as the screen shows it, each pixel an
-RGB565 colour, the gradients dithered at their places on the screen by the
-table `tools/buildzip.pl` dithers a backdrop with. The colours are in
-`LOOKS` at the script's top and must match Dieter's entry in
-`apps/gui/ui_theme.c`. Rebuild the firmware after the header changes.
+draws itself. The pictures of the Video's pane's Extras, Shuffle Songs and
+song playing (`Clock Face.bmp`, `Shuffle Pane.bmp`, `Pane Cover Right.bmp`,
+`Pane Cover Foot.bmp`) are made after it by `make_pane_art.py`, which needs
+numpy and Pillow and reads this script's `Cover Right.bmp` and `Cover
+Foot.bmp`; the skins take their places from it. Every picture is made as
+the screen shows it, each pixel an RGB565 colour, the gradients dithered at
+their places on the screen by the table `tools/buildzip.pl` dithers a
+backdrop with. The colours are in `LOOKS` at the script's top and must
+match Dieter's entry in `apps/gui/ui_theme.c`. Rebuild the firmware after
+the header changes.
 
 A light and a dark skin load the same fonts and pictures of the same sizes,
 so that Dark Theme reloads them while music plays.

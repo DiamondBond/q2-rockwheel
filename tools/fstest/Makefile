@@ -12,6 +12,9 @@ CC ?= cc
 FS := fat disk_cache file file_internal fileobj_mgr dir pathfuncs \
       rb_namespace linked_list unicode timefuncs fdprintf vuprintf \
       strmemccpy strlcat strlcpy
+# and file_watch.c, which file.c tells of each read, in a tree that has it
+# (b44e129f65 on): as it is, nothing watched here
+FS += $(if $(wildcard $(SRC)/firmware/common/file_watch.c),file_watch)
 FS_OBJ := $(addprefix $(O)/,$(addsuffix .o,$(FS)))
 
 MEMORYSIZE ?= 32

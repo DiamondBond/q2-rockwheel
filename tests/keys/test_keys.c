@@ -31,7 +31,13 @@
 #include "album_years.h"
 #include "itunesdb.h"
 #include "tagcache.h"
+#include "version.h"
+#include "audio.h"
 #include "check.h"
+#include "stubs.h"
+
+/* the build's, which album_years.c's table is stamped with */
+const char rbversion[] = "test";
 
 /* a name's place in a list of them, as tagtree.c's sortkey_compare_n() */
 static int sign(int x)
@@ -316,6 +322,88 @@ static void test_album_date_order(void)
     CHECK(album_date_order(19981231) < jan5);
 }
 
+/* album_years.c's table, counted in the plugin buffer and in core memory
+   alike, of a library of ALBUMS albums */
+enum { SONGS = 3000, ALBUMS = 400 };
+static int32_t tracks[SONGS * TAG_COUNT];
+
+struct years_made {
+    int count, recent_count;
+    bool places;
+    uint32_t hash;
+    int32_t album[ALBUMS], artist[ALBUMS], date[ALBUMS];
+    int place[ALBUMS], recent[ALBUMS];
+};
+
+static bool years_of(struct years_made *m)
+{
+    memset(m, 0, sizeof(*m));
+    if (!album_years_make())
+        return false;
+    m->count = album_years_count();
+    m->recent_count = album_years_recent_count();
+    m->places = album_years_artist_places();
+    m->hash = album_years_hash();
+    for (int i = 0; i < m->count && i < ALBUMS; i++)
+    {
+        m->album[i] = album_years_album(i);
+        m->artist[i] = album_years_artist(i);
+        m->date[i] = album_years_date(i);
+        m->place[i] = m->places ? album_years_artist_place(i) : -1;
+    }
+    for (int i = 0; i < m->recent_count && i < ALBUMS; i++)
+        m->recent[i] = album_years_recent(i);
+    return true;
+}
+
+static void test_album_years_ways(void)
+{
+    check_case = "album years";
+    for (int i = 0; i < SONGS; i++)
+    {
+        int32_t *t = tracks + (size_t)i * TAG_COUNT;
+        const int a = (i * 7) % ALBUMS;
+        t[tag_album] = 1000 + a;
+        t[tag_albumartist] = 9000 + (a * 13) % 57;
+        t[tag_year] = 1970 + (a * 11 + i % 3) % 50;
+        t[tag_dateadded] = 100000 + (i * 31) % 997;
+    }
+    stubs.tracks = tracks;
+    stubs.n_tracks = SONGS;
+    static struct years_made in_buffer, in_core, small;
+    stubs.plugin_buffer = 1024 * 1024;
+    CHECK(years_of(&in_buffer));
+    CHECK(album_years_ready());
+    CHECK_EQ(in_buffer.count, ALBUMS);
+    CHECK(in_buffer.places);
+    CHECK(in_buffer.recent_count > 0);
+    stubs.plugin_buffer = 0;
+    CHECK(years_of(&in_core));
+    /* too small a buffer for the first counting: core memory */
+    stubs.plugin_buffer = 4096;
+    CHECK(years_of(&small));
+    CHECK(memcmp(&in_buffer, &in_core, sizeof(in_core)) == 0);
+    CHECK(memcmp(&in_buffer, &small, sizeof(small)) == 0);
+    /* music begun while it counted in the buffer, or playing as core
+       memory would be taken: nothing taken, the make left due */
+    for (int b = 0; b < 2; b++)
+    {
+        stubs.plugin_buffer = b ? 1024 * 1024 : 0;
+        stubs.audio_status = b ? 0 : AUDIO_STATUS_PLAY;
+        stubs.audio_status_after_pass = AUDIO_STATUS_PLAY;
+        CHECK(!album_years_make());
+        CHECK(!album_years_ready());
+        CHECK_EQ(album_years_count(), 0);
+        stubs.audio_status = stubs.audio_status_after_pass = 0;
+    }
+    stubs.plugin_buffer = 1024 * 1024;
+    CHECK(years_of(&small));
+    CHECK(memcmp(&in_buffer, &small, sizeof(small)) == 0);
+    stubs.tracks = NULL;
+    stubs.n_tracks = 0;
+    stubs.plugin_buffer = 0;
+}
+
 static void test_album_key(void)
 {
     /* Latin letters in either case as one */
@@ -364,6 +452,7 @@ int main(void)
     test_initials();
     test_cut();
     test_album_date_order();
+    test_album_years_ways();
     test_album_key();
     return check_done("keys");
 }

@@ -126,6 +126,19 @@ static inline void fileop_onrename_internal(struct filestr_base *stream,
     (void)dirinfop; (void)basename;
 }
 
+/* a time set on the entry in the volume (rbfs_modtime()): the parent's open
+   streams drop their sectors, as a dircache build's scan of it would read
+   the entry's old time from its own, then the dircache takes the time */
+static inline void fileop_onmodtime_internal(struct filestr_base *stream,
+                                             time_t modtime)
+{
+    fileobj_fileop_sync(stream);
+#ifdef HAVE_DIRCACHE
+    dircache_fileop_modtime(stream->bindp, modtime);
+#endif
+    (void)modtime;
+}
+
 static inline void fileop_onsync_internal(struct filestr_base *stream)
 {
     fileobj_fileop_sync(stream);

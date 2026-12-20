@@ -81,6 +81,8 @@
 #include "list.h"
 #include "option_select.h"
 #include "wps.h"
+#include "title_time.h"
+#include "menu_slideshow.h"
 
 #if (CONFIG_STORAGE & STORAGE_ATA)
 #include "ata.h" /* ata_disk_isssd() */
@@ -479,6 +481,9 @@ const char *get_id3_token(struct wps_token *token, struct mp3entry *id3,
                 return NULL;
             case SKIN_TOKEN_METADATA_COMMENT:
                 return id3->comment;
+            case SKIN_TOKEN_METADATA_EXPLICIT:
+                /* the badge where it's in a line (skin_render_line()) */
+                return tagcache_id3_explicit(id3) ? "E" : NULL;
             case SKIN_TOKEN_FILE_BITRATE:
                 if(id3->bitrate)
                     itoa_buf(buf, buf_size, id3->bitrate);
@@ -736,6 +741,8 @@ const char *get_radio_token(struct wps_token *token, int preset_offset,
                 *intval = radio_get_view();
             itoa_buf(buf, buf_size, radio_get_view());
             return buf;
+        case SKIN_TOKEN_TUNER_TUNING:
+            return radio_tuned_within(token->value.i) ? "t" : NULL;
         case SKIN_TOKEN_TUNER_STEREO:
             if (radio_is_stereo())
                 return "s";
@@ -1279,29 +1286,28 @@ void skin_fit_with_ellipsis(char *buf, size_t len, size_t size, int font, int wi
     if (size <= sizeof(ellipsis))
         return;
     len = MIN(len, size - sizeof(ellipsis));
-    while (len > 0)
-    {
-        do
-            len--;
-        while (len > 0 && ((unsigned char)buf[len] & 0xc0) == 0x80);
-        while (len > 0 && buf[len - 1] == ' ')
-            len--;
-        strcpy(buf + len, ellipsis);
-        int w;
-        font_getstringsize(buf, &w, NULL, font);
-        if (w <= width)
-            break;
-    }
+    if (len == 0)
+        return;
+    /* the last letter off at least */
+    do
+        len--;
+    while (len > 0 && ((unsigned char)buf[len] & 0xc0) == 0x80);
+    if (len > 0)
+        len = font_fitstring(buf, len, width,
+                             font_getstringsize(ellipsis, NULL, NULL, font), font);
+    while (len > 0 && buf[len - 1] == ' ')
+        len--;
+    strcpy(buf + len, ellipsis);
 }
 
 /* The title on two lines (%nw, %nW): the lines as last worked out, kept for
-   as long as the title, the font and the width are the same, so a refresh
-   compares and measures nothing. Nothing is allocated */
+   as long as the title, the font, the width and the explicit badge's room
+   are the same, so a refresh measures nothing again. Nothing is allocated */
 #define TITLE_LINE_SIZE 128
 static struct
 {
     uint32_t crc;
-    int font, width;
+    int font, width, room;
     bool made;
     char line[2][TITLE_LINE_SIZE];
 } title_wrap;
@@ -1333,27 +1339,38 @@ void skin_title_wrap_reset(void)
     title_wrap.made = false;
 }
 
-static void title_wrap_make(const char *title, int font, int width)
+/* in vp, an explicit song's (badge) with the room of the badge after its
+   last line, which the skin puts there (%iE): on one line if it fits with
+   it, else the second line short of it */
+static void title_wrap_make(const char *title, bool badge,
+                            struct screen *display, const struct viewport *vp)
 {
     /* the title is copied before anything is measured: a measure may read a
        glyph from the disk and yield, and the next track's title is in an
        entry that others take meanwhile */
     static char text[2 * TITLE_LINE_SIZE];
+    const int font = vp->font, width = vp->width;
     const size_t whole = strlen(title);
     const uint32_t crc = crc_32(title, whole, 0xffffffff);
-    if (title_wrap.made && crc == title_wrap.crc && font == title_wrap.font
-        && width == title_wrap.width)
-        return;
-    const size_t all = copy_letters(text, title, sizeof(text));
+    size_t all = copy_letters(text, title, sizeof(text));
     const bool more = all < whole;
+    /* without the spaces at its end, which MP4, Vorbis and APE tags keep:
+       measured, they would cut or wrap a title that fits */
+    while (all > 0 && text[all - 1] == ' ')
+        text[--all] = '\0';
+    const int room = badge ? line_badge_room(display, vp) : 0;
+    if (title_wrap.made && crc == title_wrap.crc && font == title_wrap.font
+        && width == title_wrap.width && room == title_wrap.room)
+        return;
     title_wrap.crc = crc;
     title_wrap.font = font;
     title_wrap.width = width;
+    title_wrap.room = room;
     title_wrap.made = true;
     char *first = title_wrap.line[0], *second = title_wrap.line[1];
     second[0] = '\0';
     if (!more && copy_letters(first, text, TITLE_LINE_SIZE) == all
-        && text_width(first, font) <= width)
+        && text_width(first, font) <= width - room)
         return;
     /* the words that fit the first line: up to each space in turn */
     size_t fits = 0;
@@ -1369,9 +1386,15 @@ static void title_wrap_make(const char *title, int font, int width)
     }
     if (fits == 0)
     {
-        /* a first word wider than the line: its letters that fit */
+        /* a first word wider than the line: its letters that fit, in one
+           pass; a letter at a time off its end, each start measured, where
+           the title has an incomplete character */
         fits = copy_letters(first, text, TITLE_LINE_SIZE);
-        while (fits > 0 && text_width(first, font) > width)
+        const int found = fits > 0 ?
+            font_fitcopy((const unsigned char *)text, fits, width, false, font) : -1;
+        if (found >= 0)
+            fits = found;
+        while (found < 0 && fits > 0 && text_width(first, font) > width)
         {
             do
                 fits--;
@@ -1383,9 +1406,16 @@ static void title_wrap_make(const char *title, int font, int width)
     const char *rest = text + fits;
     while (*rest == ' ')
         rest++;
+    /* a word that fits the line, but not with the badge: on it alone, cut
+       short before the badge */
+    if (!*rest)
+    {
+        skin_fit_with_ellipsis(first, fits, TITLE_LINE_SIZE, font, width - room);
+        return;
+    }
     const size_t len = copy_letters(second, rest, TITLE_LINE_SIZE);
-    if (more || len < strlen(rest) || text_width(second, font) > width)
-        skin_fit_with_ellipsis(second, len, TITLE_LINE_SIZE, font, width);
+    if (more || len < strlen(rest) || text_width(second, font) > width - room)
+        skin_fit_with_ellipsis(second, len, TITLE_LINE_SIZE, font, width - room);
 }
 
 const char *get_token_value(struct gui_wps *gwps,
@@ -1610,8 +1640,10 @@ const char *get_token_value(struct gui_wps *gwps,
             else
                 return NULL;
         case SKIN_TOKEN_PLAYLIST_SHUFFLE_ALBUMS:
-            return playlist_shuffle_shown() == SHUFFLE_ALBUMS ? "a" : NULL;
-            break;
+            /* never: a stock iPod shows one shuffle sign for Songs and
+               Albums alike (%ps). The tag stays parsed, so skins that still
+               test it load and draw their plain sign */
+            return NULL;
 
         case SKIN_TOKEN_VOLUME:
 #if defined(SHANLING_Q2) && !defined(SIMULATOR)
@@ -1922,6 +1954,13 @@ const char *get_token_value(struct gui_wps *gwps,
         case SKIN_TOKEN_TITLE_LINE:
         case SKIN_TOKEN_TITLE_WRAPS:
         {
+            /* an explicit song's, as %iE has it, with the room of its badge:
+               asked before the title, as a song's after the next is in a
+               passing entry, which a second look would take again */
+            struct wps_token mark = { .type = SKIN_TOKEN_METADATA_EXPLICIT };
+            char flag[2];
+            const bool badge = try_id3_token(&mark, offset, flag, sizeof(flag),
+                                             limit, NULL) != NULL;
             /* the title as %it gives it, or else the file's name as %fn */
             struct wps_token source = { .type = SKIN_TOKEN_METADATA_TRACK_TITLE };
             const char *title = try_id3_token(&source, offset, buf, buf_size,
@@ -1943,7 +1982,7 @@ const char *get_token_value(struct gui_wps *gwps,
                     return NULL;
                 vp = &svp->vp;
             }
-            title_wrap_make(title, vp->font, vp->width);
+            title_wrap_make(title, badge, gwps->display, vp);
             if (token->type == SKIN_TOKEN_TITLE_WRAPS)
                 return title_wrap.line[1][0] ? "w" : NULL;
             const char *line = title_wrap.line[token->value.i == 2];
@@ -1957,29 +1996,9 @@ const char *get_token_value(struct gui_wps *gwps,
                iPod, whatever the skin */
             if (!global_settings.volume_number)
                 return NULL;
-            /* as much of the bar as it fills, rounded, or a step of the table's
-               (volume_steps) as its percentage, so that a volume of 80% there
-               says 80%; then the limit, if one is set */
-            long percent = -1;
-#ifdef HAVE_PERCEPTUAL_VOLUME
-            /* by the volume's step of the bar's even ones, a step of the
-               wheel's each: as it fills the bar */
-            if (global_settings.volume_adjust_mode == VOLUME_ADJUST_PERCEPTUAL)
-            {
-                int count;
-                const int step = volume_get_step(&count);
-                percent = (step * 100L + count / 2) / MAX(count, 1);
-            }
-#endif
-            for (int i = 0; percent < 0 && i < VOLUME_STEPS; i++)
-            {
-                if (volume_steps[i] == global_status.volume)
-                    percent = 100 - 5 * i;
-            }
-            if (percent < 0)
-                percent = (to_normalized_volume(global_status.volume,
-                                                sound_min(SOUND_VOLUME),
-                                                sound_max(SOUND_VOLUME), 1000) + 5) / 10;
+            /* as much of the bar as it fills (volume_percent()); then the
+               limit, if one is set */
+            const long percent = volume_percent();
             /* "Volume: 62%"; with %nv(1) the level alone, "62%", where the
                skin prints the name itself; with %nv(2) "Volume 62%", the
                level beside the name */
@@ -1997,6 +2016,12 @@ const char *get_token_value(struct gui_wps *gwps,
         }
         case SKIN_TOKEN_NIGHT_MODE:
             return global_settings.night_mode ? "n" : NULL;
+        case SKIN_TOKEN_TITLE_TIME:
+            /* not in a title bar drawn for a plugin, whose title stays */
+            return title_time_shown() && !sb_skin_title_bar_drawing()
+                   ? "t" : NULL;
+        case SKIN_TOKEN_MENU_SLIDESHOW:
+            return menu_slideshow_shows() == MENU_SLIDESHOW_SHOWN ? "p" : NULL;
         case SKIN_TOKEN_MENU_SETTINGS_SELECTED:
             if (intval)
                 *intval = menu_selected_panel();
@@ -2077,7 +2102,11 @@ const char *get_token_value(struct gui_wps *gwps,
             return NULL;
 #endif
         case SKIN_TOKEN_WPS_DISPLAY_MODE:
-            numeric_ret = get_wps_state()->display_mode;
+            /* Album Notes as the lyrics, whose view it is: every theme's
+               %mw has a branch for each mode up to the speed's, and takes
+               its last for a number past them */
+            numeric_ret = get_wps_state()->display_mode == WPS_MODE_NOTES
+                          ? WPS_MODE_LYRICS : get_wps_state()->display_mode;
             itoa_buf(buf, buf_size, numeric_ret);
             numeric_ret++;
             numeric_buf = buf;

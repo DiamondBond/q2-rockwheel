@@ -77,6 +77,16 @@ struct bookmark_list
 /* flags for optional bookmark tokens */
 #define BM_PITCH    0x01
 #define BM_SPEED    0x02
+/* no tokens; a firmware of before skips these bits. Shuffle was Except
+   Albums, the shuffle token the list's own order: Off for an album played
+   as one, else Songs. A firmware of before reads the order */
+#define BM_EXCEPT_ALBUMS 0x04
+/* the list was an album played as one (PLAYLIST_FLAG_ALBUM), in any mode:
+   played back marked, so a later Except Albums keeps its order */
+#define BM_ALBUM    0x08
+/* its songs' shuffle spread each artist out (playlist_spread()): one
+   without it, of before, is played back in the plain shuffle it had */
+#define BM_SPREAD   0x10
 
 /* bookmark values */
 struct resume_info{
@@ -87,6 +97,9 @@ struct resume_info{
     long resume_elapsed;
     int  repeat_mode;
     int  shuffle;
+    bool except_albums; /* BM_EXCEPT_ALBUMS */
+    bool album;         /* BM_ALBUM */
+    bool spread;        /* BM_SPREAD */
     /* optional values */
     int  pitch;
     int  speed;
@@ -196,6 +209,12 @@ static bool parse_bookmark(char *filenamebuf,
         GET_INT_TOKEN(opt_flags);
         opt_pitch = (opt_flags & BM_PITCH) ? 1:0;
         opt_speed = (opt_flags & BM_SPEED) ? 1:0;
+    }
+    if (resume_info)
+    {
+        resume_info->except_albums = (opt_flags & BM_EXCEPT_ALBUMS) != 0;
+        resume_info->album = (opt_flags & BM_ALBUM) != 0;
+        resume_info->spread = (opt_flags & BM_SPREAD) != 0;
     }
 
     /* extract all original bookmark tokens */
@@ -467,10 +486,11 @@ static char* create_bookmark(char **name,
 #endif
                              /* ... their flags should go here ... */
 #if defined(HAVE_PITCHCONTROL)
-                             BM_PITCH | BM_SPEED,
-#else
-                             0,
+                             BM_PITCH | BM_SPEED |
 #endif
+                             (resume_info->except_albums ? BM_EXCEPT_ALBUMS : 0) |
+                             (resume_info->album ? BM_ALBUM : 0) |
+                             (resume_info->spread ? BM_SPREAD : 0),
                              resume_info->resume_index,
                              resume_info->id3->offset,
                              resume_info->resume_seed,
@@ -533,7 +553,9 @@ static char* create_bookmark(char **name,
 /* ----------------------------------------------------------------------- */
 static void get_track_resume_info(struct resume_info *resume_info)
 {
-    if (global_settings.playlist_shuffle)
+    /* the setting, but for Except Albums the list's own order */
+    const int order = playlist_shuffle_order(global_settings.playlist_shuffle);
+    if (order != SHUFFLE_OFF)
         playlist_get_resume_info(&(resume_info->resume_index));
     else
         resume_info->resume_index = playlist_get_display_index() - 1;
@@ -541,7 +563,12 @@ static void get_track_resume_info(struct resume_info *resume_info)
     resume_info->resume_seed = playlist_get_seed(NULL);
     resume_info->id3 = audio_current_track();
     resume_info->repeat_mode = global_settings.repeat_mode;
-    resume_info->shuffle = global_settings.playlist_shuffle;
+    resume_info->shuffle = order;
+    resume_info->except_albums =
+        global_settings.playlist_shuffle == SHUFFLE_EXCEPT_ALBUMS;
+    resume_info->album =
+        (playlist_get_current()->flags & PLAYLIST_FLAG_ALBUM) != 0;
+    resume_info->spread = order == SHUFFLE_SONGS && playlist_spread();
 #if defined(HAVE_PITCHCONTROL)
     resume_info->pitch = sound_get_pitch();
     resume_info->speed = dsp_get_timestretch();
@@ -1115,8 +1142,15 @@ static bool play_bookmark(const char* bookmark)
             : resume_info.repeat_mode == REPEAT_SHUFFLE ? REPEAT_ALL : REPEAT_OFF;
         iap_on_repeat_state(global_settings.repeat_mode);
         global_settings.playlist_shuffle =
-            resume_info.shuffle == SHUFFLE_ALBUMS ? SHUFFLE_ALBUMS
+            resume_info.except_albums ? SHUFFLE_EXCEPT_ALBUMS
+            : resume_info.shuffle == SHUFFLE_ALBUMS ? SHUFFLE_ALBUMS
             : resume_info.shuffle ? SHUFFLE_SONGS : SHUFFLE_OFF;
+        /* an album played as one, marked again and in the order its mode
+           gives: BM_ALBUM, or Except Albums' order Off, which only an album
+           has (a bookmark written without BM_ALBUM) */
+        const bool album = resume_info.album
+                           || (resume_info.except_albums
+                               && resume_info.shuffle == SHUFFLE_OFF);
         iap_on_shuffle_state(global_settings.playlist_shuffle);
 #if defined(HAVE_PITCHCONTROL)
         sound_set_pitch(resume_info.pitch);
@@ -1126,7 +1160,8 @@ static bool play_bookmark(const char* bookmark)
             return false;
         bool success = bookmark_play(global_temp_buffer, resume_info.resume_index,
                              resume_info.resume_elapsed, resume_info.resume_offset,
-                             resume_info.resume_seed, fnamebuf);
+                             resume_info.resume_seed, fnamebuf, album,
+                             resume_info.spread);
         if (success) /* verify we loaded the correct track */
         {
             const struct mp3entry *id3 = audio_current_track();

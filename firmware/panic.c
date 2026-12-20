@@ -31,6 +31,7 @@
 #include "system.h"
 #include "logf.h"
 #include "rbversion.h"
+#include "turbo.h"
 
 #ifdef HAVE_RB_BACKTRACE
 #include "gcc_extensions.h"
@@ -638,6 +639,10 @@ static void NORETURN_ATTR hang_finish(int pc_, int sp_, const char *fmt_,
     (void)sp_;
     (void)fmt_;
     (void)ap_;
+#ifdef HAVE_CPUFREQ_TURBO
+    /* as panic_finish()'s */
+    const bool turbo = turbo_fault(TURBO_FAULT_HANG);
+#endif
     const bool no_yield = hang_found & HANG_FOUND_NO_YIELD;
     static char msg[PANIC_REC_MSG];
     msg[0] = '\0';
@@ -712,7 +717,11 @@ static void NORETURN_ATTR hang_finish(int pc_, int sp_, const char *fmt_,
     /* the clock down and the drive off before the screen, which needs
        neither: a display wedged in a wait of its driver leaves them so */
 #ifdef HAVE_ADJUSTABLE_CPU_FREQ
+#ifdef HAVE_CPUFREQ_TURBO
+    if (!turbo && cpu_boost_lock())
+#else
     if (cpu_boost_lock())
+#endif
     {
         set_cpu_frequency(0);
         cpu_boost_unlock();
@@ -823,6 +832,13 @@ void panicf( const char *fmt, ...)
    ARM and the hosts it does nothing */
 static void panic_finish(int pc, int sp, const char *fmt, va_list *ap)
 {
+#ifdef HAVE_CPUFREQ_TURBO
+    /* Overclock: a fault it marks for the next boot stops the other core
+       for good before all, and from above 80 MHz drops the clock to 24 MHz
+       (turbo_fault()); no set_cpu_frequency() below then, which would wake
+       that core */
+    const bool turbo = turbo_fault(TURBO_FAULT_PANIC);
+#endif
     (void)pc;
     (void)sp;
     vsnprintf( panic_buf, sizeof(panic_buf), fmt, *ap );
@@ -875,7 +891,11 @@ static void panic_finish(int pc, int sp, const char *fmt, va_list *ap)
     DEBUGF("%s", panic_buf);
 
 #ifdef HAVE_ADJUSTABLE_CPU_FREQ
+#ifdef HAVE_CPUFREQ_TURBO
+    if (!turbo && cpu_boost_lock())
+#else
     if (cpu_boost_lock())
+#endif
     {
         set_cpu_frequency(0);
         cpu_boost_unlock();
